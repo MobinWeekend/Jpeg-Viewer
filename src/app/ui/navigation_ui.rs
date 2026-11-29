@@ -63,7 +63,8 @@ fn paint_zoom_sign_icon(ui: &egui::Ui, button_rect: egui::Rect, zoom_in: bool) {
     } else {
         SvgIcon::ZoomOut
     };
-    let icon_rect = egui::Rect::from_center_size(button_rect.center(), egui::vec2(17.0, 17.0));
+    let icon_rect =
+        egui::Rect::from_center_size(button_rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
     paint_svg_icon(ui, icon_rect, icon, ui.visuals().text_color());
 }
 
@@ -83,7 +84,7 @@ impl ViewerApp {
         let response = ui
             .add_profile_button(
                 egui::Button::new("")
-                    .min_size(egui::vec2(self.btn_size().x * 0.8, self.btn_size().y * 2.0))
+                    .min_size(egui::vec2(self.btn_size().x * 0.8, BTN_GSIZE))
                     .fill(toolbar_button_fill(ui))
                     .stroke(toolbar_button_stroke(ui)),
             )

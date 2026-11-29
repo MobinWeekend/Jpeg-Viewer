@@ -26,22 +26,23 @@ impl ViewerApp {
             egui::Stroke::NONE
         };
         let button_width = if platform_profile == "cosmic" || platform_profile == "gnome" {
-            76.0
+            BTN_GSIZE * 1.5
         } else {
-            BTN_GSIZE
+            BTN_GSIZE * 1.4
         };
+        let btnsize = egui::vec2(button_width, BTN_GSIZE);
         // A blank button provides the normal egui hit target and visual states;
         // its appearance comes from an editable, theme-tinted SVG asset.
         let button = ui
             .add(
                 egui::Button::new(egui::RichText::new(""))
-                    .min_size(egui::vec2(button_width, BTN_GSIZE))
+                    .min_size(btnsize)
                     .fill(button_fill)
                     .stroke(button_stroke),
             )
             .on_hover_text("Menu");
 
-        let icon_rect = egui::Rect::from_center_size(button.rect.center(), egui::vec2(24.0, 24.0));
+        let icon_rect = egui::Rect::from_center_size(button.rect.center(), btnsize);
         paint_svg_icon(ui, icon_rect, SvgIcon::Hamburger, ui.visuals().text_color());
 
         self.hamburger_button_rect = Some(button.rect);
