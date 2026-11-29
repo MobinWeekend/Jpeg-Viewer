@@ -74,7 +74,12 @@ pub(super) fn toolbar_frame_mode(ctx: &egui::Context, compact: bool) -> egui::Fr
         let stroke = if profile == "win98" {
             egui::Color32::from_rgb(128, 128, 128)
         } else {
-            ctx.global_style().visuals.widgets.noninteractive.bg_stroke.color
+            ctx.global_style()
+                .visuals
+                .widgets
+                .noninteractive
+                .bg_stroke
+                .color
         };
         frame = frame.stroke(egui::Stroke::new(1.0_f32, stroke));
     }
@@ -197,6 +202,17 @@ pub fn render_bottom_toolbar(
         && app.settings_manager.get().custom_titlebar_navigation
         && !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
 
+    // In custom-titlebar mode, the lower strip only hosts optional GIF controls
+    // and metadata. Do not construct its frame when both are absent and no
+    // slideshow row is active; otherwise a blank floating background remains.
+    if custom_titlebar_navigation
+        && !app.settings_manager.get().navigation_ui_show_metadata
+        && !app.is_gif
+        && !app.slideshow_enabled
+    {
+        return;
+    }
+
     let sizing_changed = toolbar_area_sizing_changed(
         ctx,
         "jpeg_view_bottom",
@@ -236,7 +252,7 @@ pub fn render_bottom_toolbar(
                     }
 
                     if custom_titlebar_navigation {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_centered(|ui| {
                             // Measure from the beginning of THIS row.
                             let row_start = ui.next_widget_position().x;
 
@@ -252,7 +268,7 @@ pub fn render_bottom_toolbar(
                             this.file_metadata_button_with_width(ui, remaining);
                         });
                     } else {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_centered(|ui| {
                             this.navigation_previous_ui(ctx, ui);
                             this.slideshow_ui(ctx, ui);
                             this.navigation_next_ui(ctx, ui);
@@ -353,9 +369,6 @@ pub fn render_platform_toolbar(
             ui.set_max_width(frame_width);
             let content_width = toolbar_content_width_budget(ctx, compact, frame_width);
             let frame_response = toolbar_frame_mode(ctx, compact).show(ui, |ui| {
-                if classic_win98 {
-                    ui.set_min_width(content_width);
-                }
                 ui.set_max_width(content_width);
                 if classic_win98 {
                     // Classic Windows 98 toolbar fills only the central viewport between
@@ -365,7 +378,7 @@ pub fn render_platform_toolbar(
                         // slideshow options row appears/disappears below it. Without a
                         // fixed row allocation, GIF controls and slider height can inflate
                         // the whole overlay on the first slideshow frame.
-                        const PRIMARY_ROW_HEIGHT: f32 = 32.0;
+                        const PRIMARY_ROW_HEIGHT: f32 = 42.0;
                         let primary_width = ui.available_width().max(1.0);
                         ui.allocate_ui_with_layout(
                             egui::vec2(primary_width, PRIMARY_ROW_HEIGHT),
@@ -482,7 +495,7 @@ fn render_win98_primary_row(
         // Metadata is optional and may be wider than the remaining viewport in
         // ultra-compact mode. Hide it rather than letting the toolbar escape the
         // main-view rectangle between the docked sidebars.
-        if width_budget >= 340.0 {
+        if width_budget >= 340.0 && app.settings_manager.get().navigation_ui_show_metadata {
             separator(ui, 1.0);
             let consumed = (ui.next_widget_position().x - row_start).max(0.0);
             app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
@@ -513,8 +526,17 @@ fn slideshow_options_frame(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui
     let visuals = ui.visuals().clone();
     egui::Frame::new()
         .fill(visuals.faint_bg_color)
-        .stroke(egui::Stroke::new(0.8, visuals.widgets.noninteractive.bg_stroke.color))
-        .corner_radius(egui::CornerRadius::same(if crate::ui_theme::current_look_profile(ui.ctx()) == "win98" { 0 } else { 8 }))
+        .stroke(egui::Stroke::new(
+            0.8,
+            visuals.widgets.noninteractive.bg_stroke.color,
+        ))
+        .corner_radius(egui::CornerRadius::same(
+            if crate::ui_theme::current_look_profile(ui.ctx()) == "win98" {
+                0
+            } else {
+                8
+            },
+        ))
         .inner_margin(egui::Margin::symmetric(8, 6))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -532,7 +554,7 @@ fn render_platform_primary_row(
     placement: &str,
     width_budget: f32,
 ) {
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         let row_start = ui.next_widget_position().x;
         let has_images = !app.image_entries.is_empty();
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
@@ -591,7 +613,7 @@ fn render_platform_primary_row(
                 app.gif_controls_ui(ui);
             }
 
-            if width_budget >= 340.0 {
+            if width_budget >= 340.0 && app.settings_manager.get().navigation_ui_show_metadata {
                 separator(ui, 1.0);
                 let consumed = (ui.next_widget_position().x - row_start).max(0.0);
                 app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
@@ -607,7 +629,8 @@ fn auto_compact_for_toolbar(compact: bool, ultra_compact: bool) -> bool {
 }
 
 pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, right_offset: f32) {
-    if app.image_entries.is_empty() {
+    if app.image_entries.is_empty() || !app.settings_manager.get().navigation_ui_show_image_counter
+    {
         return;
     }
 
@@ -729,7 +752,7 @@ fn render_toolbar_ui(
     let compact = app.compactui;
 
     let frame_response = toolbar_frame_mode(ctx, compact).show(ui, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_centered(|ui| {
             let row_start = ui.next_widget_position().x;
             content(app, ui, content_width, row_start);
         });

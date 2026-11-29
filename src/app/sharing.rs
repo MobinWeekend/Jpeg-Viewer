@@ -85,7 +85,7 @@ fn stage_archive_entry(entry: &ImageEntry) -> Result<PathBuf, String> {
         None => format!("{stem}-{unique_suffix}"),
     };
     let staged_path = directory.join(staged_name);
-    fs::write(&staged_path, bytes).map_err(|error| error.to_string())?;
+    fs::write(&staged_path, bytes.as_slice()).map_err(|error| error.to_string())?;
     Ok(staged_path)
 }
 

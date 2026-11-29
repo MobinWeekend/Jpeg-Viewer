@@ -7,10 +7,19 @@
 ## Unreleased
 
 ### Added
+- Added independent settings to show or hide navigation metadata and the image counter, plus ascending/descending image-size sorting for files and archive members.
 - Added explicit image-fit policies: fit all images (including upscaling small images) or fit only large images, retaining the existing default behavior.
 - Added Instagram and X profile links to Help → About, a Help header close button, and the application icon in the Help header and About card.
 
 ### Improved
+- Directory indexing now retains filename, extension, size, modification time, creation time, and read-only state from one filesystem metadata snapshot without reading image contents.
+- Filesystem image dimensions and EXIF orientation are probed through one shared file handle and reused from a bounded source-information cache.
+- Main-image loading, metadata extraction, thumbnail decoding, GIF upgrades, and archive-member consumers now share identity-validated source buffers where possible; concurrent requests for the same source are coalesced.
+- Added bounded source-byte and metadata caches plus optional I/O counters for source opens, header probes, source reads/bytes, metadata queries, archive extraction, and cache reuse.
+- Thumbnail stage worker threads are distributed across the three isolated pools instead of multiplying the configured worker count by three; one shared active-job budget limits concurrent work.
+- Thumbnail dimension discovery no longer reads an entire regular image just to obtain its dimensions, and thumbnail/archive fallback reads enforce a 128 MiB compressed-source limit.
+- Removed the empty lower navigation frame in custom-titlebar mode when metadata is disabled and no GIF or slideshow controls remain; hiding metadata also closes its open popup and no longer leaves a trailing separator in platform toolbars.
+- Fixed navigation auto-hide so a stationary pointer over toolbar controls no longer prevents the inactivity timer from expiring, including during long slideshow intervals; aligned previous, slideshow, and next controls to matching button bounds in fullscreen.
 - Doubled the Settings slider rail width, added the Settings SVG to its window header, and added SVG icons to Reset, Save, and Discard; reduced the footer's reserved blank space while retaining room for feedback and errors.
 - Help shortcut keycaps now have a minimum square 24×24 shape, expanding horizontally only for longer key names.
 - Added native Wayland file drops through a pinned winit 0.30.13 fork with `wl_data_device` support; incoming file drops remain on the native Wayland backend and are forwarded through eframe’s regular egui file-drop events. Wayland drops route to the main workspace because this backend does not currently expose external-drag pointer coordinates for Queue/Favorites hit testing.

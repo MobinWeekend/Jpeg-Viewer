@@ -1,3 +1,4 @@
+use crate::app::constants::BTN_GSIZE;
 use crate::app::types::ViewerApp;
 use crate::app::ui::toolbar_frame;
 use crate::app::ui::{SvgIcon, paint_svg_icon};
@@ -6,7 +7,6 @@ use crate::ui_theme::scaled_text_size;
 use eframe::egui;
 
 const MENU_OFFSET: f32 = 8.0;
-const HAMBURGER_SIZE: f32 = 36.0;
 
 impl ViewerApp {
     /// Render the application menu button. The sidebar drawer is a separate
@@ -28,14 +28,14 @@ impl ViewerApp {
         let button_width = if platform_profile == "cosmic" || platform_profile == "gnome" {
             76.0
         } else {
-            HAMBURGER_SIZE
+            BTN_GSIZE
         };
         // A blank button provides the normal egui hit target and visual states;
         // its appearance comes from an editable, theme-tinted SVG asset.
         let button = ui
             .add(
                 egui::Button::new(egui::RichText::new(""))
-                    .min_size(egui::vec2(button_width, HAMBURGER_SIZE))
+                    .min_size(egui::vec2(button_width, BTN_GSIZE))
                     .fill(button_fill)
                     .stroke(button_stroke),
             )
@@ -166,7 +166,7 @@ impl ViewerApp {
                 let hamburger_rect = self.hamburger_button_rect.unwrap_or_else(|| {
                     egui::Rect::from_min_size(
                         egui::pos2(MENU_OFFSET, MENU_OFFSET),
-                        egui::vec2(HAMBURGER_SIZE, HAMBURGER_SIZE),
+                        egui::vec2(BTN_GSIZE, BTN_GSIZE),
                     )
                 });
 

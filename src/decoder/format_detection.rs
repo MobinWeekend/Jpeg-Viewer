@@ -6,6 +6,7 @@ use crate::decoder::gif::animation::GifAnimation;
 use crate::decoder::{DecoderRegistry, default_registry};
 use crate::imaging::core::ImageFormat;
 use crate::imaging::core::{DecodeOptions, ImageError};
+use std::sync::Arc;
 
 /// Detect the image format from raw bytes.
 ///
@@ -160,24 +161,31 @@ fn looks_like_tga(bytes: &[u8]) -> bool {
 /// Load bytes and optionally return the original compressed source when a GIF
 /// preview is produced. The caller can retain that bounded source while the
 /// asynchronous full-animation upgrade runs, avoiding a second disk/archive read.
-pub(crate) fn load_bytes_with_detection_and_source(
-    bytes: Vec<u8>,
+pub(crate) fn load_shared_bytes_with_detection_and_source(
+    bytes: Arc<Vec<u8>>,
     path_hint: Option<&std::path::Path>,
     threshold: u32,
     options: &DecodeOptions,
     registry: Option<&DecoderRegistry>,
-) -> Result<(LoadedImage, Option<Vec<u8>>), String> {
+    known_format: Option<ImageFormat>,
+    known_dimensions: Option<(u32, u32)>,
+) -> Result<(LoadedImage, Option<Arc<Vec<u8>>>), String> {
     let registry = match registry {
         Some(r) => r,
         None => &default_registry(),
     };
+    let source = bytes.as_slice();
 
-    // 1. GIF animation detection (special case)
-    if is_gif_bytes(&bytes) {
-        if let Ok(gif) = GifAnimation::from_bytes_preview(&bytes) {
-            return Ok((LoadedImage::Animated(gif, true), Some(bytes)));
+    // 1. GIF animation detection (special case). Retain the shared source
+    // allocation for preview-to-full upgrades instead of copying it again.
+    if is_gif_bytes(source) {
+        if let Ok(gif) = GifAnimation::from_bytes_preview(source) {
+            return Ok((
+                LoadedImage::Animated(gif, true),
+                Some(Arc::clone(&bytes)),
+            ));
         }
-        if let Ok(gif) = GifAnimation::from_bytes(&bytes) {
+        if let Ok(gif) = GifAnimation::from_bytes(source) {
             return Ok((LoadedImage::Animated(gif, false), None));
         }
         // If we can't parse as GIF, fall through to static decode.
@@ -185,16 +193,16 @@ pub(crate) fn load_bytes_with_detection_and_source(
 
     let threshold = threshold.min(MAX_TILE_SIZE);
 
-    // 2. Detect format
+    // 2. Use the already-computed probe when available. RAW files often use a
+    // TIFF-based container, so their filename extension remains authoritative.
     let extension_format = path_hint
         .and_then(std::path::Path::extension)
         .and_then(|extension| extension.to_str())
         .and_then(ImageFormat::from_extension);
-    // RAW files often use a TIFF-based container, so the filename extension
-    // must take precedence over generic TIFF signature detection.
     let format = extension_format
         .filter(|format| *format == ImageFormat::CameraRaw)
-        .or_else(|| detect_format(&bytes))
+        .or(known_format)
+        .or_else(|| detect_format(source))
         .or(extension_format)
         .ok_or_else(|| ImageError::UnknownFormat.to_string())?;
 
@@ -202,32 +210,34 @@ pub(crate) fn load_bytes_with_detection_and_source(
     // and bypass virtual-texture routing (which consumes original source bytes).
     if format == ImageFormat::CameraRaw {
         return registry
-            .decode(&bytes, format, options)
+            .decode(source, format, options)
             .map(LoadedImage::Static)
             .map(|image| (image, None))
             .map_err(|error| error.to_string());
     }
 
-    // 3. Get dimensions (fast path)
-    let (width, height) = match registry.dimensions(&bytes, format) {
-        Ok(dim) => dim,
-        Err(e) => return Err(e.to_string()),
+    // 3. Reuse dimensions measured by metadata/header probing. Only fall back
+    // to the registry when a caller has not already supplied them.
+    let (width, height) = match known_dimensions {
+        Some(dimensions) => dimensions,
+        None => registry
+            .dimensions(source, format)
+            .map_err(|error| error.to_string())?,
     };
 
-    // 4. Virtual‑texture routing
-    // RAW development currently produces a complete developed frame; do not
-    // route its source bytes into the generic virtual-texture decoder path.
-    if format != ImageFormat::CameraRaw
-        && threshold > 0
-        && (width >= threshold || height >= threshold)
-    {
-        return Ok((LoadedImage::VirtualPending(bytes, width, height), None));
+    // 4. Virtual-texture routing retains the shared compressed source buffer.
+    if threshold > 0 && (width >= threshold || height >= threshold) {
+        return Ok((
+            LoadedImage::VirtualPending(Arc::clone(&bytes), width, height),
+            None,
+        ));
     }
 
-    // 5. Normal static decode
-    match registry.decode(&bytes, format, options) {
+    // 5. Normal static decode borrows the same compressed bytes; no extra source
+    // allocation or filesystem read is required.
+    match registry.decode(source, format, options) {
         Ok(decoded) => Ok((LoadedImage::Static(decoded), None)),
-        Err(e) => Err(e.to_string()),
+        Err(error) => Err(error.to_string()),
     }
 }
 

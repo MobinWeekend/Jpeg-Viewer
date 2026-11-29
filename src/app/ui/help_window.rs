@@ -84,7 +84,9 @@ fn render_keycap(ui: &mut egui::Ui, key: &str) {
     let outline = visuals.widgets.noninteractive.bg_stroke;
     let foreground = visuals.text_color();
     let font_id = egui::FontId::monospace(11.5);
-    let galley = ui.painter().layout_no_wrap(key.to_owned(), font_id, foreground);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(key.to_owned(), font_id, foreground);
 
     // A single physical key must never collapse into a narrow text badge. Keep
     // all keycaps at least square; longer keys (Ctrl, Shift, F12, etc.) expand
@@ -96,7 +98,8 @@ fn render_keycap(ui: &mut egui::Ui, key: &str) {
     } else {
         fill
     };
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(3), key_fill);
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(3), key_fill);
     ui.painter().rect_stroke(
         rect,
         egui::CornerRadius::same(3),
@@ -104,7 +107,10 @@ fn render_keycap(ui: &mut egui::Ui, key: &str) {
         egui::epaint::StrokeKind::Inside,
     );
     ui.painter().galley(
-        egui::pos2(rect.center().x - galley.size().x * 0.5, rect.center().y - galley.size().y * 0.5),
+        egui::pos2(
+            rect.center().x - galley.size().x * 0.5,
+            rect.center().y - galley.size().y * 0.5,
+        ),
         galley,
         foreground,
     );
@@ -141,7 +147,11 @@ fn render_shortcut_label(ui: &mut egui::Ui, shortcut: &str, key_width: f32) {
         .sum::<f32>()
         + shortcut.matches('+').count() as f32 * 7.0
         + shortcut.matches('/').count() as f32 * 7.0;
-    let row_height = if estimated_width > key_width { 40.0 } else { 24.0 };
+    let row_height = if estimated_width > key_width {
+        40.0
+    } else {
+        24.0
+    };
 
     ui.allocate_ui_with_layout(
         egui::vec2(key_width, row_height),
@@ -157,11 +167,7 @@ fn render_shortcut_label(ui: &mut egui::Ui, shortcut: &str, key_width: f32) {
 
                 for (alternative_index, alternative) in shortcut.split('/').enumerate() {
                     if alternative_index > 0 {
-                        row.label(
-                            egui::RichText::new("/")
-                                .size(10.5)
-                                .weak(),
-                        );
+                        row.label(egui::RichText::new("/").size(10.5).weak());
                     }
 
                     for (token_index, token) in alternative.split('+').enumerate() {
@@ -170,20 +176,12 @@ fn render_shortcut_label(ui: &mut egui::Ui, shortcut: &str, key_width: f32) {
                             continue;
                         }
                         if token_index > 0 {
-                            row.label(
-                                egui::RichText::new("+")
-                                    .size(10.5)
-                                    .weak(),
-                            );
+                            row.label(egui::RichText::new("+").size(10.5).weak());
                         }
                         if is_keyboard_key_token(token) {
                             render_keycap(row, token);
                         } else {
-                            row.label(
-                                egui::RichText::new(token)
-                                    .size(11.0)
-                                    .weak(),
-                            );
+                            row.label(egui::RichText::new(token).size(11.0).weak());
                         }
                     }
                 }
@@ -200,9 +198,10 @@ fn help_nav_item(
     label: &str,
 ) {
     let selected = *active_tab == tab;
-    let response = crate::ui_theme::vertical_tab(ui, label, selected, |ui, icon_rect, foreground| {
-        crate::app::ui::paint_svg_icon(ui, icon_rect, icon, foreground);
-    });
+    let response =
+        crate::ui_theme::vertical_tab(ui, label, selected, |ui, icon_rect, foreground| {
+            crate::app::ui::paint_svg_icon(ui, icon_rect, icon, foreground);
+        });
     if response.clicked() {
         *active_tab = tab;
     }
@@ -216,7 +215,8 @@ impl ViewerApp {
         let generation = crate::app::ui::desktop_menu_bar_generation_for_help(ctx);
         let viewport_id = egui::ViewportId::from_hash_of(("jpeg_viewer_help_window", generation));
         let default_size = egui::vec2(900.0, 650.0);
-        let initialized_id = egui::Id::unique(("jpeg_viewer_help_viewport_initialized", generation));
+        let initialized_id =
+            egui::Id::unique(("jpeg_viewer_help_viewport_initialized", generation));
         let initialized = ctx.data(|data| data.get_temp::<bool>(initialized_id).unwrap_or(false));
         let mut builder = egui::ViewportBuilder::default()
             .with_app_id("com.jpegviewer.JpegViewer")
@@ -234,7 +234,10 @@ impl ViewerApp {
             // native window without the builder resetting it on the next frame.
             builder = builder
                 .with_inner_size(default_size)
-                .with_position(crate::app::settings_menu::centered_on_main_monitor(ctx, default_size))
+                .with_position(crate::app::settings_menu::centered_on_main_monitor(
+                    ctx,
+                    default_size,
+                ))
                 .with_active(true);
             ctx.data_mut(|data| data.insert_temp(initialized_id, true));
         }
@@ -282,7 +285,7 @@ impl ViewerApp {
                         ui.horizontal(|header| {
                             header.spacing_mut().item_spacing.x = 10.0;
                             let (logo_rect, _) = header.allocate_exact_size(
-                                egui::vec2(34.0, 34.0),
+                                egui::vec2(48.0, 48.0),
                                 egui::Sense::hover(),
                             );
                             crate::app::ui::paint_application_icon(header, logo_rect);
@@ -294,8 +297,7 @@ impl ViewerApp {
                                 );
                                 brand.label(
                                     egui::RichText::new("by Mobin Sasanpour")
-                                        .size(11.5)
-                                        .color(weak_text),
+                                        .size(14.0)
                                 );
                             });
                             header.with_layout(
@@ -312,8 +314,8 @@ impl ViewerApp {
                                     egui::Frame::new()
                                         .fill(meta.visuals().faint_bg_color)
                                         .stroke(egui::Stroke::new(0.7, border))
-                                        .corner_radius(egui::CornerRadius::same(6))
-                                        .inner_margin(egui::Margin::symmetric(8, 4))
+                                        .corner_radius(egui::CornerRadius::same(8))
+                                        .inner_margin(egui::Margin::symmetric(32, 4))
                                         .show(meta, |meta| {
                                             meta.label(
                                                 egui::RichText::new(format!(
@@ -321,7 +323,7 @@ impl ViewerApp {
                                                     env!("CARGO_PKG_VERSION")
                                                 ))
                                                 .monospace()
-                                                .size(11.0)
+                                                .size(12.0)
                                                 .color(meta.visuals().weak_text_color()),
                                             );
                                         });
@@ -467,7 +469,12 @@ impl ViewerApp {
 
     fn render_help_overview(ui: &mut egui::Ui) {
         ui.add_space(2.0);
-        ui.label(egui::RichText::new("FEATURES").small().strong().color(ui.visuals().weak_text_color()));
+        ui.label(
+            egui::RichText::new("FEATURES")
+                .small()
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        );
 
         // Two columns are useful on wide windows; a single readable list is much
         // easier to scan at 512px and avoids squeezing descriptions into narrow cards.
@@ -499,7 +506,11 @@ impl ViewerApp {
                 for (index, feature) in features.iter().enumerate() {
                     let column = index % 2;
                     columns[column].horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new("•").strong().color(ui.visuals().hyperlink_color));
+                        ui.label(
+                            egui::RichText::new("•")
+                                .strong()
+                                .color(ui.visuals().hyperlink_color),
+                        );
                         ui.label(egui::RichText::new(*feature).size(13.0));
                     });
                     columns[column].add_space(3.0);
@@ -508,7 +519,11 @@ impl ViewerApp {
         } else {
             for feature in features {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(egui::RichText::new("•").strong().color(ui.visuals().hyperlink_color));
+                    ui.label(
+                        egui::RichText::new("•")
+                            .strong()
+                            .color(ui.visuals().hyperlink_color),
+                    );
                     ui.label(egui::RichText::new(feature).size(13.0));
                 });
                 ui.add_space(2.0);
@@ -541,30 +556,27 @@ impl ViewerApp {
 
     fn render_about(ui: &mut egui::Ui) {
         ui.add_space(2.0);
-        egui::Frame::group(ui.style())
-            .inner_margin(egui::Margin::same(13))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (logo_rect, _) = ui.allocate_exact_size(
-                        egui::vec2(42.0, 42.0),
-                        egui::Sense::hover(),
-                    );
-                    crate::app::ui::paint_application_icon(ui, logo_rect);
-                    ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("JPEG Viewer").size(17.0).strong());
-                        ui.label(egui::RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).monospace().weak());
-                        ui.label(egui::RichText::new("by Mobin Sasanpour").small().weak());
-                    });
-                });
-                ui.add_space(8.0);
-                ui.label("A GPU-accelerated image viewer built with Rust and egui. Designed for browsing image collections with responsive performance, practical controls, and a focused interface.");
-            });
+        ui.label(
+            egui::RichText::new("CREDITS")
+                .small()
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        );
+        ui.label("Created by Mobin Sasanpour. Built with the Rust ecosystem, eframe, and egui, alongside the image decoding and platform libraries listed in the project manifests.");
         ui.add_space(10.0);
-        ui.label(egui::RichText::new("PROJECT").small().strong().color(ui.visuals().weak_text_color()));
+        ui.label(
+            egui::RichText::new("PROJECT")
+                .small()
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        );
         ui.label("Source code, releases, issue tracking, and project contributions are hosted on GitHub.");
         ui.add_space(7.0);
         ui.horizontal_wrapped(|ui| {
-            for (label, url) in [("GitHub repository ↗", PROJECT_URL), ("Download releases ↗", RELEASES_URL)] {
+            for (label, url) in [
+                ("GitHub repository ↗", PROJECT_URL),
+                ("Download releases ↗", RELEASES_URL),
+            ] {
                 let response = ui.add(egui::Button::new(label));
                 if response.clicked() {
                     open_external(url, label);
@@ -572,7 +584,12 @@ impl ViewerApp {
             }
         });
         ui.add_space(10.0);
-        ui.label(egui::RichText::new("SOCIAL").small().strong().color(ui.visuals().weak_text_color()));
+        ui.label(
+            egui::RichText::new("SOCIAL")
+                .small()
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        );
         ui.horizontal_wrapped(|ui| {
             for (label, url) in [("Instagram ↗", INSTAGRAM_URL), ("X (Twitter) ↗", X_URL)] {
                 let response = ui.add(egui::Button::new(label));
@@ -581,9 +598,7 @@ impl ViewerApp {
                 }
             }
         });
-        ui.add_space(10.0);
-        ui.label(egui::RichText::new("CREDITS").small().strong().color(ui.visuals().weak_text_color()));
-        ui.label("Created by Mobin Sasanpour. Built with the Rust ecosystem, eframe, and egui, alongside the image decoding and platform libraries listed in the project manifests.");
+        ui.add_space(4.0);
     }
 
     fn render_cargo_versions(ui: &mut egui::Ui) {
@@ -605,19 +620,18 @@ impl ViewerApp {
             .inner_margin(egui::Margin::same(10))
             .show(ui, |ui| {
                 ui.label(egui::RichText::new("Rust toolchain").strong().size(13.5));
-                Self::render_version_row(
-                    ui,
-                    "Rust",
-                    rust_version,
-                    "Pinned in rust-toolchain.toml",
-                );
+                Self::render_version_row(ui, "Rust", rust_version, "Pinned in rust-toolchain.toml");
             });
         ui.add_space(7.0);
 
         egui::Frame::group(ui.style())
             .inner_margin(egui::Margin::same(10))
             .show(ui, |ui| {
-                ui.label(egui::RichText::new("GUI & windowing crates").strong().size(13.5));
+                ui.label(
+                    egui::RichText::new("GUI & windowing crates")
+                        .strong()
+                        .size(13.5),
+                );
                 ui.add_space(3.0);
                 Self::render_version_row(ui, "eframe", eframe_version, "Resolved in Cargo.lock");
                 Self::render_version_row(ui, "egui", egui_version, "Resolved in Cargo.lock");
@@ -642,16 +656,14 @@ impl ViewerApp {
             row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |value| {
                 egui::Frame::new()
                     .fill(value.visuals().faint_bg_color)
-                    .stroke(egui::Stroke::new(0.7, value.visuals().widgets.noninteractive.bg_stroke.color))
+                    .stroke(egui::Stroke::new(
+                        0.7,
+                        value.visuals().widgets.noninteractive.bg_stroke.color,
+                    ))
                     .corner_radius(egui::CornerRadius::same(5))
                     .inner_margin(egui::Margin::symmetric(8, 4))
                     .show(value, |value| {
-                        value.label(
-                            egui::RichText::new(version)
-                                .monospace()
-                                .size(12.5)
-                                .strong(),
-                        );
+                        value.label(egui::RichText::new(version).monospace().size(12.5).strong());
                     });
             });
         });
@@ -710,8 +722,14 @@ impl ViewerApp {
             "help_workspace_tabs",
             &[
                 ("Ctrl+PageUp / PageDown", "Switch to previous / next tab"),
-                ("Ctrl+Shift+PageUp / PageDown", "Move active tab left / right"),
-                ("Ctrl+Shift+Left / Right", "Alternative tab-reordering shortcuts"),
+                (
+                    "Ctrl+Shift+PageUp / PageDown",
+                    "Move active tab left / right",
+                ),
+                (
+                    "Ctrl+Shift+Left / Right",
+                    "Alternative tab-reordering shortcuts",
+                ),
                 ("Drag tab", "Reorder workspace tabs, as in Firefox"),
                 ("+", "Choose an image for a separate workspace tab"),
             ],
@@ -742,7 +760,10 @@ impl ViewerApp {
                 ("L", "Toggle slideshow on/off"),
                 (",", "Slower speed (longer interval)"),
                 (".", "Faster speed (shorter interval)"),
-                ("Settings", "Choose interval, loop, transition, motion, and strength"),
+                (
+                    "Settings",
+                    "Choose interval, loop, transition, motion, and strength",
+                ),
             ],
         );
         Self::render_shortcut_group(
@@ -753,7 +774,10 @@ impl ViewerApp {
                 ("Sidebar", "Browse List, Queue, Favorites, or Info"),
                 ("Queue", "Build and save a viewing sequence as a .jvq file"),
                 ("Favorites", "Keep a persistent, reorderable image list"),
-                ("Edit mode", "Crop, rotate, flip, adjust color, undo/redo, and export"),
+                (
+                    "Edit mode",
+                    "Crop, rotate, flip, adjust color, undo/redo, and export",
+                ),
             ],
         );
         Self::render_shortcut_group(
@@ -783,7 +807,10 @@ impl ViewerApp {
                 ("Ctrl + Scroll", "Zoom in / out"),
                 ("Right Drag", "Zoom in / out"),
                 ("Double-click Right", "Fit image to window"),
-                ("Touchpad scroll", "Navigate images; Ctrl + scroll zooms unless inverted in Settings"),
+                (
+                    "Touchpad scroll",
+                    "Navigate images; Ctrl + scroll zooms unless inverted in Settings",
+                ),
             ],
         );
         Self::render_shortcut_group(
@@ -795,9 +822,18 @@ impl ViewerApp {
                 ("Left Drag outside image", "Move window in windowed mode"),
                 ("Double-click Left", "Open file dialog (on empty screen)"),
                 ("Middle Click", "Toggle fullscreen"),
-                ("Alt + Left Drag", "Move window from anywhere in the application (toggle in General settings)"),
-                ("Shift + Left Drag", "Resize the nearest window corner from anywhere in the application (toggle in General settings)"),
-                ("Custom frame corners", "Resize the window when native decorations are disabled"),
+                (
+                    "Alt + Left Drag",
+                    "Move window from anywhere in the application (toggle in General settings)",
+                ),
+                (
+                    "Shift + Left Drag",
+                    "Resize the nearest window corner from anywhere in the application (toggle in General settings)",
+                ),
+                (
+                    "Custom frame corners",
+                    "Resize the window when native decorations are disabled",
+                ),
             ],
         );
         Self::render_shortcut_group(
@@ -805,8 +841,14 @@ impl ViewerApp {
             "Sidebar & lists",
             "help_mouse_lists",
             &[
-                ("Sidebar thumbnails", "Select to open; drag to reorder Queue/Favorites entries"),
-                ("Entry number", "Enter a position to move the item in supported lists"),
+                (
+                    "Sidebar thumbnails",
+                    "Select to open; drag to reorder Queue/Favorites entries",
+                ),
+                (
+                    "Entry number",
+                    "Enter a position to move the item in supported lists",
+                ),
             ],
         );
     }
@@ -847,12 +889,7 @@ impl ViewerApp {
         }
     }
 
-    fn render_shortcut_group(
-        ui: &mut egui::Ui,
-        title: &str,
-        id: &str,
-        rows: &[(&str, &str)],
-    ) {
+    fn render_shortcut_group(ui: &mut egui::Ui, title: &str, id: &str, rows: &[(&str, &str)]) {
         egui::Frame::group(ui.style())
             .inner_margin(egui::Margin::same(7))
             .show(ui, |ui| {
@@ -866,10 +903,8 @@ impl ViewerApp {
                         for (key, description) in rows {
                             render_shortcut_label(ui, key, key_width);
                             ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(*description).size(12.5),
-                                )
-                                .wrap(),
+                                egui::Label::new(egui::RichText::new(*description).size(12.5))
+                                    .wrap(),
                             );
                             ui.end_row();
                         }

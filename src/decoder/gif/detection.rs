@@ -1,43 +1,16 @@
 use crate::imaging::entry::ImageEntry;
-use std::fs::File;
-use std::io::Read;
-use zip::ZipArchive;
 
-/// Check if the first 6 bytes match GIF magic numbers.
-pub fn is_gif_bytes(bytes: &[u8]) -> bool {
-    bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a")
-}
-
-/// Determine if an entry is a GIF by inspecting the content or extension.
+/// Cheap preload classification based on the filename only. The actual
+/// decoder checks GIF magic bytes from the shared source buffer, so opening
+/// every candidate just to inspect six bytes would create a duplicate read.
 pub fn is_gif_entry(entry: &ImageEntry) -> bool {
-    match entry {
-        ImageEntry::File(path) => {
-            // Read first few bytes to check magic number
-            if let Ok(mut file) = File::open(path) {
-                let mut header = [0u8; 6];
-                if file.read_exact(&mut header).is_ok() {
-                    return is_gif_bytes(&header);
-                }
-            }
-            false
-        }
-        ImageEntry::Zip(zip) => {
-            // For zip, try to read the header from the archive
-            if let Ok(file) = File::open(&zip.archive_path)
-                && let Ok(mut archive) = ZipArchive::new(file)
-                && let Ok(mut entry) = archive.by_index(zip.entry_index)
-            {
-                let mut header = [0u8; 6];
-                if entry.read_exact(&mut header).is_ok() {
-                    return is_gif_bytes(&header);
-                }
-            }
-            false
-        }
-        ImageEntry::S7z(s7z) => {
-            // For 7z, checking content is expensive; fall back to extension hint
-            s7z.name.to_lowercase().ends_with(".gif")
-        }
-        ImageEntry::Rar(rar) => rar.name.to_lowercase().ends_with(".gif"),
-    }
+    let name = match entry {
+        ImageEntry::File(path) => path.file_name().and_then(|name| name.to_str()),
+        ImageEntry::Zip(item) => Some(item.name.as_str()),
+        ImageEntry::S7z(item) => Some(item.name.as_str()),
+        ImageEntry::Rar(item) => Some(item.name.as_str()),
+    };
+    name.and_then(|name| std::path::Path::new(name).extension())
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("gif"))
 }

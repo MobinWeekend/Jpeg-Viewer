@@ -6,7 +6,7 @@
    version="1.1"
    id="svg1"
    sodipodi:docname="navigation-previous.svg"
-   inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+   inkscape:version="1.4.3 (0d15f75042, 2025-12-25)"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
    xmlns="http://www.w3.org/2000/svg"
@@ -22,19 +22,19 @@
      inkscape:pageopacity="0"
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#505050"
-     inkscape:zoom="50.625"
-     inkscape:cx="12"
-     inkscape:cy="12"
-     inkscape:window-width="2512"
-     inkscape:window-height="1417"
-     inkscape:window-x="-8"
-     inkscape:window-y="-8"
+     inkscape:zoom="26.887535"
+     inkscape:cx="7.8103105"
+     inkscape:cy="15.230105"
+     inkscape:window-width="1920"
+     inkscape:window-height="1046"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
      inkscape:window-maximized="1"
      inkscape:current-layer="svg1" />
   <!-- Placeholder: next-image direction. Keep the triangle pointing right. -->
   <path
      fill="#ffffff"
-     d="M 5.9998838,12 16.999884,4.5 v 15 z"
+     d="M 5.5541417,12 18.445722,3.2102859 V 20.789714 Z"
      id="path1"
-     style="stroke:#ffffff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" />
+     style="stroke:#ffffff;stroke-width:3.51589;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" />
 </svg>

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 14;
+const SETTINGS_SCHEMA_VERSION: u32 = 15;
 const CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA: u32 = 14;
 const WINDOW_GEOMETRY_NORMALIZED_SCHEMA: u32 = 4;
 
@@ -82,6 +82,10 @@ pub struct AppSettings {
     pub navigation_ui_auto_hide_preference: String,
     /// Inactivity delay before navigation/overlay controls are hidden (500–5000 ms).
     pub navigation_ui_auto_hide_ms: u64,
+    /// Show file metadata in the navigation toolbar.
+    pub navigation_ui_show_metadata: bool,
+    /// Show the current image index/total counter in the navigation UI.
+    pub navigation_ui_show_image_counter: bool,
     /// Enables native window backdrop effects when supported, plus translucent UI fallbacks.
     pub os_background_blur: bool,
     /// Temporarily disable OS/DE blur while fullscreen to reduce visual overhead.
@@ -238,6 +242,8 @@ impl Default for AppSettings {
             desktop_menu_bar_preference: "auto".to_string(),
             navigation_ui_auto_hide_preference: "auto".to_string(),
             navigation_ui_auto_hide_ms: 1400,
+            navigation_ui_show_metadata: true,
+            navigation_ui_show_image_counter: true,
             os_background_blur: true,
             disable_os_background_blur_in_fullscreen: true,
             ui_scale: 1.0,

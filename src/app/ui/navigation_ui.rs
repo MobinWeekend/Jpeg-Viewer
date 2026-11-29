@@ -1,4 +1,5 @@
 //use crate::app::aspect_ratio::AspectRatio;
+use crate::app::constants::BTN_GSIZE;
 use crate::app::types::ViewerApp;
 use crate::app::ui::helpers::paint_sidebar_drawer_icon;
 use crate::app::ui::{SvgIcon, paint_svg_icon};
@@ -10,10 +11,12 @@ use eframe::egui;
 /// profile, while delegating the actual interaction and state handling to egui.
 trait ProfileToolbarButtonExt {
     fn add_profile_button<'a>(&mut self, button: egui::Button<'a>) -> egui::Response;
+    fn add_sized_profile_button<'a>(
+        &mut self,
+        size: egui::Vec2,
+        button: egui::Button<'a>,
+    ) -> egui::Response;
 }
-
-///Button height for the navigation ui
-const BTN_HEIGHT: f32 = 20.0;
 
 impl ProfileToolbarButtonExt for egui::Ui {
     fn add_profile_button<'a>(&mut self, button: egui::Button<'a>) -> egui::Response {
@@ -27,10 +30,30 @@ impl ProfileToolbarButtonExt for egui::Ui {
         }
         response
     }
+
+    fn add_sized_profile_button<'a>(
+        &mut self,
+        size: egui::Vec2,
+        button: egui::Button<'a>,
+    ) -> egui::Response {
+        let response = self.add_sized(size, button);
+        if crate::ui_theme::current_look_profile(self.ctx()) == "win98" {
+            crate::ui_theme::paint_win98_bevel(
+                self,
+                response.rect,
+                response.is_pointer_button_down_on(),
+            );
+        }
+        response
+    }
 }
 
 fn paint_navigation_icon(ui: &egui::Ui, button_rect: egui::Rect, icon: SvgIcon) {
-    let icon_rect = egui::Rect::from_center_size(button_rect.center(), egui::vec2(18.0, 18.0));
+    let icon_size = button_rect.width().min(button_rect.height());
+    let icon_rect = egui::Rect::from_center_size(
+        button_rect.center(),
+        egui::vec2(icon_size, icon_size) * 0.75,
+    );
     paint_svg_icon(ui, icon_rect, icon, ui.visuals().text_color());
 }
 
@@ -69,7 +92,7 @@ impl ViewerApp {
         let offset = egui::vec2(0.0, 3.0);
         let icon_rect = egui::Rect::from_center_size(
             response.rect.center() + offset,
-            egui::vec2(BTN_HEIGHT + 4.0, BTN_HEIGHT + 8.0),
+            egui::vec2(BTN_GSIZE + 4.0, BTN_GSIZE + 8.0),
         );
         paint_sidebar_drawer_icon(ui, icon_rect, !sidebar_open);
 
@@ -86,9 +109,9 @@ impl ViewerApp {
     /// vector geometry so their appearance does not depend on symbol fonts.
     pub fn navigation_previous_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_profile_button(
+            .add_sized_profile_button(
+                self.btn_size(),
                 egui::Button::new("")
-                    .min_size(self.btn_size())
                     .fill(toolbar_button_fill(ui))
                     .stroke(toolbar_button_stroke(ui)),
             )
@@ -101,9 +124,9 @@ impl ViewerApp {
 
     pub fn navigation_next_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_profile_button(
+            .add_sized_profile_button(
+                self.btn_size(),
                 egui::Button::new("")
-                    .min_size(self.btn_size())
                     .fill(toolbar_button_fill(ui))
                     .stroke(toolbar_button_stroke(ui)),
             )
@@ -118,12 +141,6 @@ impl ViewerApp {
 
     /// Slideshow start/stop button and controls.
     pub fn slideshow_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let slideshow_icon = if self.slideshow_enabled {
-            "⏸"
-        } else {
-            "🖼"
-        };
-
         let slideshow_tooltip = if self.slideshow_enabled {
             "Stop Slideshow"
         } else {
@@ -131,16 +148,19 @@ impl ViewerApp {
         };
 
         let button = ui
-            .add_profile_button(
-                egui::Button::new(
-                    egui::RichText::new(slideshow_icon)
-                        .size(scaled_text_size(ui.ctx(), BTN_HEIGHT - 2.0)),
-                )
-                .min_size(self.btn_size())
-                .fill(toolbar_button_fill(ui))
-                .stroke(toolbar_button_stroke(ui)),
+            .add_sized_profile_button(
+                self.btn_size(),
+                egui::Button::new("")
+                    .fill(toolbar_button_fill(ui))
+                    .stroke(toolbar_button_stroke(ui)),
             )
             .on_hover_text(slideshow_tooltip);
+
+        if self.slideshow_enabled {
+            paint_navigation_icon(ui, button.rect, SvgIcon::SlideshowPause);
+        } else {
+            paint_navigation_icon(ui, button.rect, SvgIcon::Slideshow);
+        }
 
         if button.clicked() {
             self.handle_command(ctx, ViewerCommand::ToggleSlideshow);
@@ -210,16 +230,24 @@ impl ViewerApp {
             SortMethod::Natural => "Natural",
             SortMethod::DateNewest => "Newest",
             SortMethod::DateOldest => "Oldest",
+            SortMethod::SizeLargest => "Largest first",
+            SortMethod::SizeSmallest => "Smallest first",
             SortMethod::Shuffle => "Shuffle",
         };
         ui.label("Sort:");
         egui::ComboBox::from_id_salt("slideshow_sort_method")
             .selected_text(sort_label)
-            .width(88.0)
+            .width(112.0)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut selected_sort, SortMethod::Natural, "Natural");
                 ui.selectable_value(&mut selected_sort, SortMethod::DateNewest, "Newest");
                 ui.selectable_value(&mut selected_sort, SortMethod::DateOldest, "Oldest");
+                ui.selectable_value(&mut selected_sort, SortMethod::SizeLargest, "Largest first");
+                ui.selectable_value(
+                    &mut selected_sort,
+                    SortMethod::SizeSmallest,
+                    "Smallest first",
+                );
                 ui.selectable_value(&mut selected_sort, SortMethod::Shuffle, "Shuffle");
             });
         if selected_sort != self.sort_method {
@@ -342,11 +370,9 @@ impl ViewerApp {
         // Keep the layout slot fixed-width even for very large percentages. The
         // percentage is painted independently so its text may visually overflow the
         // slot instead of forcing neighboring toolbar controls to shift.
-        let (zoom_rect, response) = ui.allocate_exact_size(
-            egui::vec2(BTN_HEIGHT * 2.0, BTN_HEIGHT),
-            egui::Sense::click(),
-        );
-        let font_id = egui::FontId::proportional(scaled_text_size(ui.ctx(), BTN_HEIGHT - 4.0));
+        let (zoom_rect, response) =
+            ui.allocate_exact_size(egui::vec2(BTN_GSIZE * 2.0, BTN_GSIZE), egui::Sense::click());
+        let font_id = egui::FontId::proportional(scaled_text_size(ui.ctx(), BTN_GSIZE * 0.64));
         ui.painter().text(
             zoom_rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -427,7 +453,7 @@ impl ViewerApp {
             .add_profile_button(
                 egui::Button::new(
                     egui::RichText::new(play_text)
-                        .size(scaled_text_size(ui.ctx(), BTN_HEIGHT - 2.0)),
+                        .size(scaled_text_size(ui.ctx(), BTN_GSIZE - 2.0)),
                 )
                 .min_size(btn)
                 .fill(toolbar_button_fill(ui))
@@ -452,7 +478,7 @@ impl ViewerApp {
                 egui::Button::new(
                     egui::RichText::new(&speed_text).size(scaled_text_size(ui.ctx(), 12.0)),
                 )
-                .min_size(egui::vec2(2.0 * (BTN_HEIGHT - 4.0), BTN_HEIGHT))
+                .min_size(egui::vec2(2.0 * (BTN_GSIZE - 4.0), BTN_GSIZE))
                 .fill(toolbar_button_fill(ui))
                 .stroke(toolbar_button_stroke(ui)),
             )
@@ -507,27 +533,27 @@ impl ViewerApp {
     /// Standard toolbar button size.
     fn btn_size(&self) -> egui::Vec2 {
         if self.compactui {
-            egui::vec2(BTN_HEIGHT - 6.0, BTN_HEIGHT - 4.0) // compact
+            egui::vec2(BTN_GSIZE * 1.4, BTN_GSIZE) // compact
         } else {
-            egui::vec2(BTN_HEIGHT - 2.0, BTN_HEIGHT) // normal
+            egui::vec2(BTN_GSIZE * 1.5, BTN_GSIZE) // normal
         }
     }
 
     /// Medium button size (slower/faster, zoom text)
     fn btn_size_medium(&self) -> egui::Vec2 {
         if self.compactui {
-            egui::vec2(BTN_HEIGHT - 8.0, BTN_HEIGHT - 4.0)
+            egui::vec2(BTN_GSIZE * 1.2, BTN_GSIZE)
         } else {
-            egui::vec2(BTN_HEIGHT - 4.0, BTN_HEIGHT)
+            egui::vec2(BTN_GSIZE * 1.3, BTN_GSIZE)
         }
     }
 
     /// Small toolbar button size (used for +/−, 1:1, fit, pin, etc.)
     fn btn_size_small(&self) -> egui::Vec2 {
         if self.compactui {
-            egui::vec2(BTN_HEIGHT - 10.0, BTN_HEIGHT - 4.0)
+            egui::vec2(BTN_GSIZE * 1.0, BTN_GSIZE)
         } else {
-            egui::vec2(BTN_HEIGHT - 8.0, BTN_HEIGHT)
+            egui::vec2(BTN_GSIZE * 1.1, BTN_GSIZE)
         }
     }
 }

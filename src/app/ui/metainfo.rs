@@ -20,6 +20,10 @@ impl ViewerApp {
     /// every UI frame. Keep this method focused on formatting, measuring and
     /// rendering that already-cached snapshot.
     pub fn file_metadata_button_with_width(&mut self, ui: &mut egui::Ui, width_budget: f32) {
+        if !self.settings_manager.get().navigation_ui_show_metadata {
+            self.file_metadata_open = false;
+            return;
+        }
         // NaN / negative / non-finite budget == "no width constraint" from the
         // caller (nothing else is competing for the row). In that case the button
         // should render its richest label rather than fitting itself to a guessed

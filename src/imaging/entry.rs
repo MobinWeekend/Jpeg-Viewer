@@ -5,18 +5,24 @@ pub struct ArchiveImage {
     pub archive_path: PathBuf,
     pub entry_index: usize,
     pub name: String,
+    /// Uncompressed image payload size, in bytes.
+    pub size_bytes: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct S7ArchiveImage {
     pub archive_path: PathBuf,
     pub name: String,
+    /// Uncompressed image payload size, in bytes.
+    pub size_bytes: u64,
 }
 
 #[derive(Clone, Debug)]
 pub struct RarArchiveImage {
     pub archive_path: PathBuf,
     pub name: String,
+    /// Uncompressed image payload size, in bytes.
+    pub size_bytes: u64,
 }
 
 #[derive(Clone, Debug)]

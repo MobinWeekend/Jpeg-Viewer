@@ -15,6 +15,10 @@ pub enum SortMethod {
     DateNewest,
     /// Sort by file modification date (oldest first)
     DateOldest,
+    /// Sort by uncompressed file size (largest first)
+    SizeLargest,
+    /// Sort by uncompressed file size (smallest first)
+    SizeSmallest,
     /// Random shuffle
     Shuffle,
 }
@@ -24,6 +28,15 @@ pub enum SortMethod {
 pub trait AsPath {
     fn as_path(&self) -> &Path;
     fn get_file_name(&self) -> Option<&std::ffi::OsStr>;
+
+    /// Size of the displayed image payload, not the containing archive.
+    fn size_bytes(&self) -> u64 {
+        file_size_bytes(self.as_path()).unwrap_or(0)
+    }
+
+    fn modified_time(&self) -> Option<SystemTime> {
+        get_modified_time(self.as_path())
+    }
 }
 
 impl AsPath for ArchiveImage {
@@ -34,6 +47,11 @@ impl AsPath for ArchiveImage {
     fn get_file_name(&self) -> Option<&std::ffi::OsStr> {
         self.archive_path.file_name()
     }
+
+    fn size_bytes(&self) -> u64 {
+        self.size_bytes
+    }
+
 }
 
 impl AsPath for RarArchiveImage {
@@ -44,6 +62,10 @@ impl AsPath for RarArchiveImage {
     fn get_file_name(&self) -> Option<&std::ffi::OsStr> {
         self.archive_path.file_name()
     }
+
+    fn size_bytes(&self) -> u64 {
+        self.size_bytes
+    }
 }
 
 impl AsPath for S7ArchiveImage {
@@ -53,6 +75,10 @@ impl AsPath for S7ArchiveImage {
 
     fn get_file_name(&self) -> Option<&std::ffi::OsStr> {
         self.archive_path.file_name()
+    }
+
+    fn size_bytes(&self) -> u64 {
+        self.size_bytes
     }
 }
 
@@ -76,6 +102,24 @@ impl AsPath for Path {
     }
 }
 
+impl AsPath for crate::imaging::source_info::IndexedFileInfo {
+    fn as_path(&self) -> &Path {
+        &self.path
+    }
+
+    fn get_file_name(&self) -> Option<&std::ffi::OsStr> {
+        self.path.file_name()
+    }
+
+    fn size_bytes(&self) -> u64 {
+        self.size_bytes
+    }
+
+    fn modified_time(&self) -> Option<SystemTime> {
+        self.modified
+    }
+}
+
 impl AsPath for crate::imaging::entry::ImageEntry {
     fn as_path(&self) -> &Path {
         use crate::imaging::entry::ImageEntry;
@@ -96,6 +140,16 @@ impl AsPath for crate::imaging::entry::ImageEntry {
             ImageEntry::Rar(item) => Path::new(&item.name).file_name(),
         }
     }
+
+    fn size_bytes(&self) -> u64 {
+        use crate::imaging::entry::ImageEntry;
+        match self {
+            ImageEntry::File(path) => file_size_bytes(path).unwrap_or(0),
+            ImageEntry::Zip(item) => item.size_bytes,
+            ImageEntry::S7z(item) => item.size_bytes,
+            ImageEntry::Rar(item) => item.size_bytes,
+        }
+    }
 }
 
 /// Sort images of type T using the specified method
@@ -104,6 +158,8 @@ pub fn sort_images<T: AsPath>(images: &mut [T], method: SortMethod) {
         SortMethod::Natural => sort_natural(images),
         SortMethod::DateNewest => sort_by_date_newest(images),
         SortMethod::DateOldest => sort_by_date_oldest(images),
+        SortMethod::SizeLargest => sort_by_size(images, true),
+        SortMethod::SizeSmallest => sort_by_size(images, false),
         SortMethod::Shuffle => sort_shuffle(images),
     }
 }
@@ -138,13 +194,30 @@ pub fn sort_by_date_oldest<T: AsPath>(images: &mut [T]) {
 fn sort_by_cached_modified_time<T: AsPath>(images: &mut [T], newest_first: bool) {
     if newest_first {
         images.sort_by_cached_key(|image| {
-            std::cmp::Reverse(get_modified_time(image.as_path()).unwrap_or(SystemTime::UNIX_EPOCH))
+            std::cmp::Reverse(image.modified_time().unwrap_or(SystemTime::UNIX_EPOCH))
         });
     } else {
         images.sort_by_cached_key(|image| {
-            get_modified_time(image.as_path()).unwrap_or(SystemTime::UNIX_EPOCH)
+            image.modified_time().unwrap_or(SystemTime::UNIX_EPOCH)
         });
     }
+}
+
+/// Sort by image payload size. Archive entries already carry their uncompressed
+/// size, so this never compares the size of the ZIP/7z/RAR container itself.
+fn sort_by_size<T: AsPath>(images: &mut [T], largest_first: bool) {
+    if largest_first {
+        images.sort_by_cached_key(|image| std::cmp::Reverse(image.size_bytes()));
+    } else {
+        images.sort_by_cached_key(|image| image.size_bytes());
+    }
+}
+
+fn file_size_bytes(path: &Path) -> Option<u64> {
+    crate::imaging::source_info::cached_size(path).or_else(|| {
+        crate::io_metrics::metadata_query();
+        std::fs::metadata(path).ok().map(|metadata| metadata.len())
+    })
 }
 
 /// Shuffle images randomly
@@ -155,8 +228,61 @@ pub fn sort_shuffle<T: AsPath>(images: &mut [T]) {
 
 /// Get file modification time, falling back to system start time if metadata fails
 fn get_modified_time(path: &Path) -> Option<SystemTime> {
-    crate::io_metrics::metadata_query();
-    std::fs::metadata(path)
-        .ok()
-        .and_then(|metadata| metadata.modified().ok())
+    crate::imaging::source_info::cached_modified(path).or_else(|| {
+        crate::io_metrics::metadata_query();
+        std::fs::metadata(path)
+            .ok()
+            .and_then(|metadata| metadata.modified().ok())
+    })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::{AsPath, SortMethod, sort_images};
+    use std::path::{Path, PathBuf};
+
+    struct SizedEntry {
+        path: PathBuf,
+        size_bytes: u64,
+    }
+
+    impl AsPath for SizedEntry {
+        fn as_path(&self) -> &Path {
+            &self.path
+        }
+
+        fn get_file_name(&self) -> Option<&std::ffi::OsStr> {
+            self.path.file_name()
+        }
+
+        fn size_bytes(&self) -> u64 {
+            self.size_bytes
+        }
+    }
+
+    fn entries() -> Vec<SizedEntry> {
+        vec![
+            SizedEntry { path: PathBuf::from("medium.jpg"), size_bytes: 20 },
+            SizedEntry { path: PathBuf::from("small.jpg"), size_bytes: 5 },
+            SizedEntry { path: PathBuf::from("large.jpg"), size_bytes: 90 },
+        ]
+    }
+
+    #[test]
+    fn size_sort_orders_largest_and_smallest_first() {
+        let mut largest_first = entries();
+        sort_images(&mut largest_first, SortMethod::SizeLargest);
+        assert_eq!(
+            largest_first.iter().map(|entry| entry.size_bytes).collect::<Vec<_>>(),
+            vec![90, 20, 5]
+        );
+
+        let mut smallest_first = entries();
+        sort_images(&mut smallest_first, SortMethod::SizeSmallest);
+        assert_eq!(
+            smallest_first.iter().map(|entry| entry.size_bytes).collect::<Vec<_>>(),
+            vec![5, 20, 90]
+        );
+    }
 }

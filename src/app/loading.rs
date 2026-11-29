@@ -321,6 +321,11 @@ impl ViewerApp {
         current_index: usize,
         preserve_cache: bool,
     ) {
+        for entry in &entries {
+            if let ImageEntry::File(path) = entry {
+                crate::imaging::source_info::index_path_if_missing(path);
+            }
+        }
         self.window_fit_pending = self.settings_manager.get().fit_window_to_image;
         self.image_entries = entries;
         self.current_index = current_index.min(self.image_entries.len().saturating_sub(1));
@@ -420,110 +425,115 @@ impl ViewerApp {
 /// Read one entry's source bytes. Files and archive members share this helper
 /// so format detection, metadata extraction, and decoding can consume the same
 /// allocation instead of independently reopening/re-extracting the source.
-fn read_all_cancellable<R: Read>(
-    reader: &mut R,
-    cancellation: Option<&AtomicBool>,
-) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        if cancellation.is_some_and(|token| token.load(Ordering::Acquire)) {
-            return Err("Preload cancelled".to_owned());
-        }
-        let count = reader
-            .read(&mut buffer)
-            .map_err(|error| format!("Failed to read image data: {error}"))?;
-        if count == 0 {
-            break;
-        }
-        bytes.extend_from_slice(&buffer[..count]);
-    }
-    Ok(bytes)
-}
-
 fn read_entry_bytes_cancellable(
     entry: &ImageEntry,
     cancellation: Option<&AtomicBool>,
-) -> Result<Vec<u8>, String> {
+) -> Result<std::sync::Arc<Vec<u8>>, String> {
     if cancellation.is_some_and(|token| token.load(Ordering::Acquire)) {
         return Err("Preload cancelled".to_owned());
     }
 
-    let bytes = match entry {
+    match entry {
         ImageEntry::File(path) => {
-            if let Some(token) = cancellation {
-                let mut file = std::fs::File::open(path)
-                    .map_err(|error| format!("Failed to open file: {error}"))?;
-                read_all_cancellable(&mut file, Some(token))?
-            } else {
-                std::fs::read(path).map_err(|error| format!("Failed to read file: {error}"))?
-            }
+            crate::imaging::source_bytes::read_source_bytes(path, cancellation)
         }
-        ImageEntry::Zip(zip) => {
-            let file = std::fs::File::open(&zip.archive_path)
-                .map_err(|error| format!("Failed to open archive: {error}"))?;
-            let mut archive = zip::ZipArchive::new(file)
-                .map_err(|error| format!("Failed to read archive: {error}"))?;
-            let mut member = archive
-                .by_index(zip.entry_index)
-                .map_err(|error| format!("Failed to read entry: {error}"))?;
-            read_all_cancellable(&mut member, cancellation)?
-        }
-        ImageEntry::S7z(s7z) => {
-            // The 7z crate exposes whole-member extraction, so cancellation can
-            // only be checked immediately before and after this operation.
-            let mut reader = sevenz_rust2::ArchiveReader::open(
-                &s7z.archive_path,
-                sevenz_rust2::Password::empty(),
-            )
-            .map_err(|error| format!("Failed to open 7z archive: {error}"))?;
-            let bytes = reader
-                .read_file(&s7z.name)
-                .map_err(|error| format!("Failed to read file from 7z: {error}"))?;
-            if cancellation.is_some_and(|token| token.load(Ordering::Acquire)) {
-                return Err("Preload cancelled".to_owned());
-            }
-            bytes
-        }
-        ImageEntry::Rar(rar) => {
-            let mut archive = unrar::Archive::new(&rar.archive_path)
-                .open_for_processing()
-                .map_err(|error| format!("Failed to open RAR archive: {error}"))?;
-            loop {
-                if cancellation.is_some_and(|token| token.load(Ordering::Acquire)) {
-                    return Err("Preload cancelled".to_owned());
-                }
-                let header = archive
-                    .read_header()
-                    .map_err(|error| format!("Failed to read RAR header: {error}"))?
-                    .ok_or_else(|| format!("File not found in archive: {}", rar.name))?;
-                let filename = header.entry().filename.to_string_lossy().to_string();
-                if filename == rar.name {
-                    let (bytes, _) = header
-                        .read()
-                        .map_err(|error| format!("Failed to read file from RAR: {error}"))?;
-                    if cancellation.is_some_and(|token| token.load(Ordering::Acquire)) {
+        ImageEntry::Zip(zip) => crate::imaging::source_bytes::read_archive_member_bytes(
+            &zip.archive_path,
+            &format!("zip:{}:{}", zip.entry_index, zip.name),
+            cancellation,
+            |active_users| {
+                let file = std::fs::File::open(&zip.archive_path)
+                    .map_err(|error| format!("Failed to open archive: {error}"))?;
+                let mut archive = zip::ZipArchive::new(file)
+                    .map_err(|error| format!("Failed to read archive: {error}"))?;
+                let mut member = archive
+                    .by_index(zip.entry_index)
+                    .map_err(|error| format!("Failed to read entry: {error}"))?;
+                let mut bytes = Vec::new();
+                let mut chunk = [0_u8; 128 * 1024];
+                loop {
+                    if cancellation.is_some_and(|token| {
+                        token.load(Ordering::Acquire)
+                            && active_users.load(Ordering::Acquire) <= 1
+                    }) {
                         return Err("Preload cancelled".to_owned());
                     }
-                    break bytes;
+                    let count = member
+                        .read(&mut chunk)
+                        .map_err(|error| format!("Failed to read image data: {error}"))?;
+                    if count == 0 { break; }
+                    bytes.extend_from_slice(&chunk[..count]);
                 }
-                archive = header
-                    .skip()
-                    .map_err(|error| format!("Failed to skip RAR entry: {error}"))?;
-            }
-        }
-    };
-
-    if cancellation.is_some_and(|token| token.load(Ordering::Acquire)) {
-        return Err("Preload cancelled".to_owned());
+                Ok(bytes)
+            },
+        ),
+        ImageEntry::S7z(s7z) => crate::imaging::source_bytes::read_archive_member_bytes(
+            &s7z.archive_path,
+            &format!("7z:{}", s7z.name),
+            cancellation,
+            |active_users| {
+                if cancellation.is_some_and(|token| {
+                    token.load(Ordering::Acquire)
+                        && active_users.load(Ordering::Acquire) <= 1
+                }) {
+                    return Err("Preload cancelled".to_owned());
+                }
+                let mut reader = sevenz_rust2::ArchiveReader::open(
+                    &s7z.archive_path,
+                    sevenz_rust2::Password::empty(),
+                )
+                .map_err(|error| format!("Failed to open 7z archive: {error}"))?;
+                let bytes = reader
+                    .read_file(&s7z.name)
+                    .map_err(|error| format!("Failed to read file from 7z: {error}"))?;
+                if cancellation.is_some_and(|token| {
+                    token.load(Ordering::Acquire)
+                        && active_users.load(Ordering::Acquire) <= 1
+                }) {
+                    return Err("Preload cancelled".to_owned());
+                }
+                Ok(bytes)
+            },
+        ),
+        ImageEntry::Rar(rar) => crate::imaging::source_bytes::read_archive_member_bytes(
+            &rar.archive_path,
+            &format!("rar:{}", rar.name),
+            cancellation,
+            |active_users| {
+                let mut archive = unrar::Archive::new(&rar.archive_path)
+                    .open_for_processing()
+                    .map_err(|error| format!("Failed to open RAR archive: {error}"))?;
+                loop {
+                    if cancellation.is_some_and(|token| {
+                        token.load(Ordering::Acquire)
+                            && active_users.load(Ordering::Acquire) <= 1
+                    }) {
+                        return Err("Preload cancelled".to_owned());
+                    }
+                    let header = archive
+                        .read_header()
+                        .map_err(|error| format!("Failed to read RAR header: {error}"))?
+                        .ok_or_else(|| format!("File not found in archive: {}", rar.name))?;
+                    let filename = header.entry().filename.to_string_lossy().to_string();
+                    if filename == rar.name {
+                        let (bytes, _) = header
+                            .read()
+                            .map_err(|error| format!("Failed to read file from RAR: {error}"))?;
+                        if cancellation.is_some_and(|token| {
+                            token.load(Ordering::Acquire)
+                                && active_users.load(Ordering::Acquire) <= 1
+                        }) {
+                            return Err("Preload cancelled".to_owned());
+                        }
+                        break Ok(bytes);
+                    }
+                    archive = header
+                        .skip()
+                        .map_err(|error| format!("Failed to skip RAR entry: {error}"))?;
+                }
+            },
+        ),
     }
-    match entry {
-        ImageEntry::File(_) => crate::io_metrics::source_read(bytes.len()),
-        ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_) => {
-            crate::io_metrics::archive_extraction(bytes.len());
-        }
-    }
-    Ok(bytes)
 }
 
 fn entry_path_hint(entry: &ImageEntry) -> Option<&std::path::Path> {
@@ -537,14 +547,14 @@ fn entry_path_hint(entry: &ImageEntry) -> Option<&std::path::Path> {
 
 fn detect_entry_file_type(
     entry: &ImageEntry,
-    bytes: &[u8],
+    detected_format: Option<crate::imaging::core::ImageFormat>,
     index: usize,
     generation: u64,
 ) -> Option<FileTypeDetection> {
     let ImageEntry::File(path) = entry else {
         return None;
     };
-    let detected_format = crate::decoder::format_detection::detect_format(bytes)?;
+    let detected_format = detected_format?;
     let current_extension = path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -596,8 +606,10 @@ pub(crate) fn load_entry_content_with_metadata_cancellable(
     if cancellation.is_some_and(|token| token.load(Ordering::Acquire)) {
         return Err("Preload cancelled".to_owned());
     }
-    let mut metadata = ViewerApp::build_file_metadata_from_bytes(&entry, Some(&bytes));
-    let file_type_detection = detect_entry_file_type(&entry, &bytes, index, generation);
+    let mut metadata = ViewerApp::build_file_metadata_from_bytes(&entry, Some(bytes.as_slice()));
+    let detected_format = metadata.format;
+    let source_dimensions = metadata.dimensions;
+    let file_type_detection = detect_entry_file_type(&entry, detected_format, index, generation);
     if let Some(detection) = &file_type_detection {
         metadata.mismatch = detection.mismatch;
         metadata.current_extension = detection.current_extension.clone();
@@ -606,7 +618,14 @@ pub(crate) fn load_entry_content_with_metadata_cancellable(
         }
     }
     let (image, retained_gif_source) =
-        decode_entry_bytes_with_source(&entry, bytes, threshold, develop_raw)?;
+        decode_entry_bytes_with_source(
+            &entry,
+            bytes,
+            threshold,
+            develop_raw,
+            detected_format,
+            source_dimensions,
+        )?;
     if let LoadedImage::Animated(gif, is_preview) = &image {
         // Preview GIFs are upgraded asynchronously. Their frame count is
         // populated after the full pass rather than decoding every frame here
@@ -621,8 +640,7 @@ pub(crate) fn load_entry_content_with_metadata_cancellable(
     }
     const MAX_RETAINED_GIF_SOURCE_BYTES: usize = 64 * 1024 * 1024;
     let full_gif_source = retained_gif_source
-        .filter(|bytes| bytes.len() <= MAX_RETAINED_GIF_SOURCE_BYTES)
-        .map(std::sync::Arc::new);
+        .filter(|bytes| bytes.len() <= MAX_RETAINED_GIF_SOURCE_BYTES);
     Ok(LoadedEntryData {
         image,
         metadata,
@@ -644,20 +662,22 @@ pub(crate) fn load_entry_content(
 
 fn decode_entry_bytes(
     entry: &ImageEntry,
-    bytes: Vec<u8>,
+    bytes: std::sync::Arc<Vec<u8>>,
     threshold: u32,
     develop_raw: bool,
 ) -> Result<LoadedImage, String> {
-    decode_entry_bytes_with_source(entry, bytes, threshold, develop_raw)
+    decode_entry_bytes_with_source(entry, bytes, threshold, develop_raw, None, None)
         .map(|(image, _retained_source)| image)
 }
 
 fn decode_entry_bytes_with_source(
     entry: &ImageEntry,
-    bytes: Vec<u8>,
+    bytes: std::sync::Arc<Vec<u8>>,
     threshold: u32,
     develop_raw: bool,
-) -> Result<(LoadedImage, Option<Vec<u8>>), String> {
+    known_format: Option<crate::imaging::core::ImageFormat>,
+    known_dimensions: Option<(u32, u32)>,
+) -> Result<(LoadedImage, Option<std::sync::Arc<Vec<u8>>>), String> {
     let path_hint = entry_path_hint(entry);
     let extension_is_raw = path_hint
         .and_then(std::path::Path::extension)
@@ -666,7 +686,10 @@ fn decode_entry_bytes_with_source(
         == Some(crate::imaging::core::ImageFormat::CameraRaw);
     // Some RAW files arrive from archives or have misleading extensions. Use
     // content detection as a second signal before deciding to develop sensor data.
-    let content_is_raw = zenraw::is_raw_file(&bytes);
+    let detected_format = known_format
+        .or_else(|| crate::decoder::format_detection::detect_format(bytes.as_slice()));
+    let content_is_raw = detected_format
+        == Some(crate::imaging::core::ImageFormat::CameraRaw);
     let is_raw = extension_is_raw || content_is_raw;
 
     if is_raw && !develop_raw {
@@ -683,11 +706,13 @@ fn decode_entry_bytes_with_source(
                     "[RAW preview] Embedded preview extracted for {source_name} ({} bytes)",
                     preview.len()
                 );
-                return crate::decoder::format_detection::load_bytes_with_detection_and_source(
-                    preview,
+                return crate::decoder::format_detection::load_shared_bytes_with_detection_and_source(
+                    std::sync::Arc::new(preview),
                     Some(std::path::Path::new("embedded-preview.jpg")),
                     threshold,
                     &DecodeOptions,
+                    None,
+                    None,
                     None,
                 );
             }
@@ -700,11 +725,13 @@ fn decode_entry_bytes_with_source(
         }
     }
 
-    crate::decoder::format_detection::load_bytes_with_detection_and_source(
+    crate::decoder::format_detection::load_shared_bytes_with_detection_and_source(
         bytes,
         path_hint,
         threshold,
         &DecodeOptions,
         None,
+        detected_format,
+        known_dimensions,
     )
 }

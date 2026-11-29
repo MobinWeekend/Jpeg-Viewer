@@ -18,12 +18,20 @@ pub(crate) fn collect_folder_images(root: &Path) -> Vec<PathBuf> {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            let Ok(file_type) = entry.file_type() else {
+            // One directory-entry metadata snapshot supplies both the type
+            // decision and the filesystem fields retained for sorting/UI.
+            crate::io_metrics::metadata_query();
+            let Ok(metadata) = entry.metadata() else {
                 continue;
             };
-            if file_type.is_dir() {
+            if metadata.is_dir() {
                 stack.push(path);
-            } else if file_type.is_file() && is_supported_image(&path) {
+            } else if metadata.is_file() && is_supported_image(&path) {
+                let info = crate::imaging::source_info::IndexedFileInfo::from_path_and_metadata(
+                    path.clone(),
+                    &metadata,
+                );
+                crate::imaging::source_info::insert(info);
                 found.push(path);
             }
         }

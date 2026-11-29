@@ -3,7 +3,7 @@
 //! The title bar is rendered inside its own top panel, so the reserved layout
 //! height and the visible/hit-testable chrome are always identical.
 use crate::app::types::ViewerApp;
-use crate::app::ui::{paint_svg_icon, SvgIcon};
+use crate::app::ui::{SvgIcon, paint_svg_icon};
 use eframe::egui;
 
 const CUSTOM_TITLEBAR_LAYOUT_HEIGHT_ID: &str = "jpeg_viewer_custom_titlebar_layout_height";
@@ -43,19 +43,20 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
     // Windows 11's integrated caption-button treatment. Keep the classic Win98
     // layout unchanged.
     let (panel_margin, button_size) = if win98 {
-        (egui::Margin::same(3), egui::vec2(24.0, 24.0))
+        (egui::Margin::same(4), egui::vec2(24.0, 24.0))
     } else {
         (
             egui::Margin {
                 left: 2,
                 right: 0,
-                top: -3,
+                top: -4,
                 bottom: -2,
             },
-            egui::vec2(46.0, 37.0),
+            egui::vec2(46.0, 36.0), //position on the right
         )
     };
     let panel_response = egui::Panel::top("jpeg_viewer_custom_titlebar")
+        // the look of the title bar
         .show_separator_line(false)
         .frame(
             egui::Frame::new()
@@ -118,18 +119,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                     &settings.main_view_background,
                 )
             };
-            // Round only the window-facing top corners. Square bottom corners
-            // meet the main view without transparent gaps that look like a divider.
-            let radius = if win98 {
-                egui::CornerRadius::ZERO
-            } else {
-                egui::CornerRadius {
-                    nw: 6,
-                    ne: 6,
-                    sw: 0,
-                    se: 0,
-                }
-            };
+            let radius = egui::CornerRadius::ZERO;
             let visuals = ctx.global_style().visuals.clone();
             let foreground = if crate::ui_theme::contrast_prefers_light_text(background) {
                 egui::Color32::WHITE
@@ -180,7 +170,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                     ui.set_min_height(row_height);
                     ui.set_max_height(row_height);
 
-                    ui.horizontal(|ui| {
+                    ui.horizontal_centered(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         // Include the two gaps between the three caption buttons so
                         // the draggable title region never overlaps their hitboxes.
@@ -240,7 +230,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             // group in every workspace, matching Home's spacing, padding,
                             // and hit targets instead of laying them out independently.
                             ui.add_space(3.0);
-                            ui.horizontal(|group| {
+                            ui.horizontal_centered(|group| {
                                 group.spacing_mut().item_spacing.x = 2.0;
                                 if integrate_navigation && !has_desktop_menu {
                                     app.render_hamburger_ui(group);
@@ -267,15 +257,14 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             && !app.image_entries.is_empty()
                             && !app.active_workspace_hides_image_navigation()
                         {
-                            ui.add_space(6.0);
+                            ui.add_space(12.0);
                             app.navigation_previous_ui(ctx, ui);
                             app.slideshow_ui(ctx, ui);
                             app.navigation_next_ui(ctx, ui);
-
+                            ui.add_space(12.0);
                             // Match the floating toolbar's compact rules: retain the
                             // essential navigation trio and drop zoom controls first.
                             if !ultra_compact {
-                                ui.add_space(6.0);
                                 app.zoom_out_ui(ctx, ui);
                                 app.zoom_text(ctx, ui);
                                 app.zoom_in_ui(ctx, ui);
@@ -490,22 +479,28 @@ fn render_caption_button(
         egui::CornerRadius {
             nw: 0,
             ne: 0,
-            sw: 5,
+            sw: 4,
             se: 0,
         }
     } else {
-        egui::CornerRadius::same(5)
+        egui::CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: 4,
+            se: 4,
+        }
     };
     ui.painter().rect_filled(rect, radius, fill);
     if win98 {
         crate::ui_theme::paint_win98_bevel(ui, rect, pressed);
     } else if response.hovered() {
-        ui.painter().rect_stroke(
-            rect,
-            radius,
-            egui::Stroke::new(1.0_f32, visuals.widgets.hovered.bg_stroke.color),
-            egui::StrokeKind::Inside,
-        );
+        let stroke = if is_close {
+            egui::Stroke::NONE
+        } else {
+            egui::Stroke::new(1.0_f32, visuals.widgets.hovered.bg_stroke.color)
+        };
+        ui.painter()
+            .rect_stroke(rect, radius, stroke, egui::StrokeKind::Inside);
     }
 
     let icon_color = if is_close && response.hovered() {
@@ -525,10 +520,7 @@ fn render_caption_button(
         CaptionControl::Close => SvgIcon::CaptionClose,
     };
     let icon_size = if win98 { 13.0 } else { 16.0 };
-    let icon_rect = egui::Rect::from_center_size(
-        rect.center(),
-        egui::vec2(icon_size, icon_size),
-    );
+    let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(icon_size, icon_size));
     paint_svg_icon(ui, icon_rect, icon, icon_color);
     response.on_hover_text(tooltip)
 }

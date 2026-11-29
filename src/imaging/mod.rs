@@ -9,3 +9,5 @@ pub mod entry;
 pub mod helpers;
 pub mod loader;
 pub mod sort;
+pub mod source_bytes;
+pub mod source_info;

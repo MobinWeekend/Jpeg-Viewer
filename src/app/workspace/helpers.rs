@@ -50,6 +50,8 @@ pub(super) fn sort_method_label(method: crate::imaging::sort::SortMethod) -> &'s
         crate::imaging::sort::SortMethod::Natural => "Name (natural)",
         crate::imaging::sort::SortMethod::DateNewest => "Newest first",
         crate::imaging::sort::SortMethod::DateOldest => "Oldest first",
+        crate::imaging::sort::SortMethod::SizeLargest => "Largest first",
+        crate::imaging::sort::SortMethod::SizeSmallest => "Smallest first",
         crate::imaging::sort::SortMethod::Shuffle => "Random",
     }
 }
@@ -204,7 +206,7 @@ pub(super) fn stage_entry_to_file(entry: &ImageEntry, staged: &Path) -> Result<(
             .map_err(|error| error.to_string()),
         archive_entry => {
             let bytes = read_archive_entry(archive_entry)?;
-            fs::write(staged, bytes).map_err(|error| error.to_string())
+            fs::write(staged, bytes.as_slice()).map_err(|error| error.to_string())
         }
     }
 }
@@ -256,57 +258,67 @@ pub(super) fn commit_staged_file(
     Ok(())
 }
 
-pub(super) fn read_archive_entry(entry: &ImageEntry) -> Result<Vec<u8>, String> {
+pub(super) fn read_archive_entry(entry: &ImageEntry) -> Result<std::sync::Arc<Vec<u8>>, String> {
+    use crate::imaging::source_bytes::{read_archive_member_bytes, read_source_bytes};
+
     match entry {
-        ImageEntry::File(path) => {
-            let bytes = fs::read(path).map_err(|error| error.to_string())?;
-            crate::io_metrics::source_read(bytes.len());
-            Ok(bytes)
-        }
-        ImageEntry::Zip(item) => {
-            let file = fs::File::open(&item.archive_path).map_err(|error| error.to_string())?;
-            let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
-            let mut source = archive
-                .by_index(item.entry_index)
+        ImageEntry::File(path) => read_source_bytes(path, None),
+        ImageEntry::Zip(item) => read_archive_member_bytes(
+            &item.archive_path,
+            &format!("zip:{}:{}", item.entry_index, item.name),
+            None,
+            |_| {
+                let file = fs::File::open(&item.archive_path)
+                    .map_err(|error| error.to_string())?;
+                let mut archive = zip::ZipArchive::new(file)
+                    .map_err(|error| error.to_string())?;
+                let mut source = archive
+                    .by_index(item.entry_index)
+                    .map_err(|error| error.to_string())?;
+                let mut bytes = Vec::new();
+                source
+                    .read_to_end(&mut bytes)
+                    .map_err(|error| error.to_string())?;
+                Ok(bytes)
+            },
+        ),
+        ImageEntry::S7z(item) => read_archive_member_bytes(
+            &item.archive_path,
+            &format!("7z:{}", item.name),
+            None,
+            |_| {
+                let mut archive = sevenz_rust2::ArchiveReader::open(
+                    &item.archive_path,
+                    sevenz_rust2::Password::empty(),
+                )
                 .map_err(|error| error.to_string())?;
-            let mut bytes = Vec::new();
-            source
-                .read_to_end(&mut bytes)
-                .map_err(|error| error.to_string())?;
-            crate::io_metrics::archive_extraction(bytes.len());
-            Ok(bytes)
-        }
-        ImageEntry::S7z(item) => {
-            let mut archive = sevenz_rust2::ArchiveReader::open(
-                &item.archive_path,
-                sevenz_rust2::Password::empty(),
-            )
-            .map_err(|error| error.to_string())?;
-            let bytes = archive
-                .read_file(&item.name)
-                .map_err(|error| error.to_string())?;
-            crate::io_metrics::archive_extraction(bytes.len());
-            Ok(bytes)
-        }
-        ImageEntry::Rar(item) => {
-            let archive = unrar::Archive::new(&item.archive_path)
-                .open_for_processing()
-                .map_err(|error| error.to_string())?;
-            let mut archive = archive;
-            loop {
-                let header = archive
-                    .read_header()
-                    .map_err(|error| error.to_string())?
-                    .ok_or_else(|| format!("{} not found in archive", item.name))?;
-                let name = header.entry().filename.to_string_lossy().to_string();
-                if name == item.name {
-                    let (bytes, _) = header.read().map_err(|error| error.to_string())?;
-                    crate::io_metrics::archive_extraction(bytes.len());
-                    return Ok(bytes);
+                archive
+                    .read_file(&item.name)
+                    .map_err(|error| error.to_string())
+            },
+        ),
+        ImageEntry::Rar(item) => read_archive_member_bytes(
+            &item.archive_path,
+            &format!("rar:{}", item.name),
+            None,
+            |_| {
+                let mut archive = unrar::Archive::new(&item.archive_path)
+                    .open_for_processing()
+                    .map_err(|error| error.to_string())?;
+                loop {
+                    let header = archive
+                        .read_header()
+                        .map_err(|error| error.to_string())?
+                        .ok_or_else(|| format!("{} not found in archive", item.name))?;
+                    let name = header.entry().filename.to_string_lossy().to_string();
+                    if name == item.name {
+                        let (bytes, _) = header.read().map_err(|error| error.to_string())?;
+                        break Ok(bytes);
+                    }
+                    archive = header.skip().map_err(|error| error.to_string())?;
                 }
-                archive = header.skip().map_err(|error| error.to_string())?;
-            }
-        }
+            },
+        ),
     }
 }
 

@@ -124,12 +124,21 @@ impl ViewerApp {
                             // Cache entries without retained pixels need a separate
                             // decode. Keep it bounded to the viewer's 25 MP editing
                             // ceiling, then reduce to the tiny decorative preview.
-                            let result = open_bounded_image(&path, 25_000_000).and_then(|image| {
-                                let width = image.width();
-                                let height = image.height();
-                                let rgba = image.to_rgba8().into_raw();
-                                downsample_rgba_nearest(width, height, &rgba, 256)
-                            });
+                            let result = crate::imaging::source_bytes::read_source_bytes_limited(
+                                &path,
+                                None,
+                                128 * 1024 * 1024,
+                            )
+                                .and_then(|bytes| {
+                                    bytes.ok_or_else(|| "Image exceeds the 128 MB decorative backdrop limit".to_owned())
+                                })
+                                .and_then(|bytes| open_bounded_image_from_bytes(bytes.as_slice(), 25_000_000))
+                                .and_then(|image| {
+                                    let width = image.width();
+                                    let height = image.height();
+                                    let rgba = image.to_rgba8().into_raw();
+                                    downsample_rgba_nearest(width, height, &rgba, 256)
+                                });
                             let _ = tx.send((path, result));
                         });
                     }
@@ -274,17 +283,16 @@ impl ViewerApp {
                     self.tricks_watermark_gif_receiver = Some(rx);
                     std::thread::spawn(move || {
                         let result = (|| {
-                            let metadata =
-                                std::fs::metadata(&path).map_err(|error| error.to_string())?;
-                            if metadata.len() > 64 * 1024 * 1024 {
-                                return Err(
-                                    "GIF watermark exceeds the 64 MB safety limit".to_owned()
-                                );
-                            }
-                            let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
-                            crate::io_metrics::source_read(bytes.len());
+                            let bytes = crate::imaging::source_bytes::read_source_bytes_limited(
+                                &path,
+                                None,
+                                64 * 1024 * 1024,
+                            )?
+                            .ok_or_else(|| {
+                                "GIF watermark exceeds the 64 MB safety limit".to_owned()
+                            })?;
                             crate::decoder::gif::animation::GifAnimation::from_bytes_bounded(
-                                &bytes, 180, 12_000_000, 256,
+                                bytes.as_slice(), 180, 12_000_000, 256,
                             )
                         })();
                         let _ = tx.send((path, result));
@@ -293,7 +301,16 @@ impl ViewerApp {
                     let (tx, rx) = mpsc::channel();
                     self.tricks_watermark_receiver = Some(rx);
                     std::thread::spawn(move || {
-                        let result = open_bounded_image(&path, 30_000_000)
+                        let result = crate::imaging::source_bytes::read_source_bytes_limited(
+                            &path,
+                            None,
+                            128 * 1024 * 1024,
+                        )
+                        .and_then(|bytes| {
+                            bytes
+                                .ok_or_else(|| "Image exceeds the 128 MB decorative preview limit".to_owned())
+                        })
+                        .and_then(|bytes| open_bounded_image_from_bytes(bytes.as_slice(), 30_000_000))
                             .map(|image| image.thumbnail(1024, 1024).to_rgba8())
                             .map(|preview| {
                                 let size = (preview.width() as usize, preview.height() as usize);
@@ -722,15 +739,25 @@ fn downsample_rgba_nearest(
     Ok((output_width as usize, output_height as usize, output))
 }
 
-fn open_bounded_image(path: &PathBuf, max_pixels: u64) -> Result<image::DynamicImage, String> {
-    let (width, height) = image::image_dimensions(path).map_err(|error| error.to_string())?;
-    let pixel_count = width as u64 * height as u64;
+fn open_bounded_image_from_bytes(
+    bytes: &[u8],
+    max_pixels: u64,
+) -> Result<image::DynamicImage, String> {
+    // Probe dimensions and decode from the same shared source buffer. This
+    // replaces image_dimensions(path) + image::open(path), which reopened the
+    // file and repeated the source read for decorative previews.
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?
+        .into_dimensions()
+        .map_err(|error| error.to_string())?;
+    let pixel_count = u64::from(width) * u64::from(height);
     if pixel_count > max_pixels {
         return Err(format!(
             "Image is too large for this decorative effect ({width}×{height})"
         ));
     }
-    image::open(path).map_err(|error| error.to_string())
+    image::load_from_memory(bytes).map_err(|error| error.to_string())
 }
 
 fn pseudo_random(value: u32) -> f32 {

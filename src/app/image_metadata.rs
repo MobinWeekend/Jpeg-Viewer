@@ -47,15 +47,54 @@ impl ViewerApp {
         entry: &ImageEntry,
         bytes: Option<&[u8]>,
     ) -> FileMetadata {
-        let format = bytes.and_then(detect_format);
-        let dimensions = bytes.and_then(|bytes| {
-            format.and_then(|format| default_registry().dimensions(bytes, format).ok())
-        });
+        // The source-byte loader refreshes this record using the same
+        // filesystem metadata snapshot that validates its cache key.
+        let indexed_info = match entry {
+            ImageEntry::File(path) => crate::imaging::source_info::get(path),
+            _ => None,
+        };
+        let format = indexed_info
+            .as_ref()
+            .and_then(|info| info.format)
+            .or_else(|| bytes.and_then(detect_format));
+        // Parse EXIF once from the already-loaded byte buffer. Besides filling
+        // the File Info panel, orientation is needed to store display-space
+        // dimensions consistently for Masonry and the sidebar.
+        let (exif_fields, dpi, exif_orientation) =
+            bytes.map(read_exif).unwrap_or_default();
+        let dimensions = indexed_info
+            .as_ref()
+            // Cached dimensions are already in display orientation because
+            // both the header probe and previous full-load path normalize EXIF.
+            .and_then(|info| info.dimensions)
+            .or_else(|| {
+                bytes.and_then(|bytes| {
+                    format
+                        .and_then(|format| default_registry().dimensions(bytes, format).ok())
+                        .map(|(width, height)| {
+                            if matches!(exif_orientation, Some(5..=8)) {
+                                (height, width)
+                            } else {
+                                (width, height)
+                            }
+                        })
+                })
+            });
+        if let ImageEntry::File(path) = entry {
+            // A full load already has the source bytes. Save its probe result so
+            // later thumbnail/Masonry work does not reopen the file for header
+            // dimensions or repeat format detection.
+            crate::imaging::source_info::update_probe(path, format, dimensions);
+        }
         let name = match entry {
-            ImageEntry::File(path) => path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.to_string_lossy().into_owned()),
+            ImageEntry::File(path) => indexed_info
+                .as_ref()
+                .map(|info| info.file_name.clone())
+                .unwrap_or_else(|| {
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+                }),
             ImageEntry::Zip(zip) => zip.name.clone(),
             ImageEntry::S7z(s7z) => s7z.name.clone(),
             ImageEntry::Rar(rar) => rar.name.clone(),
@@ -95,11 +134,19 @@ impl ViewerApp {
         };
 
         if let ImageEntry::File(path) = entry {
-            metadata.extension = path
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .map(|extension| extension.to_ascii_lowercase());
+            metadata.extension = indexed_info.as_ref().and_then(|info| info.extension.clone()).or_else(|| {
+                path.extension()
+                    .and_then(|extension| extension.to_str())
+                    .map(|extension| extension.to_ascii_lowercase())
+            });
             metadata.current_extension = metadata.extension.clone();
+            if let Some(info) = &indexed_info {
+                metadata.file_size = Some(info.size_bytes);
+                metadata.modified = info.modified.map(Self::format_metadata_system_time);
+                metadata.created = info.created.map(Self::format_metadata_system_time);
+                metadata.read_only = Some(info.read_only);
+                metadata.source_stamp = info.modified.map(|modified| (info.size_bytes, modified));
+            }
         } else {
             metadata.extension = metadata.name.as_deref().and_then(|name| {
                 PathBuf::from(name)
@@ -110,25 +157,23 @@ impl ViewerApp {
             metadata.file_size = bytes.map(|bytes| bytes.len() as u64);
         }
 
-        // Capture the containing source's exact size/mtime once. For archive
-        // members this identifies the archive, while `file_size` continues to
-        // describe the uncompressed member as before.
-        if let Some(path) = source_path.as_deref() {
+        // For regular files, reuse the single metadata query captured during
+        // indexing. Archive members still query their containing archive here.
+        if let Some(path) = source_path.as_deref()
+            && !matches!(entry, ImageEntry::File(_))
+        {
             crate::io_metrics::metadata_query();
             if let Ok(fs) = std::fs::metadata(path) {
-                let modified = fs.modified().ok();
-                if let Some(modified) = modified {
+                if let Some(modified) = fs.modified().ok() {
                     metadata.source_stamp = Some((fs.len(), modified));
-                    if matches!(entry, ImageEntry::File(_)) {
-                        metadata.modified = Some(Self::format_metadata_system_time(modified));
-                    }
-                }
-                if matches!(entry, ImageEntry::File(_)) {
-                    metadata.file_size = Some(fs.len());
-                    metadata.created = fs.created().ok().map(Self::format_metadata_system_time);
-                    metadata.read_only = Some(fs.permissions().readonly());
                 }
             }
+        }
+
+        if let ImageEntry::File(path) = entry
+            && metadata.dimensions.is_some()
+        {
+            crate::imaging::source_info::update_dimensions(path, metadata.dimensions);
         }
 
         if let Some((width, height)) = dimensions
@@ -155,10 +200,9 @@ impl ViewerApp {
             // GIF frame metadata is populated from the decoded animation result
             // in the shared loader. Parsing the full animation here would decode
             // every frame a second time just to fill the File Info panel.
-            let (exif_fields, dpi) = read_exif(bytes);
-            metadata.exif = exif_fields;
-            metadata.dpi = dpi;
         }
+        metadata.exif = exif_fields;
+        metadata.dpi = dpi;
         metadata
     }
 
@@ -327,12 +371,21 @@ fn format_number(value: u64) -> String {
     out.chars().rev().collect()
 }
 
-fn read_exif(bytes: &[u8]) -> (Vec<(String, String)>, Option<(f64, f64)>) {
+fn read_exif(
+    bytes: &[u8],
+) -> (
+    Vec<(String, String)>,
+    Option<(f64, f64)>,
+    Option<u32>,
+) {
     let mut cursor = Cursor::new(bytes);
     let exif = match ExifReader::new().read_from_container(&mut cursor) {
         Ok(exif) => exif,
-        Err(_) => return (Vec::new(), None),
+        Err(_) => return (Vec::new(), None, None),
     };
+    let orientation = exif
+        .get_field(exif::Tag::Orientation, exif::In::PRIMARY)
+        .and_then(|field| field.value.get_uint(0));
 
     let mut fields: Vec<(String, String)> = Vec::new();
     for field in exif.fields() {
@@ -381,7 +434,7 @@ fn read_exif(bytes: &[u8]) -> (Vec<(String, String)>, Option<(f64, f64)>) {
         _ => None,
     };
 
-    (fields, dpi)
+    (fields, dpi, orientation)
 }
 
 fn gps_coordinates(exif: &exif::Exif) -> Option<String> {

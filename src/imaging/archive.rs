@@ -9,6 +9,7 @@ use zip::ZipArchive;
 pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
 
+    crate::io_metrics::archive_open();
     let file = match File::open(path) {
         Ok(file) => file,
         Err(err) => {
@@ -47,6 +48,7 @@ pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
                 archive_path: path.to_path_buf(),
                 entry_index: i,
                 name,
+                size_bytes: entry.size(),
             }));
         }
     }
@@ -59,6 +61,7 @@ pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
 pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
 
+    crate::io_metrics::archive_open();
     let archive = match SevenZipArchive::open(path) {
         Ok(archive) => archive,
         Err(err) => {
@@ -78,6 +81,7 @@ pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
             images.push(ImageEntry::S7z(S7ArchiveImage {
                 archive_path: path.to_path_buf(),
                 name,
+                size_bytes: entry.size,
             }));
         }
     }
@@ -90,6 +94,7 @@ pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
 pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
 
+    crate::io_metrics::archive_open();
     let mut archive = match RarArchive::new(path).open_for_listing() {
         Ok(archive) => archive,
         Err(err) => {
@@ -108,6 +113,7 @@ pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
                 images.push(ImageEntry::Rar(RarArchiveImage {
                     archive_path: path.to_path_buf(),
                     name,
+                    size_bytes: entry.unpacked_size,
                 }));
             }
         }
@@ -124,4 +130,44 @@ pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
     println!("Found {} image(s) in RAR.", images.len());
 
     images
+}
+
+
+/// Resolve an archive member's uncompressed size without extracting its contents.
+pub fn archive_member_size_bytes(
+    archive_path: &Path,
+    kind: &str,
+    name: &str,
+    entry_index: Option<usize>,
+) -> Option<u64> {
+    match kind {
+        "zip" => {
+            crate::io_metrics::archive_open();
+            let file = File::open(archive_path).ok()?;
+            let mut archive = ZipArchive::new(file).ok()?;
+            let member = archive.by_index(entry_index?).ok()?;
+            (member.name().ok()?.as_ref() == name).then(|| member.size())
+        }
+        "7z" => {
+            crate::io_metrics::archive_open();
+            let archive = SevenZipArchive::open(archive_path).ok()?;
+            archive
+                .files
+                .iter()
+                .find(|entry| entry.name() == name)
+                .map(|entry| entry.size)
+        }
+        "rar" => {
+            let mut archive = RarArchive::new(archive_path).open_for_listing().ok()?;
+            loop {
+                let header = archive.read_header().ok()??;
+                let entry = header.entry();
+                if entry.filename.to_string_lossy() == name {
+                    return Some(entry.unpacked_size);
+                }
+                archive = header.skip().ok()?;
+            }
+        }
+        _ => None,
+    }
 }

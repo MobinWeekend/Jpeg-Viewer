@@ -29,18 +29,30 @@ impl ViewerApp {
             return;
         }
 
-        // Slideshow has its own timing.
+        // Combine slideshow and navigation auto-hide deadlines. Checking the
+        // slideshow first used to postpone toolbar hiding until the next slide,
+        // which could be several seconds after the configured inactivity timeout.
+        let overlay_hide_after = self.overlay_hide_repaint_after(ctx);
         if self.slideshow_enabled && !self.image_entries.is_empty() && !self.is_loading() {
-            self.handle_slideshow_repaint(ctx);
+            let slideshow_elapsed = self.slideshow_last_advance.elapsed();
+            let slideshow_after = self.slideshow_interval.saturating_sub(slideshow_elapsed);
+            let next_repaint = overlay_hide_after
+                .map(|overlay_after| overlay_after.min(slideshow_after))
+                .unwrap_or(slideshow_after);
+            if next_repaint.is_zero() {
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(next_repaint);
+            }
             return;
         }
 
-        // Overlay timeout has priority when it is visible.
-        if self.overlay_visible
-            && !self.hamburger_menu_open
-            && !self.image_entries.is_empty()
-            && self.handle_overlay_repaint(ctx)
-        {
+        if let Some(overlay_after) = overlay_hide_after {
+            if overlay_after.is_zero() {
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(overlay_after);
+            }
             return;
         }
 
@@ -78,47 +90,23 @@ impl ViewerApp {
         self.request_repaint_at_fps(ctx, fps);
     }
 
-    // ─── Slideshow ────────────────────────────────────────────────
-
-    fn handle_slideshow_repaint(&self, ctx: &egui::Context) {
-        let elapsed = self.slideshow_last_advance.elapsed();
-
-        if elapsed >= self.slideshow_interval {
-            // The slideshow is due now.
-            ctx.request_repaint();
-        } else {
-            // Wake up exactly when the slideshow should advance.
-            let remaining = self.slideshow_interval - elapsed;
-            ctx.request_repaint_after(remaining);
-        }
-    }
-
     // ─── Overlay ─────────────────────────────────────────────────
 
-    /// Returns `true` if this function scheduled the next repaint.
-    fn handle_overlay_repaint(&self, ctx: &egui::Context) -> bool {
+    /// Time until the visible navigation overlay must be checked for auto-hide.
+    /// `None` means no overlay timeout currently needs a scheduled repaint.
+    fn overlay_hide_repaint_after(&self, ctx: &egui::Context) -> Option<Duration> {
         let settings = self.settings_manager.get();
         if !crate::ui_theme::navigation_auto_hide_enabled(settings, ctx)
             || !self.overlay_visible
             || self.hamburger_menu_open
             || self.image_entries.is_empty()
         {
-            return false;
+            return None;
         }
 
         let hide_delay =
             Duration::from_millis(settings.navigation_ui_auto_hide_ms.clamp(500, 5000));
-        let elapsed = self.last_interaction_time.elapsed();
-
-        if elapsed >= hide_delay {
-            // The timeout has been reached.
-            ctx.request_repaint();
-            true
-        } else {
-            // Wake up when the overlay timeout is reached.
-            ctx.request_repaint_after(hide_delay - elapsed);
-            true
-        }
+        Some(hide_delay.saturating_sub(self.last_interaction_time.elapsed()))
     }
 
     // ─── Input state ─────────────────────────────────────────────

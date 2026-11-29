@@ -97,12 +97,22 @@ fn render_browse_sort_control(app: &mut ViewerApp, ui: &mut egui::Ui) {
     let old_method = app.sort_method;
     ui.horizontal(|ui| {
         ui.label("Sort:");
+        let selected_label = match app.sort_method {
+            crate::imaging::sort::SortMethod::Natural => "Natural",
+            crate::imaging::sort::SortMethod::DateNewest => "Newest",
+            crate::imaging::sort::SortMethod::DateOldest => "Oldest",
+            crate::imaging::sort::SortMethod::SizeLargest => "Largest first",
+            crate::imaging::sort::SortMethod::SizeSmallest => "Smallest first",
+            crate::imaging::sort::SortMethod::Shuffle => "Shuffle",
+        };
         egui::ComboBox::from_id_salt("sort_method_combobox")
-            .selected_text(format!("{:?}", app.sort_method))
+            .selected_text(selected_label)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::Natural, "Natural");
                 ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::DateNewest, "Newest");
                 ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::DateOldest, "Oldest");
+                ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::SizeLargest, "Largest first");
+                ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::SizeSmallest, "Smallest first");
                 ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::Shuffle, "Shuffle");
             });
     });

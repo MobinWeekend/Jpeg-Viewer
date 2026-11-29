@@ -37,11 +37,13 @@ pub fn update_overlay_visibility(app: &mut ViewerApp, ctx: &egui::Context) {
         return;
     }
 
-    let mouse_over_ui = ctx.is_pointer_over_egui();
     let elapsed = app.last_interaction_time.elapsed();
     let hide_delay = Duration::from_millis(settings.navigation_ui_auto_hide_ms.clamp(500, 5000));
 
-    let should_hide = !mouse_over_ui && !app.hamburger_menu_open && elapsed >= hide_delay;
+    // Hover alone is not activity: the previous implementation kept the toolbar
+    // visible forever when the pointer was parked over one of its own controls.
+    // Real pointer/key input refreshes last_interaction_time through the frame input tracker.
+    let should_hide = !app.hamburger_menu_open && elapsed >= hide_delay;
 
     if should_hide {
         set_visible(app, ctx, false);

@@ -110,6 +110,7 @@ pub(crate) enum SvgIcon {
     Help,
     Exit,
     Slideshow,
+    SlideshowPause,
     Sleep,
     Interval,
     Loop,
@@ -344,6 +345,10 @@ impl SvgIcon {
             Self::Slideshow => (
                 "slideshow",
                 include_bytes!("../../../assets/icons/ui/slideshow.svg"),
+            ),
+            Self::SlideshowPause => (
+                "slideshow-pause",
+                include_bytes!("../../../assets/icons/ui/slideshow-pause.svg"),
             ),
             Self::Sleep => (
                 "sleep",
@@ -588,6 +593,7 @@ mod tests {
             SvgIcon::Help,
             SvgIcon::Exit,
             SvgIcon::Slideshow,
+            SvgIcon::SlideshowPause,
             SvgIcon::Sleep,
             SvgIcon::Interval,
             SvgIcon::Loop,

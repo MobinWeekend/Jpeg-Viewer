@@ -258,23 +258,26 @@ impl crate::app::types::ViewerApp {
                         encode_field(&path.to_string_lossy())
                     )),
                     ImageEntry::Zip(item) => output.push_str(&format!(
-                        "E|{}|Z|{}|{}|{}\n",
+                        "E|{}|Z|{}|{}|{}|{}\n",
                         tab.id,
                         encode_field(&item.archive_path.to_string_lossy()),
                         item.entry_index,
-                        encode_field(&item.name)
+                        encode_field(&item.name),
+                        item.size_bytes
                     )),
                     ImageEntry::S7z(item) => output.push_str(&format!(
-                        "E|{}|7|{}|{}\n",
+                        "E|{}|7|{}|{}|{}\n",
                         tab.id,
                         encode_field(&item.archive_path.to_string_lossy()),
-                        encode_field(&item.name)
+                        encode_field(&item.name),
+                        item.size_bytes
                     )),
                     ImageEntry::Rar(item) => output.push_str(&format!(
-                        "E|{}|R|{}|{}\n",
+                        "E|{}|R|{}|{}|{}\n",
                         tab.id,
                         encode_field(&item.archive_path.to_string_lossy()),
-                        encode_field(&item.name)
+                        encode_field(&item.name),
+                        item.size_bytes
                     )),
                 }
             }
@@ -451,22 +454,68 @@ pub(super) fn load_workspace_session(path: &Path) -> Option<RestorableSession> {
                 let entry = match fields[2] {
                     "F" => ImageEntry::File(PathBuf::from(decode_field(fields[3]))),
                     "Z" if fields.len() >= 6 => {
+                        let archive_path = PathBuf::from(decode_field(fields[3]));
+                        let entry_index = fields[4].parse().unwrap_or(0);
+                        let name = decode_field(fields[5]);
+                        let size_bytes = fields
+                            .get(6)
+                            .and_then(|value| value.parse::<u64>().ok())
+                            .or_else(|| {
+                                crate::imaging::archive::archive_member_size_bytes(
+                                    &archive_path,
+                                    "zip",
+                                    &name,
+                                    Some(entry_index),
+                                )
+                            })
+                            .unwrap_or(0);
                         ImageEntry::Zip(crate::imaging::entry::ArchiveImage {
-                            archive_path: PathBuf::from(decode_field(fields[3])),
-                            entry_index: fields[4].parse().unwrap_or(0),
-                            name: decode_field(fields[5]),
+                            archive_path,
+                            entry_index,
+                            name,
+                            size_bytes,
                         })
                     }
                     "7" if fields.len() >= 5 => {
+                        let archive_path = PathBuf::from(decode_field(fields[3]));
+                        let name = decode_field(fields[4]);
+                        let size_bytes = fields
+                            .get(5)
+                            .and_then(|value| value.parse::<u64>().ok())
+                            .or_else(|| {
+                                crate::imaging::archive::archive_member_size_bytes(
+                                    &archive_path,
+                                    "7z",
+                                    &name,
+                                    None,
+                                )
+                            })
+                            .unwrap_or(0);
                         ImageEntry::S7z(crate::imaging::entry::S7ArchiveImage {
-                            archive_path: PathBuf::from(decode_field(fields[3])),
-                            name: decode_field(fields[4]),
+                            archive_path,
+                            name,
+                            size_bytes,
                         })
                     }
                     "R" if fields.len() >= 5 => {
+                        let archive_path = PathBuf::from(decode_field(fields[3]));
+                        let name = decode_field(fields[4]);
+                        let size_bytes = fields
+                            .get(5)
+                            .and_then(|value| value.parse::<u64>().ok())
+                            .or_else(|| {
+                                crate::imaging::archive::archive_member_size_bytes(
+                                    &archive_path,
+                                    "rar",
+                                    &name,
+                                    None,
+                                )
+                            })
+                            .unwrap_or(0);
                         ImageEntry::Rar(crate::imaging::entry::RarArchiveImage {
-                            archive_path: PathBuf::from(decode_field(fields[3])),
-                            name: decode_field(fields[4]),
+                            archive_path,
+                            name,
+                            size_bytes,
                         })
                     }
                     _ => continue,

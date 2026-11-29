@@ -395,6 +395,8 @@ mod entry_context;
 mod helpers;
 
 /// Read an entry as bytes for OS share targets, extracting archive members when needed.
-pub(crate) fn read_archive_entry_for_share(entry: &ImageEntry) -> Result<Vec<u8>, String> {
+pub(crate) fn read_archive_entry_for_share(
+    entry: &ImageEntry,
+) -> Result<std::sync::Arc<Vec<u8>>, String> {
     helpers::read_archive_entry(entry)
 }

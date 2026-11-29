@@ -382,15 +382,25 @@ impl ViewerApp {
         self.should_stop_caching = false;
         self.set_file_type_detection(None); // Clear file extension detection
 
-        // Filter to only supported images
+        // Filter supported files and retain the same filesystem metadata
+        // snapshot that later size/date sorting and File Info can reuse.
         let image_paths: Vec<PathBuf> = paths
             .into_iter()
-            .filter(|path| {
-                if path.is_file() {
-                    crate::imaging::helpers::is_supported_image(path)
-                } else {
-                    false
+            .filter_map(|path| {
+                if !crate::imaging::helpers::is_supported_image(&path) {
+                    return None;
                 }
+                crate::io_metrics::metadata_query();
+                let metadata = std::fs::metadata(&path).ok()?;
+                if !metadata.is_file() {
+                    return None;
+                }
+                let info = crate::imaging::source_info::IndexedFileInfo::from_path_and_metadata(
+                    path.clone(),
+                    &metadata,
+                );
+                crate::imaging::source_info::insert(info);
+                Some(path)
             })
             .collect();
 

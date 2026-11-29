@@ -241,6 +241,28 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             _ => "Automatic is disabled for this desktop-style placement. Select On to force auto-hide; fullscreen enables it temporarily.",
         };
         ui.label(egui::RichText::new(note).small().weak());
+
+        ui.add_space(6.0);
+        ui.separator();
+        ui.label(egui::RichText::new("Navigation UI elements").strong());
+        let mut show_metadata = app.settings_manager.get().navigation_ui_show_metadata;
+        if crate::ui_theme::switch(ui, &mut show_metadata, "Show image metadata") {
+            let _ = app.settings_manager.update(|settings| {
+                settings.navigation_ui_show_metadata = show_metadata;
+            });
+            if !show_metadata {
+                app.file_metadata_open = false;
+            }
+            ctx.request_repaint();
+        }
+        let mut show_counter = app.settings_manager.get().navigation_ui_show_image_counter;
+        if crate::ui_theme::switch(ui, &mut show_counter, "Show image counter") {
+            let _ = app.settings_manager.update(|settings| {
+                settings.navigation_ui_show_image_counter = show_counter;
+            });
+            ctx.request_repaint();
+        }
+        ui.label(egui::RichText::new("These options independently control the metadata button and the current/total image counter in the navigation UI.").small().weak());
     });
 }
 

@@ -282,6 +282,14 @@ impl SettingsManager {
             settings.navigation_ui_auto_hide_ms.to_string(),
         );
         section.set(
+            "navigation_ui_show_metadata",
+            if settings.navigation_ui_show_metadata { "true" } else { "false" },
+        );
+        section.set(
+            "navigation_ui_show_image_counter",
+            if settings.navigation_ui_show_image_counter { "true" } else { "false" },
+        );
+        section.set(
             "os_background_blur",
             if settings.os_background_blur {
                 "true"

@@ -706,6 +706,12 @@ impl SettingsManager {
                     {
                         settings.navigation_ui_auto_hide_ms = ms;
                     }
+                    if let Some(value) = section.get("navigation_ui_show_metadata") {
+                        settings.navigation_ui_show_metadata = Self::parse_bool(value);
+                    }
+                    if let Some(value) = section.get("navigation_ui_show_image_counter") {
+                        settings.navigation_ui_show_image_counter = Self::parse_bool(value);
+                    }
                     if let Some(value) = section.get("os_background_blur") {
                         settings.os_background_blur = Self::parse_bool(value);
                     }

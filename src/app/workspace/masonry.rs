@@ -566,6 +566,8 @@ impl crate::app::types::ViewerApp {
                                                 menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::Natural, "Name (natural)");
                                                 menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::DateNewest, "Newest first");
                                                 menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::DateOldest, "Oldest first");
+                                                menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::SizeLargest, "Largest first");
+                                                menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::SizeSmallest, "Smallest first");
                                                 menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::Shuffle, "Random");
                                             });
                                         controls.separator();

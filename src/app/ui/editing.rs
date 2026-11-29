@@ -6,7 +6,6 @@ use crate::app::types::ViewerApp;
 use crate::decoder::decode_bytes;
 use eframe::egui;
 use image::RgbaImage;
-use std::fs;
 use std::path::Path;
 
 #[derive(Clone, Copy)]
@@ -147,7 +146,7 @@ impl ViewerApp {
             self.show_edit_menu = true;
             return;
         };
-        let bytes = match fs::read(&path) {
+        let bytes = match crate::imaging::source_bytes::read_source_bytes(&path, None) {
             Ok(bytes) => bytes,
             Err(error) => {
                 self.edit_status = Some(format!("Could not read source image: {error}"));
@@ -155,8 +154,7 @@ impl ViewerApp {
                 return;
             }
         };
-        crate::io_metrics::source_read(bytes.len());
-        let decoded = match decode_bytes(&bytes) {
+        let decoded = match decode_bytes(bytes.as_slice()) {
             Ok(decoded) => decoded,
             Err(error) => {
                 self.edit_status = Some(format!(

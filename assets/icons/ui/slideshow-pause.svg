@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="24"
+   height="24"
+   viewBox="0 0 24 24"
+   version="1.1"
+   id="svg1"
+   sodipodi:docname="slideshow-pause.svg"
+   inkscape:version="1.4.3 (0d15f75042, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1">
+    <inkscape:path-effect
+       effect="powerclip"
+       message=""
+       id="path-effect10"
+       is_visible="true"
+       lpeversion="1"
+       inverse="true"
+       flatten="false"
+       hide_clip="false" />
+    <filter
+       id="mask-powermask-path-effect2_inverse"
+       inkscape:label="filtermask-powermask-path-effect2"
+       style="color-interpolation-filters:sRGB"
+       height="100"
+       width="100"
+       x="-50"
+       y="-50">
+      <feColorMatrix
+         id="mask-powermask-path-effect2_primitive1"
+         values="1"
+         type="saturate"
+         result="fbSourceGraphic" />
+      <feColorMatrix
+         id="mask-powermask-path-effect2_primitive2"
+         values="-1 0 0 0 1 0 -1 0 0 1 0 0 -1 0 1 0 0 0 1 0 "
+         in="fbSourceGraphic" />
+    </filter>
+    <clipPath
+       clipPathUnits="userSpaceOnUse"
+       id="clipPath10">
+      <path
+         id="lpe_path-effect10"
+         style="fill:#800000;stroke:none;stroke-width:0.771772"
+         class="powerclip"
+         d="m -2.5,-1.5 h 29 v 27 h -29 z M 9.1768441,7.1513576 c -0.9929199,0 -1.7931076,0.7985397 -1.7931076,1.7914596 v 6.1143648 c 0,0.99292 0.8001877,1.79146 1.7931076,1.79146 0.9929199,0 1.7914599,-0.79854 1.7914599,-1.79146 V 8.9428172 c 0,-0.9929199 -0.79854,-1.7914596 -1.7914599,-1.7914596 z m 5.6463109,0 c -0.99292,0 -1.791459,0.7985397 -1.791459,1.7914596 v 6.1143648 c 0,0.99292 0.798539,1.79146 1.791459,1.79146 0.99292,0 1.793108,-0.79854 1.793108,-1.79146 V 8.9428172 c 0,-0.9929199 -0.800188,-1.7914596 -1.793108,-1.7914596 z" />
+    </clipPath>
+  </defs>
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#505050"
+     bordercolor="#eeeeee"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#505050"
+     inkscape:zoom="26.194805"
+     inkscape:cx="12.025285"
+     inkscape:cy="12.884234"
+     inkscape:window-width="1920"
+     inkscape:window-height="1046"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg1" />
+  <path
+     style="fill:#ffffff;stroke:#ffffff"
+     d="m 5,4 h 14 c 1.108,0 2,0.892 2,2 v 12 c 0,1.108 -0.892,2 -2,2 H 5 C 3.892,20 3,19.108 3,18 V 6 C 3,4.892 3.892,4 5,4 Z"
+     id="rect1"
+     transform="matrix(1.1850934,0,0,1.1850934,-2.2211205,-2.2211205)"
+     clip-path="url(#clipPath10)" />
+</svg>

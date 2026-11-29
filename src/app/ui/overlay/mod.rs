@@ -17,11 +17,16 @@ use eframe::egui;
 pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     const MENU_OFFSET: f32 = 8.0;
     let desktop_menu_bar = crate::app::ui::uses_desktop_menu_bar(ctx);
-    let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-    // Native corner rounding is a windowed-mode treatment. Ask the OS to remove
-    // it while fullscreen and restore the user's preference when leaving fullscreen.
+    let (maximized, fullscreen) = ctx.input(|input| {
+        (
+            input.viewport().maximized.unwrap_or(false),
+            input.viewport().fullscreen.unwrap_or(false),
+        )
+    });
+    // OS-managed corner rounding is disabled in maximized and fullscreen modes.
+    // Restore the user's preference automatically when the window is restored.
     crate::ui_theme::platform_backdrop::set_native_window_shape(
-        app.settings_manager.get().native_window_rounding && !fullscreen,
+        app.settings_manager.get().native_window_rounding && !maximized && !fullscreen,
     );
     let custom_titlebar = !app.settings_manager.get().show_titlebar
         && !fullscreen

@@ -875,13 +875,11 @@ impl eframe::App for ViewerApp {
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        // Pop-out viewports are transparent overlays. eframe uses this shared
-        // clear color for its immediate child viewports too, so keep the clear
-        // buffer transparent while any overlay exists. The main UI paints its
+        // Pop-out viewports are transparent overlays. The main UI paints its
         // own panel surfaces over the clear buffer.
         if self.popouts.has_active_popouts()
             || (self.settings_manager.get().os_background_blur
-            && crate::ui_theme::platform_backdrop::is_active())
+                && crate::ui_theme::platform_backdrop::is_active())
         {
             egui::Color32::TRANSPARENT.to_normalized_gamma_f32()
         } else {

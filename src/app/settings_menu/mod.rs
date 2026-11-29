@@ -263,7 +263,8 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     SettingsSearchEntry { label: "Favorites icon", page: SettingsPage::Look, keywords: "star heart bookmark favorite symbol" },
     SettingsSearchEntry { label: "Toolbar and navigation placement", page: SettingsPage::Look, keywords: "layout top bottom center sidebar controls" },
     SettingsSearchEntry { label: "Desktop menu bar", page: SettingsPage::Look, keywords: "menu hamburger native titlebar COSMIC GNOME" },
-    SettingsSearchEntry { label: "Navigation auto-hide", page: SettingsPage::Look, keywords: "toolbar hide show timeout fullscreen" },
+    SettingsSearchEntry { label: "Navigation auto-hide", page: SettingsPage::Look, keywords: "toolbar hide show timeout fullscreen inactivity" },
+    SettingsSearchEntry { label: "Navigation UI elements", page: SettingsPage::Look, keywords: "metadata exif image information file details image counter index total visibility show hide" },
     SettingsSearchEntry { label: "OS/DE blur or glass", page: SettingsPage::Look, keywords: "backdrop transparency blur background compositor" },
     SettingsSearchEntry { label: "Main view opacity", page: SettingsPage::Look, keywords: "transparency alpha glass background" },
     SettingsSearchEntry { label: "Native title bar and window frame", page: SettingsPage::Look, keywords: "decorations custom titlebar resize border thickness" },
@@ -314,7 +315,7 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     SettingsSearchEntry { label: "Windows 98 dial-up image reveal", page: SettingsPage::Look, keywords: "slow download connection kbps strip reveal retro" },
     SettingsSearchEntry { label: "Custom title bar color", page: SettingsPage::Look, keywords: "caption system main color background" },
     SettingsSearchEntry { label: "Integrate navigation into title bar", page: SettingsPage::Look, keywords: "sidebar menu previous next zoom controls" },
-    SettingsSearchEntry { label: "OS-managed rounded corners", page: SettingsPage::Look, keywords: "window shape border radius native corner rounding" },
+    SettingsSearchEntry { label: "OS-managed rounded corners", page: SettingsPage::Look, keywords: "window shape native corner rounding system desktop environment" },
     SettingsSearchEntry { label: "Padding mode", page: SettingsPage::Viewing, keywords: "look defaults fine tune custom image margins" },
     SettingsSearchEntry { label: "Top right bottom left padding", page: SettingsPage::Viewing, keywords: "individual side spacing image viewport margin" },
     SettingsSearchEntry { label: "Automatically fit window to each image", page: SettingsPage::Viewing, keywords: "resize on image change automatic dimensions" },
@@ -347,6 +348,7 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
     match entry.label {
         // Look.
         "Toolbar and navigation placement" | "Desktop menu bar" | "Navigation auto-hide"
+        | "Navigation UI elements"
         | "Workspace tabs in title bar" | "Center window title" | "Click title to rename"
         | "Integrate navigation into title bar" => "look_layout",
         "OS/DE blur or glass" | "Main view opacity" | "Native title bar and window frame"

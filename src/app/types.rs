@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 pub enum LoadedImage {
     Static(DecodedImage),
     Animated(GifAnimation, bool),
-    VirtualPending(Vec<u8>, u32, u32),
+    VirtualPending(Arc<Vec<u8>>, u32, u32),
 }
 
 /// Image result produced by the current-image/preload worker. Metadata and

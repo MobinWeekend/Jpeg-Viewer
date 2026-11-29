@@ -6,8 +6,14 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static ENABLED: OnceLock<bool> = OnceLock::new();
+static SOURCE_OPENS: AtomicU64 = AtomicU64::new(0);
+static HEADER_PROBES: AtomicU64 = AtomicU64::new(0);
 static SOURCE_READS: AtomicU64 = AtomicU64::new(0);
+static SOURCE_CACHE_HITS: AtomicU64 = AtomicU64::new(0);
+static SOURCE_CACHE_MISSES: AtomicU64 = AtomicU64::new(0);
+static SOURCE_CACHE_WAITS: AtomicU64 = AtomicU64::new(0);
 static SOURCE_BYTES: AtomicU64 = AtomicU64::new(0);
+static ARCHIVE_OPENS: AtomicU64 = AtomicU64::new(0);
 static ARCHIVE_EXTRACTS: AtomicU64 = AtomicU64::new(0);
 static ARCHIVE_BYTES: AtomicU64 = AtomicU64::new(0);
 static METADATA_QUERIES: AtomicU64 = AtomicU64::new(0);
@@ -29,10 +35,52 @@ pub(crate) fn enabled() -> bool {
 }
 
 #[inline]
+pub(crate) fn source_open() {
+    if enabled() {
+        SOURCE_OPENS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub(crate) fn header_probe() {
+    if enabled() {
+        HEADER_PROBES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub(crate) fn source_cache_hit() {
+    if enabled() {
+        SOURCE_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub(crate) fn source_cache_miss() {
+    if enabled() {
+        SOURCE_CACHE_MISSES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub(crate) fn source_cache_wait() {
+    if enabled() {
+        SOURCE_CACHE_WAITS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[inline]
 pub(crate) fn source_read(bytes: usize) {
     if enabled() {
         SOURCE_READS.fetch_add(1, Ordering::Relaxed);
         SOURCE_BYTES.fetch_add(bytes as u64, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+pub(crate) fn archive_open() {
+    if enabled() {
+        ARCHIVE_OPENS.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -97,9 +145,15 @@ pub(crate) fn report() {
         return;
     }
     eprintln!(
-        "[Jpeg-Viewer I/O] source_reads={} source_bytes={} archive_extractions={} archive_bytes={} metadata_queries={} thumbnail_cache_reads={} thumbnail_cache_bytes={} thumbnail_cache_writes={} thumbnail_temp_reads={} thumbnail_temp_bytes={} settings_saves={} settings_bytes={} preload_cancellations={}",
+        "[Jpeg-Viewer I/O] source_opens={} header_probes={} source_reads={} source_bytes={} source_cache_hits={} source_cache_misses={} source_cache_waits={} archive_opens={} archive_extractions={} archive_bytes={} metadata_queries={} thumbnail_cache_reads={} thumbnail_cache_bytes={} thumbnail_cache_writes={} thumbnail_temp_reads={} thumbnail_temp_bytes={} settings_saves={} settings_bytes={} preload_cancellations={}",
+        SOURCE_OPENS.load(Ordering::Relaxed),
+        HEADER_PROBES.load(Ordering::Relaxed),
         SOURCE_READS.load(Ordering::Relaxed),
         SOURCE_BYTES.load(Ordering::Relaxed),
+        SOURCE_CACHE_HITS.load(Ordering::Relaxed),
+        SOURCE_CACHE_MISSES.load(Ordering::Relaxed),
+        SOURCE_CACHE_WAITS.load(Ordering::Relaxed),
+        ARCHIVE_OPENS.load(Ordering::Relaxed),
         ARCHIVE_EXTRACTS.load(Ordering::Relaxed),
         ARCHIVE_BYTES.load(Ordering::Relaxed),
         METADATA_QUERIES.load(Ordering::Relaxed),

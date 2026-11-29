@@ -2,7 +2,7 @@
 use super::super::types::{GeneratedThumbnail, ViewerApp};
 use eframe::egui;
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::BufReader;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -76,6 +76,10 @@ struct ThumbnailSchedulerState {
     native_queue: Vec<QueuedThumbnailJob>,
     decoder_queue: Vec<QueuedThumbnailJob>,
     active: [usize; 3],
+    /// Total number of active jobs allowed across all three stage pools.
+    /// Separate worker threads preserve COM/decoder isolation, but this shared
+    /// cap prevents those pools from multiplying I/O and CPU concurrency.
+    max_active: usize,
     // Cancelled/timed-out calls no longer hold the priority barrier even if
     // an uninterruptible platform API has not returned yet.
     active_cancellations: [Vec<Arc<AtomicBool>>; 3],
@@ -119,8 +123,28 @@ impl ThumbnailSchedulerState {
     }
 
     fn can_start(&self, pool: ThumbnailPool) -> bool {
+        // Respect the global concurrency budget before applying stage ordering.
+        // Count actual active jobs (including cancelled calls that have not
+        // returned yet) because platform thumbnail APIs may be uninterruptible.
+        if self.active.iter().sum::<usize>() >= self.max_active {
+            return false;
+        }
         match pool {
-            ThumbnailPool::Dimensions => true,
+            ThumbnailPool::Dimensions => {
+                // When a later pipeline stage is waiting, leave one slot free
+                // for it. Dimensions still make progress on a one-worker setup
+                // and remain free to fill the budget when no later work exists.
+                let later_stage_waiting =
+                    !self.native_queue.is_empty() || !self.decoder_queue.is_empty();
+                let blocking_dimension_queued = self
+                    .dimension_queue
+                    .iter()
+                    .any(|queued| queued.blocks_lower_stages);
+                !later_stage_waiting
+                    || blocking_dimension_queued
+                    || self.max_active == 1
+                    || self.active.iter().sum::<usize>() < self.max_active - 1
+            }
             ThumbnailPool::Native => !self.has_blocking_dimension_work(),
             ThumbnailPool::Decoder => {
                 !self.has_blocking_dimension_work()
@@ -131,11 +155,10 @@ impl ThumbnailSchedulerState {
     }
 }
 
-/// Three physically separate pools share a priority coordinator:
-///
-/// - dimensions: 3 workers per configured base worker
-/// - native OS/DE thumbnails: 2 workers per configured base worker
-/// - Jpeg-Viewer decoding: 1 worker per configured base worker
+/// Three physically separate pools share a priority coordinator. Each stage
+/// keeps its own worker threads for COM/decoder isolation, but a shared active
+/// job budget equal to the configured count prevents concurrent work from
+/// multiplying across the pools.
 ///
 /// Jobs may optionally establish a stage barrier. Only operations which truly
 /// need exclusive priority use it; visible Masonry dimension probes are
@@ -408,12 +431,20 @@ impl ThumbnailScheduler {
 
 static THUMBNAIL_SCHEDULER: OnceLock<Arc<ThumbnailScheduler>> = OnceLock::new();
 
-/// Convert the user-facing worker multiplier to isolated pool sizes.
-/// A setting of 3 therefore means 9 dimension, 6 native, and 3 decoder
-/// workers (18 threads total).
+/// Distribute the configured worker budget across the three isolated stages.
+/// Each stage keeps one worker so the pipeline cannot deadlock at small
+/// settings; additional workers are distributed without tripling the thread
+/// count. The scheduler separately enforces the active-job budget.
 fn thumbnail_pool_worker_counts(base_worker_count: usize) -> [usize; 3] {
     let base = base_worker_count.clamp(1, 8);
-    [base * 3, base * 2, base]
+    let extra = base.saturating_sub(3);
+    let first_extra = extra / 3;
+    let remainder = extra % 3;
+    [
+        1 + first_extra,
+        1 + first_extra + (remainder >= 1) as usize,
+        1 + first_extra + (remainder >= 2) as usize,
+    ]
 }
 
 fn thumbnail_scheduler(base_worker_count: usize) -> &'static Arc<ThumbnailScheduler> {
@@ -425,6 +456,7 @@ fn thumbnail_scheduler(base_worker_count: usize) -> &'static Arc<ThumbnailSchedu
                 native_queue: Vec::new(),
                 decoder_queue: Vec::new(),
                 active: [0; 3],
+                max_active: base,
                 active_cancellations: [Vec::new(), Vec::new(), Vec::new()],
                 active_dimension_barriers: Vec::new(),
             }),
@@ -521,6 +553,7 @@ mod thumbnail_scheduler_tests {
             native_queue: Vec::new(),
             decoder_queue: Vec::new(),
             active: [0; 3],
+            max_active: 8,
             active_cancellations: [Vec::new(), Vec::new(), Vec::new()],
             active_dimension_barriers: Vec::new(),
         }
@@ -535,14 +568,46 @@ mod thumbnail_scheduler_tests {
     }
 
     #[test]
-    fn worker_multiplier_three_creates_nine_six_and_three_workers() {
-        assert_eq!(thumbnail_pool_worker_counts(3), [9, 6, 3]);
+    fn worker_setting_three_uses_one_thread_per_stage() {
+        assert_eq!(thumbnail_pool_worker_counts(3), [1, 1, 1]);
     }
 
     #[test]
-    fn worker_multiplier_is_clamped_to_supported_range() {
-        assert_eq!(thumbnail_pool_worker_counts(0), [3, 2, 1]);
-        assert_eq!(thumbnail_pool_worker_counts(99), [24, 16, 8]);
+    fn worker_setting_distributes_threads_without_tripling_the_budget() {
+        assert_eq!(thumbnail_pool_worker_counts(0), [1, 1, 1]);
+        assert_eq!(thumbnail_pool_worker_counts(1), [1, 1, 1]);
+        assert_eq!(thumbnail_pool_worker_counts(2), [1, 1, 1]);
+        assert_eq!(thumbnail_pool_worker_counts(4), [1, 1, 2]);
+        assert_eq!(thumbnail_pool_worker_counts(8), [2, 3, 3]);
+        assert_eq!(thumbnail_pool_worker_counts(99), [2, 3, 3]);
+    }
+
+    #[test]
+    fn global_worker_budget_limits_all_stage_pools_together() {
+        let mut state = empty_state();
+        state.max_active = 2;
+        state.active = [1, 1, 0];
+        assert!(!state.can_start(ThumbnailPool::Dimensions));
+        state.active = [1, 0, 0];
+        assert!(state.can_start(ThumbnailPool::Dimensions));
+    }
+
+    #[test]
+    fn dimensions_leave_one_slot_for_waiting_later_stage_work() {
+        let mut state = empty_state();
+        state.max_active = 3;
+        state.native_queue.push(QueuedThumbnailJob {
+            key: "native-waiting".into(),
+            priority: 10,
+            sequence: 0,
+            masonry_source_key: None,
+            cancellation: None,
+            blocks_lower_stages: false,
+            run: Box::new(|| {}),
+        });
+        state.active[ThumbnailPool::Dimensions.index()] = 2;
+        assert!(!state.can_start(ThumbnailPool::Dimensions));
+        assert!(state.can_start(ThumbnailPool::Native));
     }
 
     #[test]
@@ -780,7 +845,17 @@ fn exif_dimensions(exif: &exif::Exif) -> Option<(u32, u32)> {
 /// lightweight file-header reader. EXIF orientation is applied so the result
 /// matches the image displayed by the viewer.
 fn source_dimensions_from_bytes(bytes: &[u8]) -> Option<(u32, u32)> {
-    let format = crate::decoder::format_detection::detect_format(bytes)?;
+    source_dimensions_from_bytes_with_format(
+        bytes,
+        crate::decoder::format_detection::detect_format(bytes),
+    )
+}
+
+fn source_dimensions_from_bytes_with_format(
+    bytes: &[u8],
+    format: Option<crate::imaging::core::ImageFormat>,
+) -> Option<(u32, u32)> {
+    let format = format?;
     let (width, height) = crate::decoder::default_registry()
         .dimensions(bytes, format)
         .ok()?;
@@ -796,16 +871,28 @@ fn source_dimensions_from_bytes(bytes: &[u8]) -> Option<(u32, u32)> {
 /// formats; keeping this fast is important because native desktop thumbnails
 /// should be usable without first loading large source files into memory.
 fn source_dimensions_from_file(path: &std::path::Path) -> Option<(u32, u32)> {
-    crate::io_metrics::metadata_query();
-    // Use image's optimized path-based header probe. It avoids the additional
-    // format-guessing and buffered-reader setup required by a generic reader.
-    // EXIF is read separately because orientation is needed to keep Masonry's
-    // layout consistent with the displayed image.
-    let header_dimensions = image::image_dimensions(path).ok();
-    let exif = File::open(path).ok().and_then(|file| {
-        let mut reader = BufReader::new(file);
-        exif::Reader::new().read_from_container(&mut reader).ok()
-    });
+    // Indexing already captured size and modification time. Reuse an existing
+    // dimension result only while that source identity is still current.
+    if let Some(info) = crate::imaging::source_info::get_fresh(path) {
+        if let Some(dimensions) = info.dimensions {
+            return Some(dimensions);
+        }
+    }
+
+    // Probe the header and EXIF through one open file handle. EXIF orientation
+    // is applied so Masonry dimensions match the image displayed by the viewer.
+    crate::io_metrics::header_probe();
+    crate::io_metrics::source_open();
+    let file = File::open(path).ok()?;
+    let mut reader = BufReader::new(file);
+    let exif = exif::Reader::new().read_from_container(&mut reader).ok();
+    use std::io::{Seek, SeekFrom};
+    reader.seek(SeekFrom::Start(0)).ok()?;
+    let header_dimensions = image::ImageReader::new(&mut reader)
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok());
+
     if let Some(dimensions) = header_dimensions
         .or_else(|| exif.as_ref().and_then(exif_dimensions))
         .or_else(|| crate::platform::thumbnails::source_dimensions(path))
@@ -816,65 +903,110 @@ fn source_dimensions_from_file(path: &std::path::Path) -> Option<(u32, u32)> {
             exif.as_ref().and_then(exif_orientation),
         );
         if dimensions.0 > 0 && dimensions.1 > 0 {
+            crate::imaging::source_info::update_dimensions(path, Some(dimensions));
             return Some(dimensions);
         }
     }
+    crate::imaging::source_info::update_dimensions(path, None);
     None
 }
 
 /// Read one image member from a supported archive. The caller chooses the
 /// worker pool; Masonry dimensions use the metadata pool, while pixel decoding
 /// remains isolated in the Jpeg-Viewer decoder pool.
-fn read_archive_entry_bytes(entry: &crate::imaging::entry::ImageEntry) -> Result<Vec<u8>, String> {
+fn read_archive_entry_bytes(
+    entry: &crate::imaging::entry::ImageEntry,
+) -> Result<Arc<Vec<u8>>, String> {
     use std::io::Read;
+
+    let archive_member_size = match entry {
+        crate::imaging::entry::ImageEntry::File(_) => None,
+        crate::imaging::entry::ImageEntry::Zip(item) => Some(item.size_bytes),
+        crate::imaging::entry::ImageEntry::S7z(item) => Some(item.size_bytes),
+        crate::imaging::entry::ImageEntry::Rar(item) => Some(item.size_bytes),
+    };
+    if archive_member_size.is_some_and(|size| size > MAX_THUMB_SOURCE_READ_BYTES) {
+        return Err(format!(
+            "Archive member exceeds the {} byte thumbnail extraction limit",
+            MAX_THUMB_SOURCE_READ_BYTES
+        ));
+    }
+
     match entry {
         crate::imaging::entry::ImageEntry::File(path) => {
-            let bytes = fs::read(path)
-                .map_err(|error| format!("Failed to read {}: {error}", path.display()))?;
-            crate::io_metrics::source_read(bytes.len());
-            Ok(bytes)
+            crate::imaging::source_bytes::read_source_bytes_limited(
+                path,
+                None,
+                MAX_THUMB_SOURCE_READ_BYTES,
+            )?
+            .ok_or_else(|| {
+                format!(
+                    "Source exceeds the {} byte thumbnail extraction limit: {}",
+                    MAX_THUMB_SOURCE_READ_BYTES,
+                    path.display(),
+                )
+            })
         }
         crate::imaging::entry::ImageEntry::Zip(item) => {
-            let file = File::open(&item.archive_path).map_err(|error| error.to_string())?;
-            let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
-            let mut item_file = archive
-                .by_index(item.entry_index)
-                .map_err(|error| error.to_string())?;
-            let mut bytes = Vec::new();
-            item_file
-                .read_to_end(&mut bytes)
-                .map_err(|error| error.to_string())?;
-            crate::io_metrics::archive_extraction(bytes.len());
-            Ok(bytes)
+            crate::imaging::source_bytes::read_archive_member_bytes(
+                &item.archive_path,
+                &format!("zip:{}:{}", item.entry_index, item.name),
+                None,
+                |_active_users| {
+                    let file = File::open(&item.archive_path).map_err(|error| error.to_string())?;
+                    let mut archive =
+                        zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+                    let mut item_file = archive
+                        .by_index(item.entry_index)
+                        .map_err(|error| error.to_string())?;
+                    let mut bytes = Vec::new();
+                    item_file
+                        .read_to_end(&mut bytes)
+                        .map_err(|error| error.to_string())?;
+                    Ok(bytes)
+                },
+            )
         }
         crate::imaging::entry::ImageEntry::S7z(item) => {
-            let mut archive = sevenz_rust2::ArchiveReader::open(
+            crate::imaging::source_bytes::read_archive_member_bytes(
                 &item.archive_path,
-                sevenz_rust2::Password::empty(),
+                &format!("7z:{}", item.name),
+                None,
+                |_active_users| {
+                    let mut archive = sevenz_rust2::ArchiveReader::open(
+                        &item.archive_path,
+                        sevenz_rust2::Password::empty(),
+                    )
+                    .map_err(|error| error.to_string())?;
+                    archive
+                        .read_file(&item.name)
+                        .map_err(|error| error.to_string())
+                },
             )
-            .map_err(|error| error.to_string())?;
-            let bytes = archive
-                .read_file(&item.name)
-                .map_err(|error| error.to_string())?;
-            crate::io_metrics::archive_extraction(bytes.len());
-            Ok(bytes)
         }
         crate::imaging::entry::ImageEntry::Rar(item) => {
-            let mut archive = unrar::Archive::new(&item.archive_path)
-                .open_for_processing()
-                .map_err(|error| error.to_string())?;
-            loop {
-                let header = archive
-                    .read_header()
-                    .map_err(|error| error.to_string())?
-                    .ok_or_else(|| format!("Entry not found: {}", item.name))?;
-                if header.entry().filename.to_string_lossy() == item.name {
-                    let (bytes, _next) = header.read().map_err(|error| error.to_string())?;
-                    crate::io_metrics::archive_extraction(bytes.len());
-                    break Ok(bytes);
-                }
-                archive = header.skip().map_err(|error| error.to_string())?;
-            }
+            crate::imaging::source_bytes::read_archive_member_bytes(
+                &item.archive_path,
+                &format!("rar:{}", item.name),
+                None,
+                |_active_users| {
+                    let mut archive = unrar::Archive::new(&item.archive_path)
+                        .open_for_processing()
+                        .map_err(|error| error.to_string())?;
+                    loop {
+                        let header = archive
+                            .read_header()
+                            .map_err(|error| error.to_string())?
+                            .ok_or_else(|| format!("Entry not found: {}", item.name))?;
+                        if header.entry().filename.to_string_lossy() == item.name {
+                            let (bytes, _next) =
+                                header.read().map_err(|error| error.to_string())?;
+                            break Ok(bytes);
+                        }
+                        archive = header.skip().map_err(|error| error.to_string())?;
+                    }
+                },
+            )
         }
     }
 }
@@ -884,7 +1016,7 @@ fn source_dimensions_from_entry(entry: &crate::imaging::entry::ImageEntry) -> Op
         crate::imaging::entry::ImageEntry::File(path) => source_dimensions_from_file(path),
         _ => read_archive_entry_bytes(entry)
             .ok()
-            .and_then(|bytes| source_dimensions_from_bytes(&bytes)),
+            .and_then(|bytes| source_dimensions_from_bytes(bytes.as_slice())),
     }
 }
 
@@ -1045,39 +1177,38 @@ fn decode_file_thumbnail_fallback(
     let mut source_aspect_ratio =
         source_dimensions.map(|(width, height)| width as f32 / height as f32);
     let bytes = {
-        if let Ok(metadata) = fs::metadata(path)
-            && metadata.len() > MAX_THUMB_SOURCE_READ_BYTES
-        {
-            if let Some(candidate) = best_candidate.take() {
-                let output_limit = thumbnail_output_limit(target_size, source_dimensions);
-                eprintln!(
-                    "[thumbnail] {}: source file is {} bytes; skipping full-source fallback and using {} ({}x{})",
-                    path.display(),
-                    metadata.len(),
-                    candidate.source,
-                    candidate.image.width(),
-                    candidate.image.height(),
-                );
-                return finish_thumbnail_candidate(
-                    candidate,
-                    output_limit,
-                    source_aspect_ratio,
-                    source_dimensions,
-                );
-            }
-            return Err(format!(
-                "Source file is too large for the thumbnail fallback read ({} bytes): {}",
-                metadata.len(),
-                path.display(),
-            ));
-        }
         if cancellation.load(Ordering::Acquire) {
             return Err("__masonry_thumbnail_cancelled__".into());
         }
-        match fs::read(path) {
-            Ok(bytes) => {
-                crate::io_metrics::source_read(bytes.len());
-                bytes
+        match crate::imaging::source_bytes::read_source_bytes_limited(
+            path,
+            Some(cancellation),
+            MAX_THUMB_SOURCE_READ_BYTES,
+        ) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => {
+                if let Some(candidate) = best_candidate.take() {
+                    let output_limit = thumbnail_output_limit(target_size, source_dimensions);
+                    eprintln!(
+                        "[thumbnail] {}: source file exceeds the {} byte fallback limit; using {} ({}x{})",
+                        path.display(),
+                        MAX_THUMB_SOURCE_READ_BYTES,
+                        candidate.source,
+                        candidate.image.width(),
+                        candidate.image.height(),
+                    );
+                    return finish_thumbnail_candidate(
+                        candidate,
+                        output_limit,
+                        source_aspect_ratio,
+                        source_dimensions,
+                    );
+                }
+                return Err(format!(
+                    "Source file exceeds the thumbnail fallback limit ({} bytes): {}",
+                    MAX_THUMB_SOURCE_READ_BYTES,
+                    path.display(),
+                ));
             }
             Err(error) => {
                 if let Some(candidate) = best_candidate.take() {
@@ -1101,9 +1232,19 @@ fn decode_file_thumbnail_fallback(
         }
     };
 
+    // Reuse a format already discovered during indexing/current-image load;
+    // otherwise detect it once from the shared buffer and pass it to every
+    // subsequent thumbnail operation.
+    let known_format = crate::imaging::source_info::get(path)
+        .and_then(|info| info.format)
+        .or_else(|| crate::decoder::format_detection::detect_format(&bytes));
+    crate::imaging::source_info::update_probe(path, known_format, None);
+
     // Dimensions should normally arrive from the higher-priority metadata
-    // pool. Retain this byte-based fallback for unsupported/unknown headers.
-    source_dimensions = source_dimensions.or_else(|| source_dimensions_from_bytes(&bytes));
+    // pool. Retain this byte-based fallback for unsupported/unknown headers,
+    // reusing the format above rather than detecting it a second time.
+    source_dimensions = source_dimensions
+        .or_else(|| source_dimensions_from_bytes_with_format(&bytes, known_format));
     source_aspect_ratio = source_aspect_ratio
         .or_else(|| source_dimensions.map(|(width, height)| width as f32 / height as f32));
 
@@ -1147,6 +1288,7 @@ fn decode_file_thumbnail_fallback(
         is_raw,
         Some(path),
         source_dimensions,
+        known_format,
     ) {
         Ok(decoded) => offer_thumbnail_candidate(
             &mut best_candidate,
@@ -1582,6 +1724,7 @@ fn decode_checked_sidebar_image(
     is_raw: bool,
     source_path: Option<&std::path::Path>,
     source_dimensions: Option<(u32, u32)>,
+    known_format: Option<crate::imaging::core::ImageFormat>,
 ) -> Result<image::RgbaImage, String> {
     if is_raw {
         let thumbnail = crate::decoder::extract_raw_thumbnail(bytes, source_path)
@@ -1592,7 +1735,8 @@ fn decode_checked_sidebar_image(
         return Ok(image.to_rgba8());
     }
 
-    let format = crate::decoder::format_detection::detect_format(bytes)
+    let format = known_format
+        .or_else(|| crate::decoder::format_detection::detect_format(bytes))
         .ok_or_else(|| format!("Unknown image format: {name}"))?;
     let registry = crate::decoder::default_registry();
     // Prefer dimensions already measured by the dedicated metadata workers.
@@ -1712,8 +1856,7 @@ impl ViewerApp {
                     .masonry_dimensions_scan_chunk_end
                     .take()
                     .unwrap_or_else(|| {
-                        self.workspace.tabs[tab_index]
-                            .masonry_dimensions_ready_count
+                        self.workspace.tabs[tab_index].masonry_dimensions_ready_count
                     });
                 let chunk_start = self.workspace.tabs[tab_index].masonry_dimensions_ready_count;
                 for (_entry_id, source_key, dimensions) in results {
@@ -1768,7 +1911,8 @@ impl ViewerApp {
                     tab.masonry_dimensions_scan_pending_revision = None;
                     tab.masonry_dimensions_scan_cancellation = None;
                     for (entry_id, width, height) in dimension_updates {
-                        tab.masonry_dimensions.insert(entry_id.clone(), (width, height));
+                        tab.masonry_dimensions
+                            .insert(entry_id.clone(), (width, height));
                         tab.masonry_aspect_ratios
                             .insert(entry_id, width as f32 / height as f32);
                     }
@@ -1785,7 +1929,11 @@ impl ViewerApp {
             let (chunk_start, chunk_end, entry_count) = {
                 let tab = &self.workspace.tabs[tab_index];
                 let start = tab.masonry_dimensions_ready_count;
-                (start, start.saturating_add(CHUNK_SIZE).min(tab.entries.len()), tab.entries.len())
+                (
+                    start,
+                    start.saturating_add(CHUNK_SIZE).min(tab.entries.len()),
+                    tab.entries.len(),
+                )
             };
             if chunk_start >= entry_count {
                 let tab = &mut self.workspace.tabs[tab_index];
@@ -1865,7 +2013,8 @@ impl ViewerApp {
             {
                 let tab = &mut self.workspace.tabs[tab_index];
                 for (entry_id, width, height) in cached_dimensions {
-                    tab.masonry_dimensions.insert(entry_id.clone(), (width, height));
+                    tab.masonry_dimensions
+                        .insert(entry_id.clone(), (width, height));
                     tab.masonry_aspect_ratios
                         .insert(entry_id, width as f32 / height as f32);
                 }
@@ -1883,7 +2032,10 @@ impl ViewerApp {
                 continue;
             }
 
-            let worker_limit = self.settings_manager.get().thumbnail_workers.clamp(1, 8);
+            // Masonry's layout scan is a separate batch pipeline. Keep one
+            // scanner so it adds at most one probe beside the scheduler's
+            // configured shared thumbnail-job budget.
+            let worker_limit = 1;
             let worker_ctx = ctx.clone();
             let cancellation = Arc::new(AtomicBool::new(false));
             let worker_cancellation = Arc::clone(&cancellation);
@@ -2349,8 +2501,10 @@ impl ViewerApp {
             cache_key.as_str() == source_key
                 || thumbnail_cache_size(cache_key, source_key).is_some()
         };
-        self.sidebar_thumbnail_attempted.retain(|key| !matches_source(key));
-        self.sidebar_thumbnail_failed.retain(|key| !matches_source(key));
+        self.sidebar_thumbnail_attempted
+            .retain(|key| !matches_source(key));
+        self.sidebar_thumbnail_failed
+            .retain(|key| !matches_source(key));
     }
 
     /// Resolve the best cached resolution for a shared key. Prefer the smallest
@@ -2783,11 +2937,28 @@ impl ViewerApp {
                 return;
             }
             mark_thumbnail_started(&dimension_started_at);
-            let bytes = read_archive_entry_bytes(&entry);
-            let source_dimensions = bytes
-                .as_ref()
-                .ok()
-                .and_then(|bytes| source_dimensions_from_bytes(bytes));
+
+            // Filesystem images need only a lightweight header/EXIF pass for
+            // dimensions. Archive members are extracted once (within the
+            // bounded thumbnail budget) and the shared bytes flow to decoding.
+            let (bytes, source_dimensions, known_format) = match &entry {
+                crate::imaging::entry::ImageEntry::File(path) => {
+                    let dimensions = source_dimensions_from_file(path);
+                    let format =
+                        crate::imaging::source_info::get(path).and_then(|info| info.format);
+                    (None, dimensions, format)
+                }
+                _ => {
+                    let bytes = read_archive_entry_bytes(&entry);
+                    let format = bytes.as_ref().ok().and_then(|bytes| {
+                        crate::decoder::format_detection::detect_format(bytes.as_slice())
+                    });
+                    let dimensions = bytes.as_ref().ok().and_then(|bytes| {
+                        source_dimensions_from_bytes_with_format(bytes.as_slice(), format)
+                    });
+                    (Some(bytes), dimensions, format)
+                }
+            };
             let _ = dimension_tx.send(source_dimensions);
             dimension_repaint.request_repaint();
             if worker_cancellation.load(Ordering::Acquire) {
@@ -2809,7 +2980,37 @@ impl ViewerApp {
                     if decoder_cancellation.load(Ordering::Acquire) {
                         return Err("__masonry_thumbnail_cancelled__".into());
                     }
-                    let bytes = bytes?;
+                    let bytes = match bytes {
+                        Some(bytes) => bytes?,
+                        None => {
+                            let crate::imaging::entry::ImageEntry::File(path) = &entry else {
+                                return Err("Missing archive thumbnail source bytes".to_owned());
+                            };
+                            crate::imaging::source_bytes::read_source_bytes_limited(
+                                path,
+                                Some(&decoder_cancellation),
+                                MAX_THUMB_SOURCE_READ_BYTES,
+                            )
+                            .map_err(|error| error.to_string())?
+                            .ok_or_else(|| {
+                                format!(
+                                    "Source exceeds the {} byte thumbnail fallback limit: {}",
+                                    MAX_THUMB_SOURCE_READ_BYTES,
+                                    path.display(),
+                                )
+                            })?
+                        }
+                    };
+                    let (source_dimensions, known_format) = match &entry {
+                        crate::imaging::entry::ImageEntry::File(path) => {
+                            let info = crate::imaging::source_info::get(path);
+                            (
+                                info.as_ref().and_then(|info| info.dimensions),
+                                info.and_then(|info| info.format),
+                            )
+                        }
+                        _ => (source_dimensions, known_format),
+                    };
                     let name = match &entry {
                         crate::imaging::entry::ImageEntry::File(path) => path.display().to_string(),
                         crate::imaging::entry::ImageEntry::Zip(item) => item.name.clone(),
@@ -2833,6 +3034,7 @@ impl ViewerApp {
                         is_raw,
                         None,
                         source_dimensions,
+                        known_format,
                     )?;
                     let source_aspect_ratio = source_aspect_ratio_or_preview(
                         source_aspect_ratio,
@@ -3384,6 +3586,7 @@ mod tests {
             archive_path: std::path::PathBuf::from("/tmp/archive.zip"),
             entry_index: 4,
             name: "folder/image.jpg".to_owned(),
+            size_bytes: 0,
         });
         assert_eq!(source_thumbnail_key(&entry), entry.get_id());
     }

@@ -1,6 +1,5 @@
 // src/app/file_detection.rs
 use super::types::{FileTypeDetection, LoadingState, ViewerApp};
-use crate::decoder::format_detection::detect_format;
 use crate::imaging::entry::ImageEntry;
 use std::path::PathBuf;
 
@@ -52,11 +51,11 @@ impl ViewerApp {
         }
     }
 
-    /// Detect the actual file format from disk.
+    /// Recover content-based file type detection after an image decode failure.
     ///
-    /// This only applies to regular filesystem images. Archive entries are
-    /// intentionally ignored because they do not have a filesystem filename
-    /// that can be renamed.
+    /// The normal metadata stage has already detected the format from the
+    /// shared source buffer. This path only reuses that cached result; it never
+    /// reopens the file just to repeat signature detection.
     pub fn detect_from_disk(&mut self) {
         let path = match self.current_image_path.clone() {
             Some(path) => path,
@@ -78,17 +77,14 @@ impl ViewerApp {
             }
         }
 
-        // Read the file and inspect its magic bytes.
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(_) => {
-                self.set_file_type_detection(None);
-                return;
-            }
-        };
-
-        crate::io_metrics::source_read(bytes.len());
-        let detected_format = match detect_format(&bytes) {
+        // The normal load probes the format from the same source buffer used
+        // for decoding and stores it in SourceInfo before attempting decode.
+        // Reuse that result on an error path instead of reopening the source,
+        // which is especially important for files larger than the byte-cache
+        // retention limit.
+        let detected_format = match crate::imaging::source_info::get(&path)
+            .and_then(|info| info.format)
+        {
             Some(format) => format,
             None => {
                 self.set_file_type_detection(None);

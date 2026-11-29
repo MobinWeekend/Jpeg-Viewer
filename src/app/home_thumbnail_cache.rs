@@ -97,6 +97,7 @@ pub(crate) fn cache_path(
         ),
     };
 
+    crate::io_metrics::metadata_query();
     let metadata = fs::metadata(source_path).ok()?;
     let modified_nanos = metadata
         .modified()

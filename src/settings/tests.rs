@@ -37,7 +37,7 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=14"));
+    assert!(saved.contains("schema_version=15"));
     let _ = fs::remove_file(path);
 }
 
@@ -189,6 +189,8 @@ fn main_ui_placement_preference_round_trips() {
     assert!(loaded.window_maximized);
     settings.navigation_ui_auto_hide_preference = "off".to_string();
     settings.navigation_ui_auto_hide_ms = 2300;
+    settings.navigation_ui_show_metadata = false;
+    settings.navigation_ui_show_image_counter = false;
     settings.os_background_blur = false;
     settings.disable_os_background_blur_in_fullscreen = false;
     SettingsManager::save_to_file(&path, &settings).unwrap();
@@ -196,6 +198,8 @@ fn main_ui_placement_preference_round_trips() {
     assert!(error.is_none());
     assert_eq!(loaded.navigation_ui_auto_hide_preference, "off");
     assert_eq!(loaded.navigation_ui_auto_hide_ms, 2300);
+    assert!(!loaded.navigation_ui_show_metadata);
+    assert!(!loaded.navigation_ui_show_image_counter);
     assert!(!loaded.os_background_blur);
     assert!(!loaded.disable_os_background_blur_in_fullscreen);
 
@@ -211,13 +215,13 @@ fn save_preserves_unknown_keys_and_future_schema_version() {
     let path = std::env::temp_dir().join(format!("jpeg-viewer-settings-future-{}.ini", unique));
     fs::write(
         &path,
-        "[Settings]\nschema_version=14\nfuture_option=keep-me\n[OtherSection]\ncustom=value\n",
+        "[Settings]\nschema_version=16\nfuture_option=keep-me\n[OtherSection]\ncustom=value\n",
     )
     .unwrap();
 
     SettingsManager::save_to_file(&path, &AppSettings::default()).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=14"));
+    assert!(saved.contains("schema_version=16"));
     assert!(saved.contains("future_option=keep-me"));
     assert!(saved.contains("custom=value"));
     let _ = fs::remove_file(path);

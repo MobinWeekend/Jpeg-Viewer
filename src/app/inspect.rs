@@ -46,10 +46,9 @@ impl ViewerApp {
         let pixels = if let Some((width, height, pixels)) = retained {
             Some((width, height, pixels))
         } else {
-            let decoded = std::fs::read(&path).ok().and_then(|bytes| {
-                crate::io_metrics::source_read(bytes.len());
-                crate::decoder::decode_bytes(&bytes).ok()
-            });
+            let decoded = crate::imaging::source_bytes::read_source_bytes(&path, None)
+                .ok()
+                .and_then(|bytes| crate::decoder::decode_bytes(bytes.as_slice()).ok());
             decoded.map(|decoded| (decoded.width, decoded.height, decoded.data))
         };
         let Some((width, height, pixels)) = pixels else {
