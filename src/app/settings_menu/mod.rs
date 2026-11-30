@@ -6,13 +6,12 @@ pub mod general;
 mod look;
 mod settings_file;
 mod slideshow;
-mod updates;
+pub(crate) mod updater;
 pub(crate) mod viewing;
 
 use crate::app::types::ViewerApp;
 use crate::app::ui::tricks;
 use eframe::egui;
-
 
 fn settings_search_pending_id() -> egui::Id {
     static ID: std::sync::OnceLock<egui::Id> = std::sync::OnceLock::new();
@@ -49,8 +48,8 @@ pub(crate) fn settings_search_anchor(
     let ctx = ui.ctx().clone();
     let pending = settings_search_pending_target(&ctx);
     let active = ctx.data(|data| data.get_temp::<String>(settings_search_highlight_id()));
-    let highlight_until = ctx
-        .data(|data| data.get_temp::<std::time::Instant>(settings_search_highlight_until_id()));
+    let highlight_until =
+        ctx.data(|data| data.get_temp::<std::time::Instant>(settings_search_highlight_until_id()));
     let now = std::time::Instant::now();
     let is_pending = pending.as_deref() == Some(target);
     let is_highlighted = is_pending
@@ -58,7 +57,10 @@ pub(crate) fn settings_search_anchor(
 
     let response = if is_highlighted {
         egui::Frame::new()
-            .fill(crate::ui_theme::with_alpha(ui.visuals().selection.bg_fill, 48))
+            .fill(crate::ui_theme::with_alpha(
+                ui.visuals().selection.bg_fill,
+                48,
+            ))
             .stroke(egui::Stroke::new(1.0, ui.visuals().selection.stroke.color))
             .corner_radius(egui::CornerRadius::same(7))
             .inner_margin(egui::Margin::same(0))
@@ -84,8 +86,7 @@ pub(crate) fn settings_search_anchor(
             );
         });
         ctx.request_repaint_after(std::time::Duration::from_secs(2));
-    } else if active.as_deref() == Some(target)
-        && highlight_until.is_some_and(|until| until <= now)
+    } else if active.as_deref() == Some(target) && highlight_until.is_some_and(|until| until <= now)
     {
         ctx.data_mut(|data| {
             data.remove::<String>(settings_search_highlight_id());
@@ -105,7 +106,10 @@ pub(crate) fn section(
 ) {
     let section_id = egui::Id::unique(("jpeg_viewer_settings_section", id));
     let search_targeted = settings_search_pending_target(ui.ctx()).as_deref() == Some(id);
-    let mut open = ui.ctx().data(|data| data.get_temp::<bool>(section_id)).unwrap_or(default_open);
+    let mut open = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(section_id))
+        .unwrap_or(default_open);
     if search_targeted {
         open = true;
         ui.ctx().data_mut(|data| data.insert_temp(section_id, true));
@@ -118,7 +122,8 @@ pub(crate) fn section(
         } else {
             &ui.visuals().widgets.hovered
         };
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(5), visuals.bg_fill);
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(5), visuals.bg_fill);
     }
     let center_y = rect.center().y;
     let chevron = if open { "▾" } else { "▸" };
@@ -155,11 +160,7 @@ pub(crate) fn section(
 }
 
 /// Compact icon-and-label heading used for grouped options inside a section.
-pub(crate) fn subsection_heading(
-    ui: &mut egui::Ui,
-    icon: crate::app::ui::SvgIcon,
-    title: &str,
-) {
+pub(crate) fn subsection_heading(ui: &mut egui::Ui, icon: crate::app::ui::SvgIcon, title: &str) {
     let draw_heading = |ui: &mut egui::Ui| {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
@@ -255,144 +256,526 @@ struct SettingsSearchEntry {
 /// relevant page, scrolls the matching settings group into view, and briefly
 /// highlights it. This index stays separate from the INI storage schema.
 const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
-    SettingsSearchEntry { label: "Look profile", page: SettingsPage::Look, keywords: "appearance theme desktop COSMIC GNOME Adwaita Windows 98 classic style" },
-    SettingsSearchEntry { label: "Light or dark theme", page: SettingsPage::Look, keywords: "colors brightness dark mode light mode theme" },
-    SettingsSearchEntry { label: "Accent color", page: SettingsPage::Look, keywords: "main color highlight selection tint custom color" },
-    SettingsSearchEntry { label: "UI scale", page: SettingsPage::Look, keywords: "interface size scaling density controls" },
-    SettingsSearchEntry { label: "Text scale", page: SettingsPage::Look, keywords: "font size typography readability" },
-    SettingsSearchEntry { label: "Favorites icon", page: SettingsPage::Look, keywords: "star heart bookmark favorite symbol" },
-    SettingsSearchEntry { label: "Toolbar and navigation placement", page: SettingsPage::Look, keywords: "layout top bottom center sidebar controls" },
-    SettingsSearchEntry { label: "Desktop menu bar", page: SettingsPage::Look, keywords: "menu hamburger native titlebar COSMIC GNOME" },
-    SettingsSearchEntry { label: "Navigation auto-hide", page: SettingsPage::Look, keywords: "toolbar hide show timeout fullscreen inactivity" },
-    SettingsSearchEntry { label: "Navigation UI elements", page: SettingsPage::Look, keywords: "metadata exif image information file details image counter index total visibility show hide" },
-    SettingsSearchEntry { label: "OS/DE blur or glass", page: SettingsPage::Look, keywords: "backdrop transparency blur background compositor" },
-    SettingsSearchEntry { label: "Main view opacity", page: SettingsPage::Look, keywords: "transparency alpha glass background" },
-    SettingsSearchEntry { label: "Native title bar and window frame", page: SettingsPage::Look, keywords: "decorations custom titlebar resize border thickness" },
-    SettingsSearchEntry { label: "Workspace tabs in title bar", page: SettingsPage::Look, keywords: "tabs window title navigation" },
-    SettingsSearchEntry { label: "Center window title", page: SettingsPage::Look, keywords: "caption title alignment" },
-    SettingsSearchEntry { label: "Click title to rename", page: SettingsPage::Look, keywords: "rename file titlebar" },
-    SettingsSearchEntry { label: "Compact interface", page: SettingsPage::General, keywords: "compact UI spacing controls density" },
-    SettingsSearchEntry { label: "Invert scroll zoom", page: SettingsPage::General, keywords: "mouse wheel reverse direction zoom" },
-    SettingsSearchEntry { label: "Window mouse shortcuts", page: SettingsPage::General, keywords: "mouse gestures drag middle right button Alt Shift move resize" },
-    SettingsSearchEntry { label: "Open dropped folders recursively", page: SettingsPage::General, keywords: "drag drop subfolders recursive directory" },
-    SettingsSearchEntry { label: "Show Masonry folder headers", page: SettingsPage::General, keywords: "folder groups gallery sections" },
-    SettingsSearchEntry { label: "Recently opened rows", page: SettingsPage::General, keywords: "Home recent folders queues archives" },
-    SettingsSearchEntry { label: "Image texture filtering", page: SettingsPage::General, keywords: "nearest linear filtering sharp smooth quality" },
-    SettingsSearchEntry { label: "Startup fullscreen", page: SettingsPage::General, keywords: "launch start maximized full screen" },
-    SettingsSearchEntry { label: "Start centered on screen", page: SettingsPage::General, keywords: "startup position monitor placement" },
-    SettingsSearchEntry { label: "Restore previous session", page: SettingsPage::General, keywords: "startup reopen tabs folders state" },
-    SettingsSearchEntry { label: "Single-instance mode", page: SettingsPage::General, keywords: "one process multiple opens file explorer" },
-    SettingsSearchEntry { label: "Zoom sensitivity", page: SettingsPage::Viewing, keywords: "zoom step scroll mouse button speed" },
-    SettingsSearchEntry { label: "Fit images to Window", page: SettingsPage::Viewing, keywords: "fit zoom enlarge upscale small images all images" },
-    SettingsSearchEntry { label: "Fit only big images to Window", page: SettingsPage::Viewing, keywords: "fit shrink reduce large images small original size default" },
-    SettingsSearchEntry { label: "Image padding", page: SettingsPage::Viewing, keywords: "space around image margin fit canvas" },
-    SettingsSearchEntry { label: "Window sizing around image", page: SettingsPage::Viewing, keywords: "resize fit current photo automatic one-time" },
-    SettingsSearchEntry { label: "Enable slideshow", page: SettingsPage::Slideshow, keywords: "play pause start stop presentation" },
-    SettingsSearchEntry { label: "Prevent system sleep", page: SettingsPage::Slideshow, keywords: "keep awake screensaver idle suspend" },
-    SettingsSearchEntry { label: "Slideshow interval", page: SettingsPage::Slideshow, keywords: "seconds timing delay duration" },
-    SettingsSearchEntry { label: "Loop slideshow", page: SettingsPage::Slideshow, keywords: "repeat cycle end" },
-    SettingsSearchEntry { label: "Slideshow transition", page: SettingsPage::Slideshow, keywords: "fade animation crossfade" },
-    SettingsSearchEntry { label: "Slideshow motion", page: SettingsPage::Slideshow, keywords: "Ken Burns pan zoom smart random" },
-    SettingsSearchEntry { label: "Motion strength", page: SettingsPage::Slideshow, keywords: "animation amount intensity" },
-    SettingsSearchEntry { label: "Falling particles", page: SettingsPage::Tricks, keywords: "snow effect overlay speed density size color" },
-    SettingsSearchEntry { label: "Watermark", page: SettingsPage::Tricks, keywords: "logo text image opacity size position bounce DVD" },
-    SettingsSearchEntry { label: "Blurred photo backdrop", page: SettingsPage::Tricks, keywords: "background blur tint transparency radius" },
-    SettingsSearchEntry { label: "Virtual texture", page: SettingsPage::Advanced, keywords: "large image tiled rendering texture size" },
-    SettingsSearchEntry { label: "Image cache", page: SettingsPage::Advanced, keywords: "memory cache capacity cleanup performance" },
-    SettingsSearchEntry { label: "Frame limiter", page: SettingsPage::Advanced, keywords: "FPS refresh rate repaint performance" },
-    SettingsSearchEntry { label: "Thumbnail worker count", page: SettingsPage::Advanced, keywords: "threads workers CPU concurrency restart sidebar" },
-    SettingsSearchEntry { label: "Reset all settings", page: SettingsPage::Advanced, keywords: "defaults restore factory reset preferences" },
-    SettingsSearchEntry { label: "Check for updates", page: SettingsPage::Updates, keywords: "latest release version GitHub manual automatic" },
-    SettingsSearchEntry { label: "Install application update", page: SettingsPage::Updates, keywords: "download upgrade release stable" },
-    SettingsSearchEntry { label: "Automatic update checks", page: SettingsPage::Updates, keywords: "weekly background check new version" },
-    SettingsSearchEntry { label: "Settings file location", page: SettingsPage::SettingsFile, keywords: "INI configuration path file location" },
-    SettingsSearchEntry { label: "Open settings folder", page: SettingsPage::SettingsFile, keywords: "file manager config directory" },
-    SettingsSearchEntry { label: "Settings file status", page: SettingsPage::SettingsFile, keywords: "loaded successfully error diagnostics" },
-    SettingsSearchEntry { label: "Main color and custom accent", page: SettingsPage::Look, keywords: "accent color palette custom picker teal blue purple orange rose green yellow red" },
-    SettingsSearchEntry { label: "Main view background", page: SettingsPage::Look, keywords: "light dark follow theme custom canvas behind image" },
-    SettingsSearchEntry { label: "Transparency checkerboard", page: SettingsPage::Look, keywords: "alpha transparent PNG background squares pattern" },
-    SettingsSearchEntry { label: "Checkerboard size and brightness", page: SettingsPage::Look, keywords: "transparency alpha pattern grid size shade" },
-    SettingsSearchEntry { label: "Windows 98 dial-up image reveal", page: SettingsPage::Look, keywords: "slow download connection kbps strip reveal retro" },
-    SettingsSearchEntry { label: "Custom title bar color", page: SettingsPage::Look, keywords: "caption system main color background" },
-    SettingsSearchEntry { label: "Integrate navigation into title bar", page: SettingsPage::Look, keywords: "sidebar menu previous next zoom controls" },
-    SettingsSearchEntry { label: "OS-managed rounded corners", page: SettingsPage::Look, keywords: "window shape native corner rounding system desktop environment" },
-    SettingsSearchEntry { label: "Padding mode", page: SettingsPage::Viewing, keywords: "look defaults fine tune custom image margins" },
-    SettingsSearchEntry { label: "Top right bottom left padding", page: SettingsPage::Viewing, keywords: "individual side spacing image viewport margin" },
-    SettingsSearchEntry { label: "Automatically fit window to each image", page: SettingsPage::Viewing, keywords: "resize on image change automatic dimensions" },
-    SettingsSearchEntry { label: "Default monitor for window sizing", page: SettingsPage::Viewing, keywords: "display screen monitor selection" },
-    SettingsSearchEntry { label: "Window minimum and maximum size", page: SettingsPage::Viewing, keywords: "width height constraints logical points" },
-    SettingsSearchEntry { label: "Monitor edge padding", page: SettingsPage::Viewing, keywords: "screen bounds work area gap margin" },
-    SettingsSearchEntry { label: "Keep window centered after resizing", page: SettingsPage::Viewing, keywords: "position center resize fit" },
-    SettingsSearchEntry { label: "Mouse wheel zoom sensitivity", page: SettingsPage::Viewing, keywords: "wheel scroll zoom step" },
-    SettingsSearchEntry { label: "Right mouse button zoom sensitivity", page: SettingsPage::Viewing, keywords: "right click drag zoom step" },
-    SettingsSearchEntry { label: "Thumbnail worker multiplier", page: SettingsPage::Advanced, keywords: "thumbnail threads dimension workers CPU restart" },
-    SettingsSearchEntry { label: "Virtual texture tile size", page: SettingsPage::Advanced, keywords: "large image texture tiles chunks memory" },
-    SettingsSearchEntry { label: "Virtual texture threshold", page: SettingsPage::Advanced, keywords: "large image pixel limit activate tiled rendering" },
-    SettingsSearchEntry { label: "Cache radius", page: SettingsPage::Advanced, keywords: "preload neighboring images memory cache" },
-    SettingsSearchEntry { label: "Cache delta factor", page: SettingsPage::Advanced, keywords: "preload radius multiplier" },
-    SettingsSearchEntry { label: "Maximum cache tasks", page: SettingsPage::Advanced, keywords: "concurrent preload jobs workers" },
-    SettingsSearchEntry { label: "Preload throttle", page: SettingsPage::Advanced, keywords: "delay milliseconds cache decoding rate" },
-    SettingsSearchEntry { label: "Publish generated thumbnails to desktop cache", page: SettingsPage::Advanced, keywords: "Linux XDG shared thumbnails OS file manager" },
-    SettingsSearchEntry { label: "Maximum FPS", page: SettingsPage::Advanced, keywords: "frame rate limit rendering refresh" },
-    SettingsSearchEntry { label: "Idle FPS", page: SettingsPage::Advanced, keywords: "frame rate inactive quiet" },
-    SettingsSearchEntry { label: "Unfocused FPS and timeout", page: SettingsPage::Advanced, keywords: "background inactive window performance sleep" },
-    SettingsSearchEntry { label: "Falling particle color, size, speed, and density", page: SettingsPage::Tricks, keywords: "snow particle overlay configure" },
-    SettingsSearchEntry { label: "Watermark text, logo, and position", page: SettingsPage::Tricks, keywords: "image stamp text overlay custom logo placement" },
-    SettingsSearchEntry { label: "Watermark opacity and size", page: SettingsPage::Tricks, keywords: "transparency scale image overlay" },
-    SettingsSearchEntry { label: "DVD watermark bounce speed", page: SettingsPage::Tricks, keywords: "bouncing logo movement speed" },
-    SettingsSearchEntry { label: "Blur radius and tint", page: SettingsPage::Tricks, keywords: "photo backdrop blur effect main color transparency" },
-    SettingsSearchEntry { label: "Maximum frame rate and idle timeout", page: SettingsPage::Advanced, keywords: "FPS idle rendering delay unfocused" },
+    SettingsSearchEntry {
+        label: "Look profile",
+        page: SettingsPage::Look,
+        keywords: "appearance theme desktop COSMIC GNOME Adwaita Windows 98 classic style",
+    },
+    SettingsSearchEntry {
+        label: "Light or dark theme",
+        page: SettingsPage::Look,
+        keywords: "colors brightness dark mode light mode theme",
+    },
+    SettingsSearchEntry {
+        label: "Accent color",
+        page: SettingsPage::Look,
+        keywords: "main color highlight selection tint custom color",
+    },
+    SettingsSearchEntry {
+        label: "UI scale",
+        page: SettingsPage::Look,
+        keywords: "interface size scaling density controls",
+    },
+    SettingsSearchEntry {
+        label: "Text scale",
+        page: SettingsPage::Look,
+        keywords: "font size typography readability",
+    },
+    SettingsSearchEntry {
+        label: "Favorites icon",
+        page: SettingsPage::Look,
+        keywords: "star heart bookmark favorite symbol",
+    },
+    SettingsSearchEntry {
+        label: "Toolbar and navigation placement",
+        page: SettingsPage::Look,
+        keywords: "layout top bottom center sidebar controls",
+    },
+    SettingsSearchEntry {
+        label: "Desktop menu bar",
+        page: SettingsPage::Look,
+        keywords: "menu hamburger native titlebar COSMIC GNOME",
+    },
+    SettingsSearchEntry {
+        label: "Navigation auto-hide",
+        page: SettingsPage::Look,
+        keywords: "toolbar hide show timeout fullscreen inactivity",
+    },
+    SettingsSearchEntry {
+        label: "Navigation UI elements",
+        page: SettingsPage::Look,
+        keywords: "metadata exif image information file details image counter index total visibility show hide",
+    },
+    SettingsSearchEntry {
+        label: "OS/DE blur or glass",
+        page: SettingsPage::Look,
+        keywords: "backdrop transparency blur background compositor",
+    },
+    SettingsSearchEntry {
+        label: "Main view opacity",
+        page: SettingsPage::Look,
+        keywords: "transparency alpha glass background",
+    },
+    SettingsSearchEntry {
+        label: "Native title bar and window frame",
+        page: SettingsPage::Look,
+        keywords: "decorations custom titlebar resize border thickness",
+    },
+    SettingsSearchEntry {
+        label: "Workspace tabs in title bar",
+        page: SettingsPage::Look,
+        keywords: "tabs window title navigation",
+    },
+    SettingsSearchEntry {
+        label: "Center window title",
+        page: SettingsPage::Look,
+        keywords: "caption title alignment",
+    },
+    SettingsSearchEntry {
+        label: "Click title to rename",
+        page: SettingsPage::Look,
+        keywords: "rename file titlebar",
+    },
+    SettingsSearchEntry {
+        label: "Compact interface",
+        page: SettingsPage::General,
+        keywords: "compact UI spacing controls density",
+    },
+    SettingsSearchEntry {
+        label: "Invert scroll zoom",
+        page: SettingsPage::General,
+        keywords: "mouse wheel reverse direction zoom",
+    },
+    SettingsSearchEntry {
+        label: "Window mouse shortcuts",
+        page: SettingsPage::General,
+        keywords: "mouse gestures drag middle right button Alt Shift move resize",
+    },
+    SettingsSearchEntry {
+        label: "Open dropped folders recursively",
+        page: SettingsPage::General,
+        keywords: "drag drop subfolders recursive directory",
+    },
+    SettingsSearchEntry {
+        label: "Show Masonry folder headers",
+        page: SettingsPage::General,
+        keywords: "folder groups gallery sections",
+    },
+    SettingsSearchEntry {
+        label: "Recently opened rows",
+        page: SettingsPage::General,
+        keywords: "Home recent folders queues archives",
+    },
+    SettingsSearchEntry {
+        label: "Image texture filtering",
+        page: SettingsPage::General,
+        keywords: "nearest linear filtering sharp smooth quality",
+    },
+    SettingsSearchEntry {
+        label: "Startup fullscreen",
+        page: SettingsPage::General,
+        keywords: "launch start maximized full screen",
+    },
+    SettingsSearchEntry {
+        label: "Start centered on screen",
+        page: SettingsPage::General,
+        keywords: "startup position monitor placement",
+    },
+    SettingsSearchEntry {
+        label: "Restore previous session",
+        page: SettingsPage::General,
+        keywords: "startup reopen tabs folders state",
+    },
+    SettingsSearchEntry {
+        label: "Single-instance mode",
+        page: SettingsPage::General,
+        keywords: "one process multiple opens file explorer",
+    },
+    SettingsSearchEntry {
+        label: "Zoom sensitivity",
+        page: SettingsPage::Viewing,
+        keywords: "zoom step scroll mouse button speed",
+    },
+    SettingsSearchEntry {
+        label: "Fit images to Window",
+        page: SettingsPage::Viewing,
+        keywords: "fit zoom enlarge upscale small images all images",
+    },
+    SettingsSearchEntry {
+        label: "Fit only big images to Window",
+        page: SettingsPage::Viewing,
+        keywords: "fit shrink reduce large images small original size default",
+    },
+    SettingsSearchEntry {
+        label: "Image padding",
+        page: SettingsPage::Viewing,
+        keywords: "space around image margin fit canvas",
+    },
+    SettingsSearchEntry {
+        label: "Window sizing around image",
+        page: SettingsPage::Viewing,
+        keywords: "resize fit current photo automatic one-time",
+    },
+    SettingsSearchEntry {
+        label: "Enable slideshow",
+        page: SettingsPage::Slideshow,
+        keywords: "play pause start stop presentation",
+    },
+    SettingsSearchEntry {
+        label: "Prevent system sleep",
+        page: SettingsPage::Slideshow,
+        keywords: "keep awake screensaver idle suspend",
+    },
+    SettingsSearchEntry {
+        label: "Slideshow interval",
+        page: SettingsPage::Slideshow,
+        keywords: "seconds timing delay duration",
+    },
+    SettingsSearchEntry {
+        label: "Loop slideshow",
+        page: SettingsPage::Slideshow,
+        keywords: "repeat cycle end",
+    },
+    SettingsSearchEntry {
+        label: "Slideshow transition",
+        page: SettingsPage::Slideshow,
+        keywords: "fade animation crossfade",
+    },
+    SettingsSearchEntry {
+        label: "Slideshow motion",
+        page: SettingsPage::Slideshow,
+        keywords: "Ken Burns pan zoom smart random",
+    },
+    SettingsSearchEntry {
+        label: "Motion strength",
+        page: SettingsPage::Slideshow,
+        keywords: "animation amount intensity",
+    },
+    SettingsSearchEntry {
+        label: "Falling particles",
+        page: SettingsPage::Tricks,
+        keywords: "snow effect overlay speed density size color",
+    },
+    SettingsSearchEntry {
+        label: "Watermark",
+        page: SettingsPage::Tricks,
+        keywords: "logo text image opacity size position bounce DVD",
+    },
+    SettingsSearchEntry {
+        label: "Blurred photo backdrop",
+        page: SettingsPage::Tricks,
+        keywords: "background blur tint transparency radius",
+    },
+    SettingsSearchEntry {
+        label: "Virtual texture",
+        page: SettingsPage::Advanced,
+        keywords: "large image tiled rendering texture size",
+    },
+    SettingsSearchEntry {
+        label: "Image cache",
+        page: SettingsPage::Advanced,
+        keywords: "memory cache capacity cleanup performance",
+    },
+    SettingsSearchEntry {
+        label: "Frame limiter",
+        page: SettingsPage::Advanced,
+        keywords: "FPS refresh rate repaint performance",
+    },
+    SettingsSearchEntry {
+        label: "Thumbnail worker count",
+        page: SettingsPage::Advanced,
+        keywords: "threads workers CPU concurrency restart sidebar",
+    },
+    SettingsSearchEntry {
+        label: "Reset all settings",
+        page: SettingsPage::Advanced,
+        keywords: "defaults restore factory reset preferences",
+    },
+    SettingsSearchEntry {
+        label: "Check for updates",
+        page: SettingsPage::Updates,
+        keywords: "latest release version GitHub manual automatic",
+    },
+    SettingsSearchEntry {
+        label: "Install application update",
+        page: SettingsPage::Updates,
+        keywords: "download upgrade release stable",
+    },
+    SettingsSearchEntry {
+        label: "Automatic update checks",
+        page: SettingsPage::Updates,
+        keywords: "weekly background check new version",
+    },
+    SettingsSearchEntry {
+        label: "Settings file location",
+        page: SettingsPage::SettingsFile,
+        keywords: "INI configuration path file location",
+    },
+    SettingsSearchEntry {
+        label: "Open settings folder",
+        page: SettingsPage::SettingsFile,
+        keywords: "file manager config directory",
+    },
+    SettingsSearchEntry {
+        label: "Settings file status",
+        page: SettingsPage::SettingsFile,
+        keywords: "loaded successfully error diagnostics",
+    },
+    SettingsSearchEntry {
+        label: "Main color and custom accent",
+        page: SettingsPage::Look,
+        keywords: "accent color palette custom picker teal blue purple orange rose green yellow red",
+    },
+    SettingsSearchEntry {
+        label: "Main view background",
+        page: SettingsPage::Look,
+        keywords: "light dark follow theme custom canvas behind image",
+    },
+    SettingsSearchEntry {
+        label: "Transparency checkerboard",
+        page: SettingsPage::Look,
+        keywords: "alpha transparent PNG background squares pattern",
+    },
+    SettingsSearchEntry {
+        label: "Checkerboard size and brightness",
+        page: SettingsPage::Look,
+        keywords: "transparency alpha pattern grid size shade",
+    },
+    SettingsSearchEntry {
+        label: "Windows 98 dial-up image reveal",
+        page: SettingsPage::Look,
+        keywords: "slow download connection kbps strip reveal retro",
+    },
+    SettingsSearchEntry {
+        label: "Custom title bar color",
+        page: SettingsPage::Look,
+        keywords: "caption system main color background",
+    },
+    SettingsSearchEntry {
+        label: "Integrate navigation into title bar",
+        page: SettingsPage::Look,
+        keywords: "sidebar menu previous next zoom controls",
+    },
+    SettingsSearchEntry {
+        label: "OS-managed rounded corners",
+        page: SettingsPage::Look,
+        keywords: "window shape native corner rounding system desktop environment",
+    },
+    SettingsSearchEntry {
+        label: "Padding mode",
+        page: SettingsPage::Viewing,
+        keywords: "look defaults fine tune custom image margins",
+    },
+    SettingsSearchEntry {
+        label: "Top right bottom left padding",
+        page: SettingsPage::Viewing,
+        keywords: "individual side spacing image viewport margin",
+    },
+    SettingsSearchEntry {
+        label: "Automatically fit window to each image",
+        page: SettingsPage::Viewing,
+        keywords: "resize on image change automatic dimensions",
+    },
+    SettingsSearchEntry {
+        label: "Default monitor for window sizing",
+        page: SettingsPage::Viewing,
+        keywords: "display screen monitor selection",
+    },
+    SettingsSearchEntry {
+        label: "Window minimum and maximum size",
+        page: SettingsPage::Viewing,
+        keywords: "width height constraints logical points",
+    },
+    SettingsSearchEntry {
+        label: "Monitor edge padding",
+        page: SettingsPage::Viewing,
+        keywords: "screen bounds work area gap margin",
+    },
+    SettingsSearchEntry {
+        label: "Keep window centered after resizing",
+        page: SettingsPage::Viewing,
+        keywords: "position center resize fit",
+    },
+    SettingsSearchEntry {
+        label: "Mouse wheel zoom sensitivity",
+        page: SettingsPage::Viewing,
+        keywords: "wheel scroll zoom step",
+    },
+    SettingsSearchEntry {
+        label: "Right mouse button zoom sensitivity",
+        page: SettingsPage::Viewing,
+        keywords: "right click drag zoom step",
+    },
+    SettingsSearchEntry {
+        label: "Thumbnail worker multiplier",
+        page: SettingsPage::Advanced,
+        keywords: "thumbnail threads dimension workers CPU restart",
+    },
+    SettingsSearchEntry {
+        label: "Virtual texture tile size",
+        page: SettingsPage::Advanced,
+        keywords: "large image texture tiles chunks memory",
+    },
+    SettingsSearchEntry {
+        label: "Virtual texture threshold",
+        page: SettingsPage::Advanced,
+        keywords: "large image pixel limit activate tiled rendering",
+    },
+    SettingsSearchEntry {
+        label: "Cache radius",
+        page: SettingsPage::Advanced,
+        keywords: "preload neighboring images memory cache",
+    },
+    SettingsSearchEntry {
+        label: "Cache delta factor",
+        page: SettingsPage::Advanced,
+        keywords: "preload radius multiplier",
+    },
+    SettingsSearchEntry {
+        label: "Maximum cache tasks",
+        page: SettingsPage::Advanced,
+        keywords: "concurrent preload jobs workers",
+    },
+    SettingsSearchEntry {
+        label: "Preload throttle",
+        page: SettingsPage::Advanced,
+        keywords: "delay milliseconds cache decoding rate",
+    },
+    SettingsSearchEntry {
+        label: "Publish generated thumbnails to desktop cache",
+        page: SettingsPage::Advanced,
+        keywords: "Linux XDG shared thumbnails OS file manager",
+    },
+    SettingsSearchEntry {
+        label: "Maximum FPS",
+        page: SettingsPage::Advanced,
+        keywords: "frame rate limit rendering refresh",
+    },
+    SettingsSearchEntry {
+        label: "Idle FPS",
+        page: SettingsPage::Advanced,
+        keywords: "frame rate inactive quiet",
+    },
+    SettingsSearchEntry {
+        label: "Unfocused FPS and timeout",
+        page: SettingsPage::Advanced,
+        keywords: "background inactive window performance sleep",
+    },
+    SettingsSearchEntry {
+        label: "Falling particle color, size, speed, and density",
+        page: SettingsPage::Tricks,
+        keywords: "snow particle overlay configure",
+    },
+    SettingsSearchEntry {
+        label: "Watermark text, logo, and position",
+        page: SettingsPage::Tricks,
+        keywords: "image stamp text overlay custom logo placement",
+    },
+    SettingsSearchEntry {
+        label: "Watermark opacity and size",
+        page: SettingsPage::Tricks,
+        keywords: "transparency scale image overlay",
+    },
+    SettingsSearchEntry {
+        label: "DVD watermark bounce speed",
+        page: SettingsPage::Tricks,
+        keywords: "bouncing logo movement speed",
+    },
+    SettingsSearchEntry {
+        label: "Blur radius and tint",
+        page: SettingsPage::Tricks,
+        keywords: "photo backdrop blur effect main color transparency",
+    },
+    SettingsSearchEntry {
+        label: "Maximum frame rate and idle timeout",
+        page: SettingsPage::Advanced,
+        keywords: "FPS idle rendering delay unfocused",
+    },
 ];
 
 fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
     match entry.label {
         // Look.
-        "Toolbar and navigation placement" | "Desktop menu bar" | "Navigation auto-hide"
+        "Toolbar and navigation placement"
+        | "Desktop menu bar"
+        | "Navigation auto-hide"
         | "Navigation UI elements"
-        | "Workspace tabs in title bar" | "Center window title" | "Click title to rename"
+        | "Workspace tabs in title bar"
+        | "Center window title"
+        | "Click title to rename"
         | "Integrate navigation into title bar" => "look_layout",
-        "OS/DE blur or glass" | "Main view opacity" | "Native title bar and window frame"
-        | "Custom title bar color" | "OS-managed rounded corners" => "look_window",
+        "OS/DE blur or glass"
+        | "Main view opacity"
+        | "Native title bar and window frame"
+        | "Custom title bar color"
+        | "OS-managed rounded corners" => "look_window",
 
         // General.
         "Compact interface" => "general_interface",
-        "Invert scroll zoom" | "Window mouse shortcuts" | "Open dropped folders recursively" => "general_input",
+        "Invert scroll zoom" | "Window mouse shortcuts" | "Open dropped folders recursively" => {
+            "general_input"
+        }
         "Show Masonry folder headers" => "general_masonry",
         "Recently opened rows" => "general_home",
         "Image texture filtering" => "general_image_rendering",
-        "Startup fullscreen" | "Start centered on screen" | "Restore previous session"
+        "Startup fullscreen"
+        | "Start centered on screen"
+        | "Restore previous session"
         | "Single-instance mode" => "general_startup",
 
         // Viewing.
         "Fit images to Window" | "Fit only big images to Window" => "viewing_fit_mode",
-        "Zoom sensitivity" | "Mouse wheel zoom sensitivity"
+        "Zoom sensitivity"
+        | "Mouse wheel zoom sensitivity"
         | "Right mouse button zoom sensitivity" => "viewing_zoom_sensitivity",
         "Image padding" | "Padding mode" | "Top right bottom left padding" => "viewing_padding",
-        "Window sizing around image" | "Automatically fit window to each image"
-        | "Default monitor for window sizing" | "Window minimum and maximum size"
-        | "Monitor edge padding" | "Keep window centered after resizing" => "viewing_window_sizing",
+        "Window sizing around image"
+        | "Automatically fit window to each image"
+        | "Default monitor for window sizing"
+        | "Window minimum and maximum size"
+        | "Monitor edge padding"
+        | "Keep window centered after resizing" => "viewing_window_sizing",
 
         // Slideshow.
         "Prevent system sleep" => "slideshow_system_sleep",
-        "Enable slideshow" | "Slideshow interval" | "Loop slideshow"
-        | "Slideshow transition" | "Slideshow motion" | "Motion strength" => "slideshow_playback",
+        "Enable slideshow"
+        | "Slideshow interval"
+        | "Loop slideshow"
+        | "Slideshow transition"
+        | "Slideshow motion"
+        | "Motion strength" => "slideshow_playback",
 
         // Tricks.
         "Falling particles" | "Falling particle color, size, speed, and density" => "tricks_snow",
-        "Watermark" | "Watermark text, logo, and position" | "Watermark opacity and size"
+        "Watermark"
+        | "Watermark text, logo, and position"
+        | "Watermark opacity and size"
         | "DVD watermark bounce speed" => "tricks_watermark",
         "Blurred photo backdrop" | "Blur radius and tint" => "tricks_backdrop",
 
         // Advanced.
-        "Virtual texture" | "Virtual texture tile size" | "Virtual texture threshold" => "advanced_virtual_texture",
-        "Image cache" | "Cache radius" | "Cache delta factor" | "Maximum cache tasks"
-        | "Preload throttle" | "Publish generated thumbnails to desktop cache" => "advanced_cache",
-        "Frame limiter" | "Maximum FPS" | "Idle FPS" | "Unfocused FPS and timeout"
+        "Virtual texture" | "Virtual texture tile size" | "Virtual texture threshold" => {
+            "advanced_virtual_texture"
+        }
+        "Image cache"
+        | "Cache radius"
+        | "Cache delta factor"
+        | "Maximum cache tasks"
+        | "Preload throttle"
+        | "Publish generated thumbnails to desktop cache" => "advanced_cache",
+        "Frame limiter"
+        | "Maximum FPS"
+        | "Idle FPS"
+        | "Unfocused FPS and timeout"
         | "Maximum frame rate and idle timeout" => "advanced_frame_limiter",
         "Thumbnail worker count" | "Thumbnail worker multiplier" => "advanced_thumbnail_workers",
         "Reset all settings" => "advanced_reset_all",
-        "Check for updates" | "Install application update" | "Automatic update checks" => "page_updates",
-        "Settings file location" | "Open settings folder" | "Settings file status" => "page_settings_file",
+        "Check for updates" | "Install application update" | "Automatic update checks" => {
+            "page_updates"
+        }
+        "Settings file location" | "Open settings folder" | "Settings file status" => {
+            "page_settings_file"
+        }
 
         // All remaining Look entries are in Appearance.
         _ if entry.page == SettingsPage::Look => "look_appearance",
@@ -461,10 +844,7 @@ fn settings_viewport_id(generation: u64) -> egui::ViewportId {
     egui::ViewportId::from_hash_of(("jpeg_viewer_settings_viewport", generation))
 }
 
-pub(crate) fn centered_on_main_monitor(
-    ctx: &egui::Context,
-    size: egui::Vec2,
-) -> egui::Pos2 {
+pub(crate) fn centered_on_main_monitor(ctx: &egui::Context, size: egui::Vec2) -> egui::Pos2 {
     let root_rect = ctx.input_for(egui::ViewportId::ROOT, |input| input.viewport().outer_rect);
     let monitors = crate::platform::monitors::available_monitors();
     let monitor = crate::platform::monitors::resolve_default_monitor_at(
@@ -592,11 +972,14 @@ impl ViewerApp {
         let reset_all_previewed = self.settings_reset_all_previewed;
         if let Some(mut snapshot) = self.settings_session_snapshot.take() {
             let preview_settings = self.settings_manager.get().clone();
-            let updater_metadata_changed =
-                snapshot.update_check_last_attempt_unix != preview_settings.update_check_last_attempt_unix
-                    || snapshot.update_available_release_json != preview_settings.update_available_release_json;
-            snapshot.update_check_last_attempt_unix = preview_settings.update_check_last_attempt_unix;
-            snapshot.update_available_release_json = preview_settings.update_available_release_json.clone();
+            let updater_metadata_changed = snapshot.update_check_last_attempt_unix
+                != preview_settings.update_check_last_attempt_unix
+                || snapshot.update_available_release_json
+                    != preview_settings.update_available_release_json;
+            snapshot.update_check_last_attempt_unix =
+                preview_settings.update_check_last_attempt_unix;
+            snapshot.update_available_release_json =
+                preview_settings.update_available_release_json.clone();
             self.settings_manager.restore_in_memory(
                 snapshot,
                 self.settings_session_was_dirty || updater_metadata_changed,
@@ -695,7 +1078,8 @@ fn restore_preview_runtime(
             app.slideshow_previous_rect = None;
             app.slideshow_transition_started = None;
             app.slideshow_last_advance = std::time::Instant::now();
-            app.power_inhibitor.set_active(runtime_snapshot.slideshow_enabled);
+            app.power_inhibitor
+                .set_active(runtime_snapshot.slideshow_enabled);
             app.startup_restore_maximize_pending =
                 runtime_snapshot.startup_restore_maximize_pending;
             app.startup_fullscreen_handled = runtime_snapshot.startup_fullscreen_handled;
@@ -741,8 +1125,13 @@ fn render_settings_window_contents_inner(
     ctx: &egui::Context,
 ) {
     let page = SettingsPage::from_index(app.settings_active_page);
-    let search_id = egui::Id::unique(("jpeg_viewer_settings_search", app.settings_window_generation));
-    let mut search_query = ctx.data(|data| data.get_temp::<String>(search_id)).unwrap_or_default();
+    let search_id = egui::Id::unique((
+        "jpeg_viewer_settings_search",
+        app.settings_window_generation,
+    ));
+    let mut search_query = ctx
+        .data(|data| data.get_temp::<String>(search_id))
+        .unwrap_or_default();
     let visuals = ui.visuals().clone();
 
     ui.vertical(|ui| {
@@ -928,7 +1317,7 @@ fn render_settings_window_contents_inner(
                                 SettingsPage::Slideshow => slideshow::render(app, content, ctx),
                                 SettingsPage::Tricks => tricks::render(app, content, ctx),
                                 SettingsPage::Advanced => advanced::render(app, content, ctx),
-                                SettingsPage::Updates => settings_search_anchor(content, "page_updates", |content| updates::render(app, content, ctx)),
+                                SettingsPage::Updates => settings_search_anchor(content, "page_updates", |content| updater::ui::render(app, content, ctx)),
                                 SettingsPage::SettingsFile => settings_search_anchor(content, "page_settings_file", |content| settings_file::render(app, content, ctx)),
                             }
                             content.add_space(12.0);
@@ -994,11 +1383,9 @@ pub(crate) fn settings_icon_button(
     enabled: bool,
 ) -> egui::Response {
     let font_id = egui::FontId::proportional(13.0);
-    let measured = ui.painter().layout_no_wrap(
-        label.to_owned(),
-        font_id.clone(),
-        ui.visuals().text_color(),
-    );
+    let measured =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), font_id.clone(), ui.visuals().text_color());
     let content_width = 10.0 + 16.0 + 7.0 + measured.size().x + 10.0;
     let desired_size = egui::vec2(min_size.x.max(content_width), min_size.y.max(32.0));
     let response = ui.add_enabled(enabled, egui::Button::new("").min_size(desired_size));
@@ -1030,7 +1417,10 @@ pub(crate) fn settings_icon_button(
 fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
     let mut keep_open = true;
     egui::Window::new("Unsaved changes")
-        .id(egui::Id::unique(("jpeg_viewer_settings_close_prompt", app.settings_window_generation)))
+        .id(egui::Id::unique((
+            "jpeg_viewer_settings_close_prompt",
+            app.settings_window_generation,
+        )))
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)

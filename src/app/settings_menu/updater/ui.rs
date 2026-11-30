@@ -1,8 +1,8 @@
+use super::updater::{UpdateInstallStatus, UpdateStatus};
 use crate::app::types::ViewerApp;
-use crate::app::updater::{UpdateInstallStatus, UpdateStatus};
 use eframe::egui;
 
-pub(super) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.vertical(|ui| {
         ui.add_space(4.0);
 

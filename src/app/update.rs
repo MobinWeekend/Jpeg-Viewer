@@ -1,5 +1,6 @@
 use super::types::{LoadingState, ViewerApp};
 use super::virtual_texture::VirtualTexture;
+use crate::app::settings_menu::updater::updater;
 use crate::decoder::decode_bytes;
 use eframe::egui;
 use std::time::Instant;
@@ -10,24 +11,24 @@ impl eframe::App for ViewerApp {
         // request runs on a dedicated thread and never blocks the UI frame.
         if let Some(status) = self.updater.poll() {
             match status {
-                super::updater::UpdateStatus::UpdateAvailable { release } => {
+                updater::UpdateStatus::UpdateAvailable { release } => {
                     let cached_release_json = release.to_settings_json();
                     let _ = self.settings_manager.update(|settings| {
                         settings.update_available_release_json = cached_release_json;
                     });
                 }
-                super::updater::UpdateStatus::UpToDate { .. } => {
+                updater::UpdateStatus::UpToDate { .. } => {
                     let _ = self.settings_manager.update(|settings| {
                         settings.update_available_release_json.clear();
                     });
                 }
-                super::updater::UpdateStatus::Idle
-                | super::updater::UpdateStatus::Checking
-                | super::updater::UpdateStatus::Failed { .. } => {}
+                updater::UpdateStatus::Idle
+                | updater::UpdateStatus::Checking
+                | updater::UpdateStatus::Failed { .. } => {}
             }
         }
         if let Some(status) = self.updater.poll_install()
-            && matches!(status, super::updater::UpdateInstallStatus::Restarting)
+            && matches!(status, updater::UpdateInstallStatus::Restarting)
         {
             // Portable AppImage/macOS/Linux/Windows builds use a helper process
             // that waits for this process to close before replacing the binary.
@@ -244,8 +245,7 @@ impl eframe::App for ViewerApp {
                             // Center on the selected display, not necessarily the display
                             // that happened to host the initial native window.
                             let pos = bounds.min
-                                + ((monitor_size - outer_rect.size()) * 0.5)
-                                    .max(egui::Vec2::ZERO);
+                                + ((monitor_size - outer_rect.size()) * 0.5).max(egui::Vec2::ZERO);
                             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
                         } else if !maximized {
                             // A saved location on another monitor must not override the
@@ -270,7 +270,9 @@ impl eframe::App for ViewerApp {
                                     )
                                 };
                                 if (pos - outer_rect.min).length_sq() > 4.0 {
-                                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(
+                                        pos,
+                                    ));
                                 }
                             }
                         }
@@ -826,7 +828,8 @@ impl eframe::App for ViewerApp {
             .filter(|tab| tab.kind == super::workspace::WorkspaceTabKind::Image)
             .map(|tab| tab.id)
         {
-            self.popouts.sync_active_animation(tab_id, self.gif_animation.as_ref());
+            self.popouts
+                .sync_active_animation(tab_id, self.gif_animation.as_ref());
         }
 
         // Workspace activation and tab creation happen during UI rendering;

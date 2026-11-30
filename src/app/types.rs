@@ -272,7 +272,7 @@ pub struct ViewerApp {
     // ====== SETTINGS ======
     pub settings_manager: SettingsManager,
     /// Background GitHub release checker and its current UI status.
-    pub(crate) updater: super::updater::Updater,
+    pub(crate) updater: crate::app::settings_menu::updater::updater::Updater,
     /// Independent Viewer, Image, Masonry, and Compare workspace tabs.
     pub(crate) workspace: super::workspace::WorkspaceManager,
     /// Native floating image windows, one optional instance per Image tab.
@@ -519,7 +519,7 @@ impl ViewerApp {
     /// bootstrap. This avoids reading/migrating settings.ini twice on startup.
     pub(crate) fn new(settings_manager: SettingsManager) -> Self {
         let settings = settings_manager.get().clone();
-        let updater = super::updater::Updater::from_cached_release(
+        let updater = crate::app::settings_menu::updater::updater::Updater::from_cached_release(
             &settings.update_available_release_json,
         );
 
