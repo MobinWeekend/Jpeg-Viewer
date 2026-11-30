@@ -22,7 +22,7 @@ pub enum ViewerCommand {
     GifSpeedUp,
     GifSpeedReset,
     Settings,
-    Help,
+    HelpWindow,
     CopyPath,
     CopyImage,
     // Slideshow commands

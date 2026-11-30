@@ -158,7 +158,7 @@ impl ViewerApp {
             ViewerCommand::Settings => {
                 crate::app::ui::toggle_settings_menu(self, ctx);
             }
-            ViewerCommand::Help => {
+            ViewerCommand::HelpWindow => {
                 self.toggle_help_menu(ctx);
             }
             ViewerCommand::ToggleSlideshow => {

@@ -6,165 +6,56 @@ use std::collections::HashMap;
 use super::shortcuts::{InputBindings, KeyBinding, ViewerCommand};
 
 pub(super) fn default_bindings() -> HashMap<ViewerCommand, Vec<KeyBinding>> {
-    let mut keyboard = HashMap::new();
+    use ViewerCommand::*;
+    use egui::Key::*;
 
-    keyboard.insert(
-        ViewerCommand::Settings,
-        vec![KeyBinding::plain(egui::Key::F5)],
-    );
+    let plain = KeyBinding::plain;
+    let ctrl = KeyBinding::ctrl;
+    let ctrl_shift = KeyBinding::ctrl_shift;
 
-    keyboard.insert(ViewerCommand::Help, vec![KeyBinding::plain(egui::Key::F1)]);
-
-    keyboard.insert(
-        ViewerCommand::NextImage,
-        vec![
-            KeyBinding::plain(egui::Key::ArrowRight),
-            KeyBinding::plain(egui::Key::D),
-        ],
-    );
-
-    keyboard.insert(
-        ViewerCommand::PreviousImage,
-        vec![
-            KeyBinding::plain(egui::Key::ArrowLeft),
-            KeyBinding::plain(egui::Key::A),
-        ],
-    );
-
-    keyboard.insert(
-        ViewerCommand::ZoomIn,
-        vec![KeyBinding::plain(egui::Key::Plus)],
-    );
-
-    keyboard.insert(
-        ViewerCommand::ZoomOut,
-        vec![KeyBinding::plain(egui::Key::Minus)],
-    );
-
-    keyboard.insert(
-        ViewerCommand::ResetZoom,
-        vec![
-            KeyBinding::plain(egui::Key::W),
-            KeyBinding::plain(egui::Key::ArrowUp),
-        ],
-    );
-
-    keyboard.insert(
-        ViewerCommand::MakeFit,
-        vec![
-            KeyBinding::plain(egui::Key::S),
-            KeyBinding::plain(egui::Key::ArrowDown),
-            KeyBinding::plain(egui::Key::Num0),
-        ],
-    );
-    keyboard.insert(
-        ViewerCommand::WrapWindowToImage,
-        vec![KeyBinding {
-            key: egui::Key::W,
-            ctrl: Some(true),
-            shift: Some(false),
-            alt: Some(true),
-        }],
-    );
-
-    keyboard.insert(
-        ViewerCommand::OpenFile,
-        vec![KeyBinding::ctrl(egui::Key::O)],
-    );
-    keyboard.insert(
-        ViewerCommand::OpenFolder,
-        vec![KeyBinding::ctrl_shift(egui::Key::O)],
-    );
-
-    keyboard.insert(
-        ViewerCommand::ToggleFullscreen,
-        vec![
-            KeyBinding::plain(egui::Key::F11),
-            KeyBinding::plain(egui::Key::Enter),
-            KeyBinding::plain(egui::Key::F),
-        ],
-    );
-    keyboard.insert(
-        ViewerCommand::ToggleGifPlay,
-        vec![KeyBinding::plain(egui::Key::Space)],
-    );
-
-    // GIF speed controls
-    keyboard.insert(
-        ViewerCommand::GifSpeedHalf,
-        vec![KeyBinding::plain(egui::Key::OpenBracket)],
-    );
-    keyboard.insert(
-        ViewerCommand::GifSpeedUp,
-        vec![KeyBinding::plain(egui::Key::CloseBracket)],
-    );
-    keyboard.insert(
-        ViewerCommand::GifSpeedReset,
-        vec![KeyBinding::plain(egui::Key::P)],
-    );
-
-    // Slideshow controls
-    keyboard.insert(
-        ViewerCommand::ToggleSlideshow,
-        vec![KeyBinding::plain(egui::Key::L)], // L for Loop/Slideshow
-    );
-    keyboard.insert(
-        ViewerCommand::SlideshowSpeedUp,
-        vec![KeyBinding::plain(egui::Key::Period)], // > for faster
-    );
-    keyboard.insert(
-        ViewerCommand::SlideshowSpeedDown,
-        vec![KeyBinding::plain(egui::Key::Comma)], // < for slower
-    );
-    keyboard.insert(
-        ViewerCommand::CopyPath,
-        vec![KeyBinding::ctrl_shift(egui::Key::C)],
-    );
-    keyboard.insert(
-        ViewerCommand::CopyImage,
-        vec![KeyBinding::ctrl(egui::Key::C)],
-    );
-
-    keyboard.insert(
-        ViewerCommand::JumpToFirst,
-        vec![
-            KeyBinding::plain(egui::Key::Home),
-            KeyBinding::ctrl(egui::Key::ArrowLeft),
-            KeyBinding::ctrl(egui::Key::A),
-        ],
-    );
-
-    keyboard.insert(
-        ViewerCommand::JumpToLast,
-        vec![
-            KeyBinding::plain(egui::Key::End),
-            KeyBinding::ctrl(egui::Key::ArrowRight),
-            KeyBinding::ctrl(egui::Key::D),
-        ],
-    );
-
-    keyboard.insert(
-        ViewerCommand::ShowFileSidebar,
-        vec![
-            KeyBinding::plain(egui::Key::T),
-            KeyBinding::plain(egui::Key::F3),
-        ],
-    );
-
-    keyboard.insert(
-        ViewerCommand::ToggleCompact,
-        vec![KeyBinding::plain(egui::Key::F4)],
-    );
-
-    keyboard
+    HashMap::from([
+        (Settings, vec![plain(F5)]),
+        (HelpWindow, vec![plain(F1)]),
+        (NextImage, vec![plain(ArrowRight), plain(D)]),
+        (PreviousImage, vec![plain(ArrowLeft), plain(A)]),
+        (ZoomIn, vec![plain(Plus)]),
+        (ZoomOut, vec![plain(Minus)]),
+        (ResetZoom, vec![plain(W), plain(ArrowUp)]),
+        (MakeFit, vec![plain(S), plain(ArrowDown), plain(Num0)]),
+        (
+            WrapWindowToImage,
+            vec![KeyBinding {
+                key: W,
+                ctrl: Some(true),
+                shift: Some(false),
+                alt: Some(true),
+            }],
+        ),
+        (OpenFile, vec![ctrl(O)]),
+        (OpenFolder, vec![ctrl_shift(O)]),
+        (ToggleFullscreen, vec![plain(F11), plain(Enter), plain(F)]),
+        (ToggleGifPlay, vec![plain(Space)]),
+        (GifSpeedHalf, vec![plain(OpenBracket)]),
+        (GifSpeedUp, vec![plain(CloseBracket)]),
+        (GifSpeedReset, vec![plain(P)]),
+        (ToggleSlideshow, vec![plain(L)]),
+        (SlideshowSpeedUp, vec![plain(Period)]),
+        (SlideshowSpeedDown, vec![plain(Comma)]),
+        (CopyPath, vec![ctrl_shift(C)]),
+        (CopyImage, vec![ctrl(C)]),
+        (JumpToFirst, vec![plain(Home), ctrl(ArrowLeft), ctrl(A)]),
+        (JumpToLast, vec![plain(End), ctrl(ArrowRight), ctrl(D)]),
+        (ShowFileSidebar, vec![plain(T), plain(F3)]),
+        (ToggleCompact, vec![plain(F4)]),
+    ])
 }
 
 pub fn handle_keyboard(ctx: &egui::Context, bindings: &InputBindings) -> Vec<ViewerCommand> {
-    let mut commands = Vec::new();
     if ctx.egui_wants_keyboard_input() {
-        return commands;
+        return Vec::new();
     }
 
+    let mut commands = Vec::new();
     ctx.input(|input| {
         for (command, bindings) in &bindings.keyboard {
             if bindings.iter().any(|binding| binding.matches(input)) {
@@ -172,6 +63,5 @@ pub fn handle_keyboard(ctx: &egui::Context, bindings: &InputBindings) -> Vec<Vie
             }
         }
     });
-
     commands
 }
