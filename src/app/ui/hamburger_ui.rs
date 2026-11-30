@@ -9,6 +9,94 @@ use eframe::egui;
 const MENU_OFFSET: f32 = 8.0;
 
 impl ViewerApp {
+    ///Toolbar row (horizontal cluster of icon actions)
+    fn top_content(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            //self.hamburger_copy_button(ctx, ui);
+            self.hamburger_share_button(ui);
+            ui.separator();
+            self.hamburger_zoom_button(ctx, ui);
+            ui.add_space(2.0);
+            self.hamburger_fullscreen_button(ctx, ui);
+            ui.add_space(2.0);
+            self.hamburger_pin_button(ctx, ui);
+            ui.separator();
+            self.hamburger_home_button(ui);
+        });
+    }
+
+    ///settings and help
+    fn bot_content(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        // Keep these two frequently used destinations side-by-side.
+        // They use half-width hit targets rather than the full-row helper,
+        // so their hover regions cannot overlap or spill out of the menu.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let item_width = ((ui.available_width() - 4.0) * 0.5).max(1.0);
+            if Self::hamburger_menu_item_sized(
+                ui,
+                SvgIcon::Settings,
+                "Settings",
+                true,
+                "Application settings",
+                item_width,
+                28.0,
+            ) {
+                crate::app::ui::toggle_settings_menu(self, ctx);
+                self.hamburger_menu_open = false;
+            }
+            if Self::hamburger_menu_item_sized(
+                ui,
+                SvgIcon::Help,
+                "Help & About",
+                true,
+                "Keyboard shortcuts, features, and about",
+                item_width,
+                28.0,
+            ) {
+                self.toggle_help_menu(ctx);
+                self.hamburger_menu_open = false;
+            }
+        });
+    }
+
+    ///Contetn of hamburger menu
+    fn content(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        ui.set_min_width(220.0);
+        ui.set_max_width(240.0);
+        ui.spacing_mut().item_spacing.y = 2.0;
+
+        self.top_content(ctx, ui);
+        ui.separator();
+
+        self.hamburger_open_file_button(ctx, ui);
+        self.hamburger_open_folder_button(ctx, ui);
+        self.hamburger_open_folder_recursive_button(ctx, ui);
+        self.hamburger_compare_button(ui);
+        self.hamburger_open_with_button(ctx, ui);
+        self.hamburger_locate_in_file_manager_button(ctx, ui);
+        ui.separator();
+
+        self.hamburger_masonry_buttons(ui);
+        ui.separator();
+
+        //self.hamburger_sidebar_toggle_button(ctx, ui);
+        self.hamburger_inspect_button(ctx, ui);
+        self.hamburger_wrap_window_button(ctx, ui);
+        self.hamburger_edit_image_button(ctx, ui);
+        self.hamburger_delete_image_button(ctx, ui);
+        self.hamburger_raw_develop_button(ui);
+
+        // ---- Loading indicator (only when loading) with it's own separator ----
+        self.hamburger_loading_indicator(ctx, ui);
+        ui.separator();
+
+        self.bot_content(ctx, ui);
+        ui.separator();
+
+        self.hamburger_exit_button(ctx, ui);
+    }
+
     /// Render the application menu button. The sidebar drawer is a separate
     /// window-edge affordance and is intentionally not repeated in this toolbar.
     pub fn render_hamburger_ui(&mut self, ui: &mut egui::Ui) {
@@ -80,81 +168,7 @@ impl ViewerApp {
                     crate::ui_theme::with_alpha(visuals.widgets.open.bg_fill, 248);
             }
 
-            ui.vertical(|ui| {
-                ui.set_min_width(220.0);
-                ui.set_max_width(240.0);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                // ---- Toolbar row (horizontal cluster of icon actions) ----
-                ui.horizontal(|ui| {
-                    //self.hamburger_copy_button(ctx, ui);
-                    self.hamburger_share_button(ui);
-                    ui.separator();
-                    self.hamburger_zoom_button(ctx, ui);
-                    ui.add_space(2.0);
-                    self.hamburger_fullscreen_button(ctx, ui);
-                    ui.add_space(2.0);
-                    self.hamburger_pin_button(ctx, ui);
-                    ui.separator();
-                    self.hamburger_home_button(ui);
-                });
-
-                ui.separator();
-                self.hamburger_open_file_button(ctx, ui);
-                self.hamburger_open_folder_button(ctx, ui);
-                self.hamburger_open_folder_recursive_button(ctx, ui);
-                self.hamburger_compare_button(ui);
-                self.hamburger_open_with_button(ctx, ui);
-                self.hamburger_locate_in_file_manager_button(ctx, ui);
-
-                ui.separator();
-                self.hamburger_masonry_buttons(ui);
-
-                ui.separator();
-                //self.hamburger_sidebar_toggle_button(ctx, ui);
-                self.hamburger_inspect_button(ctx, ui);
-                self.hamburger_wrap_window_button(ctx, ui);
-                self.hamburger_edit_image_button(ctx, ui);
-                self.hamburger_delete_image_button(ctx, ui);
-                self.hamburger_raw_develop_button(ui);
-
-                // ---- Loading indicator (only when loading) with it's own separator ----
-                self.hamburger_loading_indicator(ctx, ui);
-                ui.separator();
-
-                // Keep these two frequently used destinations side-by-side.
-                // They use half-width hit targets rather than the full-row helper,
-                // so their hover regions cannot overlap or spill out of the menu.
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let item_width = ((ui.available_width() - 4.0) * 0.5).max(1.0);
-                    if Self::hamburger_menu_item_sized(
-                        ui,
-                        SvgIcon::Settings,
-                        "Settings",
-                        true,
-                        "Application settings",
-                        item_width,
-                        28.0,
-                    ) {
-                        crate::app::ui::toggle_settings_menu(self, ctx);
-                        self.hamburger_menu_open = false;
-                    }
-                    if Self::hamburger_menu_item_sized(
-                        ui,
-                        SvgIcon::Help,
-                        "Help & About",
-                        true,
-                        "Keyboard shortcuts, features, and about",
-                        item_width,
-                        28.0,
-                    ) {
-                        self.toggle_help_menu(ctx);
-                        self.hamburger_menu_open = false;
-                    }
-                });
-                ui.separator();
-                self.hamburger_exit_button(ctx, ui);
-            });
+            ui.vertical(|ui| self.content(ctx, ui)); // all content goes here
         });
 
         // Close the menu when clicking outside of it.
