@@ -9,7 +9,7 @@ use resvg::{tiny_skia, usvg};
 
 // Rasterize well above normal UI icon size, then downsample through egui's
 // linear texture sampler. This produces cleaner diagonals at fractional UI scales.
-const ICON_RASTER_SIZE: u32 = 192;
+const ICON_RASTER_SIZE: u32 = 36;
 
 /// Paint the same full-color PNG used by the native application window icon.
 pub(crate) fn paint_application_icon(ui: &egui::Ui, rect: egui::Rect) {
@@ -47,396 +47,117 @@ pub(crate) fn paint_application_icon(ui: &egui::Ui, rect: egui::Rect) {
     );
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum SvgIcon {
-    AppLogo,
-    Hamburger,
-    NavigationPrevious,
-    NavigationNext,
-    ZoomIn,
-    ZoomOut,
-    OneToOne,
-    Fit,
-    CaptionMinimize,
-    CaptionMaximize,
-    CaptionRestore,
-    CaptionClose,
-    Eye,
-    Undo,
-    Redo,
-    RotateLeft,
-    RotateRight,
-    FlipHorizontal,
-    FlipVertical,
-    Crop,
-    Resize,
-    Brightness,
-    Contrast,
-    Saturation,
-    Hue,
-    Fullscreen,
-    Pin,
-    Unpin,
-    SidebarShow,
-    SidebarHide,
-    Masonry,
-    Home,
-    ContextShare,
-    ContextLocate,
-    ContextQueue,
-    ContextReorder,
-    ContextArchive,
-    ContextCopyName,
-    ContextNewTab,
-    ContextCompare,
-    ContextCopy,
-    ContextMove,
-    ContextDelete,
-    ContextEdit,
-    ContextOpenWith,
-    ContextRename,
-    ContextCopyPath,
-    FavoriteStarOutline,
-    FavoriteStarFilled,
-    FavoriteHeartOutline,
-    FavoriteHeartFilled,
-    OpenFile,
-    OpenFolder,
-    FolderTree,
-    Wrap,
-    Inspect,
-    Raw,
-    Settings,
-    Help,
-    Exit,
-    Slideshow,
-    SlideshowPause,
-    Sleep,
-    Interval,
-    Loop,
-    Transition,
-    Motion,
-    Palette,
-    Layout,
-    General,
-    Viewing,
-    WindowFrame,
-    Cache,
-    Performance,
-    VirtualTexture,
-    Reset,
-    Updates,
-    SettingsFile,
-    Interface,
-    Input,
-    MasonryFolder,
-    HomeStart,
-    Image,
-    Startup,
+/// Declares the `SvgIcon` enum, its `source()` lookup, and the test-only
+/// `ALL_SVG_ICONS` slice from a single table. Each variant is written once as
+/// `Variant => "file-stem"`; the SVG path is built at compile time.
+macro_rules! svg_icons {
+    ($($variant:ident => $file:literal),* $(,)?) => {
+        #[derive(Clone, Copy)]
+        pub(crate) enum SvgIcon {
+            $($variant,)*
+        }
+
+        impl SvgIcon {
+            fn source(self) -> (&'static str, &'static [u8]) {
+                match self {
+                    $(Self::$variant => (
+                        $file,
+                        include_bytes!(concat!("../../../assets/icons/ui/", $file, ".svg")),
+                    ),)*
+                }
+            }
+        }
+
+        #[cfg(test)]
+        pub(crate) const ALL_SVG_ICONS: &[SvgIcon] = &[$(SvgIcon::$variant,)*];
+    };
 }
 
-impl SvgIcon {
-    fn source(self) -> (&'static str, &'static [u8]) {
-        match self {
-            Self::AppLogo => (
-                "app-logo",
-                include_bytes!("../../../assets/icons/ui/app-logo.svg"),
-            ),
-            Self::Hamburger => (
-                "hamburger",
-                include_bytes!("../../../assets/icons/ui/hamburger.svg"),
-            ),
-            Self::NavigationPrevious => (
-                "navigation-previous",
-                include_bytes!("../../../assets/icons/ui/navigation-previous.svg"),
-            ),
-            Self::NavigationNext => (
-                "navigation-next",
-                include_bytes!("../../../assets/icons/ui/navigation-next.svg"),
-            ),
-            Self::ZoomIn => (
-                "zoom-in",
-                include_bytes!("../../../assets/icons/ui/zoom-in.svg"),
-            ),
-            Self::ZoomOut => (
-                "zoom-out",
-                include_bytes!("../../../assets/icons/ui/zoom-out.svg"),
-            ),
-            Self::OneToOne => (
-                "one-to-one",
-                include_bytes!("../../../assets/icons/ui/one-to-one.svg"),
-            ),
-            Self::Fit => ("fit", include_bytes!("../../../assets/icons/ui/fit.svg")),
-            Self::CaptionMinimize => (
-                "caption-minimize",
-                include_bytes!("../../../assets/icons/ui/caption-minimize.svg"),
-            ),
-            Self::CaptionMaximize => (
-                "caption-maximize",
-                include_bytes!("../../../assets/icons/ui/caption-maximize.svg"),
-            ),
-            Self::CaptionRestore => (
-                "caption-restore",
-                include_bytes!("../../../assets/icons/ui/caption-restore.svg"),
-            ),
-            Self::CaptionClose => (
-                "caption-close",
-                include_bytes!("../../../assets/icons/ui/caption-close.svg"),
-            ),
-            Self::Eye => ("eye", include_bytes!("../../../assets/icons/ui/eye.svg")),
-            Self::Undo => ("undo", include_bytes!("../../../assets/icons/ui/undo.svg")),
-            Self::Redo => ("redo", include_bytes!("../../../assets/icons/ui/redo.svg")),
-            Self::RotateLeft => (
-                "rotate-left",
-                include_bytes!("../../../assets/icons/ui/rotate-left.svg"),
-            ),
-            Self::RotateRight => (
-                "rotate-right",
-                include_bytes!("../../../assets/icons/ui/rotate-right.svg"),
-            ),
-            Self::FlipHorizontal => (
-                "flip-horizontal",
-                include_bytes!("../../../assets/icons/ui/flip-horizontal.svg"),
-            ),
-            Self::FlipVertical => (
-                "flip-vertical",
-                include_bytes!("../../../assets/icons/ui/flip-vertical.svg"),
-            ),
-            Self::Crop => ("crop", include_bytes!("../../../assets/icons/ui/crop.svg")),
-            Self::Resize => (
-                "resize",
-                include_bytes!("../../../assets/icons/ui/resize.svg"),
-            ),
-            Self::Brightness => (
-                "brightness",
-                include_bytes!("../../../assets/icons/ui/brightness.svg"),
-            ),
-            Self::Contrast => (
-                "contrast",
-                include_bytes!("../../../assets/icons/ui/contrast.svg"),
-            ),
-            Self::Saturation => (
-                "saturation",
-                include_bytes!("../../../assets/icons/ui/saturation.svg"),
-            ),
-            Self::Hue => ("hue", include_bytes!("../../../assets/icons/ui/hue.svg")),
-            Self::Fullscreen => (
-                "fullscreen",
-                include_bytes!("../../../assets/icons/ui/fullscreen.svg"),
-            ),
-            Self::Pin => ("pin", include_bytes!("../../../assets/icons/ui/pin.svg")),
-            Self::Unpin => (
-                "unpin",
-                include_bytes!("../../../assets/icons/ui/unpin.svg"),
-            ),
-            Self::SidebarShow => (
-                "sidebar-show",
-                include_bytes!("../../../assets/icons/ui/sidebar-show.svg"),
-            ),
-            Self::SidebarHide => (
-                "sidebar-hide",
-                include_bytes!("../../../assets/icons/ui/sidebar-hide.svg"),
-            ),
-            Self::Masonry => (
-                "masonry",
-                include_bytes!("../../../assets/icons/ui/masonry.svg"),
-            ),
-            Self::Home => ("home", include_bytes!("../../../assets/icons/ui/home.svg")),
-            Self::ContextShare => (
-                "context-share",
-                include_bytes!("../../../assets/icons/ui/context-share.svg"),
-            ),
-            Self::ContextLocate => (
-                "context-locate",
-                include_bytes!("../../../assets/icons/ui/context-locate.svg"),
-            ),
-            Self::ContextQueue => (
-                "context-queue",
-                include_bytes!("../../../assets/icons/ui/context-queue.svg"),
-            ),
-            Self::ContextReorder => (
-                "context-reorder",
-                include_bytes!("../../../assets/icons/ui/context-reorder.svg"),
-            ),
-            Self::ContextArchive => (
-                "context-archive",
-                include_bytes!("../../../assets/icons/ui/context-archive.svg"),
-            ),
-            Self::ContextCopyName => (
-                "context-copy-name",
-                include_bytes!("../../../assets/icons/ui/context-copy-name.svg"),
-            ),
-            Self::ContextNewTab => (
-                "context-new-tab",
-                include_bytes!("../../../assets/icons/ui/context-new-tab.svg"),
-            ),
-            Self::ContextCompare => (
-                "context-compare",
-                include_bytes!("../../../assets/icons/ui/context-compare.svg"),
-            ),
-            Self::ContextCopy => (
-                "context-copy",
-                include_bytes!("../../../assets/icons/ui/context-copy.svg"),
-            ),
-            Self::ContextMove => (
-                "context-move",
-                include_bytes!("../../../assets/icons/ui/context-move.svg"),
-            ),
-            Self::ContextDelete => (
-                "context-delete",
-                include_bytes!("../../../assets/icons/ui/context-delete.svg"),
-            ),
-            Self::ContextEdit => (
-                "context-edit",
-                include_bytes!("../../../assets/icons/ui/context-edit.svg"),
-            ),
-            Self::ContextOpenWith => (
-                "context-open-with",
-                include_bytes!("../../../assets/icons/ui/context-open-with.svg"),
-            ),
-            Self::ContextRename => (
-                "context-rename",
-                include_bytes!("../../../assets/icons/ui/context-rename.svg"),
-            ),
-            Self::ContextCopyPath => (
-                "context-copy-path",
-                include_bytes!("../../../assets/icons/ui/context-copy-path.svg"),
-            ),
-            Self::FavoriteStarOutline => (
-                "favorite-star-outline",
-                include_bytes!("../../../assets/icons/ui/favorite-star-outline.svg"),
-            ),
-            Self::FavoriteStarFilled => (
-                "favorite-star-filled",
-                include_bytes!("../../../assets/icons/ui/favorite-star-filled.svg"),
-            ),
-            Self::FavoriteHeartOutline => (
-                "favorite-heart-outline",
-                include_bytes!("../../../assets/icons/ui/favorite-heart-outline.svg"),
-            ),
-            Self::FavoriteHeartFilled => (
-                "favorite-heart-filled",
-                include_bytes!("../../../assets/icons/ui/favorite-heart-filled.svg"),
-            ),
-            Self::OpenFile => (
-                "open-file",
-                include_bytes!("../../../assets/icons/ui/open-file.svg"),
-            ),
-            Self::OpenFolder => (
-                "open-folder",
-                include_bytes!("../../../assets/icons/ui/open-folder.svg"),
-            ),
-            Self::FolderTree => (
-                "folder-tree",
-                include_bytes!("../../../assets/icons/ui/folder-tree.svg"),
-            ),
-            Self::Wrap => ("wrap", include_bytes!("../../../assets/icons/ui/wrap.svg")),
-            Self::Inspect => (
-                "inspect",
-                include_bytes!("../../../assets/icons/ui/inspect.svg"),
-            ),
-            Self::Raw => ("raw", include_bytes!("../../../assets/icons/ui/raw.svg")),
-            Self::Settings => (
-                "settings",
-                include_bytes!("../../../assets/icons/ui/settings.svg"),
-            ),
-            Self::Help => ("help", include_bytes!("../../../assets/icons/ui/help.svg")),
-            Self::Exit => ("exit", include_bytes!("../../../assets/icons/ui/exit.svg")),
-            Self::Slideshow => (
-                "slideshow",
-                include_bytes!("../../../assets/icons/ui/slideshow.svg"),
-            ),
-            Self::SlideshowPause => (
-                "slideshow-pause",
-                include_bytes!("../../../assets/icons/ui/slideshow-pause.svg"),
-            ),
-            Self::Sleep => (
-                "sleep",
-                include_bytes!("../../../assets/icons/ui/sleep.svg"),
-            ),
-            Self::Interval => (
-                "interval",
-                include_bytes!("../../../assets/icons/ui/interval.svg"),
-            ),
-            Self::Loop => ("loop", include_bytes!("../../../assets/icons/ui/loop.svg")),
-            Self::Transition => (
-                "transition",
-                include_bytes!("../../../assets/icons/ui/transition.svg"),
-            ),
-            Self::Motion => (
-                "motion",
-                include_bytes!("../../../assets/icons/ui/motion.svg"),
-            ),
-            Self::Palette => (
-                "palette",
-                include_bytes!("../../../assets/icons/ui/palette.svg"),
-            ),
-            Self::Layout => (
-                "layout",
-                include_bytes!("../../../assets/icons/ui/layout.svg"),
-            ),
-            Self::General => (
-                "general",
-                include_bytes!("../../../assets/icons/ui/general.svg"),
-            ),
-            Self::Viewing => (
-                "viewing",
-                include_bytes!("../../../assets/icons/ui/viewing.svg"),
-            ),
-            Self::WindowFrame => (
-                "window-frame",
-                include_bytes!("../../../assets/icons/ui/window-frame.svg"),
-            ),
-            Self::Cache => (
-                "cache",
-                include_bytes!("../../../assets/icons/ui/cache.svg"),
-            ),
-            Self::Performance => (
-                "performance",
-                include_bytes!("../../../assets/icons/ui/performance.svg"),
-            ),
-            Self::VirtualTexture => (
-                "virtual-texture",
-                include_bytes!("../../../assets/icons/ui/virtual-texture.svg"),
-            ),
-            Self::Reset => (
-                "reset",
-                include_bytes!("../../../assets/icons/ui/reset.svg"),
-            ),
-            Self::Updates => (
-                "updates",
-                include_bytes!("../../../assets/icons/ui/updates.svg"),
-            ),
-            Self::SettingsFile => (
-                "settings-file",
-                include_bytes!("../../../assets/icons/ui/settings-file.svg"),
-            ),
-            Self::Interface => (
-                "interface",
-                include_bytes!("../../../assets/icons/ui/interface.svg"),
-            ),
-            Self::Input => (
-                "input",
-                include_bytes!("../../../assets/icons/ui/input.svg"),
-            ),
-            Self::MasonryFolder => (
-                "masonry-folder",
-                include_bytes!("../../../assets/icons/ui/masonry-folder.svg"),
-            ),
-            Self::HomeStart => (
-                "home-start",
-                include_bytes!("../../../assets/icons/ui/home-start.svg"),
-            ),
-            Self::Image => (
-                "image",
-                include_bytes!("../../../assets/icons/ui/image.svg"),
-            ),
-            Self::Startup => (
-                "startup",
-                include_bytes!("../../../assets/icons/ui/startup.svg"),
-            ),
-        }
-    }
+svg_icons! {
+    AppLogo              => "app-logo",
+    Hamburger            => "hamburger",
+    NavigationPrevious   => "navigation-previous",
+    NavigationNext       => "navigation-next",
+    ZoomIn               => "zoom-in",
+    ZoomOut              => "zoom-out",
+    OneToOne             => "one-to-one",
+    Fit                  => "fit",
+    CaptionMinimize      => "caption-minimize",
+    CaptionMaximize      => "caption-maximize",
+    CaptionRestore       => "caption-restore",
+    CaptionClose         => "caption-close",
+    Eye                  => "eye",
+    Undo                 => "undo",
+    Redo                 => "redo",
+    RotateLeft           => "rotate-left",
+    RotateRight          => "rotate-right",
+    FlipHorizontal       => "flip-horizontal",
+    FlipVertical         => "flip-vertical",
+    Crop                 => "crop",
+    Resize               => "resize",
+    Brightness           => "brightness",
+    Contrast             => "contrast",
+    Saturation           => "saturation",
+    Hue                  => "hue",
+    Fullscreen           => "fullscreen",
+    Pin                  => "pin",
+    Unpin                => "unpin",
+    SidebarShow          => "sidebar-show",
+    SidebarHide          => "sidebar-hide",
+    Masonry              => "masonry",
+    Home                 => "home",
+    ContextShare         => "context-share",
+    ContextLocate        => "context-locate",
+    ContextQueue         => "context-queue",
+    ContextReorder       => "context-reorder",
+    ContextArchive       => "context-archive",
+    ContextCopyName      => "context-copy-name",
+    ContextNewTab        => "context-new-tab",
+    ContextCompare       => "context-compare",
+    ContextCopy          => "context-copy",
+    ContextMove          => "context-move",
+    ContextDelete        => "context-delete",
+    ContextEdit          => "context-edit",
+    ContextOpenWith      => "context-open-with",
+    ContextRename        => "context-rename",
+    ContextCopyPath      => "context-copy-path",
+    FavoriteStarOutline  => "favorite-star-outline",
+    FavoriteStarFilled   => "favorite-star-filled",
+    FavoriteHeartOutline => "favorite-heart-outline",
+    FavoriteHeartFilled  => "favorite-heart-filled",
+    OpenFile             => "open-file",
+    OpenFolder           => "open-folder",
+    FolderTree           => "folder-tree",
+    Wrap                 => "wrap",
+    Inspect              => "inspect",
+    Raw                  => "raw",
+    Settings             => "settings",
+    Help                 => "help",
+    Exit                 => "exit",
+    Slideshow            => "slideshow",
+    SlideshowPause       => "slideshow-pause",
+    Sleep                => "sleep",
+    Interval             => "interval",
+    Loop                 => "loop",
+    Transition           => "transition",
+    Motion               => "motion",
+    Palette              => "palette",
+    Layout               => "layout",
+    General              => "general",
+    Viewing              => "viewing",
+    WindowFrame          => "window-frame",
+    Cache                => "cache",
+    Performance          => "performance",
+    VirtualTexture       => "virtual-texture",
+    Reset                => "reset",
+    Updates              => "updates",
+    SettingsFile         => "settings-file",
+    Interface            => "interface",
+    Input                => "input",
+    MasonryFolder        => "masonry-folder",
+    HomeStart            => "home-start",
+    Image                => "image",
+    Startup              => "startup",
 }
 
 /// Select the configured favorite mark while keeping added/removed states distinct.
@@ -531,94 +252,7 @@ mod tests {
 
     #[test]
     fn every_embedded_ui_icon_parses_and_rasterizes() {
-        let icons = [
-            SvgIcon::AppLogo,
-            SvgIcon::Hamburger,
-            SvgIcon::NavigationPrevious,
-            SvgIcon::NavigationNext,
-            SvgIcon::ZoomIn,
-            SvgIcon::ZoomOut,
-            SvgIcon::OneToOne,
-            SvgIcon::Fit,
-            SvgIcon::CaptionMinimize,
-            SvgIcon::CaptionMaximize,
-            SvgIcon::CaptionRestore,
-            SvgIcon::CaptionClose,
-            SvgIcon::Eye,
-            SvgIcon::Undo,
-            SvgIcon::Redo,
-            SvgIcon::RotateLeft,
-            SvgIcon::RotateRight,
-            SvgIcon::FlipHorizontal,
-            SvgIcon::FlipVertical,
-            SvgIcon::Crop,
-            SvgIcon::Resize,
-            SvgIcon::Brightness,
-            SvgIcon::Contrast,
-            SvgIcon::Saturation,
-            SvgIcon::Hue,
-            SvgIcon::Fullscreen,
-            SvgIcon::Pin,
-            SvgIcon::Unpin,
-            SvgIcon::SidebarShow,
-            SvgIcon::SidebarHide,
-            SvgIcon::Masonry,
-            SvgIcon::Home,
-            SvgIcon::ContextShare,
-            SvgIcon::ContextLocate,
-            SvgIcon::ContextQueue,
-            SvgIcon::ContextReorder,
-            SvgIcon::ContextArchive,
-            SvgIcon::ContextCopyName,
-            SvgIcon::ContextNewTab,
-            SvgIcon::ContextCompare,
-            SvgIcon::ContextCopy,
-            SvgIcon::ContextMove,
-            SvgIcon::ContextDelete,
-            SvgIcon::ContextEdit,
-            SvgIcon::ContextOpenWith,
-            SvgIcon::ContextRename,
-            SvgIcon::ContextCopyPath,
-            SvgIcon::FavoriteStarOutline,
-            SvgIcon::FavoriteStarFilled,
-            SvgIcon::FavoriteHeartOutline,
-            SvgIcon::FavoriteHeartFilled,
-            SvgIcon::OpenFile,
-            SvgIcon::OpenFolder,
-            SvgIcon::FolderTree,
-            SvgIcon::Wrap,
-            SvgIcon::Inspect,
-            SvgIcon::Raw,
-            SvgIcon::Settings,
-            SvgIcon::Help,
-            SvgIcon::Exit,
-            SvgIcon::Slideshow,
-            SvgIcon::SlideshowPause,
-            SvgIcon::Sleep,
-            SvgIcon::Interval,
-            SvgIcon::Loop,
-            SvgIcon::Transition,
-            SvgIcon::Motion,
-            SvgIcon::Palette,
-            SvgIcon::Layout,
-            SvgIcon::General,
-            SvgIcon::Viewing,
-            SvgIcon::WindowFrame,
-            SvgIcon::Cache,
-            SvgIcon::Performance,
-            SvgIcon::VirtualTexture,
-            SvgIcon::Reset,
-            SvgIcon::Updates,
-            SvgIcon::SettingsFile,
-            SvgIcon::Interface,
-            SvgIcon::Input,
-            SvgIcon::MasonryFolder,
-            SvgIcon::HomeStart,
-            SvgIcon::Image,
-            SvgIcon::Startup,
-        ];
-
-        for icon in icons {
+        for &icon in ALL_SVG_ICONS {
             let (name, bytes) = icon.source();
             assert!(
                 rasterize_svg(bytes).is_some(),
