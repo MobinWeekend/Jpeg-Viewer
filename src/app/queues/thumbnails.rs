@@ -441,9 +441,9 @@ fn thumbnail_pool_worker_counts(base_worker_count: usize) -> [usize; 3] {
     let first_extra = extra / 3;
     let remainder = extra % 3;
     [
-        1 + first_extra,
-        1 + first_extra + (remainder >= 1) as usize,
+        1 + first_extra + (remainder >= 3) as usize, // never true, but keeps symmetry
         1 + first_extra + (remainder >= 2) as usize,
+        1 + first_extra + (remainder >= 1) as usize,
     ]
 }
 
