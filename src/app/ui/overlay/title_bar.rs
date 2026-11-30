@@ -47,8 +47,8 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
         (egui::Margin::same(4), egui::vec2(24.0, 24.0))
     } else {
         (
-            egui::Margin::same(0),
-            egui::vec2(BTN_GSIZE * 1.8, BTN_GSIZE * 1.2),
+            egui::Margin::same(-2), // edit here
+            egui::vec2(BTN_GSIZE * 1.99, BTN_GSIZE * 1.6),
         )
     };
     let panel_response = egui::Panel::top("jpeg_viewer_custom_titlebar")
@@ -282,7 +282,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             egui::Sense::hover(),
                         );
                         let title_font =
-                            egui::FontId::proportional(if win98 { 13.0 } else { 14.0 });
+                            egui::FontId::proportional( BTN_GSIZE / 1.6 );
                         let title_text = app.window_title();
                         let title_width = ui
                             .painter()
@@ -448,11 +448,11 @@ fn render_caption_button(
 ) -> egui::Response {
     let win98 = profile == "win98";
     let size = if win98 {
-        egui::vec2(22.0, 22.0)
+        egui::vec2(BTN_GSIZE * 0.9, BTN_GSIZE * 0.9)
     } else {
         // Match the 40px titlebar reservation: buttons begin at its top edge,
         // while the remaining 4px belongs to the lower titlebar surface.
-        egui::vec2(46.0, 36.0)
+        egui::vec2(BTN_GSIZE * 2.0, BTN_GSIZE * 1.5)
     };
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let pressed = response.is_pointer_button_down_on();
@@ -515,7 +515,11 @@ fn render_caption_button(
         CaptionControl::Maximize => SvgIcon::CaptionMaximize,
         CaptionControl::Close => SvgIcon::CaptionClose,
     };
-    let icon_size = if win98 { 13.0 } else { 16.0 };
+    let icon_size = if win98 {
+        BTN_GSIZE * 0.5
+    } else {
+        BTN_GSIZE * 0.6
+    };
     let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(icon_size, icon_size));
     paint_svg_icon(ui, icon_rect, icon, icon_color);
     response.on_hover_text(tooltip)

@@ -49,11 +49,8 @@ impl ProfileToolbarButtonExt for egui::Ui {
 }
 
 fn paint_navigation_icon(ui: &egui::Ui, button_rect: egui::Rect, icon: SvgIcon) {
-    let icon_size = button_rect.width().min(button_rect.height());
-    let icon_rect = egui::Rect::from_center_size(
-        button_rect.center(),
-        egui::vec2(icon_size, icon_size) * 0.75,
-    );
+    let icon_rect =
+        egui::Rect::from_center_size(button_rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
     paint_svg_icon(ui, icon_rect, icon, ui.visuals().text_color());
 }
 
