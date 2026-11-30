@@ -13,6 +13,7 @@ impl ViewerApp {
                 | ViewerCommand::JumpToLast
                 | ViewerCommand::OpenFile
                 | ViewerCommand::OpenFolder
+                | ViewerCommand::OpenFolderTree
         );
         if is_navigation_command
             && self
@@ -110,6 +111,10 @@ impl ViewerApp {
             ViewerCommand::OpenFolder => {
                 self.update_window_title(ctx);
                 self.open_folder_dialog();
+            }
+            ViewerCommand::OpenFolderTree => {
+                self.update_window_title(ctx);
+                self.open_folder_recursively_dialog();
             }
             ViewerCommand::ToggleFullscreen => {
                 self.toggle_fullscreen(ctx);

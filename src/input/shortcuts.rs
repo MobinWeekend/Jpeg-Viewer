@@ -14,6 +14,7 @@ pub enum ViewerCommand {
     WrapWindowToImage,
     OpenFile,
     OpenFolder,
+    OpenFolderTree,
     ToggleFullscreen,
     JumpToFirst,
     JumpToLast,
@@ -85,6 +86,14 @@ impl KeyBinding {
             ctrl: Some(true),
             shift: Some(true),
             alt: Some(false),
+        }
+    }
+    pub fn ctrl_alt_shift(key: egui::Key) -> Self {
+        Self {
+            key,
+            ctrl: Some(true),
+            shift: Some(true),
+            alt: Some(true),
         }
     }
 

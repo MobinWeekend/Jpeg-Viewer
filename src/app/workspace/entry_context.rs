@@ -2,6 +2,7 @@
 
 use super::helpers::*;
 use super::*;
+use crate::app::types::ViewerApp;
 use crate::app::ui::{SvgIcon, paint_svg_icon};
 use eframe::egui;
 
@@ -46,7 +47,7 @@ fn entry_context_menu_item(ui: &mut egui::Ui, icon: SvgIcon, label: &str) -> boo
     response.clicked()
 }
 
-impl crate::app::types::ViewerApp {
+impl ViewerApp {
     /// Attach the same single-entry operations available from Browse and Masonry
     /// to a plain right-click on the currently displayed image.
     pub(crate) fn show_main_entry_context_menu(

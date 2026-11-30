@@ -1,5 +1,6 @@
 //! Firefox-style Home surface.
 use crate::app::types::ViewerApp;
+use crate::app::ui::SvgIcon;
 use crate::imaging::entry::ImageEntry;
 use crate::input::shortcuts::ViewerCommand;
 use eframe::egui;
@@ -15,6 +16,7 @@ struct NewTabCard {
 enum WelcomeAction {
     OpenFile,
     OpenFolder,
+    OpenFolderTree,
     Favorites,
     OpenPath(PathBuf),
     OpenMasonryPath(PathBuf),
@@ -28,6 +30,53 @@ enum WelcomeAction {
 }
 
 impl ViewerApp {
+    // Pure UI: draws the button, returns whether clicked.
+    fn open_file_button(&self, ui: &mut egui::Ui) -> bool {
+        self.button_icon(
+            ui,
+            SvgIcon::OpenFile,
+            "File",
+            true,
+            "Load an image or archive",
+            5.0,
+            1.5,
+        )
+    }
+    fn open_folder_button(&self, ui: &mut egui::Ui) -> bool {
+        self.button_icon(
+            ui,
+            SvgIcon::OpenFolder,
+            "Folder",
+            true,
+            "Open a folder of images",
+            5.0,
+            1.5,
+        )
+    }
+    fn open_folder_recursive_button(&mut self, ui: &mut egui::Ui) -> bool {
+        self.button_icon(
+            ui,
+            SvgIcon::FolderTree,
+            "Folder + Sub",
+            true,
+            "Include supported images from nested folders",
+            5.0,
+            1.5,
+        )
+    }
+    fn favorites_button(&mut self, ui: &mut egui::Ui) -> bool {
+        let favorite_style = self.settings_manager.get().favorite_icon_style.clone();
+        self.button_icon(
+            ui,
+            super::favorite_svg_icon(&favorite_style, true),
+            "Favorites",
+            true,
+            "Show Favorites",
+            5.0,
+            1.5,
+        )
+    }
+
     /// Render the Home workspace. The new-tab content is deliberately not
     /// used as the empty-state UI for ordinary Viewer tabs.
     pub fn render_welcome_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
@@ -199,14 +248,16 @@ impl ViewerApp {
                                                 );
                                                 content.add_space(32.0);
                                                 content.horizontal_wrapped(|buttons| {
-                                                    buttons.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-                                                    if buttons.add_sized([150.0, 38.0], egui::Button::new("📄 Open File")).clicked() {
+                                                    if self.open_file_button(buttons) {
                                                         action = Some(WelcomeAction::OpenFile);
                                                     }
-                                                    if buttons.add_sized([150.0, 38.0], egui::Button::new("📁 Open folder")).clicked() {
+                                                    if self.open_folder_button(buttons) {
                                                         action = Some(WelcomeAction::OpenFolder);
                                                     }
-                                                    if buttons.add_sized([150.0, 38.0], egui::Button::new("❤️ Favorites")).clicked() {
+                                                    if self.open_folder_recursive_button(buttons) {
+                                                        action = Some(WelcomeAction::OpenFolderTree);
+                                                    }
+                                                    if self.favorites_button(buttons) {
                                                         action = Some(WelcomeAction::Favorites);
                                                     }
                                                 });
@@ -267,7 +318,12 @@ impl ViewerApp {
             Some(WelcomeAction::OpenFile) => {
                 self.handle_command(ctx, ViewerCommand::OpenFile);
             }
-            Some(WelcomeAction::OpenFolder) => self.open_folder_dialog(),
+            Some(WelcomeAction::OpenFolder) => {
+                self.handle_command(ctx, ViewerCommand::OpenFolder);
+            }
+            Some(WelcomeAction::OpenFolderTree) => {
+                self.handle_command(ctx, ViewerCommand::OpenFolderTree);
+            }
             Some(WelcomeAction::Favorites) => self.load_favorites_from_welcome(),
             Some(WelcomeAction::OpenPath(path)) => self.open_welcome_shortcut(path, ctx),
             Some(WelcomeAction::OpenMasonryPath(path)) => self.open_welcome_path_in_masonry(path),

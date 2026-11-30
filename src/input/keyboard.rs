@@ -12,6 +12,7 @@ pub(super) fn default_bindings() -> HashMap<ViewerCommand, Vec<KeyBinding>> {
     let plain = KeyBinding::plain;
     let ctrl = KeyBinding::ctrl;
     let ctrl_shift = KeyBinding::ctrl_shift;
+    let ctrl_alt_shift = KeyBinding::ctrl_alt_shift;
 
     HashMap::from([
         (Settings, vec![plain(F5)]),
@@ -33,6 +34,7 @@ pub(super) fn default_bindings() -> HashMap<ViewerCommand, Vec<KeyBinding>> {
         ),
         (OpenFile, vec![ctrl(O)]),
         (OpenFolder, vec![ctrl_shift(O)]),
+        (OpenFolderTree, vec![ctrl_alt_shift(O)]),
         (ToggleFullscreen, vec![plain(F11), plain(Enter), plain(F)]),
         (ToggleGifPlay, vec![plain(Space)]),
         (GifSpeedHalf, vec![plain(OpenBracket)]),

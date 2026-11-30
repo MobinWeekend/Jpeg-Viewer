@@ -2,6 +2,7 @@
 //!
 //! The title bar is rendered inside its own top panel, so the reserved layout
 //! height and the visible/hit-testable chrome are always identical.
+use crate::app::constants::BTN_GSIZE;
 use crate::app::types::ViewerApp;
 use crate::app::ui::{SvgIcon, paint_svg_icon};
 use eframe::egui;
@@ -46,13 +47,8 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
         (egui::Margin::same(4), egui::vec2(24.0, 24.0))
     } else {
         (
-            egui::Margin {
-                left: 2,
-                right: 0,
-                top: -4,
-                bottom: -2,
-            },
-            egui::vec2(46.0, 36.0), //position on the right
+            egui::Margin::same(0),
+            egui::vec2(BTN_GSIZE * 1.8, BTN_GSIZE * 1.2),
         )
     };
     let panel_response = egui::Panel::top("jpeg_viewer_custom_titlebar")

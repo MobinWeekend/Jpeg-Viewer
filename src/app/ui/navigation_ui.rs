@@ -90,11 +90,8 @@ impl ViewerApp {
             )
             .on_hover_text(tooltip);
         // Paint the custom icon *over* the already-rendered button.
-        let offset = egui::vec2(0.0, 3.0);
-        let icon_rect = egui::Rect::from_center_size(
-            response.rect.center() + offset,
-            egui::vec2(BTN_GSIZE + 4.0, BTN_GSIZE + 8.0),
-        );
+        let icon_rect =
+            egui::Rect::from_center_size(response.rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
         paint_sidebar_drawer_icon(ui, icon_rect, !sidebar_open);
 
         if response.clicked() {
