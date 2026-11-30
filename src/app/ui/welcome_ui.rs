@@ -81,11 +81,6 @@ impl ViewerApp {
             Vec::new()
         };
         let pinned_paths = self.welcome_pinned_paths();
-        let favorites_label = if self.favorites_loaded {
-            format!("Favorites · {}", self.favorite_paths.len())
-        } else {
-            "Favorites".to_owned()
-        };
         // Pass this into the free-standing card renderers so they can avoid
         // initiating shortcut drags during a global window move/resize gesture.
         let window_mouse_operation_active = self.window_mouse_operation_active;
@@ -104,6 +99,7 @@ impl ViewerApp {
         egui::ScrollArea::vertical()
             .id_salt("welcome_new_tab_content")
             .auto_shrink([false, false])
+            .content_margin(42)
             .show(ui, |ui| {
                 let available_width = ui.available_width().max(1.0);
                 let content_width = available_width.min(900.0);
@@ -157,7 +153,6 @@ impl ViewerApp {
                                     page.visuals().widgets.noninteractive.bg_stroke
                                 };
 
-                                page.add_space(42.0);
                                 egui::Frame::new()
                                     .fill(hero_surface)
                                     .stroke(frame_stroke)
@@ -167,7 +162,7 @@ impl ViewerApp {
                                         hero.set_min_width((content_width - 42.0).max(0.0));
                                         hero.horizontal(|hero| {
                                             if let Some(icon) = &self.logo_texture {
-                                                hero.image((icon.id(), egui::vec2(160.0, 160.0)));
+                                                hero.image((icon.id(), egui::vec2(140.0, 140.0)));
                                             } else {
                                                 let (logo_rect, _) = hero.allocate_exact_size(
                                                     egui::vec2(160.0, 160.0),
@@ -211,14 +206,7 @@ impl ViewerApp {
                                                     if buttons.add_sized([150.0, 38.0], egui::Button::new("📁 Open folder")).clicked() {
                                                         action = Some(WelcomeAction::OpenFolder);
                                                     }
-                                                    if crate::app::ui::masonry_button(
-                                                        buttons,
-                                                        &favorites_label,
-                                                        true,
-                                                        150.0,
-                                                        false,
-                                                        true,
-                                                    ).clicked() {
+                                                    if buttons.add_sized([150.0, 38.0], egui::Button::new("❤️ Favorites")).clicked() {
                                                         action = Some(WelcomeAction::Favorites);
                                                     }
                                                 });
@@ -366,10 +354,7 @@ impl ViewerApp {
                     label: welcome_path_label(path),
                     kind: welcome_path_kind(
                         path,
-                        self.workspace
-                            .welcome_path_is_directory
-                            .get(path)
-                            .copied(),
+                        self.workspace.welcome_path_is_directory.get(path).copied(),
                     ),
                     thumbnail,
                 }
@@ -390,11 +375,14 @@ impl ViewerApp {
         });
         if let Some(request_key) = request_key.as_ref() {
             if self.home_thumbnail_cache_checked.contains(request_key)
-                || !self.home_thumbnail_cache_pending.insert(request_key.clone())
+                || !self
+                    .home_thumbnail_cache_pending
+                    .insert(request_key.clone())
             {
                 return;
             }
-            self.home_thumbnail_cache_checked.insert(request_key.clone());
+            self.home_thumbnail_cache_checked
+                .insert(request_key.clone());
         }
 
         let settings_path = self.settings_manager.path().to_path_buf();
@@ -405,20 +393,11 @@ impl ViewerApp {
         crate::app::home_thumbnail_cache::spawn(move || {
             // Directory enumeration, archive scanning, cache metadata checks,
             // and cache-file reads are all deliberately outside the UI thread.
-            let source_is_directory = worker_path
-                .as_deref()
-                .is_some_and(|path| path.is_dir());
-            let entry = worker_entry.or_else(|| {
-                worker_path
-                    .as_deref()
-                    .and_then(welcome_preview_entry)
-            });
+            let source_is_directory = worker_path.as_deref().is_some_and(|path| path.is_dir());
+            let entry =
+                worker_entry.or_else(|| worker_path.as_deref().and_then(welcome_preview_entry));
             let cache_path = entry.as_ref().and_then(|entry| {
-                crate::app::home_thumbnail_cache::cache_path(
-                    &settings_path,
-                    entry,
-                    target_size,
-                )
+                crate::app::home_thumbnail_cache::cache_path(&settings_path, entry, target_size)
             });
             let cached = cache_path
                 .as_deref()
@@ -494,10 +473,7 @@ impl ViewerApp {
                         if self.home_thumbnail_refresh_requested.remove(&cache_key) {
                             forced_refreshes.push((entry.clone(), result.target_size));
                         } else if let Some(cached) = result.cached
-                            && !self.has_shared_thumbnail_at_least(
-                                &source_key,
-                                result.target_size,
-                            )
+                            && !self.has_shared_thumbnail_at_least(&source_key, result.target_size)
                         {
                             let texture_key = crate::app::queues::shared_thumbnail_key(
                                 &source_key,
@@ -534,9 +510,7 @@ impl ViewerApp {
                         self.workspace.welcome_preview_pending.remove(&path);
                         // Treat an unexpected worker exit as a failed discovery
                         // instead of repeatedly spawning the same failing scan.
-                        self.workspace
-                            .welcome_thumbnail_sources
-                            .insert(path, None);
+                        self.workspace.welcome_thumbnail_sources.insert(path, None);
                     }
                     if let Some(key) = request_key {
                         self.home_thumbnail_cache_pending.remove(&key);
@@ -555,14 +529,20 @@ impl ViewerApp {
             let source_key = crate::app::queues::source_thumbnail_key(&entry);
             let cache_key = crate::app::queues::shared_thumbnail_key(&source_key, target_size);
             if let Some(cache_path) = self.home_thumbnail_cache_paths.get(&cache_key).cloned() {
-                self.home_thumbnail_cache_writes.insert(cache_key, cache_path);
+                self.home_thumbnail_cache_writes
+                    .insert(cache_key, cache_path);
             }
             match entry {
                 ImageEntry::File(path) => {
                     self.request_sidebar_thumbnail(path, source_key, target_size, ctx);
                 }
                 archive_entry => {
-                    self.request_sidebar_archive_thumbnail(archive_entry, source_key, target_size, ctx);
+                    self.request_sidebar_archive_thumbnail(
+                        archive_entry,
+                        source_key,
+                        target_size,
+                        ctx,
+                    );
                 }
             }
         }
@@ -613,12 +593,9 @@ impl ViewerApp {
                         .insert(request_key.clone(), cache_path);
                 }
                 match entry {
-                    ImageEntry::File(path) => self.request_sidebar_thumbnail(
-                        path,
-                        key.clone(),
-                        target_size,
-                        ctx,
-                    ),
+                    ImageEntry::File(path) => {
+                        self.request_sidebar_thumbnail(path, key.clone(), target_size, ctx)
+                    }
                     archive_entry => self.request_sidebar_archive_thumbnail(
                         archive_entry,
                         key.clone(),
@@ -636,12 +613,7 @@ impl ViewerApp {
     /// regenerates a thumbnail once any suitable cached resolution is available.
     /// A user-requested refresh evicts that source's shared textures and ignores
     /// the old persistent-cache result before queuing one replacement.
-    fn refresh_home_thumbnail(
-        &mut self,
-        path: &Path,
-        target_size: u32,
-        ctx: &egui::Context,
-    ) {
+    fn refresh_home_thumbnail(&mut self, path: &Path, target_size: u32, ctx: &egui::Context) {
         let Some(entry) = self
             .workspace
             .welcome_thumbnail_sources
@@ -656,7 +628,8 @@ impl ViewerApp {
         let request_key = crate::app::queues::shared_thumbnail_key(&source_key, target_size);
         self.invalidate_shared_thumbnails_for_source(&source_key);
         self.home_thumbnail_cache_checked.remove(&request_key);
-        self.home_thumbnail_refresh_requested.insert(request_key.clone());
+        self.home_thumbnail_refresh_requested
+            .insert(request_key.clone());
 
         // If a cache read is already running, collect_home_preview_jobs will
         // ignore the stale cache hit and queue the replacement when it returns.
@@ -1149,9 +1122,7 @@ fn welcome_path_kind(path: &Path, is_directory: Option<bool>) -> &'static str {
     // Never query the filesystem from card rendering. A Home link can point to
     // a removable/network drive, so path-kind detection is part of the worker
     // that resolves its preview; unknown extensionless links get a folder hint.
-    if is_directory == Some(true)
-        || (is_directory.is_none() && path.extension().is_none())
-    {
+    if is_directory == Some(true) || (is_directory.is_none() && path.extension().is_none()) {
         "📁 Folder"
     } else {
         match path
