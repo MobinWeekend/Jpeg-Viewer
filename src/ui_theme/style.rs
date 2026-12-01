@@ -545,12 +545,9 @@ pub fn apply_polished_style_with_options(
                 egui::Color32::BLACK
             },
         );
-        visuals.widgets.active.fg_stroke = egui::Stroke::new(
-            1.0_f32, contrast_foreground(active_fill),
-        );
-        visuals.widgets.open.fg_stroke = egui::Stroke::new(
-            1.0_f32, contrast_foreground(open_fill),
-        );
+        visuals.widgets.active.fg_stroke =
+            egui::Stroke::new(1.0_f32, contrast_foreground(active_fill));
+        visuals.widgets.open.fg_stroke = egui::Stroke::new(1.0_f32, contrast_foreground(open_fill));
     }
     visuals.weak_text_color = Some(accessible_accent(weak_text, visuals.panel_fill));
     visuals.weak_text_alpha = 1.0;
@@ -574,7 +571,9 @@ pub fn apply_polished_style_with_options(
     visuals.selection.bg_fill = with_alpha(visuals.selection.bg_fill, 255);
     let hovered_text = if look_profile == "win98" {
         contrast_foreground(visuals.widgets.hovered.bg_fill)
-    } else { body_text };
+    } else {
+        body_text
+    };
     visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.35_f32, hovered_text);
     visuals.override_text_color = None;
 

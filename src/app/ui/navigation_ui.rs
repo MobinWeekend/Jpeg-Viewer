@@ -11,11 +11,12 @@ use eframe::egui;
 /// profile, while delegating the actual interaction and state handling to egui.
 trait ProfileToolbarButtonExt {
     fn add_profile_button<'a>(&mut self, button: egui::Button<'a>) -> egui::Response;
-    fn add_sized_profile_button<'a>(
+    /* //for some reason this shows missplaced to bottom, so I removed it
+     fn add_sized_profile_button<'a>(
         &mut self,
         size: egui::Vec2,
         button: egui::Button<'a>,
-    ) -> egui::Response;
+    ) -> egui::Response; */
 }
 
 impl ProfileToolbarButtonExt for egui::Ui {
@@ -31,6 +32,7 @@ impl ProfileToolbarButtonExt for egui::Ui {
         response
     }
 
+    /*
     fn add_sized_profile_button<'a>(
         &mut self,
         size: egui::Vec2,
@@ -46,6 +48,7 @@ impl ProfileToolbarButtonExt for egui::Ui {
         }
         response
     }
+    */
 }
 
 fn paint_navigation_icon(ui: &egui::Ui, button_rect: egui::Rect, icon: SvgIcon) {
@@ -104,8 +107,7 @@ impl ViewerApp {
     /// vector geometry so their appearance does not depend on symbol fonts.
     pub fn navigation_previous_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_sized_profile_button(
-                self.btn_size(),
+            .add_profile_button(
                 egui::Button::new("")
                     .fill(toolbar_button_fill(ui))
                     .stroke(toolbar_button_stroke(ui)),
@@ -119,8 +121,7 @@ impl ViewerApp {
 
     pub fn navigation_next_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_sized_profile_button(
-                self.btn_size(),
+            .add_profile_button(
                 egui::Button::new("")
                     .fill(toolbar_button_fill(ui))
                     .stroke(toolbar_button_stroke(ui)),
@@ -143,8 +144,7 @@ impl ViewerApp {
         };
 
         let button = ui
-            .add_sized_profile_button(
-                self.btn_size(),
+            .add_profile_button(
                 egui::Button::new("")
                     .fill(toolbar_button_fill(ui))
                     .stroke(toolbar_button_stroke(ui)),
