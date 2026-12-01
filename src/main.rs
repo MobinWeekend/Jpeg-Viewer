@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(debug_assertions)]
+#[macro_use]
+mod debug_logging;
+
 mod app;
 mod decoder;
 mod imaging;

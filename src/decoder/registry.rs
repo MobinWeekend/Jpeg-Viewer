@@ -38,10 +38,48 @@ impl DecoderRegistry {
         format: ImageFormat,
         options: &DecodeOptions,
     ) -> Result<DecodedImage, ImageError> {
-        let decoder = self
-            .get_decoder(format)
-            .ok_or(ImageError::NoDecoder(format))?;
-        decoder.decode(bytes, options)
+        let Some(decoder) = self.get_decoder(format) else {
+            let error = ImageError::NoDecoder(format);
+            #[cfg(debug_assertions)]
+            if crate::app::ui::debug_window::capture_enabled() {
+                crate::app::ui::debug_window::record_decode_sample(
+                    format,
+                    "No decoder registered",
+                    std::time::Duration::ZERO,
+                    bytes.len(),
+                    None,
+                    Some(error.to_string()),
+                );
+            }
+            return Err(error);
+        };
+
+        #[cfg(debug_assertions)]
+        let capture_decode = crate::app::ui::debug_window::capture_enabled();
+        #[cfg(debug_assertions)]
+        let started_at = capture_decode.then(std::time::Instant::now);
+        #[cfg(debug_assertions)]
+        let decoder_name = capture_decode.then(|| decoder.name());
+
+        let result = decoder.decode(bytes, options);
+
+        #[cfg(debug_assertions)]
+        if let (Some(started_at), Some(decoder_name)) = (started_at, decoder_name) {
+            let (dimensions, error) = match &result {
+                Ok(image) => (Some((image.width, image.height)), None),
+                Err(error) => (None, Some(error.to_string())),
+            };
+            crate::app::ui::debug_window::record_decode_sample(
+                format,
+                decoder_name,
+                started_at.elapsed(),
+                bytes.len(),
+                dimensions,
+                error,
+            );
+        }
+
+        result
     }
 
     pub fn color_info(

@@ -288,6 +288,9 @@ pub struct ViewerApp {
     /// True while the independent native Settings viewport is open.
     pub show_settings_menu: bool,
     pub show_help_menu: bool,
+    /// Whether the debug-only native diagnostics viewport is open.
+    #[cfg(debug_assertions)]
+    pub show_debug_window: bool,
     /// Original settings at the beginning of the current editing session.
     /// Settings are previewed live but are not persisted until Save is pressed.
     pub settings_session_snapshot: Option<AppSettings>,
@@ -664,6 +667,8 @@ impl ViewerApp {
 
             show_settings_menu: false,
             show_help_menu: false,
+            #[cfg(debug_assertions)]
+            show_debug_window: false,
             settings_session_snapshot: None,
             settings_session_was_dirty: false,
             settings_runtime_snapshot: None,

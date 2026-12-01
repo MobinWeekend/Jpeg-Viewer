@@ -48,7 +48,15 @@ impl eframe::App for ViewerApp {
         });
         if root_minimized
             && !root_focused
-            && (self.popouts.has_active_popouts() || self.show_settings_menu || self.show_help_menu)
+            && (self.popouts.has_active_popouts()
+                || self.show_settings_menu
+                || self.show_help_menu
+                || {
+                    #[cfg(debug_assertions)]
+                    { self.show_debug_window }
+                    #[cfg(not(debug_assertions))]
+                    { false }
+                })
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
@@ -740,10 +748,17 @@ impl eframe::App for ViewerApp {
         });
         if root_minimized && !root_focused {
             self.render_help_window(&ctx);
+            #[cfg(debug_assertions)]
+            self.render_debug_window(&ctx);
             crate::app::ui::render_settings_viewport(self, &ctx);
             self.popouts.render_viewports(&ctx);
             return;
         }
+
+        // Sample only visible main-viewer UI passes. The Debug viewport repaints
+        // independently and must not inflate or distort the viewer's frame graph.
+        #[cfg(debug_assertions)]
+        crate::app::ui::debug_window::record_frame_sample(self.current_fps);
 
         // Reset the shared upload allowance once per visible UI frame. Current
         // image and virtual-tile callbacks spend from this same budget.
@@ -788,6 +803,8 @@ impl eframe::App for ViewerApp {
         // Utility windows use native OS viewports and are independent of the
         // main viewer's panels and workspace layout.
         self.render_help_window(&ctx);
+        #[cfg(debug_assertions)]
+        self.render_debug_window(&ctx);
         crate::app::ui::render_settings_viewport(self, &ctx);
         // File-operation confirmations are shared by Viewer, Compare, and Masonry
         // entry context menus, so render them outside the Masonry-only surface.
