@@ -47,7 +47,12 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
         (egui::Margin::same(4), egui::vec2(24.0, 24.0))
     } else {
         (
-            egui::Margin::same(0), // all around margin
+            egui::Margin {
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: 3,
+            }, // all around margin
             egui::vec2(BTN_GSIZE * 1.99, BTN_GSIZE * 1.6),
         )
     };
@@ -57,7 +62,12 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
         .frame(
             egui::Frame::new()
                 .fill(egui::Color32::TRANSPARENT)
-                .inner_margin(egui::Margin::same(0))
+                .inner_margin(egui::Margin {
+                    left: -1,
+                    right: -1,
+                    top: -1,
+                    bottom: 0,
+                })
                 .stroke(egui::Stroke::NONE),
         )
         .show(ui, |panel_ui| {
