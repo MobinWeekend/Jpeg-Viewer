@@ -23,6 +23,7 @@ pub fn load_directory_file_infos(path: &Path) -> Vec<IndexedFileInfo> {
                 if !is_supported_image(&path) {
                     return None;
                 }
+                #[cfg(debug_assertions)]
                 crate::io_metrics::metadata_query();
                 let metadata = fs::metadata(&path).ok()?;
                 if !metadata.is_file() {

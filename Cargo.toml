@@ -23,9 +23,9 @@ eframe = { version = "0.37.0", default-features = false, features = [
     "web_screen_reader",
     "x11",
 ] }
-# Enable egui's hover callstack diagnostics in debug builds. eframe and the
-# direct egui dependency resolve to the same 0.37.0 package, so features unify.
-egui = { version = "0.37.0", features = ["callstack"] }
+# Keep egui aligned with eframe. Cargo features apply to both profiles, so do not
+# enable egui's optional hover-callstack diagnostics in the release build graph.
+egui = "0.37.0"
 # Direct handle access for optional native window backdrop effects.
 raw-window-handle = "0.6.2"
 

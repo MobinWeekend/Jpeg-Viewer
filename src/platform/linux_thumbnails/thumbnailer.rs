@@ -332,6 +332,7 @@ pub(super) fn generate(
             continue;
         }
 
+        #[cfg(debug_assertions)]
         crate::io_metrics::metadata_query();
         let Ok(metadata) = std::fs::metadata(&output.file) else {
             continue;
@@ -345,6 +346,7 @@ pub(super) fn generate(
         let Ok(bytes) = std::fs::read(&output.file) else {
             continue;
         };
+        #[cfg(debug_assertions)]
         crate::io_metrics::thumbnail_temp_read(bytes.len());
         let Ok(decoded) = image::load_from_memory(&bytes) else {
             continue;

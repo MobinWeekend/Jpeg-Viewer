@@ -19,9 +19,12 @@ const DEBUG_LOG_FILTER_ID: &str = "jpeg_viewer_debug_window_log_filter";
 const DEBUG_APP_SNAPSHOT_ID: &str = "jpeg_viewer_debug_app_snapshot";
 const MAX_LOG_ENTRIES: usize = 5_000;
 const MAX_LOG_MESSAGE_BYTES: usize = 4 * 1024;
-const MAX_GRAPH_SAMPLES: usize = 2_000;
 const MAX_FRAME_SAMPLES: usize = 60_000;
 const HISTORY_WINDOW: Duration = Duration::from_secs(60);
+// A frame interval is accepted up to 10 seconds in record_frame_sample.
+// Keep the chart's discontinuity threshold aligned with that limit so low
+// repaint rates do not create artificial gaps; longer pauses remain separated.
+const MAX_GRAPH_GAP: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LogLevel {
@@ -81,7 +84,6 @@ struct Diagnostics {
     monitoring: bool,
     debug_window_open: bool,
     started_at: Instant,
-    last_frame_at: Option<Instant>,
     monitoring_generation: u64,
     cpu_percent: Option<f32>,
     process_memory_bytes: Option<u64>,
@@ -91,7 +93,6 @@ struct Diagnostics {
     gpu: Option<GpuTelemetry>,
     decode_samples: VecDeque<DecodeSample>,
     logs: VecDeque<Arc<LogEntry>>,
-    frames: VecDeque<FrameSample>,
     dropped_logs: u64,
     status: Option<String>,
 }
@@ -102,7 +103,6 @@ impl Default for Diagnostics {
             monitoring: true,
             debug_window_open: false,
             started_at: Instant::now(),
-            last_frame_at: None,
             monitoring_generation: 0,
             cpu_percent: None,
             process_memory_bytes: None,
@@ -112,11 +112,49 @@ impl Default for Diagnostics {
             gpu: None,
             decode_samples: VecDeque::new(),
             logs: VecDeque::new(),
-            frames: VecDeque::new(),
             dropped_logs: 0,
             status: None,
         }
     }
+}
+
+#[derive(Default)]
+struct FrameHistory {
+    last_frame_at: Option<Instant>,
+    frames: VecDeque<FrameSample>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct PerformanceTelemetry {
+    cpu_percent: Option<f32>,
+    gpu_percent: Option<f32>,
+    process_memory_mib: Option<f32>,
+    system_memory_percent: Option<f32>,
+}
+
+fn frame_history() -> &'static Mutex<FrameHistory> {
+    static FRAME_HISTORY: OnceLock<Mutex<FrameHistory>> = OnceLock::new();
+    FRAME_HISTORY.get_or_init(|| Mutex::new(FrameHistory::default()))
+}
+
+fn performance_telemetry() -> &'static RwLock<PerformanceTelemetry> {
+    static PERFORMANCE_TELEMETRY: OnceLock<RwLock<PerformanceTelemetry>> = OnceLock::new();
+    PERFORMANCE_TELEMETRY.get_or_init(|| RwLock::new(PerformanceTelemetry::default()))
+}
+
+fn reset_frame_clock() {
+    frame_history()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .last_frame_at = None;
+}
+
+fn frame_history_len() -> usize {
+    frame_history()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .frames
+        .len()
 }
 
 #[derive(Clone)]
@@ -166,8 +204,9 @@ fn with_diagnostics<R>(f: impl FnOnce(&mut Diagnostics) -> R) -> R {
     f(&mut guard)
 }
 
-/// Best-effort telemetry must never make an application or decoder thread wait
-/// behind a diagnostic UI snapshot. If the state is busy, the sample is skipped.
+/// Best-effort decoder/log telemetry never makes application or decoder threads
+/// wait behind a diagnostic UI snapshot. If the shared diagnostic state is busy,
+/// the event is skipped; performance frame sampling uses an independent history.
 fn try_with_diagnostics<R>(f: impl FnOnce(&mut Diagnostics) -> R) -> Option<R> {
     let mut guard = match diagnostics().try_lock() {
         Ok(guard) => guard,
@@ -243,57 +282,47 @@ pub(crate) fn record_external_log(level: LogLevel, target: &str, mut message: St
     }
 }
 
-/// Samples only the main viewer's visible UI pass. This path is intentionally
-/// non-blocking: if a background diagnostics task briefly owns the state lock,
-/// this frame is skipped rather than delaying the viewer.
+/// Samples only the main viewer's visible UI pass. Frame history has its own
+/// short critical section instead of sharing the diagnostics mutex used by
+/// logs, decoder events and host telemetry. This prevents unrelated diagnostic
+/// traffic from silently dropping performance samples.
 pub(crate) fn record_frame_sample(_reported_fps: f32) {
     if !FRAME_SAMPLING_ENABLED.load(Ordering::Relaxed) {
         return;
     }
-    let mut state = match diagnostics().try_lock() {
-        Ok(state) => state,
-        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        Err(std::sync::TryLockError::WouldBlock) => return,
-    };
-    if !state.monitoring || !state.debug_window_open {
-        return;
-    }
 
+    let telemetry = *performance_telemetry()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let now = Instant::now();
-    let previous = state.last_frame_at.replace(now);
+    let mut history = frame_history()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let previous = history.last_frame_at.replace(now);
     if let Some(previous) = previous {
         let interval = now.duration_since(previous).as_secs_f32() * 1_000.0;
         if interval.is_finite() && (0.1..=10_000.0).contains(&interval) {
-            // Copy telemetry fields before mutably borrowing the frame queue.
-            // This also keeps the push operation's borrow scope unambiguous.
-            let cpu_percent = state.cpu_percent;
-            let gpu_percent = state.gpu.as_ref().and_then(|gpu| gpu.utilization_percent);
-            let process_memory_mib = state
-                .process_memory_bytes
-                .map(|bytes| bytes as f32 / (1024.0 * 1024.0));
-            let system_memory_percent = state.system_memory_percent;
-
-            state.frames.push_back(FrameSample {
+            history.frames.push_back(FrameSample {
                 at: now,
                 frame_interval_ms: interval,
                 fps: 1_000.0 / interval.max(0.1),
-                cpu_percent,
-                gpu_percent,
-                process_memory_mib,
-                system_memory_percent,
+                cpu_percent: telemetry.cpu_percent,
+                gpu_percent: telemetry.gpu_percent,
+                process_memory_mib: telemetry.process_memory_mib,
+                system_memory_percent: telemetry.system_memory_percent,
             });
         }
     }
 
-    while state
+    while history
         .frames
         .front()
         .is_some_and(|sample| now.duration_since(sample.at) > HISTORY_WINDOW)
     {
-        state.frames.pop_front();
+        history.frames.pop_front();
     }
-    while state.frames.len() > MAX_FRAME_SAMPLES {
-        state.frames.pop_front();
+    while history.frames.len() > MAX_FRAME_SAMPLES {
+        history.frames.pop_front();
     }
 }
 
@@ -404,6 +433,17 @@ fn host_metrics_worker() {
                     existing.system_memory_total_bytes = worker_info.system_memory_total_bytes;
                 }
             }
+
+            // Update the sampler's small telemetry snapshot while the generation
+            // check is still protected, so a reset cannot be overwritten by a
+            // worker result that completed just before the reset.
+            let mut telemetry = performance_telemetry()
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            telemetry.cpu_percent = cpu_percent;
+            telemetry.process_memory_mib = process_memory
+                .map(|bytes| bytes as f32 / (1024.0 * 1024.0));
+            telemetry.system_memory_percent = system_memory_percent;
         });
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -428,12 +468,17 @@ fn gpu_metrics_worker() {
         }
         if last_query.is_none_or(|last| last.elapsed() >= Duration::from_secs(3)) {
             let gpu = query_nvidia_gpu();
+            let gpu_percent = gpu.as_ref().and_then(|gpu| gpu.utilization_percent);
             with_diagnostics(|state| {
                 if state.monitoring
                     && state.debug_window_open
                     && state.monitoring_generation == generation
                 {
                     state.gpu = gpu;
+                    performance_telemetry()
+                        .write()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .gpu_percent = gpu_percent;
                 }
             });
             last_query = Some(Instant::now());
@@ -443,10 +488,11 @@ fn gpu_metrics_worker() {
 }
 
 fn snapshot() -> DiagnosticsSnapshot {
+    let frame_count = frame_history_len();
     with_diagnostics(|state| DiagnosticsSnapshot {
         monitoring: state.monitoring,
         started_at: state.started_at,
-        frame_count: state.frames.len(),
+        frame_count,
         cpu_percent: state.cpu_percent,
         process_memory_bytes: state.process_memory_bytes,
         system_memory_percent: state.system_memory_percent,
@@ -458,36 +504,29 @@ fn snapshot() -> DiagnosticsSnapshot {
 }
 
 fn latest_frame_snapshot() -> Option<FrameSample> {
-    with_diagnostics(|state| state.frames.back().copied())
+    frame_history()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .frames
+        .back()
+        .copied()
 }
 
 fn frame_graph_snapshot() -> Vec<FrameSample> {
-    with_diagnostics(|state| {
-        let sample_count = state.frames.len();
-        if sample_count <= MAX_GRAPH_SAMPLES {
-            return state.frames.iter().copied().collect();
-        }
-
-        // Keep the entire rolling 60-second interval, but send a bounded and
-        // evenly distributed set of points to the graph renderer.
-        let stride = sample_count.div_ceil(MAX_GRAPH_SAMPLES);
-        let mut samples = state
-            .frames
-            .iter()
-            .step_by(stride)
-            .copied()
-            .collect::<Vec<_>>();
-        if let Some(latest) = state.frames.back().copied()
-            && samples.last().is_none_or(|sample| sample.at != latest.at)
-        {
-            samples.push(latest);
-        }
-        samples
-    })
+    // Keep the original time-ordered samples until the individual graph has
+    // accounted for unavailable telemetry and gaps. Downsampling earlier can
+    // erase missing-value boundaries and make the line renderer bridge them.
+    full_frame_history_snapshot()
 }
 
 fn full_frame_history_snapshot() -> Vec<FrameSample> {
-    with_diagnostics(|state| state.frames.iter().copied().collect())
+    frame_history()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .frames
+        .iter()
+        .copied()
+        .collect()
 }
 
 fn decode_history_snapshot() -> Vec<DecodeSample> {
@@ -532,11 +571,11 @@ fn visible_log_history_snapshot(
 fn set_debug_window_open(open: bool) {
     let monitoring = with_diagnostics(|state| {
         state.debug_window_open = open;
-        state.last_frame_at = None;
         DEBUG_WINDOW_VISIBLE.store(open, Ordering::Relaxed);
         FRAME_SAMPLING_ENABLED.store(open && state.monitoring, Ordering::Relaxed);
         open && state.monitoring
     });
+    reset_frame_clock();
     crate::io_metrics::set_debug_enabled(monitoring);
 }
 
@@ -546,7 +585,6 @@ fn set_monitoring(enabled: bool) {
             state.monitoring_generation = state.monitoring_generation.wrapping_add(1);
         }
         state.monitoring = enabled;
-        state.last_frame_at = None;
         MONITORING_ENABLED.store(enabled, Ordering::Relaxed);
         FRAME_SAMPLING_ENABLED.store(enabled && state.debug_window_open, Ordering::Relaxed);
         state.status = Some(if enabled {
@@ -555,6 +593,7 @@ fn set_monitoring(enabled: bool) {
             "Monitoring paused. New logs, counters, and frame samples are not collected.".to_owned()
         });
     });
+    reset_frame_clock();
     let debug_window_open = with_diagnostics(|state| state.debug_window_open);
     crate::io_metrics::set_debug_enabled(enabled && debug_window_open);
 }
@@ -574,20 +613,28 @@ fn clear_logs() {
 
 fn reset_counters() {
     crate::io_metrics::reset_counters();
-    let (old_frames, old_decodes) = with_diagnostics(|state| {
+    let old_decodes = with_diagnostics(|state| {
         state.monitoring_generation = state.monitoring_generation.wrapping_add(1);
-        state.last_frame_at = None;
         state.cpu_percent = None;
         state.process_memory_bytes = None;
         state.system_memory_percent = None;
         state.system_memory_available_bytes = None;
         state.gpu = None;
         state.status = Some("Diagnostic counters, frame history, and decoder history reset.".to_owned());
-        (
-            std::mem::take(&mut state.frames),
-            std::mem::take(&mut state.decode_samples),
-        )
+        std::mem::take(&mut state.decode_samples)
     });
+    // Match the sampler's lock order (telemetry, then frame history) to avoid
+    // lock inversion while Reset is clicked during active sampling.
+    *performance_telemetry()
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = PerformanceTelemetry::default();
+    let old_frames = {
+        let mut history = frame_history()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        history.last_frame_at = None;
+        std::mem::take(&mut history.frames)
+    };
     let _ = std::thread::Builder::new()
         .name("jpeg-viewer-debug-history-cleanup".to_owned())
         .spawn(move || drop((old_frames, old_decodes)));
@@ -1018,48 +1065,82 @@ fn render_debug_tabs(
         .ctx()
         .data(|data| data.get_temp::<DebugTab>(tab_id).unwrap_or_default());
 
-    ui.horizontal_wrapped(|ui| {
-        for (tab, label) in DebugTab::ALL {
-            if ui.selectable_label(active_tab == tab, label).clicked() {
-                active_tab = tab;
-            }
-        }
-    });
-    ui.ctx().data_mut(|data| data.insert_temp(tab_id, active_tab));
-    ui.add_space(8.0);
+    let available_size = ui.available_size_before_wrap();
+    let sidebar_width = (available_size.x * 0.24).clamp(164.0, 198.0);
+    let content_height = available_size.y.max(0.0);
 
-    egui::ScrollArea::vertical()
-        .id_salt("jpeg_viewer_debug_content")
-        .auto_shrink([false, false])
-        .show(ui, |content| match active_tab {
-            DebugTab::Overview => render_overview(app, content),
-            DebugTab::Performance => render_performance(app, content),
-            DebugTab::Graphics => render_graphics(app, content),
-            DebugTab::Loading => render_loading(app, content),
-            DebugTab::Cache => render_cache(app, content),
-            DebugTab::EguiUi => render_egui_ui(
-                app,
-                content,
-                app_ctx,
-                target_viewport_id,
-                target_label,
-            ),
-            DebugTab::EguiTools => render_egui_tools(
-                app_ctx,
-                content,
-                target_viewport_id,
-                target_label,
-            ),
-            DebugTab::TextureAllocations => {
-                render_texture_allocations(app, content, app_ctx)
-            }
-            DebugTab::EguiStyleDebug => {
-                render_egui_style_debug(app_ctx, target_viewport_id, content)
-            }
-            DebugTab::System => render_system(content),
-            DebugTab::Io => render_io(content),
-            DebugTab::Logs => render_logs(content),
-        });
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(sidebar_width, content_height),
+            egui::Layout::top_down(egui::Align::Min),
+            |sidebar| {
+                sidebar.set_width(sidebar_width);
+                sidebar.label(egui::RichText::new("DEBUG SECTIONS").strong().small().weak());
+                sidebar.add_space(5.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("jpeg_viewer_debug_tab_navigation")
+                    .auto_shrink([false, false])
+                    .show(sidebar, |tabs| {
+                        tabs.set_width(sidebar_width);
+                        for (tab, label) in DebugTab::ALL {
+                            let button = egui::Button::selectable(active_tab == tab, label);
+                            let tab_width = tabs.available_width();
+                            if tabs
+                                .add_sized([tab_width, 31.0], button)
+                                .clicked()
+                            {
+                                active_tab = tab;
+                            }
+                        }
+                    });
+            },
+        );
+
+        ui.separator();
+
+        let content_width = ui.available_width().max(0.0);
+        ui.allocate_ui_with_layout(
+            egui::vec2(content_width, content_height),
+            egui::Layout::top_down(egui::Align::Min),
+            |content_area| {
+                content_area.set_width(content_width);
+                egui::ScrollArea::vertical()
+                    .id_salt("jpeg_viewer_debug_content")
+                    .auto_shrink([false, false])
+                    .show(content_area, |content| match active_tab {
+                        DebugTab::Overview => render_overview(app, content),
+                        DebugTab::Performance => render_performance(app, content),
+                        DebugTab::Graphics => render_graphics(app, content),
+                        DebugTab::Loading => render_loading(app, content),
+                        DebugTab::Cache => render_cache(app, content),
+                        DebugTab::EguiUi => render_egui_ui(
+                            app,
+                            content,
+                            app_ctx,
+                            target_viewport_id,
+                            target_label,
+                        ),
+                        DebugTab::EguiTools => render_egui_tools(
+                            app_ctx,
+                            content,
+                            target_viewport_id,
+                            target_label,
+                        ),
+                        DebugTab::TextureAllocations => {
+                            render_texture_allocations(app, content, app_ctx)
+                        }
+                        DebugTab::EguiStyleDebug => {
+                            render_egui_style_debug(app_ctx, target_viewport_id, content)
+                        }
+                        DebugTab::System => render_system(content),
+                        DebugTab::Io => render_io(content),
+                        DebugTab::Logs => render_logs(content),
+                    });
+            },
+        );
+    });
+
+    ui.ctx().data_mut(|data| data.insert_temp(tab_id, active_tab));
 }
 
 fn render_overview(app: &AppReportSnapshot, ui: &mut egui::Ui) {
@@ -1326,33 +1407,78 @@ fn render_history_graph(
         );
     }
 
-    // A wide history can contain tens of thousands of samples. Rendering all
-    // of them for every chart on every Debug repaint is wasteful; preserve the
-    // overall trend at about two samples per horizontal pixel instead.
+    // A 60-second history can contain tens of thousands of samples. Iterate
+    // the full sequence to detect missing data and elapsed-time gaps, but only
+    // emit around two points per horizontal pixel for drawing.
     let max_points = (plot.width().ceil() as usize * 2).clamp(2, 2_000);
     let stride = samples.len().div_ceil(max_points).max(1);
-    let points = samples
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| index % stride == 0 || *index + 1 == samples.len())
-        .filter_map(|(_, sample)| {
-            let age = now.duration_since(sample.at).as_secs_f32();
-            if age > HISTORY_WINDOW.as_secs_f32() {
-                return None;
+    let mut segments: Vec<Vec<egui::Pos2>> = Vec::new();
+    let mut segment = Vec::new();
+    let mut last_point: Option<egui::Pos2> = None;
+    let mut previous_valid_at: Option<Instant> = None;
+
+    let flush_segment = |segments: &mut Vec<Vec<egui::Pos2>>,
+                         segment: &mut Vec<egui::Pos2>,
+                         last_point: &mut Option<egui::Pos2>| {
+        // Preserve the exact sample immediately before a missing value or gap,
+        // even when it does not land on the downsampling stride.
+        if let Some(point) = last_point.take()
+            && segment.last().is_none_or(|existing| *existing != point)
+        {
+            segment.push(point);
+        }
+        if !segment.is_empty() {
+            segments.push(std::mem::take(segment));
+        }
+    };
+
+    for (index, sample) in samples.iter().enumerate() {
+        let age = now.duration_since(sample.at).as_secs_f32();
+        if age > HISTORY_WINDOW.as_secs_f32() {
+            continue;
+        }
+        let Some(sample_value) = value_of(sample) else {
+            flush_segment(&mut segments, &mut segment, &mut last_point);
+            previous_valid_at = None;
+            continue;
+        };
+        if previous_valid_at.is_some_and(|previous| {
+            sample.at.saturating_duration_since(previous) > MAX_GRAPH_GAP
+        }) {
+            flush_segment(&mut segments, &mut segment, &mut last_point);
+        }
+
+        let x = plot.right() - (age / HISTORY_WINDOW.as_secs_f32()) * plot.width();
+        let y = plot.bottom()
+            - (sample_value.clamp(0.0, y_max) / y_max) * plot.height();
+        let point = egui::pos2(x, y);
+        last_point = Some(point);
+        if segment.is_empty() || index % stride == 0 || index + 1 == samples.len() {
+            segment.push(point);
+        }
+        previous_valid_at = Some(sample.at);
+    }
+    flush_segment(&mut segments, &mut segment, &mut last_point);
+
+    if segments.is_empty() {
+        painter.text(
+            plot.center(),
+            egui::Align2::CENTER_CENTER,
+            "Waiting for viewer samples…",
+            egui::FontId::proportional(12.0),
+            visuals.weak_text_color(),
+        );
+    } else {
+        for points in segments {
+            if points.len() >= 2 {
+                painter.add(egui::Shape::line(
+                    points,
+                    egui::Stroke::new(1.8, visuals.hyperlink_color),
+                ));
+            } else if let Some(point) = points.first() {
+                painter.circle_filled(*point, 2.5, visuals.hyperlink_color);
             }
-            let x = plot.right() - (age / HISTORY_WINDOW.as_secs_f32()) * plot.width();
-            let value = value_of(sample)?;
-            let y = plot.bottom() - (value.clamp(0.0, y_max) / y_max) * plot.height();
-            Some(egui::pos2(x, y))
-        })
-        .collect::<Vec<_>>();
-    if points.len() >= 2 {
-        painter.add(egui::Shape::line(
-            points,
-            egui::Stroke::new(1.8, visuals.hyperlink_color),
-        ));
-    } else if let Some(point) = points.first() {
-        painter.circle_filled(*point, 2.5, visuals.hyperlink_color);
+        }
     }
 }
 
@@ -1779,75 +1905,90 @@ fn render_texture_allocations(
     let thumbnail_bytes = app.estimated_thumbnail_texture_bytes;
 
     ui.label(
-        egui::RichText::new("Application-global texture allocations")
+        egui::RichText::new("egui TextureManager allocation list")
             .strong()
-            .size(17.0),
+            .size(18.0),
     );
     ui.label(
         egui::RichText::new(
-            "This tab combines JPEG Viewer-owned texture estimates with egui's global TextureManager allocation inspector. The egui allocation list includes resources shared by all application windows.",
+            "The built-in inspector is the primary view in this tab. It lists allocations tracked by egui, including resources shared by the main viewer and utility windows; actual GPU-driver allocation sizes may differ.",
         )
         .small()
         .weak(),
     );
-    ui.add_space(9.0);
-
-    ui.columns(4, |columns| {
-        metric_card(
-            &mut columns[0],
-            "Active image",
-            dimensions_text(active_texture_size),
-        );
-        metric_card(
-            &mut columns[1],
-            "Image cache",
-            format!("{} textures", app.image_cache_textures),
-        );
-        metric_card(
-            &mut columns[2],
-            "Sidebar thumbnails",
-            app.sidebar_thumbnail_textures.to_string(),
-        );
-        metric_card(
-            &mut columns[3],
-            "Virtual texture",
-            yes_no(app.virtual_texture_active),
-        );
-    });
     ui.add_space(8.0);
-    ui.columns(3, |columns| {
-        metric_card(
-            &mut columns[0],
-            "Active image estimate",
-            active_texture_bytes.map(format_bytes).unwrap_or_else(|| "—".to_owned()),
-        );
-        metric_card(
-            &mut columns[1],
-            "Image cache estimate",
-            format_bytes(image_cache_bytes),
-        );
-        metric_card(
-            &mut columns[2],
-            "Thumbnail estimate",
-            format_bytes(thumbnail_bytes),
-        );
-    });
 
-    ui.add_space(14.0);
-    ui.label(egui::RichText::new("JPEG Viewer texture inventory").strong().size(15.0));
     egui::Frame::group(ui.style())
         .inner_margin(egui::Margin::same(10))
-        .show(ui, |ui| {
+        .show(ui, |inspector| {
+            // Reserve enough height for the built-in allocation table instead
+            // of squeezing it beneath several rows of application summaries.
+            inspector.set_min_height(560.0);
+            inspector.label(
+                egui::RichText::new("Live egui texture allocations")
+                    .strong()
+                    .size(14.0),
+            );
+            inspector.add_space(6.0);
+            app_ctx.texture_ui(inspector);
+        });
+
+    ui.add_space(12.0);
+    egui::CollapsingHeader::new("JPEG Viewer texture estimates")
+        .default_open(false)
+        .show(ui, |details| {
+            details.columns(4, |columns| {
+                metric_card(
+                    &mut columns[0],
+                    "Active image",
+                    dimensions_text(active_texture_size),
+                );
+                metric_card(
+                    &mut columns[1],
+                    "Image cache",
+                    format!("{} textures", app.image_cache_textures),
+                );
+                metric_card(
+                    &mut columns[2],
+                    "Sidebar thumbnails",
+                    app.sidebar_thumbnail_textures.to_string(),
+                );
+                metric_card(
+                    &mut columns[3],
+                    "Virtual texture",
+                    yes_no(app.virtual_texture_active),
+                );
+            });
+            details.add_space(8.0);
+            details.columns(3, |columns| {
+                metric_card(
+                    &mut columns[0],
+                    "Active image estimate",
+                    active_texture_bytes.map(format_bytes).unwrap_or_else(|| "—".to_owned()),
+                );
+                metric_card(
+                    &mut columns[1],
+                    "Image cache estimate",
+                    format_bytes(image_cache_bytes),
+                );
+                metric_card(
+                    &mut columns[2],
+                    "Thumbnail estimate",
+                    format_bytes(thumbnail_bytes),
+                );
+            });
+        });
+
+    ui.add_space(6.0);
+    egui::CollapsingHeader::new("JPEG Viewer texture inventory")
+        .default_open(false)
+        .show(ui, |details| {
             egui::Grid::new("jpeg_viewer_debug_texture_inventory")
                 .num_columns(2)
                 .striped(true)
                 .spacing([20.0, 7.0])
-                .show(ui, |ui| {
-                    metric_row(
-                        ui,
-                        "Active image texture ID",
-                        app.active_texture_id.clone(),
-                    );
+                .show(details, |ui| {
+                    metric_row(ui, "Active image texture ID", app.active_texture_id.clone());
                     metric_row(ui, "Active image dimensions", dimensions_text(active_texture_size));
                     metric_row(ui, "Active image pixel estimate", active_texture_bytes.map(format_bytes).unwrap_or_else(|| "—".to_owned()));
                     metric_row(ui, "Cached image textures", app.image_cache_textures.to_string());
@@ -1867,32 +2008,15 @@ fn render_texture_allocations(
                     }
                     ui.end_row();
                 });
-        });
-
-    ui.add_space(14.0);
-    ui.label(egui::RichText::new("egui TextureManager allocation list").strong().size(15.0));
-    egui::Frame::group(ui.style())
-        .inner_margin(egui::Margin::same(10))
-        .show(ui, |ui| {
-            ui.label(
+            details.add_space(6.0);
+            details.label(
                 egui::RichText::new(
-                    "Built-in egui texture inspector. It reports allocations tracked by egui; actual GPU-driver allocation sizes may differ.",
+                    "JPEG Viewer estimates assume 4 bytes per pixel (RGBA8). They exclude mip chains, driver-side allocation padding, temporary upload buffers, and backend bookkeeping. Active image, cache and thumbnail estimates are kept separate to avoid silently double-counting cache entries.",
                 )
                 .small()
                 .weak(),
             );
-            ui.add_space(6.0);
-            app_ctx.texture_ui(ui);
         });
-
-    ui.add_space(8.0);
-    ui.label(
-        egui::RichText::new(
-            "JPEG Viewer estimates assume 4 bytes per pixel (RGBA8). They do not include mip chains, driver-side allocation padding, temporary upload buffers, or backend bookkeeping. Active image, cache and thumbnail estimates are shown separately to avoid silently double-counting cache entries.",
-        )
-        .small()
-        .weak(),
-    );
 }
 
 fn render_egui_style_debug(
@@ -1907,7 +2031,7 @@ fn render_egui_style_debug(
     );
     ui.label(
         egui::RichText::new(
-            "These are egui's built-in DebugOptions controls. They add visual overlays and hover diagnostics to help locate layout, sizing, hit-testing and focus problems. The callstack feature is enabled for native debug builds.",
+            "These are egui's built-in DebugOptions controls. They add visual overlays and hover diagnostics to help locate layout, sizing, hit-testing and focus problems. Hover callstacks are not included in this build.",
         )
         .small()
         .weak(),
@@ -1927,7 +2051,7 @@ fn render_egui_style_debug(
         metric_card(
             &mut columns[2],
             "Hover callstacks",
-            "Enabled".to_owned(),
+            "Not included".to_owned(),
         );
         metric_card(
             &mut columns[3],

@@ -120,6 +120,7 @@ fn identity_for(
     path: &Path,
     key: CacheKey,
 ) -> Result<SourceIdentity, String> {
+    #[cfg(debug_assertions)]
     crate::io_metrics::metadata_query();
     let metadata = std::fs::metadata(path)
         .map_err(|error| format!("Failed to inspect {}: {error}", path.display()))?;
@@ -146,6 +147,7 @@ fn read_source_file(
         return Err("Preload cancelled".to_owned());
     }
 
+    #[cfg(debug_assertions)]
     crate::io_metrics::source_open();
     let mut file = std::fs::File::open(path)
         .map_err(|error| format!("Failed to open {}: {error}", path.display()))?;
@@ -176,6 +178,7 @@ fn read_source_file(
     // Count partially completed reads too. A cancelled read still consumed
     // bytes from the source and must be visible in the diagnostic totals.
     if !bytes.is_empty() {
+        #[cfg(debug_assertions)]
         crate::io_metrics::source_read(bytes.len());
     }
     read_result?;
@@ -195,6 +198,7 @@ fn get_or_load(
     let (slot, is_loader) = {
         let mut state = state().lock().map_err(|_| "Source byte cache poisoned".to_owned())?;
         if let Some(bytes) = state.cached(&identity) {
+            #[cfg(debug_assertions)]
             crate::io_metrics::source_cache_hit();
             return Ok(bytes);
         }
@@ -208,6 +212,7 @@ fn get_or_load(
                 active_users: AtomicUsize::new(1),
             });
             state.in_flight.insert(identity.clone(), Arc::clone(&slot));
+            #[cfg(debug_assertions)]
             crate::io_metrics::source_cache_miss();
             (slot, true)
         }
@@ -232,6 +237,7 @@ fn get_or_load(
     }
 
     let _user = SlotUserGuard(Arc::clone(&slot));
+    #[cfg(debug_assertions)]
     crate::io_metrics::source_cache_wait();
     let mut published = slot
         .result
@@ -313,10 +319,12 @@ pub fn read_archive_member_bytes(
         if cancelled() {
             return Err("Preload cancelled".to_owned());
         }
+        #[cfg(debug_assertions)]
         crate::io_metrics::archive_open();
         let bytes = loader(active_users)?;
         // Extraction work has happened even if cancellation arrives immediately
         // afterward, so account for it before the cancellation checkpoint.
+        #[cfg(debug_assertions)]
         crate::io_metrics::archive_extraction(bytes.len());
         if cancelled() {
             return Err("Preload cancelled".to_owned());

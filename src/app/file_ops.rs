@@ -390,6 +390,7 @@ impl ViewerApp {
                 if !crate::imaging::helpers::is_supported_image(&path) {
                     return None;
                 }
+                #[cfg(debug_assertions)]
                 crate::io_metrics::metadata_query();
                 let metadata = std::fs::metadata(&path).ok()?;
                 if !metadata.is_file() {

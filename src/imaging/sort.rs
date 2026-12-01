@@ -215,6 +215,7 @@ fn sort_by_size<T: AsPath>(images: &mut [T], largest_first: bool) {
 
 fn file_size_bytes(path: &Path) -> Option<u64> {
     crate::imaging::source_info::cached_size(path).or_else(|| {
+        #[cfg(debug_assertions)]
         crate::io_metrics::metadata_query();
         std::fs::metadata(path).ok().map(|metadata| metadata.len())
     })
@@ -229,6 +230,7 @@ pub fn sort_shuffle<T: AsPath>(images: &mut [T]) {
 /// Get file modification time, falling back to system start time if metadata fails
 fn get_modified_time(path: &Path) -> Option<SystemTime> {
     crate::imaging::source_info::cached_modified(path).or_else(|| {
+        #[cfg(debug_assertions)]
         crate::io_metrics::metadata_query();
         std::fs::metadata(path)
             .ok()

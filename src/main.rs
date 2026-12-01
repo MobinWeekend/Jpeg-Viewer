@@ -8,6 +8,7 @@ mod app;
 mod decoder;
 mod imaging;
 mod input;
+#[cfg(debug_assertions)]
 mod io_metrics;
 mod platform;
 mod settings;

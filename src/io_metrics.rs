@@ -1,16 +1,9 @@
 //! Optional aggregate counters for application-level I/O.
 //!
-//! Debug builds enable counters through the in-app monitor. Release builds can
-//! opt in with `JPEG_VIEWER_IO_STATS=1`. Counters avoid per-file log spam.
-use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(debug_assertions)]
-use std::sync::atomic::AtomicBool;
-#[cfg(not(debug_assertions))]
-use std::sync::OnceLock;
+//! Debug-build-only aggregate counters used by the in-app diagnostics window.
+//! This module is not part of release builds.
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-#[cfg(not(debug_assertions))]
-static ENABLED: OnceLock<bool> = OnceLock::new();
-#[cfg(debug_assertions)]
 static DEBUG_ENABLED: AtomicBool = AtomicBool::new(false);
 static SOURCE_OPENS: AtomicU64 = AtomicU64::new(0);
 static HEADER_PROBES: AtomicU64 = AtomicU64::new(0);
@@ -33,30 +26,14 @@ static SETTINGS_BYTES: AtomicU64 = AtomicU64::new(0);
 static PRELOAD_CANCELLATIONS: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn enabled() -> bool {
-    #[cfg(debug_assertions)]
-    {
-        // In debug builds, the in-app monitor is the single source of truth.
-        // In particular, pausing it must stop counters even when the optional
-        // JPEG_VIEWER_IO_STATS environment variable is also set.
-        DEBUG_ENABLED.load(Ordering::Relaxed)
-    }
-    #[cfg(not(debug_assertions))]
-    {
-        *ENABLED.get_or_init(|| {
-            std::env::var_os("JPEG_VIEWER_IO_STATS")
-                .and_then(|value| value.into_string().ok())
-                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-        })
-    }
+    DEBUG_ENABLED.load(Ordering::Relaxed)
 }
 
-#[cfg(debug_assertions)]
 pub(crate) fn set_debug_enabled(enabled: bool) {
     DEBUG_ENABLED.store(enabled, Ordering::Relaxed);
 }
 
 /// Snapshot of the aggregate I/O counters for the debug window and reports.
-#[cfg(debug_assertions)]
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Snapshot {
     pub source_opens: u64,
@@ -80,7 +57,6 @@ pub(crate) struct Snapshot {
     pub preload_cancellations: u64,
 }
 
-#[cfg(debug_assertions)]
 pub(crate) fn snapshot() -> Snapshot {
     Snapshot {
         source_opens: SOURCE_OPENS.load(Ordering::Relaxed),
@@ -106,7 +82,6 @@ pub(crate) fn snapshot() -> Snapshot {
 }
 
 /// Reset the aggregate counters without changing whether instrumentation is enabled.
-#[cfg(debug_assertions)]
 pub(crate) fn reset_counters() {
     SOURCE_OPENS.store(0, Ordering::Relaxed);
     HEADER_PROBES.store(0, Ordering::Relaxed);

@@ -928,6 +928,7 @@ impl Drop for ViewerApp {
         if let Err(e) = self.settings_manager.save_if_dirty() {
             eprintln!("Failed to save settings: {}", e);
         }
+        #[cfg(debug_assertions)]
         crate::io_metrics::report();
     }
 }
