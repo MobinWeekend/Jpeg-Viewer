@@ -51,21 +51,31 @@ impl ProfileToolbarButtonExt for egui::Ui {
     */
 }
 
-fn paint_navigation_icon(ui: &egui::Ui, button_rect: egui::Rect, icon: SvgIcon) {
+fn paint_navigation_icon(ui: &egui::Ui, button_rect: egui::Rect, icon: SvgIcon, hovered: bool) {
     let icon_rect =
         egui::Rect::from_center_size(button_rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
-    paint_svg_icon(ui, icon_rect, icon, ui.visuals().text_color());
+    let color = if hovered {
+        ui.visuals().widgets.hovered.fg_stroke.color
+    } else {
+        ui.visuals().text_color()
+    };
+    paint_svg_icon(ui, icon_rect, icon, color);
 }
 
-fn paint_zoom_sign_icon(ui: &egui::Ui, button_rect: egui::Rect, zoom_in: bool) {
+fn paint_zoom_sign_icon(ui: &egui::Ui, button_rect: egui::Rect, zoom_in: bool, hovered: bool) {
     let icon = if zoom_in {
         SvgIcon::ZoomIn
     } else {
         SvgIcon::ZoomOut
     };
+    let color = if hovered {
+        ui.visuals().widgets.hovered.fg_stroke.color
+    } else {
+        ui.visuals().text_color()
+    };
     let icon_rect =
         egui::Rect::from_center_size(button_rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
-    paint_svg_icon(ui, icon_rect, icon, ui.visuals().text_color());
+    paint_svg_icon(ui, icon_rect, icon, color);
 }
 
 impl ViewerApp {
@@ -113,7 +123,12 @@ impl ViewerApp {
                     .stroke(toolbar_button_stroke(ui)),
             )
             .on_hover_text("Previous");
-        paint_navigation_icon(ui, response.rect, SvgIcon::NavigationPrevious);
+        paint_navigation_icon(
+            ui,
+            response.rect,
+            SvgIcon::NavigationPrevious,
+            response.hovered(),
+        );
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::PreviousImage);
         }
@@ -127,7 +142,12 @@ impl ViewerApp {
                     .stroke(toolbar_button_stroke(ui)),
             )
             .on_hover_text("Next");
-        paint_navigation_icon(ui, response.rect, SvgIcon::NavigationNext);
+        paint_navigation_icon(
+            ui,
+            response.rect,
+            SvgIcon::NavigationNext,
+            response.hovered(),
+        );
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::NextImage);
         }
@@ -152,9 +172,9 @@ impl ViewerApp {
             .on_hover_text(slideshow_tooltip);
 
         if self.slideshow_enabled {
-            paint_navigation_icon(ui, button.rect, SvgIcon::SlideshowPause);
+            paint_navigation_icon(ui, button.rect, SvgIcon::SlideshowPause, button.hovered());
         } else {
-            paint_navigation_icon(ui, button.rect, SvgIcon::Slideshow);
+            paint_navigation_icon(ui, button.rect, SvgIcon::Slideshow, button.hovered());
         }
 
         if button.clicked() {
@@ -367,15 +387,21 @@ impl ViewerApp {
         // slot instead of forcing neighboring toolbar controls to shift.
         let (zoom_rect, response) =
             ui.allocate_exact_size(egui::vec2(BTN_GSIZE * 2.0, BTN_GSIZE), egui::Sense::click());
+        let response = response.on_hover_text(tooltip);
         let font_id = egui::FontId::proportional(scaled_text_size(ui.ctx(), BTN_GSIZE * 0.64));
+        let text_color = if response.hovered() {
+            ui.visuals().widgets.hovered.fg_stroke.color
+        } else {
+            ui.visuals().text_color()
+        };
+
         ui.painter().text(
             zoom_rect.center(),
             egui::Align2::CENTER_CENTER,
             text,
             font_id,
-            ui.visuals().text_color(),
+            text_color,
         );
-        let response = response.on_hover_text(tooltip);
 
         if response.clicked() {
             if self.b_zoom_used {
@@ -396,7 +422,7 @@ impl ViewerApp {
                     .stroke(toolbar_button_stroke(ui)),
             )
             .on_hover_text("Zoom in");
-        paint_zoom_sign_icon(ui, response.rect, true);
+        paint_zoom_sign_icon(ui, response.rect, true, response.hovered());
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::ZoomIn);
         }
@@ -412,7 +438,7 @@ impl ViewerApp {
                     .stroke(toolbar_button_stroke(ui)),
             )
             .on_hover_text("Zoom out");
-        paint_zoom_sign_icon(ui, response.rect, false);
+        paint_zoom_sign_icon(ui, response.rect, false, response.hovered());
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::ZoomOut);
         }

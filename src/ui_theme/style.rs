@@ -481,10 +481,21 @@ pub fn apply_polished_style_with_options(
         egui::Color32::from_rgb(32, 34, 37)
     };
     let weak_text = if dark {
-        egui::Color32::from_rgb(190, 196, 204)
+        egui::Color32::from_rgb(110, 116, 124)
     } else {
         egui::Color32::from_rgb(82, 86, 92)
     };
+
+    let body_text_hover = if dark {
+        mix_color(body_text, accent, 0.25)
+    } else {
+        mix_color(
+            body_text,
+            accessible_accent(accent, visuals.panel_fill),
+            0.35,
+        )
+    };
+
     if dark {
         visuals.selection.bg_fill = darken_surface_for_text(visuals.selection.bg_fill, body_text);
         visuals.widgets.hovered.bg_fill =
@@ -559,7 +570,7 @@ pub fn apply_polished_style_with_options(
     } else {
         egui::Color32::from_rgb(126, 131, 138)
     };
-    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.35_f32, slider_rail);
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, slider_rail);
     visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, body_text);
     // Preserve denser, near-opaque fill for the slider rail and knob while leaving
     // the main app panels transparent enough to show the OS backdrop.
@@ -572,9 +583,9 @@ pub fn apply_polished_style_with_options(
     let hovered_text = if look_profile == "win98" {
         contrast_foreground(visuals.widgets.hovered.bg_fill)
     } else {
-        body_text
+        body_text_hover
     };
-    visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.35_f32, hovered_text);
+    visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, hovered_text);
     visuals.override_text_color = None;
 
     // egui enables sub-pixel glyph binning by default. It can soften text at
@@ -602,4 +613,10 @@ pub fn apply_polished_style_with_options(
     }
 
     ctx.set_global_style(style);
+}
+
+fn mix_color(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let lerp = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    egui::Color32::from_rgb(lerp(a.r(), b.r()), lerp(a.g(), b.g()), lerp(a.b(), b.b()))
 }
