@@ -441,6 +441,7 @@ impl SettingsManager {
                 self.dirty_since = None;
                 // Instrumentation must not add a metadata query to every
                 // ordinary settings save when the counters are disabled.
+                #[cfg(debug_assertions)]
                 if crate::io_metrics::enabled() {
                     crate::io_metrics::metadata_query();
                     let bytes = std::fs::metadata(&self.path)

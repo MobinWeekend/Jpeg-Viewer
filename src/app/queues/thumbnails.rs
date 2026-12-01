@@ -881,7 +881,9 @@ fn source_dimensions_from_file(path: &std::path::Path) -> Option<(u32, u32)> {
 
     // Probe the header and EXIF through one open file handle. EXIF orientation
     // is applied so Masonry dimensions match the image displayed by the viewer.
+    #[cfg(debug_assertions)]
     crate::io_metrics::header_probe();
+    #[cfg(debug_assertions)]
     crate::io_metrics::source_open();
     let file = File::open(path).ok()?;
     let mut reader = BufReader::new(file);

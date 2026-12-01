@@ -3,12 +3,14 @@ use super::*;
 pub(super) fn write_bundled_entry<W: Write>(writer: &mut W, entry: &ImageEntry) -> Result<(), String> {
     match entry {
         ImageEntry::File(path) => {
+            #[cfg(debug_assertions)]
             crate::io_metrics::source_open();
             let mut source = std::fs::File::open(path)
                 .map_err(|error| format!("Could not open the image for bundling: {error}"))?;
             copy_limited_image(&mut source, writer)
         }
         ImageEntry::Zip(item) => {
+            #[cfg(debug_assertions)]
             crate::io_metrics::archive_open();
             let file = std::fs::File::open(&item.archive_path)
                 .map_err(|error| format!("Could not open the ZIP image for bundling: {error}"))?;
@@ -45,6 +47,7 @@ pub(super) fn copy_limited_image<R: Read, W: Write>(source: &mut R, destination:
     if copied == 0 {
         return Err("The current image is empty.".into());
     }
+    #[cfg(debug_assertions)]
     crate::io_metrics::source_read(copied as usize);
     if copied > MAX_BUNDLED_IMAGE_BYTES {
         return Err("The current image exceeds the 2 GiB bundle safety limit.".into());

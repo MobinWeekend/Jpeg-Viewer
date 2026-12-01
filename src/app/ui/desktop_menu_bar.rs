@@ -933,6 +933,15 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
         ui.label(format!("{} saved item(s)", app.favorite_paths.len()));
     });
 
+    #[cfg(debug_assertions)]
+    ui.menu_button("Debug", |ui| {
+        *ui.style_mut() = popup_style.clone();
+        if ui.button("Toggle Debug Window  F12").clicked() {
+            app.toggle_debug_window(ctx);
+            ui.close();
+        }
+    });
+
     ui.menu_button("Help", |ui| {
         *ui.style_mut() = popup_style.clone();
         if ui.button("Help and About JPEG Viewer…").clicked() {

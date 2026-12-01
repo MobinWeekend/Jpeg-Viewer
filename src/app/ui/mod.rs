@@ -1,3 +1,5 @@
+#[cfg(debug_assertions)]
+pub(crate) mod debug_window;
 mod central_panel;
 mod desktop_menu_bar;
 mod editing;

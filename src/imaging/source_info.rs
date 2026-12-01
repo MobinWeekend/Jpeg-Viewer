@@ -68,6 +68,7 @@ pub fn index_path_if_missing(path: &Path) -> Option<IndexedFileInfo> {
     if let Some(info) = get(path) {
         return Some(info);
     }
+    #[cfg(debug_assertions)]
     crate::io_metrics::metadata_query();
     let metadata = std::fs::metadata(path).ok()?;
     if !metadata.is_file() {
@@ -102,6 +103,7 @@ pub fn get(path: &Path) -> Option<IndexedFileInfo> {
 /// Return cached filesystem information only when its file identity still
 /// matches the current source. This is a metadata query, never a content read.
 pub fn get_fresh(path: &Path) -> Option<IndexedFileInfo> {
+    #[cfg(debug_assertions)]
     crate::io_metrics::metadata_query();
     let actual = std::fs::metadata(path).ok()?;
     let actual_modified = actual.modified().ok();

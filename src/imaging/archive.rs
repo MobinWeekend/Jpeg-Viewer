@@ -9,6 +9,7 @@ use zip::ZipArchive;
 pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
 
+    #[cfg(debug_assertions)]
     crate::io_metrics::archive_open();
     let file = match File::open(path) {
         Ok(file) => file,
@@ -61,6 +62,7 @@ pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
 pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
 
+    #[cfg(debug_assertions)]
     crate::io_metrics::archive_open();
     let archive = match SevenZipArchive::open(path) {
         Ok(archive) => archive,
@@ -94,6 +96,7 @@ pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
 pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
 
+    #[cfg(debug_assertions)]
     crate::io_metrics::archive_open();
     let mut archive = match RarArchive::new(path).open_for_listing() {
         Ok(archive) => archive,
@@ -142,6 +145,7 @@ pub fn archive_member_size_bytes(
 ) -> Option<u64> {
     match kind {
         "zip" => {
+            #[cfg(debug_assertions)]
             crate::io_metrics::archive_open();
             let file = File::open(archive_path).ok()?;
             let mut archive = ZipArchive::new(file).ok()?;
@@ -149,6 +153,7 @@ pub fn archive_member_size_bytes(
             (member.name().ok()?.as_ref() == name).then(|| member.size())
         }
         "7z" => {
+            #[cfg(debug_assertions)]
             crate::io_metrics::archive_open();
             let archive = SevenZipArchive::open(archive_path).ok()?;
             archive

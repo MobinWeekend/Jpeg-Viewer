@@ -174,6 +174,7 @@ impl ViewerApp {
                 source_path
                     .zip(expected_stamp)
                     .is_some_and(|(path, expected)| {
+                        #[cfg(debug_assertions)]
                         crate::io_metrics::metadata_query();
                         std::fs::metadata(path).ok().is_some_and(|actual| {
                             actual.len() == expected.0

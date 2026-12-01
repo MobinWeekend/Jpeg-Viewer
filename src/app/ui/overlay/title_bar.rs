@@ -47,7 +47,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
         (egui::Margin::same(4), egui::vec2(24.0, 24.0))
     } else {
         (
-            egui::Margin::same(-2), // edit here
+            egui::Margin::same(0), // all around margin
             egui::vec2(BTN_GSIZE * 1.99, BTN_GSIZE * 1.6),
         )
     };
@@ -64,7 +64,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             let window_width = panel_ui.available_width().max(0.0);
             panel_ui.set_min_width(window_width);
             panel_ui.set_max_width(window_width);
-            panel_ui.set_clip_rect(panel_ui.max_rect());
+            //panel_ui.set_clip_rect(panel_ui.max_rect());
 
             if ctx.input(|input| input.viewport().minimized.unwrap_or(false)) {
                 return;
@@ -164,7 +164,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                     ui.set_min_width(inner_width);
                     ui.set_max_width(inner_width);
                     ui.set_min_height(row_height);
-                    ui.set_max_height(row_height);
+                    //ui.set_max_height(row_height);
 
                     ui.horizontal_centered(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
@@ -174,9 +174,10 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         let integrate_navigation =
                             app.settings_manager.get().custom_titlebar_navigation;
                         let inner_available = ui.available_width().max(0.0);
+                        let has_desktop_menu = crate::app::ui::uses_desktop_menu_bar(ctx);
                         let inline_desktop_menu =
-                            !integrate_navigation && crate::app::ui::uses_desktop_menu_bar(ctx);
-                        let compact = inner_available < 600.0;
+                            !integrate_navigation && has_desktop_menu;
+                        let compact = inner_available < 900.0;
                         let action_budget = (inner_available - controls_width).max(0.0);
                         let ultra_compact = action_budget < 300.0;
                         let previous_compact = app.compactui;
@@ -194,8 +195,9 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             } else {
                                 0.0
                             };
+                        let nav_gap = if ultra_compact { 2.0 } else if compact { 5.0 } else { 10.0 };
                         if sidebar_button_width > 0.0 {
-                            ui.add_space(10.0);
+                            ui.add_space(8.0); //fixed space
                             app.sidebar_drawer_ui(ctx, ui);
                         }
 
@@ -203,7 +205,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         // host the desktop menu in this same row, on the left. It is
                         // not registered as a second top panel in this configuration.
                         if inline_desktop_menu {
-                            ui.add_space(18.0);
+                            ui.add_space(nav_gap * 2.0);
                             crate::app::ui::render_desktop_menu_bar_in_titlebar(
                                 app,
                                 ctx,
@@ -217,7 +219,6 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         // compact surface across Home and the other workspace views.
                         // The desktop menu bar already provides these entry points, so
                         // neither control is duplicated when it is enabled.
-                        let has_desktop_menu = crate::app::ui::uses_desktop_menu_bar(ctx);
                         let masonry_active = app.workspace.active_kind()
                             == crate::app::workspace::WorkspaceTabKind::Masonry;
                         let can_toggle_masonry = !has_desktop_menu && app.masonry_toggle_available();
@@ -225,7 +226,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             // Keep the hamburger and Masonry switch in the same compact
                             // group in every workspace, matching Home's spacing, padding,
                             // and hit targets instead of laying them out independently.
-                            ui.add_space(3.0);
+                            ui.add_space(nav_gap / 2.0);
                             ui.horizontal_centered(|group| {
                                 group.spacing_mut().item_spacing.x = 2.0;
                                 if integrate_navigation && !has_desktop_menu {
@@ -253,11 +254,13 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             && !app.image_entries.is_empty()
                             && !app.active_workspace_hides_image_navigation()
                         {
-                            ui.add_space(12.0);
+                            ui.add_space(nav_gap * 2.0);
                             app.navigation_previous_ui(ctx, ui);
+                            ui.add_space(nav_gap);
                             app.slideshow_ui(ctx, ui);
+                            ui.add_space(nav_gap);
                             app.navigation_next_ui(ctx, ui);
-                            ui.add_space(12.0);
+                            ui.add_space(nav_gap * 2.0);
                             // Match the floating toolbar's compact rules: retain the
                             // essential navigation trio and drop zoom controls first.
                             if !ultra_compact {

@@ -2528,6 +2528,7 @@ dependencies = [
  "chrono",
  "dirs",
  "eframe",
+ "egui",
  "enough",
  "gif",
  "heic",

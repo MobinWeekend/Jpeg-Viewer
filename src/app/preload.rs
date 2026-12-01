@@ -672,6 +672,7 @@ impl ViewerApp {
     pub(crate) fn cancel_all_preload_tasks(&mut self) {
         for task in &self.preload_tasks {
             if !task.cancellation.swap(true, Ordering::AcqRel) {
+                #[cfg(debug_assertions)]
                 crate::io_metrics::preload_cancelled();
             }
         }
@@ -686,6 +687,7 @@ impl ViewerApp {
     fn cancel_preloads_outside(&mut self, desired: &HashSet<usize>) {
         for task in &self.preload_tasks {
             if !desired.contains(&task.index) && !task.cancellation.swap(true, Ordering::AcqRel) {
+                #[cfg(debug_assertions)]
                 crate::io_metrics::preload_cancelled();
             }
         }
@@ -816,6 +818,7 @@ impl ViewerApp {
             if task.start_time.elapsed() >= PRELOAD_TIMEOUT
                 && !task.cancellation.swap(true, Ordering::AcqRel)
             {
+                #[cfg(debug_assertions)]
                 crate::io_metrics::preload_cancelled();
                 if task.generation == self.preload_generation {
                     self.preload_skipped.insert(task.index);

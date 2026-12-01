@@ -162,6 +162,7 @@ impl ViewerApp {
         if let Some(path) = source_path.as_deref()
             && !matches!(entry, ImageEntry::File(_))
         {
+            #[cfg(debug_assertions)]
             crate::io_metrics::metadata_query();
             if let Ok(fs) = std::fs::metadata(path) {
                 if let Some(modified) = fs.modified().ok() {

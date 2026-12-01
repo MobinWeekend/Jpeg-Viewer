@@ -309,6 +309,11 @@ impl ViewerApp {
     pub fn handle_input(&mut self, ctx: &egui::Context) {
         self.handle_global_window_mouse_shortcuts(ctx);
 
+        #[cfg(debug_assertions)]
+        if ctx.input(|input| input.key_pressed(egui::Key::F12)) {
+            self.toggle_debug_window(ctx);
+        }
+
         // Mark interaction if any input occurs
         let has_input = ctx.input(|i| {
             i.pointer.any_down()

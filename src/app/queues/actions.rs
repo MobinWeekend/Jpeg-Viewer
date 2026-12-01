@@ -20,6 +20,7 @@ pub(crate) fn collect_folder_images(root: &Path) -> Vec<PathBuf> {
             let path = entry.path();
             // One directory-entry metadata snapshot supplies both the type
             // decision and the filesystem fields retained for sorting/UI.
+            #[cfg(debug_assertions)]
             crate::io_metrics::metadata_query();
             let Ok(metadata) = entry.metadata() else {
                 continue;

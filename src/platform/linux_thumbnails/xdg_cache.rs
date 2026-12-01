@@ -37,6 +37,7 @@ fn cache_root() -> Option<PathBuf> {
 }
 
 pub(super) fn source_stamp(path: &Path) -> Option<(u64, u64)> {
+    #[cfg(debug_assertions)]
     crate::io_metrics::metadata_query();
     let metadata = path.metadata().ok()?;
     let mtime = metadata
@@ -144,6 +145,7 @@ fn cached_candidate_state(
     cached_candidates(uri, requested_side)
         .into_iter()
         .map(|candidate| {
+            #[cfg(debug_assertions)]
             crate::io_metrics::metadata_query();
             std::fs::metadata(candidate)
                 .ok()
@@ -155,6 +157,7 @@ fn cached_candidate_state(
 pub(super) fn read_cached(path: &Path, uri: &str, requested_side: u32) -> Option<image::RgbaImage> {
     let expected_stamp = source_stamp(path)?;
     for candidate in cached_candidates(uri, requested_side) {
+        #[cfg(debug_assertions)]
         crate::io_metrics::metadata_query();
         let Ok(metadata) = std::fs::metadata(&candidate) else {
             continue;
@@ -168,6 +171,7 @@ pub(super) fn read_cached(path: &Path, uri: &str, requested_side: u32) -> Option
             Ok(bytes) => bytes,
             Err(_) => continue,
         };
+        #[cfg(debug_assertions)]
         crate::io_metrics::thumbnail_cache_read(bytes.len());
         if !valid_thumbnail_metadata(&bytes, uri, expected_stamp.0, expected_stamp.1) {
             continue;
@@ -254,11 +258,13 @@ pub(super) fn store_generated(
     let _write_guard = CACHE_WRITE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    #[cfg(debug_assertions)]
     crate::io_metrics::metadata_query();
     if std::fs::metadata(&destination)
         .is_ok_and(|metadata| metadata.len() > 0 && metadata.len() <= 64 * 1024 * 1024)
     {
         if let Ok(existing) = std::fs::read(&destination) {
+            #[cfg(debug_assertions)]
             crate::io_metrics::thumbnail_cache_read(existing.len());
             if valid_thumbnail_metadata(&existing, uri, expected_source_mtime, expected_source_size)
             {
@@ -309,6 +315,7 @@ pub(super) fn store_generated(
     if std::fs::rename(&temporary, &destination).is_err() {
         let _ = std::fs::remove_file(&temporary);
     } else {
+        #[cfg(debug_assertions)]
         crate::io_metrics::thumbnail_cache_write();
     }
 }
