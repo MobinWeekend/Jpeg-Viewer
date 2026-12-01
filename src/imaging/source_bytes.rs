@@ -339,9 +339,21 @@ mod tests {
 
     #[test]
     fn repeated_requests_reuse_the_same_arc_allocation() {
-        let path = std::env::current_exe().unwrap();
+        // Use a small fixture rather than the test executable. The byte cache
+        // deliberately skips files larger than MAX_CACHED_SOURCE_BYTES, and
+        // debug test binaries can exceed that limit on Linux CI runners.
+        let unique = format!(
+            "jpeg-viewer-source-bytes-cache-test-{}-{:032x}.bin",
+            std::process::id(),
+            rand::random::<u128>()
+        );
+        let path = std::env::temp_dir().join(unique);
+        std::fs::write(&path, b"source bytes for cache reuse").unwrap();
+
         let first = read_source_bytes(&path, None).unwrap();
         let second = read_source_bytes(&path, None).unwrap();
+        let _ = std::fs::remove_file(path);
+
         assert!(Arc::ptr_eq(&first, &second));
     }
 
