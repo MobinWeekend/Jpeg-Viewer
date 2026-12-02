@@ -29,6 +29,9 @@ enum WelcomeAction {
     AddQueues,
 }
 
+///Button ratio to the global button size fixed value
+const BUTTON_SIZE: egui::Vec2 = egui::Vec2::new(6.0, 1.5);
+
 impl ViewerApp {
     // Pure UI: draws the button, returns whether clicked.
     fn open_file_button(&self, ui: &mut egui::Ui) -> bool {
@@ -38,8 +41,7 @@ impl ViewerApp {
             "File",
             true,
             "Load an image or archive",
-            5.0,
-            1.5,
+            BUTTON_SIZE,
         )
     }
     fn open_folder_button(&self, ui: &mut egui::Ui) -> bool {
@@ -49,8 +51,7 @@ impl ViewerApp {
             "Folder",
             true,
             "Open a folder of images",
-            5.0,
-            1.5,
+            BUTTON_SIZE,
         )
     }
     fn open_folder_recursive_button(&mut self, ui: &mut egui::Ui) -> bool {
@@ -60,8 +61,7 @@ impl ViewerApp {
             "Folder + Sub",
             true,
             "Include supported images from nested folders",
-            5.0,
-            1.5,
+            BUTTON_SIZE,
         )
     }
     fn favorites_button(&mut self, ui: &mut egui::Ui) -> bool {
@@ -72,8 +72,7 @@ impl ViewerApp {
             "Favorites",
             true,
             "Show Favorites",
-            5.0,
-            1.5,
+            BUTTON_SIZE,
         )
     }
 

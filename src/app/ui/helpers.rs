@@ -5,6 +5,11 @@ use crate::ui_theme::scaled_text_size;
 use eframe::egui;
 
 impl ViewerApp {
+    ///returns text scale/size in the scaling options
+    fn text_size(&self) -> f32 {
+        self.settings_manager.get().ui_text_scale
+    }
+
     /// Calculate the fit zoom for the image
     pub fn calculate_fit_zoom(&mut self, texture_size: egui::Vec2, available: egui::Vec2) -> bool {
         // Check if we should actually apply fit
@@ -82,13 +87,13 @@ impl ViewerApp {
         label: &str,
         enabled: bool,
         tooltip: &str,
-        width: f32,
-        height: f32,
+        size: egui::Vec2,
     ) -> bool {
+        let text_dpp = self.text_size();
         let (rect, response) = ui.allocate_exact_size(
             egui::vec2(
-                (BTN_GSIZE * width).max(BTN_GSIZE),
-                (BTN_GSIZE * height).max(BTN_GSIZE),
+                (BTN_GSIZE * size.x * text_dpp).max(BTN_GSIZE),
+                (BTN_GSIZE * size.y * text_dpp).max(BTN_GSIZE),
             ),
             if enabled {
                 egui::Sense::click()
@@ -177,11 +182,19 @@ impl ViewerApp {
         );
 
         // Icon + label, centered as a group.
-        let icon_size = if height < 29.0 { 15.0 } else { 17.0 };
-        let icon_label_gap = 9.0;
+        let icon_size = if size.y < BTN_GSIZE - 1.0 {
+            BTN_GSIZE / 1.5
+        } else {
+            BTN_GSIZE * 1.1
+        };
+        let icon_label_gap = BTN_GSIZE / 3.0;
         let font = egui::FontId::proportional(scaled_text_size(
             ui.ctx(),
-            if height < 29.0 { 12.0 } else { 13.5 },
+            if size.y < BTN_GSIZE - 1.0 {
+                BTN_GSIZE / 1.5
+            } else {
+                BTN_GSIZE * 0.9
+            },
         ));
         let tint = if enabled {
             ui.visuals().text_color()

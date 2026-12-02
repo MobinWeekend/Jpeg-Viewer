@@ -90,8 +90,7 @@ impl crate::app::types::ViewerApp {
         // Prepare source dimensions in 32-entry batches. Only the first
         // unfinished batch is active, and each completed prefix can be shown
         // immediately while the next batch is being scanned.
-        let masonry_dimensions_ready =
-            self.prepare_masonry_dimensions_for_layout(tab_index, ctx);
+        let masonry_dimensions_ready = self.prepare_masonry_dimensions_for_layout(tab_index, ctx);
         let (masonry_dimensions_ready_count, masonry_dimensions_complete) = {
             let tab = &self.workspace.tabs[tab_index];
             (
@@ -100,21 +99,18 @@ impl crate::app::types::ViewerApp {
             )
         };
 
-        let footer_height = if selection_mode { 112.0 } else { 82.0 };
-        let footer_bottom = layout_rect.bottom() - 8.0;
-        let footer_top = (footer_bottom - footer_height).max(layout_rect.top() + 24.0);
+        let footer_height = if selection_mode { 140.0 } else { 100.0 };
+        let footer_bottom = layout_rect.bottom();
+        let footer_top = (footer_bottom - footer_height).max(layout_rect.top());
         let footer_rect = egui::Rect::from_min_max(
-            egui::pos2(layout_rect.left() + 8.0, footer_top),
-            egui::pos2(
-                (layout_rect.right() - 8.0).max(layout_rect.left() + 8.0),
-                footer_bottom,
-            ),
+            egui::pos2(layout_rect.left(), footer_top),
+            egui::pos2((layout_rect.right()).max(layout_rect.left()), footer_bottom),
         );
         let content_rect = egui::Rect::from_min_max(
-            egui::pos2(layout_rect.left() + 8.0, layout_rect.top() + 8.0),
+            egui::pos2(layout_rect.left(), layout_rect.top()),
             egui::pos2(
-                (layout_rect.right() - 8.0).max(layout_rect.left() + 8.0),
-                (footer_top - 8.0).max(layout_rect.top() + 8.0),
+                (layout_rect.right()).max(layout_rect.left()),
+                (footer_top).max(layout_rect.top()),
             ),
         );
 
@@ -137,11 +133,11 @@ impl crate::app::types::ViewerApp {
             |content_ui| {
                 {
                     let scroll_style = &mut content_ui.spacing_mut().scroll;
-                    scroll_style.floating = false;
-                    scroll_style.bar_width = 14.0;
+                    scroll_style.floating = true;
+                    scroll_style.bar_width = 12.0;
                     scroll_style.handle_min_length = 32.0;
                     scroll_style.bar_inner_margin = 4.0;
-                    scroll_style.bar_outer_margin = 1.0;
+                    scroll_style.bar_outer_margin = 2.0;
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(("masonry_scroll", tab_id))
@@ -151,9 +147,8 @@ impl crate::app::types::ViewerApp {
                             scroll_ui.centered_and_justified(|loading_ui| {
                                 loading_ui.vertical_centered(|loading_ui| {
                                     loading_ui.add(egui::Spinner::new());
-                                    loading_ui.label(
-                                        "Preparing Masonry layout from image dimensions…",
-                                    );
+                                    loading_ui
+                                        .label("Preparing Masonry layout from image dimensions…");
                                 });
                             });
                             return;
@@ -161,10 +156,8 @@ impl crate::app::types::ViewerApp {
                         let viewport_width = scroll_ui.available_width().max(1.0);
                         scroll_ui.set_min_width(viewport_width);
                         scroll_ui.set_max_width(viewport_width);
-                        scroll_ui.add_space(12.0);
                         scroll_ui.horizontal(|outer| {
                             outer.spacing_mut().item_spacing.x = 0.0;
-                            outer.add_space(12.0);
                             outer.vertical(|grid_ui| {
                                 let content_width = (viewport_width - 24.0).max(1.0);
                                 grid_ui.set_min_width(content_width);
@@ -313,9 +306,8 @@ impl crate::app::types::ViewerApp {
                                     groups
                                 };
 
-                                let no_matches = groups
-                                    .first()
-                                    .is_none_or(|(_, indices)| indices.is_empty());
+                                let no_matches =
+                                    groups.first().is_none_or(|(_, indices)| indices.is_empty());
                                 if no_matches {
                                     grid_ui.allocate_ui_with_layout(
                                         egui::vec2(
@@ -348,7 +340,8 @@ impl crate::app::types::ViewerApp {
                                                 .as_ref()
                                                 .is_some_and(|focus_id| {
                                                     group_entry_indices.iter().any(|entry_index| {
-                                                        entries[*entry_index].get_id() == focus_id.as_str()
+                                                        entries[*entry_index].get_id()
+                                                            == focus_id.as_str()
                                                     })
                                                 });
                                             if focus_is_in_group {
@@ -375,13 +368,13 @@ impl crate::app::types::ViewerApp {
                                             let painter = grid_ui.painter();
                                             painter.rect_filled(
                                                 header_rect,
-                                                egui::CornerRadius::same(6),
+                                                egui::CornerRadius::same(4),
                                                 fill,
                                             );
                                             if header_response.hovered() {
                                                 painter.rect_stroke(
                                                     header_rect,
-                                                    egui::CornerRadius::same(6),
+                                                    egui::CornerRadius::same(4),
                                                     visuals.widgets.hovered.fg_stroke,
                                                     egui::StrokeKind::Inside,
                                                 );
@@ -393,7 +386,7 @@ impl crate::app::types::ViewerApp {
                                                 ),
                                                 egui::Align2::LEFT_CENTER,
                                                 if collapsed { "▸" } else { "▾" },
-                                                egui::FontId::proportional(13.0),
+                                                egui::FontId::proportional(24.0),
                                                 visuals.text_color(),
                                             );
                                             painter.text(
@@ -403,7 +396,7 @@ impl crate::app::types::ViewerApp {
                                                 ),
                                                 egui::Align2::LEFT_CENTER,
                                                 format!("📁 {folder_label}"),
-                                                egui::FontId::proportional(12.5),
+                                                egui::FontId::proportional(16.0),
                                                 visuals.text_color(),
                                             );
                                             painter.text(
@@ -413,7 +406,7 @@ impl crate::app::types::ViewerApp {
                                                 ),
                                                 egui::Align2::RIGHT_CENTER,
                                                 format!("{} images", group_entry_indices.len()),
-                                                egui::FontId::proportional(11.0),
+                                                egui::FontId::proportional(14.0),
                                                 visuals.weak_text_color(),
                                             );
                                             if header_response.clicked() {
@@ -423,7 +416,8 @@ impl crate::app::types::ViewerApp {
                                                 if collapsed {
                                                     collapsed_folders.remove(folder_label);
                                                 } else {
-                                                    collapsed_folders.insert(folder_label.to_owned());
+                                                    collapsed_folders
+                                                        .insert(folder_label.to_owned());
                                                 }
                                             }
                                             render_group = !collapsed;
@@ -513,6 +507,7 @@ impl crate::app::types::ViewerApp {
                     .stroke(dock_stroke)
                     .corner_radius(egui::CornerRadius::same(radius))
                     .inner_margin(egui::Margin::symmetric(12, 6))
+                    .outer_margin(egui::Margin::symmetric(12, 0))
                     .show(footer_ui, |dock| {
                         dock.spacing_mut().item_spacing.y = 3.0;
                         let tab = &mut self.workspace.tabs[tab_index];
@@ -533,7 +528,7 @@ impl crate::app::types::ViewerApp {
                                         egui::Frame::new()
                                             .fill(controls.visuals().widgets.inactive.bg_fill)
                                             .stroke(controls.visuals().widgets.inactive.bg_stroke)
-                                            .corner_radius(egui::CornerRadius::same(7))
+                                            .corner_radius(egui::CornerRadius::same(14))
                                             .inner_margin(egui::Margin::symmetric(6, 2))
                                             .show(controls, |search_ui| {
                                                 search_ui.horizontal(|search_ui| {
@@ -604,7 +599,7 @@ impl crate::app::types::ViewerApp {
                         dock.horizontal(|row| {
                             row.label(egui::RichText::new(tab.title.clone()).strong());
                             if let Some(directory_name) = tab.directory.as_ref().and_then(|path| path.file_name()) {
-                                row.label(egui::RichText::new(directory_name.to_string_lossy()).small().weak());
+                                row.label(egui::RichText::new(directory_name.to_string_lossy()));
                             }
                             row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |right| {
                                 if selection_mode {

@@ -5,7 +5,6 @@ use super::*;
 #[derive(Clone, Copy)]
 enum ComparePaneContextAction {
     SetAnchor(usize),
-    BeginAnchor(usize),
     MoveLeft,
     MoveRight,
     MoveFirst,
@@ -219,9 +218,12 @@ impl crate::app::types::ViewerApp {
             } else {
                 format!("Added {added} image(s) to Compare.")
             });
-            if self.workspace.tabs.iter().any(|tab| {
-                tab.id == compare_tab_id && tab.kind == WorkspaceTabKind::Compare
-            }) {
+            if self
+                .workspace
+                .tabs
+                .iter()
+                .any(|tab| tab.id == compare_tab_id && tab.kind == WorkspaceTabKind::Compare)
+            {
                 self.activate_workspace_tab(compare_tab_id);
             }
         } else {
@@ -324,74 +326,74 @@ impl crate::app::types::ViewerApp {
         let actual_entry_count = entries.len();
         // Keep two implicit empty panes in a new comparison, and preserve any
         // additional empty panes explicitly opened from a pane context menu.
-            let explicit_empty_panes = self.workspace.tabs[tab_index].compare_empty_panes;
-            // Two base panes are always present. `compare_empty_panes` counts
-            // only additional panes explicitly opened by the user.
-            let pane_count = actual_entry_count.max(2) + explicit_empty_panes;
-            let compare_rows = self.workspace.tabs[tab_index].compare_rows;
-            if pane_count > 4 {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} panes are open. Four is recommended for smoother comparison.",
-                        pane_count
-                    ))
-                    .weak(),
-                );
-            }
-            if self.workspace.tabs[tab_index].pane_zoom.len() != pane_count {
-                self.workspace.tabs[tab_index]
-                    .pane_zoom
-                    .resize(pane_count, 1.0);
-            }
-            if self.workspace.tabs[tab_index].pane_rotation.len() != pane_count {
-                self.workspace.tabs[tab_index]
-                    .pane_rotation
-                    .resize(pane_count, 0.0);
-            }
-            if self.workspace.tabs[tab_index].pane_sync.len() != pane_count {
-                self.workspace.tabs[tab_index]
-                    .pane_sync
-                    .resize(pane_count, true);
-            }
-            if self.workspace.tabs[tab_index].pane_size.len() != pane_count {
-                self.workspace.tabs[tab_index]
-                    .pane_size
-                    .resize(pane_count, [1.0, 1.0]);
-            }
-            if self.workspace.tabs[tab_index].offsets.len() != pane_count {
-                self.workspace.tabs[tab_index]
-                    .offsets
-                    .resize(pane_count, [0.0, 0.0]);
-            }
-            if self.workspace.tabs[tab_index].anchors.len() != pane_count {
-                self.workspace.tabs[tab_index]
-                    .anchors
-                    .resize(pane_count, None);
-            }
-            if self.workspace.tabs[tab_index].anchors_second.len() != pane_count {
-                self.workspace.tabs[tab_index]
-                    .anchors_second
-                    .resize(pane_count, None);
-            }
-            let mut placed_anchor: Option<(usize, usize, [f32; 2])> = None;
-            let mut pan_delta: Option<(usize, [f32; 2])> = None;
-            let mut resize_delta: Option<(usize, [f32; 2])> = None;
-            // Per-pane image-to-viewport scale factors are used to calculate
-            // normalized alignment offsets when anchor points are placed.
-            let mut anchor_metrics: Vec<Option<[f32; 2]>> = vec![None; pane_count];
-            let mut anchor_image_sizes: Vec<Option<[f32; 2]>> = vec![None; pane_count];
-            let mut anchor_source_sizes: Vec<Option<[f32; 2]>> = vec![None; pane_count];
-            let mut pan_metrics: Vec<Option<[f32; 2]>> = vec![None; pane_count];
+        let explicit_empty_panes = self.workspace.tabs[tab_index].compare_empty_panes;
+        // Two base panes are always present. `compare_empty_panes` counts
+        // only additional panes explicitly opened by the user.
+        let pane_count = actual_entry_count.max(2) + explicit_empty_panes;
+        let compare_rows = self.workspace.tabs[tab_index].compare_rows;
+        if pane_count > 4 {
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} panes are open. Four is recommended for smoother comparison.",
+                    pane_count
+                ))
+                .weak(),
+            );
+        }
+        if self.workspace.tabs[tab_index].pane_zoom.len() != pane_count {
+            self.workspace.tabs[tab_index]
+                .pane_zoom
+                .resize(pane_count, 1.0);
+        }
+        if self.workspace.tabs[tab_index].pane_rotation.len() != pane_count {
+            self.workspace.tabs[tab_index]
+                .pane_rotation
+                .resize(pane_count, 0.0);
+        }
+        if self.workspace.tabs[tab_index].pane_sync.len() != pane_count {
+            self.workspace.tabs[tab_index]
+                .pane_sync
+                .resize(pane_count, true);
+        }
+        if self.workspace.tabs[tab_index].pane_size.len() != pane_count {
+            self.workspace.tabs[tab_index]
+                .pane_size
+                .resize(pane_count, [1.0, 1.0]);
+        }
+        if self.workspace.tabs[tab_index].offsets.len() != pane_count {
+            self.workspace.tabs[tab_index]
+                .offsets
+                .resize(pane_count, [0.0, 0.0]);
+        }
+        if self.workspace.tabs[tab_index].anchors.len() != pane_count {
+            self.workspace.tabs[tab_index]
+                .anchors
+                .resize(pane_count, None);
+        }
+        if self.workspace.tabs[tab_index].anchors_second.len() != pane_count {
+            self.workspace.tabs[tab_index]
+                .anchors_second
+                .resize(pane_count, None);
+        }
+        let mut placed_anchor: Option<(usize, usize, [f32; 2])> = None;
+        let mut pan_delta: Option<(usize, [f32; 2])> = None;
+        let mut resize_delta: Option<(usize, [f32; 2])> = None;
+        // Per-pane image-to-viewport scale factors are used to calculate
+        // normalized alignment offsets when anchor points are placed.
+        let mut anchor_metrics: Vec<Option<[f32; 2]>> = vec![None; pane_count];
+        let mut anchor_image_sizes: Vec<Option<[f32; 2]>> = vec![None; pane_count];
+        let mut anchor_source_sizes: Vec<Option<[f32; 2]>> = vec![None; pane_count];
+        let mut pan_metrics: Vec<Option<[f32; 2]>> = vec![None; pane_count];
 
-            // Measure the central view's clipped width. `available_width()` can
-            // shrink after the toolbar row and produce an undersized comparison grid.
-            let compare_viewport_rect = ui
-                .available_rect_before_wrap()
-                .intersect(ui.clip_rect())
-                .intersect(compare_central_rect);
-            let compare_viewport_width = compare_viewport_rect.width().max(1.0);
-            let compare_viewport_height = compare_viewport_rect.height().max(1.0);
-            ui.scope_builder(
+        // Measure the central view's clipped width. `available_width()` can
+        // shrink after the toolbar row and produce an undersized comparison grid.
+        let compare_viewport_rect = ui
+            .available_rect_before_wrap()
+            .intersect(ui.clip_rect())
+            .intersect(compare_central_rect);
+        let compare_viewport_width = compare_viewport_rect.width().max(1.0);
+        let compare_viewport_height = compare_viewport_rect.height().max(1.0);
+        ui.scope_builder(
                 egui::UiBuilder::new()
                     .max_rect(compare_viewport_rect)
                     .layout(egui::Layout::top_down(egui::Align::Min)),
@@ -485,7 +487,7 @@ impl crate::app::types::ViewerApp {
                                         let second_anchor_set = self.workspace.tabs[tab_index].anchors_second[index].is_some();
                                         let has_anchors = first_anchor_set || second_anchor_set;
                                         ui.label(egui::RichText::new(format!(
-                                            "{} {}",
+                                            " 1{} 2{} ",
                                             if first_anchor_set { "●" } else { "○" },
                                             if second_anchor_set { "●" } else { "○" },
                                         )).small().weak()).on_hover_text("Anchor 1 / Anchor 2 status");
@@ -533,32 +535,24 @@ impl crate::app::types::ViewerApp {
                                     response.clone().context_menu(|menu| {
                                         menu.label(format!("Split {}", index + 1));
                                         menu.separator();
-                                        if menu.button("Set anchor 1 here").clicked() {
+                                        if menu.button("Set anchor 1").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::SetAnchor(0)));
                                             menu.close();
                                         }
-                                        if menu.button("Set anchor 2 here").clicked() {
+                                        if menu.button("Set anchor 2").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::SetAnchor(1)));
-                                            menu.close();
-                                        }
-                                        if menu.button("Choose anchor 1 by clicking…").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::BeginAnchor(0)));
-                                            menu.close();
-                                        }
-                                        if menu.button("Choose anchor 2 by clicking…").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::BeginAnchor(1)));
                                             menu.close();
                                         }
                                         if menu.add_enabled(
                                             can_align_anchors,
-                                            egui::Button::new("Align pan + zoom from anchors"),
+                                            egui::Button::new("Align pan + zoom"),
                                         ).clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::AlignPanZoom));
                                             menu.close();
                                         }
                                         if menu.add_enabled(
                                             can_align_anchors,
-                                            egui::Button::new("Align rotation from anchors"),
+                                            egui::Button::new("Align rotation"),
                                         ).clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::AlignRotation));
                                             menu.close();
@@ -581,7 +575,7 @@ impl crate::app::types::ViewerApp {
                                             menu.close();
                                         }
                                         menu.separator();
-                                        if menu.button("Open another image in this split…").clicked() {
+                                        if menu.button("Replace image…").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::ReplaceImage));
                                             menu.close();
                                         }
@@ -1093,188 +1087,193 @@ impl crate::app::types::ViewerApp {
                 },
             );
 
-            if let Some((index, action)) = pane_context_action {
-                match action {
-                    ComparePaneContextAction::SetAnchor(anchor_point) => {
-                        let tab = &mut self.workspace.tabs[tab_index];
-                        if index < tab.entries.len() {
-                            let context_position = tab.anchor_context_position.take()
-                                .filter(|(pane_index, _)| *pane_index == index)
-                                .map(|(_, position)| position);
-                            if let Some(position) = context_position {
-                                if anchor_point == 0 {
-                                    tab.anchors[index] = Some(position);
-                                } else {
-                                    tab.anchors_second[index] = Some(position);
-                                }
-                                tab.anchor_editing = None;
-                                align_compare_anchor_pairs(
-                                    tab,
-                                    &anchor_metrics,
-                                    &anchor_image_sizes,
-                                    &anchor_source_sizes,
-                                );
+        if let Some((index, action)) = pane_context_action {
+            match action {
+                ComparePaneContextAction::SetAnchor(anchor_point) => {
+                    let tab = &mut self.workspace.tabs[tab_index];
+                    if index < tab.entries.len() {
+                        let context_position = tab
+                            .anchor_context_position
+                            .take()
+                            .filter(|(pane_index, _)| *pane_index == index)
+                            .map(|(_, position)| position);
+                        if let Some(position) = context_position {
+                            if anchor_point == 0 {
+                                tab.anchors[index] = Some(position);
                             } else {
-                                // If the right-click was outside the image, retain
-                                // the original click-to-place workflow as fallback.
-                                tab.anchor_editing = Some(index);
-                                tab.anchor_editing_point = anchor_point.min(1);
+                                tab.anchors_second[index] = Some(position);
                             }
-                        }
-                    }
-                    ComparePaneContextAction::BeginAnchor(anchor_point) => {
-                        let tab = &mut self.workspace.tabs[tab_index];
-                        if index < tab.entries.len() {
-                            tab.anchor_context_position = None;
+                            tab.anchor_editing = None;
+                            align_compare_anchor_pairs(
+                                tab,
+                                &anchor_metrics,
+                                &anchor_image_sizes,
+                                &anchor_source_sizes,
+                            );
+                        } else {
+                            // If the right-click was outside the image, retain
+                            // the original click-to-place workflow as fallback.
                             tab.anchor_editing = Some(index);
                             tab.anchor_editing_point = anchor_point.min(1);
                         }
                     }
-                    ComparePaneContextAction::MoveLeft => {
-                        if index > 0 {
-                            reorder_compare_pane(&mut self.workspace.tabs[tab_index], index, index - 1);
-                        }
-                    }
-                    ComparePaneContextAction::MoveRight => {
-                        let last = self.workspace.tabs[tab_index].entries.len().saturating_sub(1);
-                        if index < last {
-                            reorder_compare_pane(&mut self.workspace.tabs[tab_index], index, index + 1);
-                        }
-                    }
-                    ComparePaneContextAction::MoveFirst => {
-                        reorder_compare_pane(&mut self.workspace.tabs[tab_index], index, 0);
-                    }
-                    ComparePaneContextAction::MoveLast => {
-                        let last = self.workspace.tabs[tab_index].entries.len().saturating_sub(1);
-                        reorder_compare_pane(&mut self.workspace.tabs[tab_index], index, last);
-                    }
-                    ComparePaneContextAction::AlignPanZoom => {
-                        align_anchors_requested = true;
-                    }
-                    ComparePaneContextAction::AlignRotation => {
-                        rotate_anchors_requested = true;
-                    }
-                    ComparePaneContextAction::ResetView => {
-                        let tab = &mut self.workspace.tabs[tab_index];
-                        if index < tab.offsets.len() {
-                            tab.offsets[index] = [0.0, 0.0];
-                        }
-                        if index < tab.pane_zoom.len() {
-                            tab.pane_zoom[index] = 1.0;
-                        }
-                        if index < tab.pane_rotation.len() {
-                            tab.pane_rotation[index] = 0.0;
-                        }
-                        // Reset position/zoom/rotation only; anchors persist.
-                    }
-                    ComparePaneContextAction::ToggleSync => {
-                        let tab = &mut self.workspace.tabs[tab_index];
-                        if let Some(participates) = tab.pane_sync.get_mut(index) {
-                            *participates = !*participates;
-                        }
-                    }
-                    ComparePaneContextAction::ToggleAnchors => {
-                        self.workspace.tabs[tab_index].show_anchors = !self.workspace.tabs[tab_index].show_anchors;
-                    }
-                    ComparePaneContextAction::ClearAnchors => {
-                        let tab = &mut self.workspace.tabs[tab_index];
-                        if index < tab.anchors.len() { tab.anchors[index] = None; }
-                        if index < tab.anchors_second.len() { tab.anchors_second[index] = None; }
-                        tab.anchor_context_position = None;
-                        tab.anchor_editing = None;
-                    }
-                    ComparePaneContextAction::ReplaceImage => {
-                        replace_pane_request = Some(index);
-                    }
-                    ComparePaneContextAction::OpenNewSplit => {
-                        let tab = &mut self.workspace.tabs[tab_index];
-                        tab.compare_empty_panes = tab.compare_empty_panes.saturating_add(1).min(16);
-                        ctx.request_repaint();
-                    }
-                    ComparePaneContextAction::CloseSplit => {
-                        if index < self.workspace.tabs[tab_index].entries.len() {
-                            let tab = &mut self.workspace.tabs[tab_index];
-                            // When there are fewer than three populated panes,
-                            // removing an image would otherwise turn it into a
-                            // default empty slot without reducing the pane count.
-                            // Consume one extra empty pane as well so Close split
-                            // actually closes one split while preserving the two-pane minimum.
-                            if tab.entries.len() <= 2 && tab.compare_empty_panes > 0 {
-                                tab.compare_empty_panes -= 1;
-                            }
-                            remove_pane = Some(index);
-                        } else {
-                            let tab = &mut self.workspace.tabs[tab_index];
-                            let first_extra_pane = tab.entries.len().max(2);
-                            if index >= first_extra_pane && tab.compare_empty_panes > 0 {
-                                tab.compare_empty_panes -= 1;
-                                let visible_count = tab.entries.len().max(2) + tab.compare_empty_panes;
-                                tab.pane_zoom.truncate(visible_count);
-                                tab.pane_rotation.truncate(visible_count);
-                                tab.pane_sync.truncate(visible_count);
-                                tab.pane_size.truncate(visible_count);
-                                tab.offsets.truncate(visible_count);
-                                tab.anchors.truncate(visible_count);
-                                tab.anchors_second.truncate(visible_count);
-                                ctx.request_repaint();
-                            }
-                        }
+                }
+                ComparePaneContextAction::MoveLeft => {
+                    if index > 0 {
+                        reorder_compare_pane(&mut self.workspace.tabs[tab_index], index, index - 1);
                     }
                 }
-            }
-
-            if let Some(index) = remove_pane {
-                let removed = {
+                ComparePaneContextAction::MoveRight => {
+                    let last = self.workspace.tabs[tab_index]
+                        .entries
+                        .len()
+                        .saturating_sub(1);
+                    if index < last {
+                        reorder_compare_pane(&mut self.workspace.tabs[tab_index], index, index + 1);
+                    }
+                }
+                ComparePaneContextAction::MoveFirst => {
+                    reorder_compare_pane(&mut self.workspace.tabs[tab_index], index, 0);
+                }
+                ComparePaneContextAction::MoveLast => {
+                    let last = self.workspace.tabs[tab_index]
+                        .entries
+                        .len()
+                        .saturating_sub(1);
+                    reorder_compare_pane(&mut self.workspace.tabs[tab_index], index, last);
+                }
+                ComparePaneContextAction::AlignPanZoom => {
+                    align_anchors_requested = true;
+                }
+                ComparePaneContextAction::AlignRotation => {
+                    rotate_anchors_requested = true;
+                }
+                ComparePaneContextAction::ResetView => {
                     let tab = &mut self.workspace.tabs[tab_index];
-                    if index < tab.entries.len() {
-                        let removed = tab.entries.remove(index).get_id();
-                        if index < tab.anchors.len() {
-                            tab.anchors.remove(index);
-                        }
-                        if index < tab.anchors_second.len() {
-                            tab.anchors_second.remove(index);
-                        }
-                        if index < tab.offsets.len() {
-                            tab.offsets.remove(index);
-                        }
-                        if index < tab.pane_zoom.len() {
-                            tab.pane_zoom.remove(index);
-                        }
-                        if index < tab.pane_rotation.len() {
-                            tab.pane_rotation.remove(index);
-                        }
-                        if index < tab.pane_sync.len() {
-                            tab.pane_sync.remove(index);
-                        }
-                        if index < tab.pane_size.len() {
-                            tab.pane_size.remove(index);
-                        }
-                        tab.anchor_editing = None;
-                        tab.title = format!("Compare ({})", tab.entries.len());
-                        Some(removed)
-                    } else {
-                        None
+                    if index < tab.offsets.len() {
+                        tab.offsets[index] = [0.0, 0.0];
                     }
-                };
-                if let Some(removed) = removed {
-                    let still_used = self.workspace.tabs.iter().any(|candidate| {
-                        candidate.kind == WorkspaceTabKind::Compare
-                            && candidate
-                                .entries
-                                .iter()
-                                .any(|entry| entry.get_id() == removed)
-                    });
-                    if !still_used {
-                        self.workspace.compare_images.remove(&removed);
-                        self.workspace.compare_failed.remove(&removed);
+                    if index < tab.pane_zoom.len() {
+                        tab.pane_zoom[index] = 1.0;
+                    }
+                    if index < tab.pane_rotation.len() {
+                        tab.pane_rotation[index] = 0.0;
+                    }
+                    // Reset position/zoom/rotation only; anchors persist.
+                }
+                ComparePaneContextAction::ToggleSync => {
+                    let tab = &mut self.workspace.tabs[tab_index];
+                    if let Some(participates) = tab.pane_sync.get_mut(index) {
+                        *participates = !*participates;
                     }
                 }
-                // Any other pointer interaction from this frame can refer to the
-                // old pane indices, so discard it after removing a card.
-                pan_delta = None;
-                resize_delta = None;
-                placed_anchor = None;
+                ComparePaneContextAction::ToggleAnchors => {
+                    self.workspace.tabs[tab_index].show_anchors =
+                        !self.workspace.tabs[tab_index].show_anchors;
+                }
+                ComparePaneContextAction::ClearAnchors => {
+                    let tab = &mut self.workspace.tabs[tab_index];
+                    if index < tab.anchors.len() {
+                        tab.anchors[index] = None;
+                    }
+                    if index < tab.anchors_second.len() {
+                        tab.anchors_second[index] = None;
+                    }
+                    tab.anchor_context_position = None;
+                    tab.anchor_editing = None;
+                }
+                ComparePaneContextAction::ReplaceImage => {
+                    replace_pane_request = Some(index);
+                }
+                ComparePaneContextAction::OpenNewSplit => {
+                    let tab = &mut self.workspace.tabs[tab_index];
+                    tab.compare_empty_panes = tab.compare_empty_panes.saturating_add(1).min(16);
+                    ctx.request_repaint();
+                }
+                ComparePaneContextAction::CloseSplit => {
+                    if index < self.workspace.tabs[tab_index].entries.len() {
+                        let tab = &mut self.workspace.tabs[tab_index];
+                        // When there are fewer than three populated panes,
+                        // removing an image would otherwise turn it into a
+                        // default empty slot without reducing the pane count.
+                        // Consume one extra empty pane as well so Close split
+                        // actually closes one split while preserving the two-pane minimum.
+                        if tab.entries.len() <= 2 && tab.compare_empty_panes > 0 {
+                            tab.compare_empty_panes -= 1;
+                        }
+                        remove_pane = Some(index);
+                    } else {
+                        let tab = &mut self.workspace.tabs[tab_index];
+                        let first_extra_pane = tab.entries.len().max(2);
+                        if index >= first_extra_pane && tab.compare_empty_panes > 0 {
+                            tab.compare_empty_panes -= 1;
+                            let visible_count = tab.entries.len().max(2) + tab.compare_empty_panes;
+                            tab.pane_zoom.truncate(visible_count);
+                            tab.pane_rotation.truncate(visible_count);
+                            tab.pane_sync.truncate(visible_count);
+                            tab.pane_size.truncate(visible_count);
+                            tab.offsets.truncate(visible_count);
+                            tab.anchors.truncate(visible_count);
+                            tab.anchors_second.truncate(visible_count);
+                            ctx.request_repaint();
+                        }
+                    }
+                }
             }
+        }
+
+        if let Some(index) = remove_pane {
+            let removed = {
+                let tab = &mut self.workspace.tabs[tab_index];
+                if index < tab.entries.len() {
+                    let removed = tab.entries.remove(index).get_id();
+                    if index < tab.anchors.len() {
+                        tab.anchors.remove(index);
+                    }
+                    if index < tab.anchors_second.len() {
+                        tab.anchors_second.remove(index);
+                    }
+                    if index < tab.offsets.len() {
+                        tab.offsets.remove(index);
+                    }
+                    if index < tab.pane_zoom.len() {
+                        tab.pane_zoom.remove(index);
+                    }
+                    if index < tab.pane_rotation.len() {
+                        tab.pane_rotation.remove(index);
+                    }
+                    if index < tab.pane_sync.len() {
+                        tab.pane_sync.remove(index);
+                    }
+                    if index < tab.pane_size.len() {
+                        tab.pane_size.remove(index);
+                    }
+                    tab.anchor_editing = None;
+                    tab.title = format!("Compare ({})", tab.entries.len());
+                    Some(removed)
+                } else {
+                    None
+                }
+            };
+            if let Some(removed) = removed {
+                let still_used = self.workspace.tabs.iter().any(|candidate| {
+                    candidate.kind == WorkspaceTabKind::Compare
+                        && candidate
+                            .entries
+                            .iter()
+                            .any(|entry| entry.get_id() == removed)
+                });
+                if !still_used {
+                    self.workspace.compare_images.remove(&removed);
+                    self.workspace.compare_failed.remove(&removed);
+                }
+            }
+            // Any other pointer interaction from this frame can refer to the
+            // old pane indices, so discard it after removing a card.
+            pan_delta = None;
+            resize_delta = None;
+            placed_anchor = None;
+        }
 
         if rotate_anchors_requested {
             let pane_count = self.workspace.tabs[tab_index].entries.len();
@@ -1338,50 +1337,41 @@ impl crate::app::types::ViewerApp {
             }
         }
 
-            if let Some((index, screen_delta)) = pan_delta {
-                let tab = &mut self.workspace.tabs[tab_index];
-                let sync_source = tab.sync_pan && tab.pane_sync.get(index).copied().unwrap_or(true);
-                let sync_targets = tab.pane_sync.clone();
-                for (pane_index, offset) in tab.offsets.iter_mut().enumerate() {
-                    if pane_index != index
-                        && (!sync_source || !sync_targets.get(pane_index).copied().unwrap_or(true))
-                    {
-                        continue;
-                    }
-                    // Keep the drag distance identical in screen space while
-                    // converting it to each image's own normalized coordinates.
-                    // Two-anchor alignment can give panes different zoom factors,
-                    // so applying one shared normalized delta would reintroduce drift.
-                    if let Some([width, height]) = pan_metrics.get(pane_index).copied().flatten() {
-                        offset[0] += screen_delta[0] / width.max(1.0);
-                        offset[1] += screen_delta[1] / height.max(1.0);
-                    }
+        if let Some((index, screen_delta)) = pan_delta {
+            let tab = &mut self.workspace.tabs[tab_index];
+            let sync_source = tab.sync_pan && tab.pane_sync.get(index).copied().unwrap_or(true);
+            let sync_targets = tab.pane_sync.clone();
+            for (pane_index, offset) in tab.offsets.iter_mut().enumerate() {
+                if pane_index != index
+                    && (!sync_source || !sync_targets.get(pane_index).copied().unwrap_or(true))
+                {
+                    continue;
+                }
+                // Keep the drag distance identical in screen space while
+                // converting it to each image's own normalized coordinates.
+                // Two-anchor alignment can give panes different zoom factors,
+                // so applying one shared normalized delta would reintroduce drift.
+                if let Some([width, height]) = pan_metrics.get(pane_index).copied().flatten() {
+                    offset[0] += screen_delta[0] / width.max(1.0);
+                    offset[1] += screen_delta[1] / height.max(1.0);
                 }
             }
-            if let Some((index, delta)) = resize_delta
-                && let Some(size) = self.workspace.tabs[tab_index].pane_size.get_mut(index)
-            {
-                size[0] = (size[0] + delta[0]).clamp(0.5, 1.0);
-                size[1] = (size[1] + delta[1]).clamp(0.5, 2.0);
-            }
-            if let Some((index, anchor_slot, anchor)) = placed_anchor {
-                let tab = &mut self.workspace.tabs[tab_index];
-                if index < tab.anchors.len() {
-                    if anchor_slot == 0 {
-                        tab.anchors[index] = Some(anchor);
-                    } else {
-                        tab.anchors_second[index] = Some(anchor);
-                    }
-                    tab.anchor_editing = None;
-                    align_compare_anchor_pairs(
-                        tab,
-                        &anchor_metrics,
-                        &anchor_image_sizes,
-                        &anchor_source_sizes,
-                    );
+        }
+        if let Some((index, delta)) = resize_delta
+            && let Some(size) = self.workspace.tabs[tab_index].pane_size.get_mut(index)
+        {
+            size[0] = (size[0] + delta[0]).clamp(0.5, 1.0);
+            size[1] = (size[1] + delta[1]).clamp(0.5, 2.0);
+        }
+        if let Some((index, anchor_slot, anchor)) = placed_anchor {
+            let tab = &mut self.workspace.tabs[tab_index];
+            if index < tab.anchors.len() {
+                if anchor_slot == 0 {
+                    tab.anchors[index] = Some(anchor);
+                } else {
+                    tab.anchors_second[index] = Some(anchor);
                 }
-            } else if align_anchors_requested {
-                let tab = &mut self.workspace.tabs[tab_index];
+                tab.anchor_editing = None;
                 align_compare_anchor_pairs(
                     tab,
                     &anchor_metrics,
@@ -1389,10 +1379,21 @@ impl crate::app::types::ViewerApp {
                     &anchor_source_sizes,
                 );
             }
+        } else if align_anchors_requested {
+            let tab = &mut self.workspace.tabs[tab_index];
+            align_compare_anchor_pairs(
+                tab,
+                &anchor_metrics,
+                &anchor_image_sizes,
+                &anchor_source_sizes,
+            );
+        }
         if let Some((index, path)) = drop_pane_request {
             self.sidebar_drag_index = None;
             let drag_payload_id = egui::Id::unique("jpeg_viewer_compare_drag_entry");
-            ctx.data_mut(|data| { data.remove_temp::<std::path::PathBuf>(drag_payload_id); });
+            ctx.data_mut(|data| {
+                data.remove_temp::<std::path::PathBuf>(drag_payload_id);
+            });
             if path.is_file() && crate::imaging::helpers::is_supported_image(&path) {
                 let replaced = self.replace_compare_pane(tab_id, index, ImageEntry::File(path));
                 self.queue_status = Some(if replaced {
@@ -1408,7 +1409,9 @@ impl crate::app::types::ViewerApp {
             // Do not leave a stale sidebar payload that could be consumed by a
             // later unrelated click after the user drops outside a split.
             let drag_payload_id = egui::Id::unique("jpeg_viewer_compare_drag_entry");
-            ctx.data_mut(|data| { data.remove_temp::<std::path::PathBuf>(drag_payload_id); });
+            ctx.data_mut(|data| {
+                data.remove_temp::<std::path::PathBuf>(drag_payload_id);
+            });
         }
 
         if add_images_requested
@@ -1418,9 +1421,7 @@ impl crate::app::types::ViewerApp {
         {
             let entries = paths
                 .into_iter()
-                .filter(|path| {
-                    path.is_file() && crate::imaging::helpers::is_supported_image(path)
-                })
+                .filter(|path| path.is_file() && crate::imaging::helpers::is_supported_image(path))
                 .map(ImageEntry::File)
                 .collect::<Vec<_>>();
             let added = self.add_entries_to_compare(tab_id, entries);
@@ -1436,11 +1437,7 @@ impl crate::app::types::ViewerApp {
                 .pick_file()
         {
             if path.is_file() && crate::imaging::helpers::is_supported_image(&path) {
-                let replaced = self.replace_compare_pane(
-                    tab_id,
-                    index,
-                    ImageEntry::File(path),
-                );
+                let replaced = self.replace_compare_pane(tab_id, index, ImageEntry::File(path));
                 self.queue_status = Some(if replaced {
                     "Updated comparison split.".into()
                 } else {
@@ -1464,9 +1461,12 @@ impl crate::app::types::ViewerApp {
         pane_index: usize,
         entry: ImageEntry,
     ) -> bool {
-        let Some(tab_index) = self.workspace.tabs.iter().position(|tab| {
-            tab.id == compare_tab_id && tab.kind == WorkspaceTabKind::Compare
-        }) else {
+        let Some(tab_index) = self
+            .workspace
+            .tabs
+            .iter()
+            .position(|tab| tab.id == compare_tab_id && tab.kind == WorkspaceTabKind::Compare)
+        else {
             return false;
         };
         let new_id = entry.get_id();
@@ -1510,7 +1510,10 @@ impl crate::app::types::ViewerApp {
 
         let old_still_referenced = self.workspace.tabs.iter().any(|tab| {
             tab.kind == WorkspaceTabKind::Compare
-                && tab.entries.iter().any(|existing| existing.get_id() == old_id)
+                && tab
+                    .entries
+                    .iter()
+                    .any(|existing| existing.get_id() == old_id)
         });
         if !old_still_referenced {
             self.workspace.compare_images.remove(&old_id);

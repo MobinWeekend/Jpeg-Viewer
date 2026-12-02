@@ -32,9 +32,9 @@ impl crate::app::types::ViewerApp {
         let available_width = ui.available_width().max(1.0);
         ui.set_min_width(available_width);
         ui.set_max_width(available_width);
-        let horizontal_gap = ui.spacing().item_spacing.x.max(0.0);
-        let vertical_gap = ui.spacing().item_spacing.y.max(0.0);
-        let preferred_tile_width = preferred_tile_width.clamp(76.0, 512.0);
+        let horizontal_gap = ui.spacing().item_spacing.x.max(10.0);
+        let vertical_gap = ui.spacing().item_spacing.y.max(10.0);
+        let preferred_tile_width = preferred_tile_width.clamp(92.0, 512.0);
         let columns = (((available_width + horizontal_gap)
             / (preferred_tile_width + horizontal_gap.max(0.001)))
         .floor() as usize)
@@ -42,7 +42,7 @@ impl crate::app::types::ViewerApp {
         let tile_width = ((available_width - horizontal_gap * columns.saturating_sub(1) as f32)
             / columns as f32)
             .max(1.0);
-        const TILE_MARGIN: f32 = 6.0;
+        const TILE_MARGIN: f32 = 0.0;
 
         // The caller prepares the selected-entry slice once for the entire
         // collection, so selections spanning different folder groups remain
@@ -89,58 +89,57 @@ impl crate::app::types::ViewerApp {
                     layout.content_height,
                 )
             });
-        let (local_tile_rects, column_indices, content_height) =
-            if let Some(layout) = cached_layout {
-                layout
-            } else {
-                let mut column_heights = vec![0.0_f32; columns];
-                let mut column_indices = vec![Vec::new(); columns];
-                let mut local_tile_rects = Vec::with_capacity(entry_indices.len());
-                let tab = &self.workspace.tabs[tab_index];
-                for (index, entry_index) in entry_indices.iter().enumerate() {
-                    let entry = &entries[*entry_index];
-                    let key = entry.get_id();
-                    let aspect = tab
-                        .masonry_aspect_ratios
-                        .get(&key)
-                        .copied()
-                        .unwrap_or(1.0)
-                        .clamp(1.0 / 3.0, 3.0);
-                    let column = column_heights
-                        .iter()
-                        .enumerate()
-                        .min_by(|a, b| a.1.total_cmp(b.1))
-                        .map(|(column_index, _)| column_index)
-                        .unwrap_or(index % columns);
-                    let outer_height = (tile_width / aspect).max(64.0);
-                    local_tile_rects.push(egui::Rect::from_min_size(
-                        egui::pos2(
-                            column as f32 * (tile_width + horizontal_gap),
-                            column_heights[column],
-                        ),
-                        egui::vec2(tile_width, outer_height),
-                    ));
-                    // Shortest-column placement only appends to a column, so
-                    // each list is already sorted by vertical position.
-                    column_indices[column].push(index);
-                    column_heights[column] += outer_height + vertical_gap;
-                }
-                let content_height =
-                    (column_heights.into_iter().fold(0.0_f32, f32::max) - vertical_gap)
-                        .max(64.0);
-                let local_tile_rects = Arc::new(local_tile_rects);
-                let column_indices = Arc::new(column_indices);
-                self.workspace.tabs[tab_index].masonry_layout_cache.insert(
-                    layout_group_key.to_owned(),
-                    MasonryGroupLayoutCache {
-                        fingerprint,
-                        local_tile_rects: Arc::clone(&local_tile_rects),
-                        column_indices: Arc::clone(&column_indices),
-                        content_height,
-                    },
-                );
-                (local_tile_rects, column_indices, content_height)
-            };
+        let (local_tile_rects, column_indices, content_height) = if let Some(layout) = cached_layout
+        {
+            layout
+        } else {
+            let mut column_heights = vec![0.0_f32; columns];
+            let mut column_indices = vec![Vec::new(); columns];
+            let mut local_tile_rects = Vec::with_capacity(entry_indices.len());
+            let tab = &self.workspace.tabs[tab_index];
+            for (index, entry_index) in entry_indices.iter().enumerate() {
+                let entry = &entries[*entry_index];
+                let key = entry.get_id();
+                let aspect = tab
+                    .masonry_aspect_ratios
+                    .get(&key)
+                    .copied()
+                    .unwrap_or(1.0)
+                    .clamp(1.0 / 3.0, 3.0);
+                let column = column_heights
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| a.1.total_cmp(b.1))
+                    .map(|(column_index, _)| column_index)
+                    .unwrap_or(index % columns);
+                let outer_height = (tile_width / aspect).max(64.0);
+                local_tile_rects.push(egui::Rect::from_min_size(
+                    egui::pos2(
+                        column as f32 * (tile_width + horizontal_gap),
+                        column_heights[column],
+                    ),
+                    egui::vec2(tile_width, outer_height),
+                ));
+                // Shortest-column placement only appends to a column, so
+                // each list is already sorted by vertical position.
+                column_indices[column].push(index);
+                column_heights[column] += outer_height + vertical_gap;
+            }
+            let content_height =
+                (column_heights.into_iter().fold(0.0_f32, f32::max) - vertical_gap).max(64.0);
+            let local_tile_rects = Arc::new(local_tile_rects);
+            let column_indices = Arc::new(column_indices);
+            self.workspace.tabs[tab_index].masonry_layout_cache.insert(
+                layout_group_key.to_owned(),
+                MasonryGroupLayoutCache {
+                    fingerprint,
+                    local_tile_rects: Arc::clone(&local_tile_rects),
+                    column_indices: Arc::clone(&column_indices),
+                    content_height,
+                },
+            );
+            (local_tile_rects, column_indices, content_height)
+        };
         let (_, grid_rect) = ui.allocate_space(egui::vec2(available_width, content_height));
 
         // Resolve the initial focus only after the dimension-first Masonry pass
@@ -150,9 +149,9 @@ impl crate::app::types::ViewerApp {
             .masonry_focus_entry_id
             .clone();
         if let Some(focus_entry_id) = focus_entry_id
-            && let Some(layout_index) = entry_indices.iter().position(|entry_index| {
-                entries[*entry_index].get_id() == focus_entry_id.as_str()
-            })
+            && let Some(layout_index) = entry_indices
+                .iter()
+                .position(|entry_index| entries[*entry_index].get_id() == focus_entry_id.as_str())
         {
             let focus_rect = local_tile_rects[layout_index].translate(grid_rect.min.to_vec2());
             ui.scroll_to_rect(focus_rect, Some(egui::Align::Center));
@@ -171,12 +170,10 @@ impl crate::app::types::ViewerApp {
         let viewport_bottom = clip_rect.bottom() - grid_rect.top();
         let mut visible_indices = Vec::new();
         for column in column_indices.iter() {
-            let first = column.partition_point(|index| {
-                local_tile_rects[*index].bottom() < viewport_top
-            });
-            let end = column.partition_point(|index| {
-                local_tile_rects[*index].top() <= viewport_bottom
-            });
+            let first =
+                column.partition_point(|index| local_tile_rects[*index].bottom() < viewport_top);
+            let end =
+                column.partition_point(|index| local_tile_rects[*index].top() <= viewport_bottom);
             visible_indices.extend_from_slice(&column[first..end]);
         }
         // Preserve original collection order for deterministic painter/widget
@@ -339,12 +336,13 @@ impl crate::app::types::ViewerApp {
                     egui::FontId::proportional(14.0),
                     crate::ui_theme::contrast_foreground(selection_fill),
                 );
-            } else if !is_current_viewed && (self.workspace.tabs[tab_index].context_highlight.as_deref()
-                == Some(key.as_str())
-                || self.workspace.tabs[tab_index]
-                    .masonry_focus_highlight_id
-                    .as_deref()
-                    == Some(key.as_str()))
+            } else if !is_current_viewed
+                && (self.workspace.tabs[tab_index].context_highlight.as_deref()
+                    == Some(key.as_str())
+                    || self.workspace.tabs[tab_index]
+                        .masonry_focus_highlight_id
+                        .as_deref()
+                        == Some(key.as_str()))
             {
                 // Context highlighting is deliberately separate from the
                 // selection set: right-clicking never changes multi-selection.
@@ -389,9 +387,8 @@ impl crate::app::types::ViewerApp {
                 // Three times the previous badge's 28px diameter / 16px glyph.
                 // Keep the badge inside the tile even for narrow thumbnails.
                 let eye_margin = 4.0_f32;
-                let eye_diameter = 84.0_f32.min(
-                    (tile_rect.width().min(tile_rect.height()) - eye_margin * 2.0).max(1.0),
-                );
+                let eye_diameter = 64.0_f32
+                    .min((tile_rect.width().min(tile_rect.height()) - eye_margin * 2.0).max(1.0));
                 let eye_rect = egui::Rect::from_center_size(
                     tile_rect.center(),
                     egui::vec2(eye_diameter, eye_diameter),

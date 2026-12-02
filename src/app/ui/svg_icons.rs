@@ -4,12 +4,12 @@
 //! uses the `resvg` dependency already used by the image decoder, so the icon
 //! assets stay as editable SVG files without adding another runtime dependency.
 
+use crate::app::constants::ICON_RASTER_SIZE;
 use eframe::egui;
 use resvg::{tiny_skia, usvg};
 
 // Rasterize well above normal UI icon size, then downsample through egui's
 // linear texture sampler. This produces cleaner diagonals at fractional UI scales.
-const ICON_RASTER_SIZE: u32 = 36;
 
 /// Paint the same full-color PNG used by the native application window icon.
 pub(crate) fn paint_application_icon(ui: &egui::Ui, rect: egui::Rect) {

@@ -295,8 +295,8 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             egui::Sense::hover(),
                         );
                         let title_font =
-                            egui::FontId::proportional( BTN_GSIZE / 1.6 );
-                        let title_text = app.window_title();
+                            egui::FontId::proportional( BTN_GSIZE / 1.8 );
+                        let title_text = app.window_title(); //actural window title
                         let title_width = ui
                             .painter()
                             .layout_no_wrap(title_text.clone(), title_font.clone(), foreground)
