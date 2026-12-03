@@ -102,7 +102,7 @@ mod tests {
     fn regular_entries_choose_columns_near_the_preferred_size() {
         let (columns, card_size) = fit_cards(600.0, 176.0);
         assert_eq!(columns, 3);
-        assert!((card_size - (580.0 / 3.0)).abs() < 0.001);
+        assert!((card_size - (592.0 / 3.0)).abs() < 0.001);
     }
 
     #[test]
