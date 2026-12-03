@@ -35,10 +35,7 @@ impl ThemedToolbarButtonExt for egui::Ui {
         } else {
             self.add(button)
         };
-        if !accent_only
-            && crate::ui_theme::button_uses_bevel(self.ctx())
-            && !response.hovered()
-        {
+        if !accent_only && crate::ui_theme::button_uses_bevel(self.ctx()) && !response.hovered() {
             crate::ui_theme::paint_theme_bevel(
                 self,
                 response.rect,
@@ -68,10 +65,8 @@ impl ThemedToolbarButtonExt for egui::Ui {
 }
 
 fn paint_navigation_icon(ui: &egui::Ui, response: &egui::Response, icon: SvgIcon) {
-    let icon_rect = egui::Rect::from_center_size(
-        response.rect.center(),
-        egui::vec2(BTN_GSIZE, BTN_GSIZE),
-    );
+    let icon_rect =
+        egui::Rect::from_center_size(response.rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
     let color = crate::ui_theme::chrome_action_foreground(
         ui.ctx(),
         ui.visuals().text_color(),
@@ -87,10 +82,8 @@ fn paint_zoom_sign_icon(ui: &egui::Ui, response: &egui::Response, zoom_in: bool)
     } else {
         SvgIcon::ZoomOut
     };
-    let icon_rect = egui::Rect::from_center_size(
-        response.rect.center(),
-        egui::vec2(BTN_GSIZE, BTN_GSIZE),
-    );
+    let icon_rect =
+        egui::Rect::from_center_size(response.rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
     let color = crate::ui_theme::chrome_action_foreground(
         ui.ctx(),
         ui.visuals().text_color(),
@@ -115,14 +108,17 @@ impl ViewerApp {
 
         let response = ui
             .add_themed_button(
-                egui::Button::new("")
-                    .min_size(egui::vec2(self.btn_size().x * 0.8, BTN_GSIZE)),
+                egui::Button::new("").min_size(egui::vec2(self.btn_size().x * 0.8, BTN_GSIZE)),
             )
             .on_hover_text(tooltip);
         // Paint the custom icon *over* the already-rendered button.
         let icon_rect =
             egui::Rect::from_center_size(response.rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
-        let icon = if sidebar_open { SvgIcon::SidebarHide } else { SvgIcon::SidebarShow };
+        let icon = if sidebar_open {
+            SvgIcon::SidebarHide
+        } else {
+            SvgIcon::SidebarShow
+        };
         let tint = crate::ui_theme::chrome_action_foreground(
             ui.ctx(),
             ui.visuals().text_color(),
@@ -144,15 +140,9 @@ impl ViewerApp {
     /// vector geometry so their appearance does not depend on symbol fonts.
     pub fn navigation_previous_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_themed_button(
-                egui::Button::new(""),
-            )
+            .add_themed_button(egui::Button::new("").min_size(egui::vec2(BTN_GSIZE, BTN_GSIZE)))
             .on_hover_text("Previous");
-        paint_navigation_icon(
-            ui,
-            &response,
-            SvgIcon::NavigationPrevious,
-        );
+        paint_navigation_icon(ui, &response, SvgIcon::NavigationPrevious);
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::PreviousImage);
         }
@@ -160,15 +150,9 @@ impl ViewerApp {
 
     pub fn navigation_next_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_themed_button(
-                egui::Button::new(""),
-            )
+            .add_themed_button(egui::Button::new("").min_size(egui::vec2(BTN_GSIZE, BTN_GSIZE)))
             .on_hover_text("Next");
-        paint_navigation_icon(
-            ui,
-            &response,
-            SvgIcon::NavigationNext,
-        );
+        paint_navigation_icon(ui, &response, SvgIcon::NavigationNext);
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::NextImage);
         }
@@ -185,9 +169,7 @@ impl ViewerApp {
         };
 
         let button = ui
-            .add_themed_button(
-                egui::Button::new(""),
-            )
+            .add_themed_button(egui::Button::new("").min_size(egui::vec2(BTN_GSIZE, BTN_GSIZE)))
             .on_hover_text(slideshow_tooltip);
 
         if self.slideshow_enabled {
@@ -430,10 +412,7 @@ impl ViewerApp {
     // Zoom in
     pub fn zoom_in_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_themed_button(
-                egui::Button::new("")
-                    .min_size(self.btn_size_small()),
-            )
+            .add_themed_button(egui::Button::new("").min_size(self.btn_size_small()))
             .on_hover_text("Zoom in");
         paint_zoom_sign_icon(ui, &response, true);
         if response.clicked() {
@@ -444,10 +423,7 @@ impl ViewerApp {
     // Zoom out
     pub fn zoom_out_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_themed_button(
-                egui::Button::new("")
-                    .min_size(self.btn_size_small()),
-            )
+            .add_themed_button(egui::Button::new("").min_size(self.btn_size_small()))
             .on_hover_text("Zoom out");
         paint_zoom_sign_icon(ui, &response, false);
         if response.clicked() {
@@ -585,4 +561,3 @@ impl ViewerApp {
         }
     }
 }
-

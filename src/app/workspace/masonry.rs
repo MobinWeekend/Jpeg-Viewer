@@ -142,6 +142,12 @@ impl crate::app::types::ViewerApp {
                 egui::ScrollArea::vertical()
                     .id_salt(("masonry_scroll", tab_id))
                     .auto_shrink([false, false])
+                    .content_margin(egui::Margin {
+                        left: 16,
+                        right: 16,
+                        top: 4,
+                        bottom: 4,
+                    })
                     .show(content_ui, |scroll_ui| {
                         if !masonry_dimensions_ready {
                             scroll_ui.centered_and_justified(|loading_ui| {
@@ -157,9 +163,9 @@ impl crate::app::types::ViewerApp {
                         scroll_ui.set_min_width(viewport_width);
                         scroll_ui.set_max_width(viewport_width);
                         scroll_ui.horizontal(|outer| {
-                            outer.spacing_mut().item_spacing.x = 0.0;
+                            outer.spacing_mut().item_spacing.x = 8.0; //column spacing
                             outer.vertical(|grid_ui| {
-                                let content_width = (viewport_width - 24.0).max(1.0);
+                                let content_width = (viewport_width - 1.0).max(1.0);
                                 grid_ui.set_min_width(content_width);
                                 grid_ui.set_max_width(content_width);
                                 let entries = masonry_entries.as_slice();
@@ -367,7 +373,9 @@ impl crate::app::types::ViewerApp {
                                             };
                                             let painter = grid_ui.painter();
                                             let header_radius =
-                                                crate::ui_theme::widget_corner_radius(grid_ui.ctx());
+                                                crate::ui_theme::widget_corner_radius(
+                                                    grid_ui.ctx(),
+                                                );
                                             painter.rect_filled(header_rect, header_radius, fill);
                                             if header_response.hovered() {
                                                 painter.rect_stroke(
@@ -490,7 +498,9 @@ impl crate::app::types::ViewerApp {
                 ui.visuals().widgets.noninteractive.bg_stroke
             }
             Some(crate::ui_theme::ThemeBorderStyle::Beveled)
-                if theme_tokens.as_ref().is_some_and(|tokens| tokens.bevel.is_some()) =>
+                if theme_tokens
+                    .as_ref()
+                    .is_some_and(|tokens| tokens.bevel.is_some()) =>
             {
                 egui::Stroke::NONE
             }
