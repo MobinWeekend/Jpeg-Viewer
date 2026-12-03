@@ -429,27 +429,59 @@ jobs:
           foreach ($arch in @('x64', 'ARM64')) {
             $binaryDir = Join-Path 'installer-input' "windows-$arch"
             $binary = Join-Path $binaryDir "JPEG-Viewer-Windows-$arch.exe"
-            if (-not (Test-Path $binary)) {
+            if (-not (Test-Path -LiteralPath $binary)) {
               Write-Host "Skipping $arch installer: that Windows artifact was not selected."
               continue
             }
 
             $env:JPEG_VIEWER_ARCH = $arch
-            $env:JPEG_VIEWER_BINARY_DIR = (Resolve-Path $binaryDir).Path
+            $env:JPEG_VIEWER_BINARY_DIR = (Resolve-Path -LiteralPath $binaryDir).Path
             & $iscc '/Qp' 'packaging\windows\installer.iss'
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for $arch (exit $LASTEXITCODE)" }
 
-            # Verify the compiled installer actually lays down every theme file.
+            # Resolve and verify the exact installer produced by ISCC before running it.
             $installer = Join-Path $output "JPEG-Viewer-Setup-$arch.exe"
+            if (-not (Test-Path -LiteralPath $installer)) {
+              throw "Inno Setup reported success but did not create: $installer"
+            }
+            $installer = (Resolve-Path -LiteralPath $installer).Path
+
+            # Verify that a real per-user installation contains every theme and
+            # its uninstaller. Keep the setup log to make CI failures diagnosable.
             $installDir = Join-Path $env:RUNNER_TEMP "jpeg-viewer-theme-install-$arch"
-            if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
-            & $installer '/VERYSILENT' '/SUPPRESSMSGBOXES' '/NORESTART' "/DIR=$installDir" '/NOICONS'
-            if ($LASTEXITCODE -ne 0) { throw "Silent install verification failed for $arch (exit $LASTEXITCODE)" }
+            $installLog = Join-Path $env:RUNNER_TEMP "jpeg-viewer-theme-install-$arch.log"
+            if (Test-Path -LiteralPath $installDir) { Remove-Item -Recurse -Force $installDir }
+            if (Test-Path -LiteralPath $installLog) { Remove-Item -Force $installLog }
+            $installArgs = @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+              "/DIR=$installDir", '/NOICONS', "/LOG=$installLog"
+            )
+            $installProcess = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
+            if ($installProcess.ExitCode -ne 0) {
+              throw "Silent install verification failed for $arch (exit $($installProcess.ExitCode)); log: $installLog"
+            }
+
             python scripts/theme_package.py verify-directory $installDir --themes-path themes
+            if ($LASTEXITCODE -ne 0) {
+              throw "Installed theme verification failed for $arch (exit $LASTEXITCODE); log: $installLog"
+            }
+
             $uninstaller = Join-Path $installDir 'unins000.exe'
-            if (-not (Test-Path $uninstaller)) { throw "Uninstaller was not created for $arch." }
-            & $uninstaller '/VERYSILENT' '/SUPPRESSMSGBOXES' '/NORESTART'
-            if ($LASTEXITCODE -ne 0) { throw "Silent uninstall verification failed for $arch (exit $LASTEXITCODE)" }
+            if (-not (Test-Path -LiteralPath $uninstaller)) {
+              $installedFiles = if (Test-Path -LiteralPath $installDir) {
+                (Get-ChildItem -LiteralPath $installDir -Force -Recurse | Select-Object -ExpandProperty FullName) -join "`n"
+              } else {
+                '<install directory was not created>'
+              }
+              throw "Uninstaller was not created for $arch. Installer log: $installLog`nInstalled files:`n$installedFiles"
+            }
+
+            $uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+            ) -Wait -PassThru
+            if ($uninstallProcess.ExitCode -ne 0) {
+              throw "Silent uninstall verification failed for $arch (exit $($uninstallProcess.ExitCode))."
+            }
             $built++
           }
 

@@ -1,6 +1,20 @@
 #define AppVersion GetEnv("JPEG_VIEWER_VERSION")
 #define TargetArch GetEnv("JPEG_VIEWER_ARCH")
 #define BinaryDir GetEnv("JPEG_VIEWER_BINARY_DIR")
+#define ProjectRoot AddBackslash(SourcePath) + "..\.."
+
+#if !FileExists(ProjectRoot + "\themes\jpeg-viewer\theme.toml")
+  #error JPEG Viewer theme manifest not found: themes\jpeg-viewer\theme.toml
+#endif
+#if !FileExists(ProjectRoot + "\themes\cosmic\theme.toml")
+  #error COSMIC theme manifest not found: themes\cosmic\theme.toml
+#endif
+#if !FileExists(ProjectRoot + "\themes\gnome\theme.toml")
+  #error GNOME theme manifest not found: themes\gnome\theme.toml
+#endif
+#if !FileExists(ProjectRoot + "\themes\win98\theme.toml")
+  #error Win98 theme manifest not found: themes\win98\theme.toml
+#endif
 
 #if AppVersion == ""
   #error JPEG_VIEWER_VERSION environment variable is required
@@ -43,6 +57,7 @@ AppUpdatesURL=https://github.com/MobinWeekend/Jpeg-Viewer/releases
 
 ; Enforce per-user installation. No UAC elevation or administrator password.
 PrivilegesRequired=lowest
+Uninstallable=yes
 DefaultDirName={localappdata}\Programs\JPEG Viewer
 DefaultGroupName=JPEG Viewer
 DisableProgramGroupPage=yes
@@ -76,10 +91,16 @@ Name: "fileassoc"; Description: "Add JPEG Viewer to Open with for supported imag
 
 [Files]
 Source: "{#BinaryDir}\JPEG-Viewer-Windows-{#TargetArch}.exe"; DestDir: "{app}"; DestName: "jpeg_viewer.exe"; Flags: ignoreversion
-Source: "..\..\themes\*"; DestDir: "{app}\themes"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\QUICK_START.md"; DestDir: "{app}"; DestName: "GETTING_STARTED.md"; Flags: ignoreversion
-Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+; Use the script's own directory to form absolute source paths. Keep each theme
+; in an explicit destination folder so the installer cannot flatten or omit the
+; per-theme manifest directories.
+Source: "{#ProjectRoot}\themes\jpeg-viewer\*"; DestDir: "{app}\themes\jpeg-viewer"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#ProjectRoot}\themes\cosmic\*"; DestDir: "{app}\themes\cosmic"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#ProjectRoot}\themes\gnome\*"; DestDir: "{app}\themes\gnome"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#ProjectRoot}\themes\win98\*"; DestDir: "{app}\themes\win98"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#ProjectRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ProjectRoot}\QUICK_START.md"; DestDir: "{app}"; DestName: "GETTING_STARTED.md"; Flags: ignoreversion
+Source: "{#ProjectRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\JPEG Viewer"; Filename: "{app}\jpeg_viewer.exe"; WorkingDir: "{userdocs}"
