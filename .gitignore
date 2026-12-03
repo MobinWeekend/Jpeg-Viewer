@@ -10,10 +10,8 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Type checking
+# Python tooling caches
 .mypy_cache/
 .dmypy.json
 dmypy.json
-
-# Testing
 .pytest_cache/

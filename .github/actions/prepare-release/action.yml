@@ -3,6 +3,10 @@ description: Synchronize application and platform package versions with the push
 runs:
   using: composite
   steps:
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.11"
     - name: Require committed Cargo lockfile
       shell: bash
       run: |
