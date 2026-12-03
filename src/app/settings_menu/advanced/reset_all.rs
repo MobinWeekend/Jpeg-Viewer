@@ -187,9 +187,7 @@ fn apply_runtime_defaults(
         &defaults.look_preference,
     ));
     crate::ui_theme::set_look_profile(ctx, &defaults.look_preference);
-    ctx.set_fonts(crate::ui_theme::font_definitions_for_profile(
-        &defaults.look_preference,
-    ));
+    ctx.set_fonts(crate::ui_theme::font_definitions_for_platform());
     crate::ui_theme::set_os_background_blur_preference(ctx, &defaults);
     crate::ui_theme::set_disable_os_background_blur_in_fullscreen(
         ctx,

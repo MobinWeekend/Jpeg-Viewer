@@ -6,10 +6,14 @@
 
 mod adapter;
 pub use adapter::{
-    ThemeApplyOptions, ThemeBevelPalette, ThemeCaptionButtonStyle, ThemeContextMenuBorderStyle,
-    ThemeContextMenuStyle, ThemeMenuBarStyle, ThemeSliderStyle, ThemeSwitchStyle,
-    active_resolved_theme, active_theme_paint_tokens, apply_resolved_theme,
-    ensure_theme_text_contrast, merge_theme_font_assets,
+    ThemeApplyOptions, ThemeBevelPalette, ThemeBorderStyle, ThemeButtonStyle,
+    ThemeCaptionButtonStyle, ThemeContextMenuBorderStyle, ThemeContextMenuStyle,
+    ThemeCornerRadiusOverrides, ThemeCornerRadii,
+    ThemeDensity, ThemeFitWindowPadding, ThemeMenuBarStyle, ThemeMenuMetrics, ThemeSidebarBackground,
+    ThemeSliderStyle, ThemeSwitchStyle, ThemeTitlebarStyle, ThemeToolbarShadowStyle,
+    ThemeTabStyle, ThemeToolbarSlideshowPosition, ThemeToolbarStyle, active_resolved_theme,
+    active_theme_paint_tokens, apply_resolved_theme, ensure_theme_text_contrast,
+    merge_theme_font_assets,
 };
 mod assets;
 pub use assets::ResolvedThemeAsset;

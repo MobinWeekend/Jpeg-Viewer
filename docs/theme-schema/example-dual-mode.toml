@@ -3,8 +3,8 @@ id = "example-dual"
 name = "Example Dual Theme"
 author = "JPEG Viewer"
 version = "1.0.0"
-schema_version = 1
-description = "A complete dual-variant example for the JPEG Viewer v1 theme schema."
+schema_version = 2
+description = "A complete dual-variant example for the JPEG Viewer schema-v2 theme format."
 license = "MIT"
 
 [capabilities]
@@ -65,6 +65,13 @@ success = "#237A3B"
 density = "normal"
 corner_style = "rounded"
 window_corner_style = "rounded"
+image_viewport_padding = [0.0, 0.0, 0.0, 0.0]
+fit_window_padding = "none"
+
+[light.geometry.corner_radii]
+square = 0
+subtle = 4
+rounded = 10
 
 [light.windows]
 border_style = "solid"
@@ -171,6 +178,18 @@ selected_background = "#CFE5E2"
 disabled_background = "#E5E5E5"
 disabled_foreground = "#777777"
 
+[light.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.0
+
 [light.context_menus]
 style = "standard"
 corner_style = "rounded"
@@ -249,6 +268,13 @@ success = "#83C995"
 density = "normal"
 corner_style = "rounded"
 window_corner_style = "rounded"
+image_viewport_padding = [0.0, 0.0, 0.0, 0.0]
+fit_window_padding = "none"
+
+[dark.geometry.corner_radii]
+square = 0
+subtle = 4
+rounded = 10
 
 [dark.windows]
 border_style = "solid"
@@ -352,6 +378,18 @@ pressed_background = "#244D48"
 selected_background = "#244D48"
 disabled_background = "#292A2D"
 disabled_foreground = "#85898E"
+
+[dark.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.0
 
 [dark.context_menus]
 style = "standard"

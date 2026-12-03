@@ -78,11 +78,20 @@ fn masonry_button_impl(
     let show_surface =
         !flat || (hover_highlight && response.hovered()) || response.is_pointer_button_down_on();
     if show_surface && visuals.bg_fill != egui::Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, 6.0, visuals.bg_fill);
+        ui.painter().rect_filled(
+            rect,
+            crate::ui_theme::widget_corner_radius(ui.ctx()),
+            visuals.bg_fill,
+        );
     }
     if !flat {
         ui.painter()
-            .rect_stroke(rect, 6.0, visuals.bg_stroke, egui::StrokeKind::Inside);
+            .rect_stroke(
+                rect,
+                crate::ui_theme::widget_corner_radius(ui.ctx()),
+                visuals.bg_stroke,
+                egui::StrokeKind::Inside,
+            );
     }
 
     let icon_rect = egui::Rect::from_center_size(
@@ -118,43 +127,62 @@ pub(crate) fn masonry_toggle_button(
     size: f32,
 ) -> egui::Response {
     let size = size.max(24.0);
-    let sense = if enabled {
-        egui::Sense::click()
+    let accent_only = !crate::ui_theme::chrome_actions_use_theme_button_style(ui.ctx());
+
+    // Classic is a generic button style selected by the theme, not a theme-ID
+    // exception. In that case use an actual themed selectable button so its
+    // fill, border and optional bevel match every other application button.
+    let response = if accent_only {
+        ui.scope(|ui| {
+            let base = ui.visuals().text_color();
+            let accent = crate::ui_theme::main_accent_color(ui.ctx());
+            let mix = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
+                .map(|tokens| tokens.accent_hover_mix)
+                .unwrap_or(0.38);
+            crate::ui_theme::apply_accent_foreground_hover(ui, base, accent, mix);
+            ui.add_enabled(
+                enabled,
+                egui::Button::new("")
+                    .frame(false)
+                    .min_size(egui::vec2(size, size)),
+            )
+        })
+        .inner
     } else {
-        egui::Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), sense);
-    let visuals = ui.visuals();
-    let fill = if !enabled {
-        visuals.widgets.noninteractive.bg_fill
-    } else if active {
-        visuals.selection.bg_fill
-    } else if response.hovered() {
-        visuals.widgets.hovered.bg_fill
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    if fill != egui::Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, 6.0, fill);
-    }
-    if active {
-        ui.painter().rect_stroke(
-            rect,
-            6.0,
-            visuals.selection.stroke,
-            egui::StrokeKind::Inside,
+        let response = ui.add_enabled(
+            enabled,
+            egui::Button::selectable(active, "").min_size(egui::vec2(size, size)),
         );
-    }
-    let icon_color = if enabled {
-        if active {
-            visuals.selection.stroke.color
-        } else {
-            visuals.text_color()
+        if crate::ui_theme::button_uses_bevel(ui.ctx()) && !response.hovered() {
+            crate::ui_theme::paint_theme_bevel(
+                ui,
+                response.rect,
+                response.is_pointer_button_down_on(),
+            );
         }
-    } else {
-        visuals.weak_text_color()
+        response
     };
-    let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(19.0, 19.0));
-    draw_masonry_icon(ui, icon_rect.intersect(rect), icon_color);
+
+    let pressed = response.is_pointer_button_down_on();
+    let icon_color = if !enabled {
+        ui.visuals().weak_text_color()
+    } else if accent_only {
+        crate::ui_theme::chrome_action_foreground(
+            ui.ctx(),
+            ui.visuals().text_color(),
+            response.hovered(),
+            pressed,
+        )
+    } else if pressed {
+        ui.visuals().widgets.active.fg_stroke.color
+    } else if response.hovered() {
+        ui.visuals().widgets.hovered.fg_stroke.color
+    } else if active {
+        ui.visuals().selection.stroke.color
+    } else {
+        ui.visuals().text_color()
+    };
+    let icon_rect = egui::Rect::from_center_size(response.rect.center(), egui::vec2(19.0, 19.0));
+    draw_masonry_icon(ui, icon_rect.intersect(response.rect), icon_color);
     response
 }

@@ -115,6 +115,12 @@ mod tests {
         assert_eq!(win98.dialup_reveal, Some(true));
         assert!(win98.supports_dialup_reveal);
         assert!(!win98.supports_window_transparency);
+        assert_eq!(native.main_ui_placement.as_deref(), Some("native"));
+        assert_eq!(native.desktop_menu_bar.as_deref(), Some("off"));
+        assert_eq!(cosmic.main_ui_placement.as_deref(), Some("floating_bottom"));
+        assert_eq!(cosmic.desktop_menu_bar.as_deref(), Some("on"));
+        assert_eq!(gnome.main_ui_placement.as_deref(), Some("floating_top"));
+        assert_eq!(win98.main_ui_placement.as_deref(), Some("full_width_top"));
     }
 
     #[test]

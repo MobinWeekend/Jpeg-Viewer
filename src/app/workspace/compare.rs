@@ -450,7 +450,7 @@ impl crate::app::types::ViewerApp {
                                     .fill(ui.visuals().extreme_bg_color)
                                     .stroke(egui::Stroke::new(1.0_f32, pane_border.color))
                                     .inner_margin(egui::Margin::ZERO)
-                                    .corner_radius(egui::CornerRadius::ZERO)
+                                    .corner_radius(crate::ui_theme::square_corner_radius(ui.ctx()))
                                     .show(ui, |ui| {
                                     ui.vertical(|ui| {
                                     ui.set_min_width(base_width);
@@ -678,7 +678,7 @@ impl crate::app::types::ViewerApp {
                                     }
                                     let pane_clip = rect.intersect(ui.clip_rect());
                                     let pane_painter = ui.painter().with_clip_rect(pane_clip);
-                                    pane_painter.rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
+                                    pane_painter.rect_filled(rect, crate::ui_theme::square_corner_radius(ui.ctx()), ui.visuals().faint_bg_color);
                                     let image_failed = self.workspace.compare_failed.contains(&key);
                                     if !image_loaded && !image_failed && rect.intersects(ui.clip_rect()) {
                                         self.request_compare_image(entry.clone(), key.clone(), ctx);
@@ -815,7 +815,7 @@ impl crate::app::types::ViewerApp {
                                         if !compare_rows && (resize_response.hovered() || resize_response.dragged()) {
                                             pane_painter.rect_filled(
                                                 grip_rect,
-                                                3.0,
+                                                crate::ui_theme::widget_corner_radius(ui.ctx()),
                                                 ui.visuals().widgets.hovered.bg_fill,
                                             );
                                             let stroke = ui.visuals().widgets.hovered.fg_stroke;
@@ -883,7 +883,11 @@ impl crate::app::types::ViewerApp {
                                             }
                                         }
                                     } else {
-                                        pane_painter.rect_filled(rect, 4.0, ui.visuals().faint_bg_color);
+                                        pane_painter.rect_filled(
+                                            rect,
+                                            crate::ui_theme::widget_corner_radius(ui.ctx()),
+                                            ui.visuals().faint_bg_color,
+                                        );
                                         if image_failed {
                                             pane_painter.text(
                                                 rect.center() - egui::vec2(0.0, 12.0),
@@ -975,7 +979,7 @@ impl crate::app::types::ViewerApp {
                                     .fill(ui.visuals().extreme_bg_color)
                                     .stroke(egui::Stroke::new(1.0_f32, pane_border.color))
                                     .inner_margin(egui::Margin::ZERO)
-                                    .corner_radius(egui::CornerRadius::ZERO)
+                                    .corner_radius(crate::ui_theme::square_corner_radius(ui.ctx()))
                                     .show(ui, |pane| {
                                         pane.set_min_width(base_width);
                                         pane.set_max_width(base_width);
@@ -1014,10 +1018,10 @@ impl crate::app::types::ViewerApp {
                                             }
                                         });
                                         let painter = pane.painter().with_clip_rect(rect.intersect(pane.clip_rect()));
-                                        painter.rect_filled(rect, 0.0, pane.visuals().faint_bg_color);
+                                        painter.rect_filled(rect, crate::ui_theme::square_corner_radius(pane.ctx()), pane.visuals().faint_bg_color);
                                         painter.rect_stroke(
                                             rect.shrink(8.0),
-                                            4.0,
+                                            crate::ui_theme::widget_corner_radius(pane.ctx()),
                                             egui::Stroke::new(1.0_f32, pane.visuals().widgets.noninteractive.bg_stroke.color.gamma_multiply(0.6)),
                                             egui::StrokeKind::Inside,
                                         );

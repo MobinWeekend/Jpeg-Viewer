@@ -196,8 +196,11 @@ impl egui::Widget for AppButton {
             Some(egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size))
         });
 
-        let theme_corner_radius =
-            active_theme_paint_tokens(ui.ctx()).map(|tokens| tokens.button_corner_radius);
+        let theme_corner_radius = active_theme_paint_tokens(ui.ctx()).map(|tokens| {
+            tokens
+                .button_corner_shape
+                .resolve(tokens.corner_radii, min_size.y)
+        });
         let mut button = match (image, self.label) {
             (Some(image), Some(label)) => {
                 egui::Button::image_and_text(image, label).image_tint_follows_text_color(true)

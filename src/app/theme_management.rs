@@ -296,6 +296,10 @@ impl ViewerApp {
                 &settings.ui_accent_color,
                 variant.mode == ThemeMode::Dark,
             ),
+            corner_radius_overrides: crate::ui_theme::ThemeCornerRadiusOverrides {
+                subtle: settings.theme_corner_radius_subtle_override,
+                rounded: settings.theme_corner_radius_rounded_override,
+            },
         };
         if let Err(error) = crate::ui_theme::apply_resolved_theme(ctx, variant, options) {
             crate::ui_theme::set_theme_feature_preferences(ctx, (*previous_preferences).clone());
@@ -304,7 +308,7 @@ impl ViewerApp {
             return Err(error.to_string());
         }
 
-        let baseline = crate::ui_theme::font_definitions_for_profile(&settings.look_preference);
+        let baseline = crate::ui_theme::font_definitions_for_theme(variant);
         let fonts = crate::ui_theme::merge_theme_font_assets(baseline, variant);
         ctx.set_fonts(fonts);
         ctx.request_repaint();

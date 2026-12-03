@@ -1,20 +1,28 @@
 # Optional Theme Editor
 
-**Status:** Stage 10 implementation added; Rust and interactive verification pending.  
-**Format:** JPEG Viewer theme schema v1 (TOML).
+**Status:** Source editor plus structured geometry/menu controls. Rust and interactive runtime verification are pending.
+**Format:** JPEG Viewer theme schemas v1 and v2 (TOML). New-theme template uses schema v2.
 
 ## Purpose
 
-The optional editor is an authoring aid for the existing external TOML theme format. It is not required to install, select, use, reload, or hand-edit themes. It does not introduce another theme schema or a second validation implementation.
+The optional editor is an authoring aid for the existing external TOML theme format. It is not required to install, select, use, reload, or hand-edit themes. It does not introduce another theme schema or a second runtime validation implementation.
 
-The first iteration is deliberately source-oriented. It provides a code-editor text area for the complete TOML document, a validation action, Light/Dark palette and sample-control previews, and export to a new theme directory. Colors, widgets, buttons, menus, typography, capabilities, preferences, and asset references are edited through their existing TOML schema tables.
+The editor combines a source-oriented TOML editor with focused structured controls for the properties introduced by the theme migration. The structured controls edit Light and Dark independently and include:
+
+- The three numeric corner presets: `square`, `subtle`, and `rounded`.
+- All ten menu metrics: item minimum height, horizontal padding, item spacing, popup margin, submenu gap, icon size, icon-action size, border stroke, bevel stroke, and separator stroke.
+- Image viewport padding in top/right/bottom/left order and the fit-window padding policy.
+
+The TOML text editor remains available for the complete schema, including colors, typography, capabilities, preferences, component-specific styles, opacity, toolbar/titlebar/desktop-menu geometry, and asset references. This keeps uncommon and future schema properties editable without a parallel GUI schema.
 
 ## Working-copy rules
 
 - Loading the active theme or browsing to `theme.toml` copies its source text into `ViewerApp::theme_editor`.
 - The installed theme definition, registry entry, selected theme IDs, and source file are not mutated by editing.
-- `New theme` creates a minimal dual-variant template with no external asset references.
-- Text changes invalidate the previous validation result.
+- `New theme` creates a minimal schema-v2 dual-variant template with no external asset references, all three numeric corner radii, and the complete menu metric table in both variants.
+- Schema-v1 files remain editable. The structured panel offers an explicit **Upgrade working copy to schema v2** action. It changes only the private working copy, creates required Light/Dark radius tables for variants that exist, and inserts documented menu/viewport defaults. It does not rewrite the installed source.
+- Structured property updates use `toml_edit` so unrelated comments and formatting are retained rather than serializing the entire document through a generic TOML value tree.
+- Text and structured-property changes invalidate the previous validation result.
 - Preview and export remain disabled until the current text is successfully validated. Resolved Light/Dark preview variants are cached in the working-copy state and are not rebuilt on every Settings frame.
 - The editor source is limited to 1 MiB.
 - The optional editor state is independent of Settings Save/Discard. Since editing does not apply the working copy to application settings, discarding Settings does not need to roll back the editor buffer.
@@ -25,7 +33,9 @@ The first iteration is deliberately source-oriented. It provides a code-editor t
 
 When a working copy was loaded from a theme directory, relative asset paths resolve against that original directory. A scratch theme has no asset root and therefore cannot validate external asset references until it is loaded from a directory containing those files.
 
-The preview displays metadata and the available Light and Dark core colors (`window`, `panel`, `surface`, `text`, `accent`) plus a sample control surface. Preview is intentionally non-invasive: it does not apply the working copy to the main application or replace the currently active theme. A light-only or dark-only theme previews only the variant it actually supplies; the editor never invents a missing variant.
+The preview displays metadata, available Light/Dark core colors (`window`, `panel`, `surface`, `text`, `accent`), a sample control, all three resolved corner presets, and a small menu sample using the variant's menu geometry. Preview is intentionally non-invasive: it does not apply the working copy to the main application or replace the currently active theme. A light-only or dark-only theme previews only the variant it actually supplies; the editor never invents a missing variant.
+
+The structured editor's defaults match the runtime normalizer for optional schema-v2 menu and viewport properties. When a value is omitted, the panel shows the effective default; it does not insert that value into the source until the user changes it.
 
 ## Export
 
@@ -53,12 +63,13 @@ Only directory export is included in this iteration; ZIP archive export is defer
 
 ## Deliberate limitations
 
-- This is not a WYSIWYG editor. It edits TOML directly and uses the schema's existing names and accepted values.
+- This is not a WYSIWYG editor and does not apply a working copy to the running application.
+- Structured controls are intentionally limited to the main migration-specific geometry and menu metrics. The TOML editor remains the full-fidelity interface for every other schema property.
 - There are no separate color-picker forms for every color role. Direct TOML editing keeps the editor aligned with the full schema and avoids maintaining a second set of form controls.
-- The preview is a palette/control-surface sample, not a full application screenshot or live style application.
-- Syntax assistance is limited to egui's code-editor text-edit mode; no external language server or TOML editor dependency is added.
+- The preview is a palette, shape and menu sample, not a full application screenshot or live style application.
+- Syntax assistance is limited to egui's code-editor text-edit mode; no external language server is added.
 - Theme installation, selection, and runtime cache behavior remain owned by the existing theme manager.
 
 ## Verification
 
-Stage 10 adds seven focused Rust tests for new-template schema validity, editor validation isolation, source-size limits, RGB/RGBA preview parsing, export of the working text, refusal to overwrite existing destinations, and traversal-path rejection. These tests are written but could not be executed in this environment because `cargo`, `rustc`, and `rustfmt` are unavailable.
+Focused Rust tests cover the new-theme template, editor validation isolation, source-size limits, RGB/RGBA preview parsing, structured property editing with comment preservation, schema-v1-to-v2 upgrade, export of the working text, refusal to overwrite existing destinations, and traversal-path rejection. These tests are written but could not be executed in this environment because `cargo`, `rustc`, and `rustfmt` are unavailable.

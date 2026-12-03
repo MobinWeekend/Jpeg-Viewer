@@ -402,10 +402,7 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
                 "Custom"
             } else {
                 match accent.as_str() {
-                    "auto" if crate::ui_theme::current_look_profile(ctx) == "win98" => {
-                        "Classic (Windows 98 default)"
-                    }
-                    "auto" => "Automatic (desktop)",
+                    "auto" => "Automatic (theme / desktop)",
                     "win98blue" => "Classic Windows 98 blue",
                     "blue" => "Blue",
                     "purple" => "Purple",
@@ -421,11 +418,7 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
                 ui.selectable_value(
                     &mut accent,
                     "auto".to_string(),
-                    if crate::ui_theme::current_look_profile(ctx) == "win98" {
-                        "Classic (Windows 98 default)"
-                    } else {
-                        "Automatic (desktop)"
-                    },
+                    "Automatic (theme / desktop)",
                 );
                 ui.selectable_value(
                     &mut accent,

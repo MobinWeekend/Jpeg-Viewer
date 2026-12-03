@@ -366,15 +366,13 @@ impl crate::app::types::ViewerApp {
                                                 visuals.faint_bg_color
                                             };
                                             let painter = grid_ui.painter();
-                                            painter.rect_filled(
-                                                header_rect,
-                                                egui::CornerRadius::same(4),
-                                                fill,
-                                            );
+                                            let header_radius =
+                                                crate::ui_theme::widget_corner_radius(grid_ui.ctx());
+                                            painter.rect_filled(header_rect, header_radius, fill);
                                             if header_response.hovered() {
                                                 painter.rect_stroke(
                                                     header_rect,
-                                                    egui::CornerRadius::same(4),
+                                                    header_radius,
                                                     visuals.widgets.hovered.fg_stroke,
                                                     egui::StrokeKind::Inside,
                                                 );
@@ -485,16 +483,21 @@ impl crate::app::types::ViewerApp {
             &settings.main_view_background,
             settings.main_view_background_opacity,
         );
-        let profile = crate::ui_theme::current_look_profile(ctx);
-        let radius = match profile {
-            "win98" => 0,
-            "cosmic" | "gnome" => 10,
-            _ => 14,
-        };
-        let dock_stroke = if matches!(profile, "cosmic" | "gnome" | "win98") {
-            ui.visuals().widgets.noninteractive.bg_stroke
-        } else {
-            egui::Stroke::NONE
+        let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+        let dock_corner_radius = crate::ui_theme::dock_corner_radius(ctx);
+        let dock_stroke = match theme_tokens.as_ref().map(|tokens| tokens.dock_border_style) {
+            Some(crate::ui_theme::ThemeBorderStyle::Solid) => {
+                ui.visuals().widgets.noninteractive.bg_stroke
+            }
+            Some(crate::ui_theme::ThemeBorderStyle::Beveled)
+                if theme_tokens.as_ref().is_some_and(|tokens| tokens.bevel.is_some()) =>
+            {
+                egui::Stroke::NONE
+            }
+            Some(crate::ui_theme::ThemeBorderStyle::Beveled) => {
+                ui.visuals().widgets.noninteractive.bg_stroke
+            }
+            Some(crate::ui_theme::ThemeBorderStyle::None) | None => egui::Stroke::NONE,
         };
 
         ui.scope_builder(
@@ -502,10 +505,10 @@ impl crate::app::types::ViewerApp {
                 .max_rect(footer_rect)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
             |footer_ui| {
-                egui::Frame::new()
+                let dock_frame_response = egui::Frame::new()
                     .fill(surface)
                     .stroke(dock_stroke)
-                    .corner_radius(egui::CornerRadius::same(radius))
+                    .corner_radius(dock_corner_radius)
                     .inner_margin(egui::Margin::symmetric(12, 6))
                     .outer_margin(egui::Margin::symmetric(12, 0))
                     .show(footer_ui, |dock| {
@@ -528,7 +531,7 @@ impl crate::app::types::ViewerApp {
                                         egui::Frame::new()
                                             .fill(controls.visuals().widgets.inactive.bg_fill)
                                             .stroke(controls.visuals().widgets.inactive.bg_stroke)
-                                            .corner_radius(egui::CornerRadius::same(14))
+                                            .corner_radius(crate::ui_theme::widget_corner_radius(controls.ctx()))
                                             .inner_margin(egui::Margin::symmetric(6, 2))
                                             .show(controls, |search_ui| {
                                                 search_ui.horizontal(|search_ui| {
@@ -657,6 +660,16 @@ impl crate::app::types::ViewerApp {
                             });
                         }
                     });
+                if theme_tokens.as_ref().is_some_and(|tokens| {
+                    tokens.dock_border_style == crate::ui_theme::ThemeBorderStyle::Beveled
+                        && tokens.bevel.is_some()
+                }) {
+                    crate::ui_theme::paint_theme_bevel(
+                        footer_ui,
+                        dock_frame_response.response.rect,
+                        false,
+                    );
+                }
             },
         );
 

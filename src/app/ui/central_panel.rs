@@ -91,15 +91,11 @@ impl ViewerApp {
             .filter(|(tab_id, _, _, _)| self.popouts.settings_sidebar_open(*tab_id))
         {
             let image_entry = self.active_image_popout_entry();
-            let sidebar_background = if crate::ui_theme::current_look_profile(ctx) == "win98" {
-                ctx.global_style().visuals.panel_fill
-            } else {
-                crate::ui_theme::main_view_surface_color(
-                    ctx,
-                    &settings.main_view_background,
-                    settings.main_view_background_opacity,
-                )
-            };
+            let sidebar_background = crate::ui_theme::sidebar_background_color(
+                ctx,
+                &settings.main_view_background,
+                settings.main_view_background_opacity,
+            );
             let sidebar_frame = egui::Frame::side_top_panel(&ctx.global_style())
                 .fill(sidebar_background)
                 .stroke(egui::Stroke::NONE);
@@ -254,18 +250,9 @@ impl ViewerApp {
             )
             .intersect(ui.clip_rect())
             .intersect(self.central_panel_rect);
-            let platform_overlay_padding = matches!(
-                crate::ui_theme::current_look_profile(ctx),
-                "win98" | "cosmic" | "gnome"
-            );
-            let no_auto_fit_padding = settings.fit_window_to_image
-                && (self.zoom - 1.0).abs() < 0.001
-                && !platform_overlay_padding;
-            let image_viewport_rect =
-                fitted_image_viewport_rect(available_rect, ctx, &settings, no_auto_fit_padding);
-            // User-defined padding may be negative to bring the image closer to
-            // the window edge. Never let that extend the image layer above the
-            // content viewport (especially over the browser-style workspace tabs).
+            let image_viewport_rect = fitted_image_viewport_rect(available_rect, ctx, &settings, self.zoom);
+            // Theme padding and user adjustments must not extend the image
+            // layer above the content viewport, especially over workspace tabs.
             let image_clip_rect = image_viewport_rect
                 .intersect(available_rect)
                 .intersect(ui.clip_rect());
@@ -852,7 +839,11 @@ impl ViewerApp {
 
         let painter = ui.painter();
 
-        painter.rect_filled(rect, 12.0, ui.style().visuals.panel_fill);
+        painter.rect_filled(
+            rect,
+            crate::ui_theme::window_corner_radius(ui.ctx()),
+            ui.style().visuals.panel_fill,
+        );
 
         Self::draw_loading_content(
             painter,
@@ -898,8 +889,8 @@ impl ViewerApp {
 
             let y = spinner_center.y + radius * (angle + angle_offset).sin();
 
-            painter.rect_filled(
-                egui::Rect::from_center_size(egui::pos2(x, y), egui::vec2(6.0, 6.0)),
+            painter.circle_filled(
+                egui::pos2(x, y),
                 3.0,
                 egui::Color32::from_rgba_premultiplied(100, 150, 255, alpha),
             );
@@ -932,14 +923,21 @@ impl ViewerApp {
                 egui::vec2(112.0, 4.0),
             );
 
-            painter.rect_filled(bar_rect, 4.0, style.visuals.widgets.noninteractive.bg_fill);
+            let progress_radius = egui::CornerRadius::same(
+                (bar_rect.height() * 0.5).round().clamp(0.0, u8::MAX as f32) as u8,
+            );
+            painter.rect_filled(
+                bar_rect,
+                progress_radius,
+                style.visuals.widgets.noninteractive.bg_fill,
+            );
 
             let fill_rect = egui::Rect::from_min_size(
                 bar_rect.min,
                 egui::vec2(bar_rect.width() * progress, bar_rect.height()),
             );
 
-            painter.rect_filled(fill_rect, 4.0, style.visuals.widgets.active.bg_fill);
+            painter.rect_filled(fill_rect, progress_radius, style.visuals.widgets.active.bg_fill);
 
             // Percentage
 
@@ -988,7 +986,11 @@ impl ViewerApp {
         let panel_fill = painter.ctx().global_style().visuals.panel_fill;
         let semi_transparent = panel_fill.linear_multiply(0.85);
 
-        painter.rect_filled(content_rect, 12.0, semi_transparent);
+        painter.rect_filled(
+            content_rect,
+            crate::ui_theme::window_corner_radius(painter.ctx()),
+            semi_transparent,
+        );
 
         Self::draw_loading_content(
             painter,
@@ -1076,20 +1078,23 @@ fn fitted_image_viewport_rect(
     available: egui::Rect,
     ctx: &egui::Context,
     settings: &crate::settings::AppSettings,
-    no_auto_fit_padding: bool,
+    zoom: f32,
 ) -> egui::Rect {
-    let profile = crate::ui_theme::current_look_profile(ctx);
-    let placement =
-        crate::ui_theme::resolve_main_ui_placement(&settings.main_ui_placement_preference, ctx);
-    let mut padding = if no_auto_fit_padding {
-        [0.0; 4]
-    } else {
-        crate::app::settings_menu::viewing::effective_padding(settings, profile, placement)
-    };
-    if settings.fit_window_to_image && matches!(profile, "win98" | "cosmic" | "gnome") {
-        // Image-aware sizing keeps the image edge-to-edge except for the top
-        // lane reserved for the platform navigation overlay.
-        padding = [padding[0], 0.0, 0.0, 0.0];
+    let (theme_id, theme_default, fit_mode) =
+        crate::app::settings_menu::viewing::theme_viewport_geometry(ctx);
+    let mut padding = crate::app::settings_menu::viewing::effective_padding(
+        settings,
+        &theme_id,
+        theme_default,
+    );
+    if settings.fit_window_to_image {
+        // `none` removes padding only at the 1x fitted image size. Once the
+        // user zooms manually, retain their selected padding as before.
+        padding = crate::app::settings_menu::viewing::apply_fit_window_padding(
+            padding,
+            fit_mode,
+            (zoom - 1.0).abs() < 0.001,
+        );
     }
 
     let max_horizontal = (available.width() - 1.0).max(0.0) * 0.5;

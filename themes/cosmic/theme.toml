@@ -3,7 +3,7 @@ id = "cosmic"
 name = "COSMIC Design"
 author = "JPEG Viewer"
 version = "1.0.0"
-schema_version = 1
+schema_version = 2
 description = "COSMIC-inspired surfaces, spacing and desktop presentation."
 license = "GPL-3.0-or-later"
 
@@ -13,8 +13,8 @@ preferences = ["main_ui_placement", "desktop_menu_bar", "navigation_auto_hide", 
 assets = []
 
 [preferences]
-main_ui_placement = "auto"
-desktop_menu_bar = "auto"
+main_ui_placement = "floating_bottom"
+desktop_menu_bar = "on"
 navigation_auto_hide = "auto"
 custom_titlebar_navigation = false
 os_background_blur = true
@@ -44,12 +44,20 @@ accent = "#3584E4"
 density = "comfortable"
 corner_style = "rounded"
 window_corner_style = "rounded"
+image_viewport_padding = [64.0, 12.0, 12.0, 12.0]
+fit_window_padding = "top_only"
+
+[light.geometry.corner_radii]
+square = 0
+subtle = 6
+rounded = 12
 
 [light.windows]
 border_style = "solid"
 shadow_style = "soft"
 
 [light.titlebar]
+navigation_slot_width = 76.0
 style = "standard"
 corner_style = "square"
 
@@ -58,12 +66,24 @@ caption_button_style = "integrated"
 caption_close_hover = "#C42B1C"
 
 [light.desktop_menu_bar]
+horizontal_padding = 8.0
+item_spacing = 18.0
+compact_item_spacing = 6.0
+button_padding_x = 12.0
+compact_button_padding_x = 8.0
 style = "standard"
 
 [light.sidebar]
 background_source = "main_view"
 
 [light.toolbar]
+padding_x = 10.0
+padding_y = 6.0
+compact_padding_x = 8.0
+compact_padding_y = 5.0
+content_margin_x = 10.0
+compact_content_margin_x = 8.0
+slideshow_options_position = "before_primary"
 style = "floating"
 corner_style = "rounded"
 border_style = "solid"
@@ -87,6 +107,8 @@ border_style = "inherit"
 border_style = "solid"
 slider_style = "bordered"
 switch_style = "standard"
+accent_hover_mix = 0.38
+accent_pressed_mix = 0.72
 
 [light.widgets.colors]
 inactive = "#FCFCFD"
@@ -97,10 +119,25 @@ style = "standard"
 shape = "rounded"
 border_style = "solid"
 
+[light.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.25
+
 [light.context_menus]
 style = "standard"
 corner_style = "rounded"
 border_style = "solid"
+
+[light.context_menus.colors]
+separator = "#8A9098"
 
 [light.shadows]
 
@@ -149,12 +186,20 @@ accent = "#78AEF5"
 density = "comfortable"
 corner_style = "rounded"
 window_corner_style = "rounded"
+image_viewport_padding = [64.0, 12.0, 12.0, 12.0]
+fit_window_padding = "top_only"
+
+[dark.geometry.corner_radii]
+square = 0
+subtle = 6
+rounded = 12
 
 [dark.windows]
 border_style = "solid"
 shadow_style = "soft"
 
 [dark.titlebar]
+navigation_slot_width = 76.0
 style = "standard"
 corner_style = "square"
 
@@ -163,12 +208,24 @@ caption_button_style = "integrated"
 caption_close_hover = "#C42B1C"
 
 [dark.desktop_menu_bar]
+horizontal_padding = 8.0
+item_spacing = 18.0
+compact_item_spacing = 6.0
+button_padding_x = 12.0
+compact_button_padding_x = 8.0
 style = "standard"
 
 [dark.sidebar]
 background_source = "main_view"
 
 [dark.toolbar]
+padding_x = 10.0
+padding_y = 6.0
+compact_padding_x = 8.0
+compact_padding_y = 5.0
+content_margin_x = 10.0
+compact_content_margin_x = 8.0
+slideshow_options_position = "before_primary"
 style = "floating"
 corner_style = "rounded"
 border_style = "solid"
@@ -192,6 +249,8 @@ border_style = "inherit"
 border_style = "solid"
 slider_style = "bordered"
 switch_style = "standard"
+accent_hover_mix = 0.38
+accent_pressed_mix = 0.72
 
 [dark.widgets.colors]
 inactive = "#26272A"
@@ -202,10 +261,25 @@ style = "standard"
 shape = "rounded"
 border_style = "solid"
 
+[dark.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.25
+
 [dark.context_menus]
 style = "standard"
 corner_style = "rounded"
 border_style = "solid"
+
+[dark.context_menus.colors]
+separator = "#727982"
 
 [dark.shadows]
 

@@ -4,13 +4,10 @@
 //! delegating keyboard traversal, pointer interaction, submenu state, closing,
 //! and accessibility to egui's native menu widgets.
 
-use crate::app::constants::{
-    MENU_BEVEL_STROKE, MENU_BORDER_STROKE, MENU_HORIZONTAL_PADDING, MENU_ICON_ACTION_SIZE,
-    MENU_ICON_SIZE, MENU_ITEM_MIN_HEIGHT, MENU_ITEM_SPACING, MENU_POPUP_MARGIN, MENU_SUBMENU_GAP,
-};
 use crate::app::ui::svg_icons::{SvgIcon, svg_icon_texture};
 use crate::ui_theme::external::{
-    ThemeContextMenuBorderStyle, ThemeContextMenuStyle, active_theme_paint_tokens,
+    ThemeContextMenuBorderStyle, ThemeContextMenuStyle, ThemeMenuMetrics,
+    active_theme_paint_tokens,
 };
 use eframe::egui;
 
@@ -79,7 +76,8 @@ impl AppMenu {
 
     /// Standard enabled menu command.
     pub(crate) fn item(ui: &mut egui::Ui, label: impl Into<egui::WidgetText>) -> egui::Response {
-        ui.add(egui::Button::new(label).min_size(egui::vec2(0.0, MENU_ITEM_MIN_HEIGHT)))
+        let min_height = menu_metrics(ui.ctx()).item_min_height;
+        ui.add(egui::Button::new(label).min_size(egui::vec2(0.0, min_height)))
     }
 
     /// Menu command with a separate availability condition. The widget remains
@@ -89,9 +87,10 @@ impl AppMenu {
         enabled: bool,
         label: impl Into<egui::WidgetText>,
     ) -> egui::Response {
+        let min_height = menu_metrics(ui.ctx()).item_min_height;
         ui.add_enabled(
             enabled,
-            egui::Button::new(label).min_size(egui::vec2(0.0, MENU_ITEM_MIN_HEIGHT)),
+            egui::Button::new(label).min_size(egui::vec2(0.0, min_height)),
         )
     }
 
@@ -101,10 +100,11 @@ impl AppMenu {
         selected: bool,
         label: impl Into<egui::WidgetText>,
     ) -> egui::Response {
+        let min_height = menu_metrics(ui.ctx()).item_min_height;
         ui.add(
             egui::Button::new(label)
                 .selected(selected)
-                .min_size(egui::vec2(0.0, MENU_ITEM_MIN_HEIGHT)),
+                .min_size(egui::vec2(0.0, min_height)),
         )
     }
 
@@ -115,11 +115,12 @@ impl AppMenu {
         selected: bool,
         label: impl Into<egui::WidgetText>,
     ) -> egui::Response {
+        let min_height = menu_metrics(ui.ctx()).item_min_height;
         ui.add_enabled(
             enabled,
             egui::Button::new(label)
                 .selected(selected)
-                .min_size(egui::vec2(0.0, MENU_ITEM_MIN_HEIGHT)),
+                .min_size(egui::vec2(0.0, min_height)),
         )
     }
 
@@ -170,8 +171,9 @@ impl AppMenu {
         checked: &mut bool,
         label: impl Into<egui::WidgetText>,
     ) -> egui::Response {
+        let min_height = menu_metrics(ui.ctx()).item_min_height;
         ui.add_sized(
-            [ui.available_width(), MENU_ITEM_MIN_HEIGHT],
+            [ui.available_width(), min_height],
             egui::Checkbox::new(checked, label),
         )
     }
@@ -183,8 +185,9 @@ impl AppMenu {
         icon: SvgIcon,
         label: impl Into<egui::WidgetText>,
     ) -> egui::Response {
+        let metrics = menu_metrics(ui.ctx());
         let image = svg_icon_texture(ui.ctx(), icon).map(|texture| {
-            let size = egui::vec2(MENU_ICON_SIZE, MENU_ICON_SIZE);
+            let size = egui::vec2(metrics.icon_size, metrics.icon_size);
             egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size)
         });
         let button = if let Some(image) = image {
@@ -192,26 +195,27 @@ impl AppMenu {
         } else {
             egui::Button::new(label)
         };
-        ui.add(button.min_size(egui::vec2(0.0, MENU_ITEM_MIN_HEIGHT)))
+        ui.add(button.min_size(egui::vec2(0.0, metrics.item_min_height)))
     }
 
     /// Square icon-only menu action used by the main image context-menu strip.
     /// The hover text is also assigned as the accessible name.
     pub(crate) fn icon_action(ui: &mut egui::Ui, icon: SvgIcon, label: &str) -> egui::Response {
+        let metrics = menu_metrics(ui.ctx());
         let image = svg_icon_texture(ui.ctx(), icon).map(|texture| {
-            let size = egui::vec2(MENU_ICON_SIZE, MENU_ICON_SIZE);
+            let size = egui::vec2(metrics.icon_size, metrics.icon_size);
             egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size)
         });
         let response = if let Some(image) = image {
             ui.add(
                 egui::Button::image(image)
                     .image_tint_follows_text_color(true)
-                    .min_size(egui::vec2(MENU_ICON_ACTION_SIZE, MENU_ICON_ACTION_SIZE)),
+                    .min_size(egui::vec2(metrics.icon_action_size, metrics.icon_action_size)),
             )
         } else {
             ui.add(
                 egui::Button::new("•")
-                    .min_size(egui::vec2(MENU_ICON_ACTION_SIZE, MENU_ICON_ACTION_SIZE)),
+                    .min_size(egui::vec2(metrics.icon_action_size, metrics.icon_action_size)),
             )
         };
         response
@@ -228,20 +232,31 @@ impl AppMenu {
     }
 }
 
+fn menu_metrics(ctx: &egui::Context) -> ThemeMenuMetrics {
+    active_theme_paint_tokens(ctx)
+        .map(|tokens| tokens.menu_metrics)
+        .unwrap_or_default()
+}
+
 fn menu_config(ctx: &egui::Context) -> egui::containers::menu::MenuConfig {
+    let metrics = menu_metrics(ctx);
     egui::containers::menu::MenuConfig::new()
-        .submenu_gap(MENU_SUBMENU_GAP)
+        .submenu_gap(metrics.submenu_gap)
         .style(menu_style_modifier(ctx))
 }
 
 fn menu_style_modifier(ctx: &egui::Context) -> egui::style::StyleModifier {
     let tokens = active_theme_paint_tokens(ctx);
+    let metrics = tokens
+        .as_ref()
+        .map(|tokens| tokens.menu_metrics)
+        .unwrap_or_default();
     egui::style::StyleModifier::new(move |style| {
         egui::containers::menu::menu_style(style);
-        style.spacing.menu_margin = egui::Margin::same(MENU_POPUP_MARGIN);
-        style.spacing.item_spacing = egui::vec2(MENU_ITEM_SPACING, MENU_ITEM_SPACING);
-        style.spacing.button_padding.x = MENU_HORIZONTAL_PADDING;
-        style.spacing.interact_size.y = style.spacing.interact_size.y.max(MENU_ITEM_MIN_HEIGHT);
+        style.spacing.menu_margin = egui::Margin::same(metrics.popup_margin);
+        style.spacing.item_spacing = egui::vec2(metrics.item_spacing, metrics.item_spacing);
+        style.spacing.button_padding.x = metrics.horizontal_padding;
+        style.spacing.interact_size.y = style.spacing.interact_size.y.max(metrics.item_min_height);
         // Menu commands are not framed application buttons. Keep their row
         // backgrounds/hover feedback but remove per-widget outlines, matching
         // the previous desktop dropdown treatment.
@@ -268,41 +283,47 @@ fn menu_style_modifier(ctx: &egui::Context) -> egui::style::StyleModifier {
             ThemeContextMenuBorderStyle::None => egui::Stroke::NONE,
             ThemeContextMenuBorderStyle::Beveled if tokens.bevel.is_some() => egui::Stroke::NONE,
             ThemeContextMenuBorderStyle::Beveled => egui::Stroke::new(
-                MENU_BORDER_STROKE,
+                metrics.border_stroke,
                 tokens.context_menu_border.unwrap_or(tokens.palette_border),
             ),
             ThemeContextMenuBorderStyle::Inherit => style.visuals.window_stroke,
             ThemeContextMenuBorderStyle::Solid => tokens
                 .context_menu_border
-                .map(|border| egui::Stroke::new(MENU_BORDER_STROKE, border))
+                .map(|border| egui::Stroke::new(metrics.border_stroke, border))
                 .unwrap_or(style.visuals.window_stroke),
         };
 
         let foreground = tokens
             .context_menu_foreground
             .unwrap_or(tokens.palette_text);
-        style.visuals.widgets.inactive.fg_stroke =
-            egui::Stroke::new(MENU_BORDER_STROKE, foreground);
-        style.visuals.widgets.noninteractive.fg_stroke =
-            egui::Stroke::new(MENU_BORDER_STROKE, foreground);
+        // Foreground stroke width belongs to egui's text styling; only replace
+        // the color here. Popup border width must not affect text/icon rendering.
+        let mut inactive_foreground = style.visuals.widgets.inactive.fg_stroke;
+        inactive_foreground.color = foreground;
+        style.visuals.widgets.inactive.fg_stroke = inactive_foreground;
+        let mut noninteractive_foreground = style.visuals.widgets.noninteractive.fg_stroke;
+        noninteractive_foreground.color = foreground;
+        style.visuals.widgets.noninteractive.fg_stroke = noninteractive_foreground;
 
         if let Some(hover) = tokens.context_menu_item_hover {
             style.visuals.widgets.hovered.bg_fill = hover;
             style.visuals.widgets.active.bg_fill = hover;
         }
         if let Some(foreground) = tokens.context_menu_item_hover_foreground {
-            let stroke = egui::Stroke::new(MENU_BORDER_STROKE, foreground);
-            style.visuals.widgets.hovered.fg_stroke = stroke;
-            style.visuals.widgets.active.fg_stroke = stroke;
+            let mut hovered_stroke = style.visuals.widgets.hovered.fg_stroke;
+            hovered_stroke.color = foreground;
+            style.visuals.widgets.hovered.fg_stroke = hovered_stroke;
+            let mut active_stroke = style.visuals.widgets.active.fg_stroke;
+            active_stroke.color = foreground;
+            style.visuals.widgets.active.fg_stroke = active_stroke;
         }
         if let Some(selected) = tokens.context_menu_item_selected {
             style.visuals.selection.bg_fill = selected;
             style.visuals.widgets.open.bg_fill = selected;
         }
         if let Some(foreground) = tokens.context_menu_item_selected_foreground {
-            style.visuals.selection.stroke = egui::Stroke::new(MENU_BORDER_STROKE, foreground);
-            style.visuals.widgets.open.fg_stroke =
-                egui::Stroke::new(MENU_BORDER_STROKE, foreground);
+            style.visuals.selection.stroke.color = foreground;
+            style.visuals.widgets.open.fg_stroke.color = foreground;
         }
         if let Some(disabled) = tokens.context_menu_disabled_foreground {
             style.visuals.weak_text_color = Some(disabled);
@@ -310,7 +331,7 @@ fn menu_style_modifier(ctx: &egui::Context) -> egui::style::StyleModifier {
         }
         if let Some(separator) = tokens.context_menu_separator {
             style.visuals.widgets.noninteractive.bg_stroke =
-                egui::Stroke::new(MENU_BORDER_STROKE, separator);
+                egui::Stroke::new(metrics.separator_stroke, separator);
         }
 
         match tokens.context_menu_style {
@@ -340,7 +361,9 @@ fn menu_style_modifier(ctx: &egui::Context) -> egui::style::StyleModifier {
 
 fn context_menu_frame(ctx: &egui::Context) -> egui::Frame {
     let style = ctx.style_of(ctx.theme());
-    let mut frame = egui::Frame::popup(&style).inner_margin(egui::Margin::same(MENU_POPUP_MARGIN));
+    let metrics = menu_metrics(ctx);
+    let mut frame = egui::Frame::popup(&style)
+        .inner_margin(egui::Margin::same(metrics.popup_margin));
     if let Some(tokens) = active_theme_paint_tokens(ctx) {
         frame = frame.corner_radius(tokens.context_menu_corner_radius);
         if let Some(background) = tokens.context_menu_background {
@@ -355,13 +378,13 @@ fn context_menu_frame(ctx: &egui::Context) -> egui::Frame {
             }
             ThemeContextMenuBorderStyle::Beveled => {
                 frame = frame.stroke(egui::Stroke::new(
-                    MENU_BORDER_STROKE,
+                    metrics.border_stroke,
                     tokens.context_menu_border.unwrap_or(tokens.palette_border),
                 ));
             }
             ThemeContextMenuBorderStyle::Solid => {
                 if let Some(border) = tokens.context_menu_border {
-                    frame = frame.stroke(egui::Stroke::new(MENU_BORDER_STROKE, border));
+                    frame = frame.stroke(egui::Stroke::new(metrics.border_stroke, border));
                 }
             }
             ThemeContextMenuBorderStyle::Inherit => {
@@ -393,21 +416,22 @@ fn paint_beveled_menu_border_if_needed(ctx: &egui::Context, response: &egui::Res
         return;
     }
     if let Some(bevel) = tokens.bevel {
-        paint_beveled_menu_border(response, bevel);
+        paint_beveled_menu_border(response, bevel, tokens.menu_metrics);
     }
 }
 
 fn paint_beveled_menu_border(
     response: &egui::Response,
     bevel: crate::ui_theme::external::ThemeBevelPalette,
+    metrics: ThemeMenuMetrics,
 ) {
     let rect = response.rect.shrink(0.5);
     let inner = rect.shrink(1.0);
     let painter = response.ctx.layer_painter(response.layer_id);
-    let highlight_outer = egui::Stroke::new(MENU_BEVEL_STROKE, bevel.highlight_outer);
-    let shadow_outer = egui::Stroke::new(MENU_BEVEL_STROKE, bevel.shadow_outer);
-    let highlight_inner = egui::Stroke::new(MENU_BEVEL_STROKE, bevel.highlight_inner);
-    let shadow_inner = egui::Stroke::new(MENU_BEVEL_STROKE, bevel.shadow_inner);
+    let highlight_outer = egui::Stroke::new(metrics.bevel_stroke, bevel.highlight_outer);
+    let shadow_outer = egui::Stroke::new(metrics.bevel_stroke, bevel.shadow_outer);
+    let highlight_inner = egui::Stroke::new(metrics.bevel_stroke, bevel.highlight_inner);
+    let shadow_inner = egui::Stroke::new(metrics.bevel_stroke, bevel.shadow_inner);
 
     painter.line_segment([rect.left_top(), rect.right_top()], highlight_outer);
     painter.line_segment([rect.left_top(), rect.left_bottom()], highlight_outer);

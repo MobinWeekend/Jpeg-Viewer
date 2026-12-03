@@ -37,7 +37,7 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=18"));
+    assert!(saved.contains("schema_version=19"));
     let _ = fs::remove_file(path);
 }
 
@@ -528,6 +528,9 @@ fn viewing_and_single_instance_settings_round_trip() {
     settings
         .view_padding_fine_tune
         .insert("cosmic".to_string(), [2.0, 4.0, 6.0, 8.0]);
+    settings
+        .view_padding_fine_tune
+        .insert("third-party-theme".to_string(), [3.0, 5.0, 7.0, 9.0]);
     settings.view_padding_custom = [10.0, 20.0, 30.0, 40.0];
     settings.image_fit_mode = "all".to_string();
     settings.fit_window_to_image = true;
@@ -552,6 +555,10 @@ fn viewing_and_single_instance_settings_round_trip() {
         loaded.view_padding_fine_tune.get("cosmic"),
         Some(&[2.0, 4.0, 6.0, 8.0])
     );
+    assert_eq!(
+        loaded.view_padding_fine_tune.get("third-party-theme"),
+        Some(&[3.0, 5.0, 7.0, 9.0])
+    );
     assert_eq!(loaded.view_padding_custom, [10.0, 20.0, 30.0, 40.0]);
     assert_eq!(loaded.image_fit_mode, "all");
     assert!(loaded.fit_window_to_image);
@@ -564,6 +571,35 @@ fn viewing_and_single_instance_settings_round_trip() {
     assert_eq!(loaded.fit_window_max_height, 1200.0);
     assert!(!loaded.fit_window_preserve_aspect);
     assert!(!loaded.fit_window_center);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn theme_corner_radius_overrides_round_trip_and_accept_theme_defaults() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-corner-radius-settings-{}.ini", unique));
+    let mut settings = AppSettings::default();
+    settings.theme_corner_radius_subtle_override = Some(7);
+    settings.theme_corner_radius_rounded_override = Some(18);
+
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.theme_corner_radius_subtle_override, Some(7));
+    assert_eq!(loaded.theme_corner_radius_rounded_override, Some(18));
+
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=19\ntheme_corner_radius_square_override=22\ntheme_corner_radius_subtle_override=auto\ntheme_corner_radius_rounded_override=65\n",
+    )
+    .unwrap();
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert_eq!(loaded.theme_corner_radius_subtle_override, None);
+    assert_eq!(loaded.theme_corner_radius_rounded_override, None);
     let _ = fs::remove_file(path);
 }
 
@@ -627,4 +663,27 @@ fn unchanged_settings_updates_do_not_mark_the_file_dirty() {
     assert!(!manager.is_dirty());
     assert!(manager.time_until_save().is_none());
     assert!(!path.exists());
+}
+
+
+#[test]
+fn legacy_native_padding_is_migrated_to_jpeg_viewer_theme_id() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-legacy-padding-{}.ini", unique));
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=18\nview_padding_mode=fine_tune\nview_padding_fine_tune_native=7,8,9,10\n",
+    )
+    .unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(
+        loaded.view_padding_fine_tune.get("jpeg-viewer"),
+        Some(&[7.0, 8.0, 9.0, 10.0])
+    );
+    let _ = fs::remove_file(path);
 }

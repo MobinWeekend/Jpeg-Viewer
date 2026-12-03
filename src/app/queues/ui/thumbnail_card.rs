@@ -1,5 +1,5 @@
 //! Custom-painted thumbnail cards used by Browse, Queue, and Favorites.
-use super::layout::wrap_label;
+use super::layout::middle_ellipsis_to_width;
 use crate::app::queues::{
     SIDEBAR_CURRENT_PRIORITY, SIDEBAR_HOVER_PRIORITY, SIDEBAR_VISIBLE_PRIORITY,
 };
@@ -80,12 +80,13 @@ impl ViewerApp {
         let needs_thumbnail_upgrade =
             !path.is_dir() && !self.has_shared_thumbnail_at_least(key, target_thumbnail_size);
 
+        let card_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
         if hover_t > 0.01 || selected {
             let shadow_alpha = (hover_t * 34.0).round() as u8;
             if shadow_alpha > 0 {
                 painter.rect_filled(
                     cell_rect.translate(egui::vec2(0.0, 2.0 + hover_t)),
-                    9.0,
+                    card_corner_radius,
                     egui::Color32::from_black_alpha(shadow_alpha),
                 );
             }
@@ -97,7 +98,7 @@ impl ViewerApp {
         } else {
             visuals.widgets.noninteractive.bg_fill
         };
-        painter.rect_filled(cell_rect, 9.0, card_fill);
+        painter.rect_filled(cell_rect, card_corner_radius, card_fill);
         // Thumbnail/card labels are custom-painted rather than standard egui labels,
         // so egui's widget foreground resolver cannot adjust them for the selected or
         // hovered fill. Derive their foreground from the fill actually painted here.
@@ -153,12 +154,10 @@ impl ViewerApp {
             let size = texture.size_vec2();
             if size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0 {
                 let draw_rect = crate::app::queues::thumbnail_fit_rect(image_rect, size.x / size.y);
-                painter.image(
-                    texture.id(),
-                    draw_rect,
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    egui::Color32::WHITE,
-                );
+                egui::Image::from_texture((texture.id(), draw_rect.size()))
+                    .fit_to_exact_size(draw_rect.size())
+                    .corner_radius(card_corner_radius)
+                    .paint_at(ui, draw_rect);
             }
         } else {
             let message = if !path.exists() {
@@ -191,7 +190,12 @@ impl ViewerApp {
             painter.text(
                 text_rect.left_center(),
                 egui::Align2::LEFT_CENTER,
-                wrap_label(ui, label, (text_rect.width() - 4.0).max(4.0), 2),
+                middle_ellipsis_to_width(
+                    ui,
+                    label,
+                    (text_rect.width() - 4.0).max(0.0),
+                    egui::FontId::proportional(scaled_text_size(ui.ctx(), 12.0)),
+                ),
                 egui::FontId::proportional(scaled_text_size(ui.ctx(), 12.0)),
                 card_text_color,
             );
@@ -201,7 +205,12 @@ impl ViewerApp {
             painter.text(
                 label_rect.center(),
                 egui::Align2::CENTER_CENTER,
-                wrap_label(ui, label, (label_rect.width() - 8.0).max(8.0), 2),
+                middle_ellipsis_to_width(
+                    ui,
+                    label,
+                    (label_rect.width() - 8.0).max(0.0),
+                    egui::FontId::proportional(scaled_text_size(ui.ctx(), 12.0)),
+                ),
                 egui::FontId::proportional(scaled_text_size(ui.ctx(), 12.0)),
                 card_text_color,
             );
@@ -222,7 +231,11 @@ impl ViewerApp {
             } else {
                 egui::Rect::from_min_size(image_rect.min + egui::vec2(3.0, 3.0), badge_size)
             };
-            painter.rect_filled(badge_rect, 3.0, egui::Color32::from_black_alpha(188));
+            painter.rect_filled(
+                badge_rect,
+                crate::ui_theme::widget_corner_radius(ui.ctx()),
+                egui::Color32::from_black_alpha(188),
+            );
             painter.text(
                 badge_rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -235,7 +248,7 @@ impl ViewerApp {
         if selected {
             painter.rect_stroke(
                 cell_rect.shrink(1.0),
-                9.0,
+                card_corner_radius,
                 egui::Stroke::new(2.0_f32, visuals.selection.stroke.color),
                 egui::StrokeKind::Inside,
             );
@@ -247,7 +260,7 @@ impl ViewerApp {
             };
             painter.rect_stroke(
                 cell_rect,
-                9.0,
+                card_corner_radius,
                 egui::Stroke::new(1.0 + hover_t * 0.5, border_color),
                 egui::StrokeKind::Inside,
             );

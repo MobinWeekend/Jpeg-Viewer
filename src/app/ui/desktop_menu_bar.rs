@@ -1,8 +1,8 @@
-//! Compact, single-row application menu bar for desktop-style Look profiles.
+//! Compact, single-row application menu bar.
 //!
 //! The widgets are rendered by egui so the menu bar remains available on every
-//! platform. An explicit user choice wins; Automatic first follows the active
-//! theme preference and then the existing profile policy.
+//! platform. An explicit user choice wins; Automatic follows the active theme's
+//! generic menu-bar preference and defaults to off when none is declared.
 
 use crate::app::types::{LoadingState, ViewerApp};
 use crate::input::shortcuts::ViewerCommand;
@@ -30,24 +30,18 @@ pub fn uses_desktop_menu_bar(ctx: &egui::Context) -> bool {
     if ctx.input(|input| input.viewport().fullscreen.unwrap_or(false)) {
         return false;
     }
-    let profile = crate::ui_theme::current_look_profile(ctx);
     let preference = ctx.data(|data| {
         data.get_temp::<String>(egui::Id::unique(MENU_BAR_PREF_ID))
             .unwrap_or_else(|| "auto".to_owned())
     });
     // Explicit application On/Off choices win over the theme's non-binding
-    // default. Automatic falls back to the existing profile policy when the
-    // theme also requests Auto.
+    // default. Auto with no theme request uses the safe application default (off).
     let theme = crate::ui_theme::active_theme_feature_preferences(ctx);
     let effective = crate::ui_theme::resolve_choice_preference(
         preference.as_str(),
         theme.desktop_menu_bar.as_deref(),
     );
-    match effective {
-        "off" => false,
-        "on" => true,
-        _ => profile == "win98" || matches!(profile, "cosmic" | "gnome"),
-    }
+    matches!(effective, "on")
 }
 
 /// Whether the desktop menu belongs to the custom title-bar row instead of a
@@ -99,12 +93,16 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
     // The custom title bar is registered as its own top panel before this one,
     // so egui naturally places the menu bar immediately beneath it. No guessed
     // title-bar or menu-bar heights are needed.
-    let profile = crate::ui_theme::current_look_profile(ctx);
     let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
-    let classic_menu = theme_tokens
+    let menu_bar_style = theme_tokens
         .as_ref()
-        .map(|tokens| tokens.desktop_menu_bar_style == crate::ui_theme::ThemeMenuBarStyle::Classic)
-        .unwrap_or(profile == "win98");
+        .map(|tokens| tokens.desktop_menu_bar_style);
+    let classic_menu = menu_bar_style == Some(crate::ui_theme::ThemeMenuBarStyle::Classic);
+    let flat_menu = menu_bar_style == Some(crate::ui_theme::ThemeMenuBarStyle::Flat);
+    let horizontal_padding = theme_tokens
+        .as_ref()
+        .map(|tokens| tokens.desktop_menu_bar_horizontal_padding)
+        .unwrap_or(8.0);
     // A theme-specific menu surface takes precedence when present. Otherwise the
     // app's configured main-view surface remains the fallback for compatibility.
     let dark_mode = ctx.global_style().visuals.dark_mode;
@@ -121,7 +119,7 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
     let mut visuals = ctx.global_style().visuals.clone();
     visuals.panel_fill = background;
     visuals.window_fill = background;
-    if crate::ui_theme::os_background_blur_enabled(ctx) && !classic_menu {
+    if crate::ui_theme::os_background_blur_enabled(ctx) && !classic_menu && !flat_menu {
         let alpha = |color: egui::Color32, opacity: u8| {
             let [r, g, b, _] = color.to_srgba_unmultiplied();
             egui::Color32::from_rgba_unmultiplied(r, g, b, opacity)
@@ -146,49 +144,21 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
         let face = theme_tokens
             .as_ref()
             .map(|tokens| tokens.palette_panel)
-            .unwrap_or_else(|| {
-                if dark_mode {
-                    egui::Color32::from_rgb(38, 40, 43)
-                } else {
-                    egui::Color32::from_rgb(192, 192, 192)
-                }
-            });
+            .unwrap_or(visuals.widgets.noninteractive.bg_fill);
         let sunken = theme_tokens
             .as_ref()
             .and_then(|tokens| tokens.menu_bar_item_open)
-            .or_else(|| {
-                theme_tokens
-                    .as_ref()
-                    .map(|tokens| tokens.palette_surface_alt)
-            })
-            .unwrap_or_else(|| {
-                if dark_mode {
-                    egui::Color32::from_rgb(48, 50, 54)
-                } else {
-                    egui::Color32::from_rgb(212, 208, 200)
-                }
-            });
+            .or_else(|| theme_tokens.as_ref().map(|tokens| tokens.palette_surface_alt))
+            .unwrap_or(visuals.widgets.active.bg_fill);
         let inner = theme_tokens
             .as_ref()
             .map(|tokens| tokens.palette_surface_sunken)
-            .unwrap_or_else(|| {
-                if dark_mode {
-                    egui::Color32::from_rgb(25, 27, 30)
-                } else {
-                    egui::Color32::WHITE
-                }
-            });
+            .unwrap_or(visuals.extreme_bg_color);
         let border = theme_tokens
             .as_ref()
             .and_then(|tokens| tokens.menu_bar_border)
             .or_else(|| theme_tokens.as_ref().map(|tokens| tokens.palette_border))
-            .unwrap_or_else(|| {
-                if dark_mode {
-                    egui::Color32::from_rgb(82, 85, 90)
-                } else {
-                    egui::Color32::from_rgb(128, 128, 128)
-                }
-            });
+            .unwrap_or(visuals.window_stroke.color);
         let accent = crate::ui_theme::main_accent_color(ctx);
         let hover = theme_tokens
             .as_ref()
@@ -204,13 +174,7 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
             .as_ref()
             .and_then(|tokens| tokens.menu_bar_foreground)
             .or_else(|| theme_tokens.as_ref().map(|tokens| tokens.palette_text))
-            .unwrap_or_else(|| {
-                if dark_mode {
-                    egui::Color32::from_rgb(238, 240, 243)
-                } else {
-                    egui::Color32::BLACK
-                }
-            });
+            .unwrap_or(visuals.text_color());
         visuals.dark_mode = dark_mode;
         visuals.panel_fill = face;
         visuals.window_fill = face;
@@ -248,22 +212,29 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
         visuals.widgets.open.weak_bg_fill = visuals.widgets.open.bg_fill;
         visuals.widgets.open.fg_stroke = egui::Stroke::new(
             1.0_f32,
-            if dark_mode {
-                egui::Color32::WHITE
-            } else {
-                text
-            },
+            crate::ui_theme::ensure_theme_text_contrast(text, visuals.widgets.open.bg_fill),
         );
-        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::ZERO;
-        visuals.widgets.inactive.corner_radius = egui::CornerRadius::ZERO;
-        visuals.widgets.hovered.corner_radius = egui::CornerRadius::ZERO;
-        visuals.widgets.active.corner_radius = egui::CornerRadius::ZERO;
-        visuals.widgets.open.corner_radius = egui::CornerRadius::ZERO;
-        // MenuBar temporarily installs its own visuals on the child UI, so set
-        // popup radii here as well as in the app-wide theme. Otherwise context and
-        // menu popups can retain egui's rounded defaults in the Win98 profile.
-        visuals.window_corner_radius = egui::CornerRadius::ZERO;
-        visuals.menu_corner_radius = egui::CornerRadius::ZERO;
+        // MenuBar temporarily installs its own visuals on the child UI. Reapply
+        // the resolved theme radii so this local style cannot override the theme.
+        let widget_radius = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.widget_corner_radius)
+            .unwrap_or(visuals.widgets.inactive.corner_radius);
+        let window_radius = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.window_corner_radius)
+            .unwrap_or(visuals.window_corner_radius);
+        let menu_radius = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.context_menu_corner_radius)
+            .unwrap_or(visuals.menu_corner_radius);
+        visuals.widgets.noninteractive.corner_radius = widget_radius;
+        visuals.widgets.inactive.corner_radius = widget_radius;
+        visuals.widgets.hovered.corner_radius = widget_radius;
+        visuals.widgets.active.corner_radius = widget_radius;
+        visuals.widgets.open.corner_radius = widget_radius;
+        visuals.window_corner_radius = window_radius;
+        visuals.menu_corner_radius = menu_radius;
         visuals.window_shadow = egui::epaint::Shadow {
             offset: [0, 0],
             blur: 0,
@@ -271,22 +242,14 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
             color: egui::Color32::TRANSPARENT,
         };
         visuals.popup_shadow = visuals.window_shadow;
-        visuals.window_stroke = egui::Stroke::new(
-            1.0_f32,
-            if dark_mode {
-                egui::Color32::from_rgb(13, 14, 16)
-            } else {
-                egui::Color32::BLACK
-            },
-        );
-        visuals.hyperlink_color = if dark_mode {
-            egui::Color32::from_rgb(151, 190, 255)
-        } else {
-            egui::Color32::from_rgb(0, 0, 238)
-        };
+        visuals.window_stroke = egui::Stroke::new(1.0_f32, border);
+        visuals.hyperlink_color = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.palette_accent)
+            .unwrap_or(visuals.hyperlink_color);
     }
     // Apply menu-bar color tokens for every style, not only the classic
-    // Win98-like treatment. A configured foreground is contrast-checked against
+    // Classic menu treatment. A configured foreground is contrast-checked against
     // the menu surface and each interactive state.
     if let Some(tokens) = theme_tokens.as_ref() {
         if let Some(hover) = tokens.menu_bar_item_hover {
@@ -355,40 +318,78 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
             egui::Frame::new()
                 .fill(egui::Color32::TRANSPARENT)
                 .inner_margin(egui::Margin::ZERO)
+                .outer_margin(egui::Margin::ZERO)
                 .stroke(egui::Stroke::NONE),
         )
         .show(ui, |panel_ui| {
             panel_ui.style_mut().visuals = bar_visuals.clone();
             let total_width = panel_ui.available_width().max(0.0);
             let compact_labels = total_width < 520.0;
+            let item_spacing = theme_tokens
+                .as_ref()
+                .map(|tokens| {
+                    if compact_labels {
+                        tokens.desktop_menu_bar_compact_item_spacing
+                    } else {
+                        tokens.desktop_menu_bar_item_spacing
+                    }
+                })
+                .unwrap_or(if compact_labels { 6.0 } else { 18.0 });
+            let button_padding_x = theme_tokens
+                .as_ref()
+                .map(|tokens| {
+                    if compact_labels {
+                        tokens.desktop_menu_bar_compact_button_padding_x
+                    } else {
+                        tokens.desktop_menu_bar_button_padding_x
+                    }
+                })
+                .unwrap_or(if compact_labels { 8.0 } else { 12.0 });
             let is_loading = app.is_loading();
             let native_titlebar = app.settings_manager.get().show_titlebar;
-            let row_height = if native_titlebar {
-                (panel_ui.spacing().interact_size.y - 4.0).max(22.0)
+            // Keep the menu row compact in both native and custom-titlebar
+            // configurations. The former full interact height created a visible
+            // empty band between the menu strip and the main view.
+            let minimum_menu_item_height = theme_tokens
+                .as_ref()
+                .map(|tokens| tokens.menu_metrics.item_min_height)
+                .unwrap_or(24.0);
+            let row_height = (panel_ui.spacing().interact_size.y - 8.0)
+                .max(minimum_menu_item_height)
+                .max(22.0);
+            let max_frame_inset = (total_width.max(0.0) * 0.5)
+                .floor()
+                .min(i8::MAX as f32);
+            let frame_horizontal_inset = if native_titlebar {
+                0
             } else {
-                panel_ui.spacing().interact_size.y
+                horizontal_padding.round().clamp(0.0, max_frame_inset) as i8
             };
+            // Frame inner margins are integer pixel values and are part of the
+            // frame's total width. Subtract their exact rounded width from the
+            // child so the filled frame lands on both panel edges without a
+            // one-pixel rounding overflow or a clipped strip.
+            let content_width =
+                (total_width - f32::from(frame_horizontal_inset) * 2.0).max(0.0);
             let bar_frame = egui::Frame::new()
                 .fill(fill)
-                .inner_margin(if profile == "win98" || native_titlebar {
-                    egui::Margin::ZERO
-                } else {
-                    egui::Margin::symmetric(8, 0)
-                })
+                .inner_margin(egui::Margin::symmetric(frame_horizontal_inset, 0))
+                .outer_margin(egui::Margin::ZERO)
                 .stroke(egui::Stroke::NONE);
 
             let bar_response = bar_frame.show(panel_ui, |bar_ui| {
-                // Native-titlebar mode uses a full-width, compact menu strip.
-                // Other modes retain the content-wrapping menu surface.
-                if native_titlebar {
-                    bar_ui.set_min_width(total_width);
-                    bar_ui.set_max_width(total_width);
-                }
+                // Child content plus the frame's two horizontal insets exactly
+                // equals total_width, so the theme surface spans the whole window.
+                bar_ui.set_min_width(content_width);
+                bar_ui.set_max_width(content_width);
+                bar_ui.set_min_height(row_height);
+                bar_ui.set_max_height(row_height);
+                bar_ui.spacing_mut().item_spacing.y = 0.0;
                 bar_ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 bar_ui.horizontal(|row| {
-                    row.spacing_mut().item_spacing.x = if compact_labels { 6.0 } else { 18.0 };
+                    row.spacing_mut().item_spacing.x = item_spacing;
                     row.spacing_mut().item_spacing.y = 0.0;
-                    row.spacing_mut().button_padding.x = if compact_labels { 8.0 } else { 12.0 };
+                    row.spacing_mut().button_padding.x = button_padding_x;
                     row.spacing_mut().button_padding.y = 0.0;
                     row.spacing_mut().interact_size.y = row_height;
                     render_menus(app, ctx, row, compact_labels);
@@ -437,9 +438,28 @@ pub fn render_desktop_menu_bar_in_titlebar(
     let compact_labels = available_width < 540.0;
     let previous_style = ui.style().as_ref().clone();
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-    ui.spacing_mut().item_spacing.x = if compact_labels { 6.0 } else { 12.0 };
+    let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+    ui.spacing_mut().item_spacing.x = theme_tokens
+        .as_ref()
+        .map(|tokens| {
+            if compact_labels {
+                tokens.desktop_menu_bar_compact_item_spacing
+            } else {
+                tokens.desktop_menu_bar_item_spacing
+            }
+        })
+        .unwrap_or(if compact_labels { 6.0 } else { 12.0 });
     ui.spacing_mut().item_spacing.y = 0.0;
-    ui.spacing_mut().button_padding.x = if compact_labels { 8.0 } else { 12.0 };
+    ui.spacing_mut().button_padding.x = theme_tokens
+        .as_ref()
+        .map(|tokens| {
+            if compact_labels {
+                tokens.desktop_menu_bar_compact_button_padding_x
+            } else {
+                tokens.desktop_menu_bar_button_padding_x
+            }
+        })
+        .unwrap_or(if compact_labels { 8.0 } else { 12.0 });
     ui.spacing_mut().button_padding.y = 0.0;
     ui.spacing_mut().interact_size.y = row_height;
     // The caller already owns a horizontal title-bar row. Render menu buttons
@@ -505,41 +525,28 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
     trigger_style.visuals.widgets.open.bg_stroke = egui::Stroke::NONE;
     *ui.style_mut() = trigger_style;
 
-    // The Masonry mode switch precedes File in every desktop-menu-bar layout.
-    // Native decorations use the shared compact Masonry glyph to save row width.
+    // Masonry and Compare are first-class desktop-menu-bar actions, not
+    // separate toolbar/titlebar controls. Use the same transparent top-level
+    // trigger treatment as File/Edit/View in every decoration mode.
     let masonry_active =
         app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Masonry;
     let masonry_enabled = app.masonry_toggle_available();
-    if app.settings_manager.get().show_titlebar {
-        let masonry_toggle =
-            crate::app::ui::masonry_toggle_button(ui, masonry_active, masonry_enabled, 24.0)
-                .on_hover_text(if masonry_active {
-                    "Return to Viewer"
-                } else {
-                    "Open current entries in Masonry"
-                });
-        if masonry_toggle.clicked() {
-            app.activate_masonry_from_navigation_button();
-        }
-    } else {
-        let masonry_toggle = ui
-            .add_enabled_ui(masonry_enabled, |ui| {
-                ui.selectable_label(masonry_active, "Masonry")
-            })
-            .inner
-            .on_hover_text(if masonry_active {
-                "Return to Viewer"
-            } else {
-                "Open current entries in Masonry"
-            });
-        if masonry_toggle.clicked() {
-            app.activate_masonry_from_navigation_button();
-        }
+    let masonry_toggle = crate::app::ui::AppMenu::item_enabled_selected(
+        ui,
+        masonry_enabled,
+        masonry_active,
+        "Masonry",
+    )
+        .on_hover_text(if masonry_active {
+            "Return to Viewer"
+        } else {
+            "Open current entries in Masonry"
+        });
+    if masonry_toggle.clicked() {
+        app.activate_masonry_from_navigation_button();
     }
 
-    // Compare is a direct command rather than a submenu so it remains easy to
-    // reach from both decorated and custom desktop menu bars.
-    if crate::app::ui::button(ui, "Compare")
+    if crate::app::ui::AppMenu::item(ui, "Compare")
         .on_hover_text("Open the side-by-side image comparison workspace")
         .clicked()
     {
@@ -1086,7 +1093,7 @@ mod preference_tests {
     use super::*;
 
     #[test]
-    fn desktop_menu_bar_respects_user_then_theme_then_profile_default() {
+    fn desktop_menu_bar_respects_user_then_theme_then_safe_default() {
         let ctx = egui::Context::default();
         crate::ui_theme::set_look_profile(&ctx, "native");
         crate::ui_theme::set_theme_feature_preferences(
@@ -1105,5 +1112,17 @@ mod preference_tests {
         set_desktop_menu_bar_preference(&ctx, "on");
         crate::ui_theme::set_look_profile(&ctx, "native");
         assert!(uses_desktop_menu_bar(&ctx));
+    }
+
+    #[test]
+    fn automatic_menu_bar_does_not_infer_from_profile_identity() {
+        let ctx = egui::Context::default();
+        crate::ui_theme::set_look_profile(&ctx, "win98");
+        crate::ui_theme::set_theme_feature_preferences(
+            &ctx,
+            crate::ui_theme::ThemeFeaturePreferences::default(),
+        );
+        set_desktop_menu_bar_preference(&ctx, "auto");
+        assert!(!uses_desktop_menu_bar(&ctx));
     }
 }

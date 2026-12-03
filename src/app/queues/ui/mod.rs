@@ -1,4 +1,4 @@
-mod layout;
+pub(in crate::app::queues) mod layout;
 mod sidebar;
 mod thumbnail_card;
 

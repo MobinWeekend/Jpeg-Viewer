@@ -174,7 +174,7 @@ fn paint_image_tab_controls(
     });
     ui.painter().rect_filled(
         badge_rect,
-        egui::CornerRadius::same(5),
+        crate::ui_theme::widget_corner_radius(ui.ctx()),
         egui::Color32::from_rgba_unmultiplied(30, 105, 150, 225),
     );
     ui.painter().text(
@@ -241,17 +241,11 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
         .file_sidebar_width
         .clamp(min_sidebar_width, max_sidebar_width);
     let default_width = target_width;
-    let sidebar_background = if crate::ui_theme::current_look_profile(ctx) == "win98" {
-        // Use the active Win98 palette for both Light and Dark themes; other looks
-        // retain the existing image-view surface behavior.
-        ctx.global_style().visuals.panel_fill
-    } else {
-        crate::ui_theme::main_view_surface_color(
-            ctx,
-            &sidebar_settings.main_view_background,
-            sidebar_settings.main_view_background_opacity,
-        )
-    };
+    let sidebar_background = crate::ui_theme::sidebar_background_color(
+        ctx,
+        &sidebar_settings.main_view_background,
+        sidebar_settings.main_view_background_opacity,
+    );
     let sidebar_frame = egui::Frame::side_top_panel(&ctx.global_style())
         .fill(sidebar_background)
         .stroke(egui::Stroke::NONE);
@@ -331,26 +325,38 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                     ui.set_max_width(tab_available_width);
                     ui.spacing_mut().item_spacing.x = 1.0;
                     ui.spacing_mut().button_padding.x = 1.0;
+                    crate::ui_theme::paint_tab_strip_background(ui);
 
                     let tab_width = ((tab_available_width - 3.0).max(0.0) / 4.0).max(0.0);
-                    let (browse_label, queue_label, info_label) = if tab_width >= 118.0 {
-                        ("▦ Browse", "↕ Queue", "ⓘ Info")
-                    } else if tab_width >= 72.0 {
-                        ("Browse", "Queue", "Info")
-                    } else if tab_width >= 42.0 {
-                        ("Brw", "Que", "Info")
-                    } else {
-                        ("▦", "↕", "ⓘ")
-                    };
-                    let browse = !app.sidebar_queue_tab && !app.sidebar_favorites_tab && !app.sidebar_info_tab;
-                    let browse_response = ui
-                        .add_sized(
-                            [tab_width, 30.0],
-                            crate::app::ui::AppButton::new(browse_label)
-                                .selected(browse)
-                                .accessible_name("Browse images"),
-                        )
-                        .on_hover_text("Browse images");
+                    let (browse_label, queue_label, favorites_label, info_label) =
+                        if tab_width >= 118.0 {
+                            ("Browse", "Queue", "Favorites", "Info")
+                        } else if tab_width >= 72.0 {
+                            ("Browse", "Queue", "Fav", "Info")
+                        } else if tab_width >= 42.0 {
+                            ("Brw", "Que", "Fav", "Info")
+                        } else {
+                            ("", "", "", "")
+                        };
+                    let browse = !app.sidebar_queue_tab
+                        && !app.sidebar_favorites_tab
+                        && !app.sidebar_info_tab;
+                    let browse_response = crate::ui_theme::horizontal_tab(
+                        ui,
+                        browse_label,
+                        tab_width,
+                        browse,
+                        |ui, rect, tint| {
+                            crate::app::ui::paint_svg_icon(
+                                ui,
+                                rect,
+                                crate::app::ui::SvgIcon::FolderTree,
+                                tint,
+                            );
+                        },
+                    )
+                    .accessible_name("Browse images")
+                    .on_hover_text("Browse images");
                     if browse_response.clicked() {
                         app.sidebar_queue_tab = false;
                         app.sidebar_favorites_tab = false;
@@ -358,72 +364,67 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                         app.queue_drop_rect = None;
                     }
 
-                    let queue_response = ui
-                        .add_sized(
-                            [tab_width, 30.0],
-                            crate::app::ui::AppButton::new(queue_label)
-                                .selected(app.sidebar_queue_tab)
-                                .accessible_name("Queue"),
-                        )
-                        .on_hover_text(format!("Queue ({})", app.queue_paths.len()));
+                    let queue_response = crate::ui_theme::horizontal_tab(
+                        ui,
+                        queue_label,
+                        tab_width,
+                        app.sidebar_queue_tab,
+                        |ui, rect, tint| {
+                            crate::app::ui::paint_svg_icon(
+                                ui,
+                                rect,
+                                crate::app::ui::SvgIcon::ContextQueue,
+                                tint,
+                            );
+                        },
+                    )
+                    .accessible_name("Queue")
+                    .on_hover_text(format!("Queue ({})", app.queue_paths.len()));
                     if queue_response.clicked() {
                         app.sidebar_queue_tab = true;
                         app.sidebar_favorites_tab = false;
                         app.sidebar_info_tab = false;
                     }
+
                     let favorites_selected = app.sidebar_favorites_tab;
-                    let (favorites_rect, favorites_response) = ui.allocate_exact_size(
-                        egui::vec2(tab_width, 30.0),
-                        egui::Sense::click(),
-                    );
-                    if favorites_selected || favorites_response.hovered() {
-                        let fill = if favorites_selected {
-                            ui.visuals().selection.bg_fill
-                        } else {
-                            ui.visuals().widgets.hovered.bg_fill
-                        };
-                        ui.painter().rect_filled(
-                            favorites_rect,
-                            egui::CornerRadius::same(4),
-                            fill,
-                        );
-                    }
-                    let fav_style = app.settings_manager.get().favorite_icon_style.as_str();
-                    let fav_icon = crate::app::ui::favorite_svg_icon(fav_style, true);
-                    let fav_icon_rect = if tab_width >= 72.0 {
-                        egui::Rect::from_center_size(
-                            egui::pos2(favorites_rect.left() + 16.0, favorites_rect.center().y),
-                            egui::vec2(16.0, 16.0),
-                        )
-                    } else {
-                        egui::Rect::from_center_size(favorites_rect.center(), egui::vec2(17.0, 17.0))
-                    };
-                    crate::app::ui::paint_svg_icon(
+                    let favorite_style = app.settings_manager.get().favorite_icon_style.clone();
+                    let favorites_response = crate::ui_theme::horizontal_tab(
                         ui,
-                        fav_icon_rect,
-                        fav_icon,
-                        egui::Color32::WHITE,
-                    );
-                    if tab_width >= 72.0 {
-                        ui.painter().text(
-                            egui::pos2(fav_icon_rect.right() + 4.0, favorites_rect.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            if tab_width >= 118.0 { "Favorites" } else { "Fav" },
-                            egui::FontId::proportional(12.0),
-                            ui.visuals().text_color(),
-                        );
+                        favorites_label,
+                        tab_width,
+                        favorites_selected,
+                        |ui, rect, tint| {
+                            let icon = crate::app::ui::favorite_svg_icon(
+                                &favorite_style,
+                                favorites_selected,
+                            );
+                            crate::app::ui::paint_svg_icon(ui, rect, icon, tint);
+                        },
+                    )
+                    .accessible_name("Favorites")
+                    .on_hover_text(format!("Favorites ({})", app.favorite_paths.len()));
+                    if favorites_response.clicked() {
+                        app.sidebar_queue_tab = false;
+                        app.sidebar_favorites_tab = true;
+                        app.sidebar_info_tab = false;
                     }
-                    if favorites_response.on_hover_text(format!("Favorites ({})", app.favorite_paths.len())).clicked() {
-                        app.sidebar_queue_tab = false; app.sidebar_favorites_tab = true; app.sidebar_info_tab = false;
-                    }
-                    let info_response = ui
-                        .add_sized(
-                            [tab_width, 30.0],
-                            crate::app::ui::AppButton::new(info_label)
-                                .selected(app.sidebar_info_tab)
-                                .accessible_name("Image information"),
-                        )
-                        .on_hover_text("Image information");
+
+                    let info_response = crate::ui_theme::horizontal_tab(
+                        ui,
+                        info_label,
+                        tab_width,
+                        app.sidebar_info_tab,
+                        |ui, rect, tint| {
+                            crate::app::ui::paint_svg_icon(
+                                ui,
+                                rect,
+                                crate::app::ui::SvgIcon::Inspect,
+                                tint,
+                            );
+                        },
+                    )
+                    .accessible_name("Image information")
+                    .on_hover_text("Image information");
                     if info_response.clicked() {
                         app.sidebar_queue_tab = false;
                         app.sidebar_favorites_tab = false;
@@ -696,20 +697,15 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                                 rect,
                                                                 size.x / size.y,
                                                             );
-                                                            ui.painter().image(
-                                                                texture.id(),
-                                                                draw,
-                                                                egui::Rect::from_min_max(
-                                                                    egui::pos2(0.0, 0.0),
-                                                                    egui::pos2(1.0, 1.0),
-                                                                ),
-                                                                egui::Color32::WHITE,
-                                                            );
+                                                            egui::Image::from_texture((texture.id(), draw.size()))
+                                                                .fit_to_exact_size(draw.size())
+                                                                .corner_radius(crate::ui_theme::widget_corner_radius(ui.ctx()))
+                                                                .paint_at(ui, draw);
                                                         }
                                                     } else {
                                                         ui.painter().rect_filled(
                                                             rect,
-                                                            4.0,
+                                                            crate::ui_theme::widget_corner_radius(ui.ctx()),
                                                             ui.visuals()
                                                                 .widgets
                                                                 .noninteractive
@@ -748,28 +744,37 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                     let pointer_over_label = ctx.input(|input| {
                                                         input.pointer.hover_pos().is_some_and(|pos| label_rect.contains(pos))
                                                     });
-                                                    let label_text_color = if crate::ui_theme::current_look_profile(ctx) == "win98" {
-                                                        let visuals = ui.visuals();
-                                                        let fill = if label_selected {
-                                                            visuals.selection.bg_fill
-                                                        } else if pointer_over_label {
-                                                            visuals.widgets.hovered.bg_fill
-                                                        } else {
-                                                            visuals.widgets.inactive.bg_fill
-                                                        };
-                                                        crate::ui_theme::contrast_foreground(fill)
+                                                    // Select a readable foreground from the actual interaction
+                                                    // surface. This is a generic contrast rule, not a classic-theme branch.
+                                                    let visuals = ui.visuals();
+                                                    let label_fill = if label_selected {
+                                                        visuals.selection.bg_fill
+                                                    } else if pointer_over_label {
+                                                        visuals.widgets.hovered.bg_fill
                                                     } else {
-                                                        ui.visuals().text_color()
+                                                        visuals.widgets.inactive.bg_fill
                                                     };
-                                                    let label = egui::RichText::new(middle_ellipsis(
+                                                    let label_text_color =
+                                                        crate::ui_theme::contrast_foreground(label_fill);
+                                                    let label_font = egui::TextStyle::Button.resolve(ui.style());
+                                                    let label_text = super::ui::layout::middle_ellipsis_to_width(
+                                                        ui,
                                                         &name,
-                                                        (card_size / 6.0) as usize,
-                                                    ))
-                                                    .color(label_text_color);
-                                                    let text = ui.add_sized(
-                                                        [card_size, label_h],
-                                                        egui::Button::selectable(label_selected, label),
+                                                        (card_size
+                                                            - ui.spacing().button_padding.x * 2.0
+                                                            - 4.0)
+                                                            .max(0.0),
+                                                        label_font,
                                                     );
+                                                    let label = egui::RichText::new(label_text)
+                                                        .color(label_text_color);
+                                                    let text = ui.scope(|ui| {
+                                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                                                        ui.add_sized(
+                                                            [card_size, label_h],
+                                                            egui::Button::selectable(label_selected, label),
+                                                        )
+                                                    }).inner;
 
                                                     clicked = response.clicked()
                                                         || text.on_hover_text(&name).clicked();

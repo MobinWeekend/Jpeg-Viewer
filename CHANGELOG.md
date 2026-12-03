@@ -7,11 +7,22 @@
 ## Unreleased
 
 ### Added
+- Added a stronger theme-configurable pressed accent blend for navigation, toolbar and custom-titlebar action buttons; bundled themes use `0.38` on hover and `0.72` while pressed.
+- Added per-user Subtle and Rounded corner-radius overrides in Settings → Appearance, with a Use theme reset; Square remains fixed at zero.
+- Added a theme-configurable accent blend for toolbar and titlebar action hover states, changing only foreground text/icons while preserving caption-button behavior.
 - Added independent settings to show or hide navigation metadata and the image counter, plus ascending/descending image-size sorting for files and archive members.
 - Added explicit image-fit policies: fit all images (including upscaling small images) or fit only large images, retaining the existing default behavior.
 - Added Instagram and X profile links to Help → About, a Help header close button, and the application icon in the Help header and About card.
 
 ### Improved
+- Hamburger Share, zoom, fullscreen and pin commands now use the same full-row style as other menu entries.
+- Navigation and custom-titlebar action buttons use a transparent, borderless theme treatment with accent-only hover and a stronger pressed tint; themes selecting the generic Classic button style retain ordinary themed buttons.
+- Sidebar filenames stay on one line and use measured middle ellipsis when they do not fit, preserving the filename beginning and extension.
+- Masonry and Compare are first-class desktop-menu items; the desktop menu frame now accounts for horizontal insets in its content width and uses zero outer margins to avoid clipping and excess vertical space.
+- Sidebar Browse, Queue, Favorites and Info tabs now use the project's SVG assets and shared theme tab styles, with a bottom selection marker.
+- Rounded sidebar thumbnail cards, thumbnail images, archive previews and index badges now follow the active theme's widget radius.
+- Increased context-menu divider contrast and thickness for JPEG Viewer, COSMIC and GNOME themes while preserving Win98 separators.
+- Updated schema and architecture validators for the accent-hover property and current settings schema.
 - Directory indexing now retains filename, extension, size, modification time, creation time, and read-only state from one filesystem metadata snapshot without reading image contents.
 - Filesystem image dimensions and EXIF orientation are probed through one shared file handle and reused from a bounded source-information cache.
 - Main-image loading, metadata extraction, thumbnail decoding, GIF upgrades, and archive-member consumers now share identity-validated source buffers where possible; concurrent requests for the same source are coalesced.

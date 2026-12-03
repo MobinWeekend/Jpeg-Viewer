@@ -320,10 +320,14 @@ impl crate::app::types::ViewerApp {
                     selection_fill.b(),
                     64,
                 );
-                painter.rect_filled(tile_rect.shrink(1.0), 6.0, tint);
+                painter.rect_filled(
+                    tile_rect.shrink(1.0),
+                    crate::ui_theme::widget_corner_radius(ui.ctx()),
+                    tint,
+                );
                 painter.rect_stroke(
                     tile_rect.shrink(1.0),
-                    6.0,
+                    crate::ui_theme::widget_corner_radius(ui.ctx()),
                     egui::Stroke::new(2.0_f32, visuals.selection.stroke.color),
                     egui::StrokeKind::Inside,
                 );
@@ -353,10 +357,14 @@ impl crate::app::types::ViewerApp {
                     visuals.widgets.hovered.bg_fill.b(),
                     88,
                 );
-                painter.rect_filled(tile_rect.shrink(1.0), 6.0, tint);
+                painter.rect_filled(
+                    tile_rect.shrink(1.0),
+                    crate::ui_theme::widget_corner_radius(ui.ctx()),
+                    tint,
+                );
                 painter.rect_stroke(
                     tile_rect.shrink(1.0),
-                    6.0,
+                    crate::ui_theme::widget_corner_radius(ui.ctx()),
                     visuals.widgets.hovered.fg_stroke,
                     egui::StrokeKind::Inside,
                 );
@@ -374,10 +382,11 @@ impl crate::app::types::ViewerApp {
                     hover.bg_fill.b(),
                     54,
                 );
-                painter.rect_filled(tile_rect.shrink(1.0), 6.0, tint);
+                let hover_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+                painter.rect_filled(tile_rect.shrink(1.0), hover_corner_radius, tint);
                 painter.rect_stroke(
                     tile_rect.shrink(1.0),
-                    6.0,
+                    hover_corner_radius,
                     hover.fg_stroke,
                     egui::StrokeKind::Inside,
                 );

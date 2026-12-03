@@ -218,6 +218,27 @@ fn apply_schema_defaults(target: &mut Table) {
     geometry
         .entry("window_corner_style".to_owned())
         .or_insert_with(|| Value::String("rounded".to_owned()));
+
+    // Schema-v1 themes predate theme-owned numeric corner radii. Populate the
+    // documented compatibility defaults during normalization so the adapter
+    // always receives a complete radius set without consulting app constants.
+    let mut corner_radii = geometry
+        .get("corner_radii")
+        .and_then(Value::as_table)
+        .cloned()
+        .unwrap_or_default();
+    for (key, value) in [("square", 0), ("subtle", 4), ("rounded", 10)] {
+        corner_radii
+            .entry(key.to_owned())
+            .or_insert_with(|| Value::Integer(value));
+    }
+    geometry.insert("corner_radii".to_owned(), Value::Table(corner_radii));
+    geometry
+        .entry("image_viewport_padding".to_owned())
+        .or_insert_with(|| Value::Array((0..4).map(|_| Value::Float(0.0)).collect()));
+    geometry
+        .entry("fit_window_padding".to_owned())
+        .or_insert_with(|| Value::String("none".to_owned()));
     target.insert("geometry".to_owned(), Value::Table(geometry));
 
     let mut buttons = target
@@ -239,4 +260,122 @@ fn apply_schema_defaults(target: &mut Table) {
         .entry("style".to_owned())
         .or_insert_with(|| Value::String("standard".to_owned()));
     target.insert("context_menus".to_owned(), Value::Table(context_menus));
+
+    // Compatibility defaults for theme variants created before menu geometry
+    // became theme-configurable. The renderer consumes this normalized table
+    // and never reads application-wide menu constants.
+    let mut menus = target
+        .get("menus")
+        .and_then(Value::as_table)
+        .cloned()
+        .unwrap_or_default();
+    for (key, value) in [
+        ("item_min_height", Value::Float(24.0)),
+        ("horizontal_padding", Value::Float(8.0)),
+        ("item_spacing", Value::Float(0.0)),
+        ("popup_margin", Value::Integer(5)),
+        ("submenu_gap", Value::Float(2.0)),
+        ("icon_size", Value::Float(16.0)),
+        ("icon_action_size", Value::Float(34.0)),
+        ("border_stroke", Value::Float(1.0)),
+        ("bevel_stroke", Value::Float(1.0)),
+        ("separator_stroke", Value::Float(1.0)),
+    ] {
+        menus.entry(key.to_owned()).or_insert(value);
+    }
+    target.insert("menus".to_owned(), Value::Table(menus));
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_normalization_supplies_legacy_corner_radius_defaults() {
+        let mut data = Table::new();
+        apply_schema_defaults(&mut data);
+
+        let geometry = data
+            .get("geometry")
+            .and_then(Value::as_table)
+            .expect("geometry defaults should be present");
+        let radii = geometry
+            .get("corner_radii")
+            .and_then(Value::as_table)
+            .expect("corner-radius defaults should be present");
+
+        assert_eq!(radii.get("square").and_then(Value::as_integer), Some(0));
+        assert_eq!(radii.get("subtle").and_then(Value::as_integer), Some(4));
+        assert_eq!(radii.get("rounded").and_then(Value::as_integer), Some(10));
+        assert_eq!(geometry.get("fit_window_padding").and_then(Value::as_str), Some("none"));
+        assert_eq!(
+            geometry.get("image_viewport_padding").and_then(Value::as_array).map(Vec::len),
+            Some(4)
+        );
+    }
+
+    #[test]
+    fn schema_normalization_preserves_theme_defined_corner_radius_values() {
+        let mut radii = Table::new();
+        radii.insert("square".to_owned(), Value::Integer(0));
+        radii.insert("subtle".to_owned(), Value::Integer(6));
+        radii.insert("rounded".to_owned(), Value::Integer(13));
+        let mut geometry = Table::new();
+        geometry.insert("corner_radii".to_owned(), Value::Table(radii));
+        let mut data = Table::new();
+        data.insert("geometry".to_owned(), Value::Table(geometry));
+
+        apply_schema_defaults(&mut data);
+
+        let actual = data
+            .get("geometry")
+            .and_then(Value::as_table)
+            .and_then(|geometry| geometry.get("corner_radii"))
+            .and_then(Value::as_table)
+            .expect("theme-defined corner radii should remain present");
+        assert_eq!(actual.get("square").and_then(Value::as_integer), Some(0));
+        assert_eq!(actual.get("subtle").and_then(Value::as_integer), Some(6));
+        assert_eq!(actual.get("rounded").and_then(Value::as_integer), Some(13));
+    }
+
+    #[test]
+    fn schema_normalization_supplies_legacy_menu_metrics() {
+        let mut data = Table::new();
+        apply_schema_defaults(&mut data);
+
+        let menus = data
+            .get("menus")
+            .and_then(Value::as_table)
+            .expect("menu defaults should be present");
+        assert_eq!(menus.get("item_min_height").and_then(Value::as_float), Some(24.0));
+        assert_eq!(menus.get("horizontal_padding").and_then(Value::as_float), Some(8.0));
+        assert_eq!(menus.get("item_spacing").and_then(Value::as_float), Some(0.0));
+        assert_eq!(menus.get("popup_margin").and_then(Value::as_integer), Some(5));
+        assert_eq!(menus.get("submenu_gap").and_then(Value::as_float), Some(2.0));
+        assert_eq!(menus.get("icon_size").and_then(Value::as_float), Some(16.0));
+        assert_eq!(menus.get("icon_action_size").and_then(Value::as_float), Some(34.0));
+        assert_eq!(menus.get("border_stroke").and_then(Value::as_float), Some(1.0));
+        assert_eq!(menus.get("bevel_stroke").and_then(Value::as_float), Some(1.0));
+        assert_eq!(menus.get("separator_stroke").and_then(Value::as_float), Some(1.0));
+    }
+
+    #[test]
+    fn schema_normalization_preserves_theme_defined_menu_metrics() {
+        let mut menus = Table::new();
+        menus.insert("item_min_height".to_owned(), Value::Float(28.0));
+        menus.insert("popup_margin".to_owned(), Value::Integer(7));
+        let mut data = Table::new();
+        data.insert("menus".to_owned(), Value::Table(menus));
+
+        apply_schema_defaults(&mut data);
+
+        let actual = data
+            .get("menus")
+            .and_then(Value::as_table)
+            .expect("menu table should remain present");
+        assert_eq!(actual.get("item_min_height").and_then(Value::as_float), Some(28.0));
+        assert_eq!(actual.get("popup_margin").and_then(Value::as_integer), Some(7));
+        assert_eq!(actual.get("icon_size").and_then(Value::as_float), Some(16.0));
+    }
 }

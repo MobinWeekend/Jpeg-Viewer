@@ -37,19 +37,14 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
         return;
     }
 
-    let profile = crate::ui_theme::current_look_profile(ctx);
     let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
-    let win98 = theme_tokens
-        .as_ref()
-        .map(|tokens| {
-            tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
-        })
-        .unwrap_or(profile == "win98");
-    // In the modern custom-titlebar profile, caption controls are flush with
-    // the top edge and the Close control is flush with the right edge, matching
-    // Windows 11's integrated caption-button treatment. Keep the classic Win98
-    // layout unchanged.
-    let (panel_margin, button_size) = if win98 {
+    let classic_titlebar = theme_tokens.as_ref().is_some_and(|tokens| {
+        tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Classic
+            || tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
+    });
+    // The titlebar style, rather than the theme's identity, selects the generic
+    // classic or integrated caption-control geometry.
+    let (panel_margin, button_size) = if classic_titlebar {
         (egui::Margin::same(4), egui::vec2(24.0, 24.0))
     } else {
         (
@@ -95,22 +90,23 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             }
 
             let settings = app.settings_manager.get();
-            let glass = crate::ui_theme::os_background_blur_enabled(ctx) && !win98;
-            let profile_alpha = theme_tokens
+            let flat_titlebar = theme_tokens.as_ref().is_some_and(|tokens| {
+                tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Flat
+            });
+            let glass = crate::ui_theme::os_background_blur_enabled(ctx)
+                && !classic_titlebar
+                && !flat_titlebar;
+            let titlebar_alpha = theme_tokens
                 .as_ref()
                 .and_then(|tokens| tokens.titlebar_opacity)
                 .map(|opacity| (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
-                .unwrap_or_else(|| match profile {
-                    "gnome" => 222,
-                    "cosmic" => 218,
-                    _ => 198,
-                });
+                .unwrap_or(198);
             let alpha = if !glass {
                 255
             } else if settings.title_bar_color_mode == "main_view" {
                 (settings.main_view_background_opacity.clamp(0.15, 1.0) * 255.0).round() as u8
             } else {
-                profile_alpha
+                titlebar_alpha
             };
             let background = if settings.tricks_backdrop_enabled {
                 // The Tricks backdrop is one continuous window surface. Match
@@ -135,7 +131,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                     &settings.main_view_background,
                 )
             };
-            let radius = egui::CornerRadius::ZERO;
+            let radius = crate::ui_theme::titlebar_corner_radius(ctx);
             let visuals = ctx.global_style().visuals.clone();
             let foreground = theme_tokens
                 .as_ref()
@@ -175,6 +171,18 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                 );
             }
 
+            // Border color is optional and theme-owned. Paint it after the
+            // background/backdrop so the titlebar frame remains visible over
+            // translucent or image-backed surfaces.
+            if let Some(border) = theme_tokens.as_ref().and_then(|tokens| tokens.titlebar_border) {
+                panel_ui.painter().rect_stroke(
+                    panel_rect,
+                    radius,
+                    egui::Stroke::new(visuals.window_stroke.width.max(1.0), border),
+                    egui::StrokeKind::Inside,
+                );
+            }
+
             // The panel background above is the single surface paint. Painting
             // this inner frame again with alpha would make its center darker than
             // the exposed panel margins, producing a two-tone/overlapped title bar.
@@ -184,7 +192,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                 .corner_radius(radius)
                 .inner_margin(panel_margin)
                 .show(panel_ui, |ui| {
-                    let horizontal_margin = if win98 { 6.0 } else { 4.0 };
+                    let horizontal_margin = if classic_titlebar { 6.0 } else { 4.0 };
                     let inner_width = (window_width - horizontal_margin).max(button_size.x * 3.0);
                     let row_height = button_size.y;
                     ui.set_min_width(inner_width);
@@ -193,6 +201,21 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                     //ui.set_max_height(row_height);
 
                     ui.horizontal_centered(|ui| {
+                        let default_row_visuals = ui.visuals().clone();
+                        let hover_accent = theme_tokens
+                            .as_ref()
+                            .map(|tokens| tokens.palette_accent)
+                            .unwrap_or_else(|| crate::ui_theme::main_accent_color(ctx));
+                        let hover_mix = theme_tokens
+                            .as_ref()
+                            .map(|tokens| tokens.accent_hover_mix)
+                            .unwrap_or(0.38);
+                        crate::ui_theme::apply_accent_foreground_hover(
+                            ui,
+                            foreground,
+                            hover_accent,
+                            hover_mix,
+                        );
                         ui.spacing_mut().item_spacing.x = 2.0;
                         // Include the two gaps between the three caption buttons so
                         // the draggable title region never overlaps their hitboxes.
@@ -211,16 +234,14 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
 
                         // Sidebar access precedes the menu, but the menu is the
                         // highest-priority control and is never removed for width.
-                        let sidebar_button_width =
-                            if integrate_navigation && inner_available >= 270.0 {
-                                if matches!(profile, "cosmic" | "gnome") {
-                                    76.0
-                                } else {
-                                    28.0
-                                }
-                            } else {
-                                0.0
-                            };
+                        let sidebar_button_width = if integrate_navigation && inner_available >= 270.0 {
+                            theme_tokens
+                                .as_ref()
+                                .map(|tokens| tokens.titlebar_navigation_slot_width)
+                                .unwrap_or(28.0)
+                        } else {
+                            0.0
+                        };
                         let nav_gap = if ultra_compact { 2.0 } else if compact { 5.0 } else { 10.0 };
                         if sidebar_button_width > 0.0 {
                             ui.add_space(8.0); //fixed space
@@ -296,6 +317,11 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             }
                         }
 
+                        // Workspace tabs keep their own tab-theme hover and selection
+                        // states. Restore the row palette before rendering them; caption
+                        // buttons below also use their dedicated close/minimize/maximize
+                        // treatment rather than the accent-only action hover.
+                        *ui.visuals_mut() = default_row_visuals;
                         // Workspace tabs occupy the same horizontal row as the title,
                         // between navigation controls and the draggable title region.
                         let _inline_tabs_width = app.render_workspace_tabs_inline(ui, ctx);
@@ -419,7 +445,6 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             CaptionControl::Minimize,
                             "Minimize",
                             foreground,
-                            profile,
                             &visuals,
                         );
                         if response.clicked() {
@@ -434,7 +459,6 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                                 "Maximize"
                             },
                             foreground,
-                            profile,
                             &visuals,
                         );
                         if response.clicked() {
@@ -447,7 +471,6 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             CaptionControl::Close,
                             "Close",
                             foreground,
-                            profile,
                             &visuals,
                         );
                         if response.clicked() {
@@ -470,15 +493,13 @@ fn render_caption_button(
     control: CaptionControl,
     tooltip: &str,
     foreground: egui::Color32,
-    profile: &str,
     visuals: &egui::style::Visuals,
 ) -> egui::Response {
-    let win98 = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
-        .map(|tokens| {
-            tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
-        })
-        .unwrap_or(profile == "win98");
-    let size = if win98 {
+    let classic_titlebar = crate::ui_theme::active_theme_paint_tokens(ui.ctx()).is_some_and(|tokens| {
+        tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Classic
+            || tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
+    });
+    let size = if classic_titlebar {
         egui::vec2(BTN_GSIZE * 0.9, BTN_GSIZE * 0.9)
     } else {
         // Match the 40px titlebar reservation: buttons begin at its top edge,
@@ -493,7 +514,7 @@ fn render_caption_button(
         .unwrap_or_else(|| egui::Color32::from_rgb(196, 43, 28));
     let fill = if is_close && response.hovered() {
         close_hover
-    } else if win98 {
+    } else if classic_titlebar {
         // Classic caption controls remain gray on hover; only Close turns red.
         visuals.widgets.inactive.bg_fill
     } else if response.hovered() {
@@ -501,28 +522,29 @@ fn render_caption_button(
     } else {
         egui::Color32::TRANSPARENT
     };
-    let radius = if win98 {
-        egui::CornerRadius::ZERO
+    let subtle_radius = crate::ui_theme::subtle_corner_radius(ui.ctx());
+    let radius = if classic_titlebar {
+        crate::ui_theme::square_corner_radius(ui.ctx())
     } else if is_close {
         // Keep Close square against the window's top/right edges; only soften
         // its lower-left inside corner so the control reads as part of the bar.
         egui::CornerRadius {
             nw: 0,
             ne: 0,
-            sw: 4,
+            sw: subtle_radius,
             se: 0,
         }
     } else {
         egui::CornerRadius {
             nw: 0,
             ne: 0,
-            sw: 4,
-            se: 4,
+            sw: subtle_radius,
+            se: subtle_radius,
         }
     };
     ui.painter().rect_filled(rect, radius, fill);
-    if win98 {
-        crate::ui_theme::paint_win98_bevel(ui, rect, pressed);
+    if classic_titlebar {
+        crate::ui_theme::paint_theme_bevel(ui, rect, pressed);
     } else if response.hovered() {
         let stroke = if is_close {
             egui::Stroke::NONE
@@ -535,7 +557,7 @@ fn render_caption_button(
 
     let icon_color = if is_close && response.hovered() {
         egui::Color32::WHITE
-    } else if win98 {
+    } else if classic_titlebar {
         crate::ui_theme::contrast_foreground(fill)
     } else {
         foreground
@@ -549,7 +571,7 @@ fn render_caption_button(
         CaptionControl::Maximize => SvgIcon::CaptionMaximize,
         CaptionControl::Close => SvgIcon::CaptionClose,
     };
-    let icon_size = if win98 {
+    let icon_size = if classic_titlebar {
         BTN_GSIZE * 0.5
     } else {
         BTN_GSIZE * 0.6

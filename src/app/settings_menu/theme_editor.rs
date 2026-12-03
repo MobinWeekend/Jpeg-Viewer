@@ -1,15 +1,19 @@
 //! Optional TOML working-copy editor for external JPEG Viewer themes.
 //!
-//! The editor is intentionally source-oriented: the complete v1 schema remains
-//! editable without maintaining a second GUI schema. Validation and preview use
-//! the same loader/model path as installed themes. Export always creates a new
-//! directory and never overwrites an installed theme.
+//! The editor combines structured controls for migration-specific geometry with
+//! a complete TOML working-copy editor for the full v1/v2 schema. Validation and
+//! preview use the same loader/model path as installed themes. Export always
+//! creates a new directory and never overwrites an installed theme.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+
+use toml_edit::{
+    value as edit_value, Array as EditArray, DocumentMut, Item as EditItem, Table as EditTable,
+};
 
 use eframe::egui;
 
@@ -35,6 +39,7 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui) {
                 .small()
                 .weak(),
             );
+            render_theme_property_controls(&mut app.theme_editor, ui);
             ui.add_space(5.0);
 
             ui.horizontal_wrapped(|ui| {
@@ -150,6 +155,423 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui) {
             }
 
         });
+}
+
+#[derive(Clone, Debug)]
+enum ThemeEditorValue {
+    Integer(i64),
+    Number(f64),
+    Text(&'static str),
+    Quad([f64; 4]),
+}
+
+#[derive(Clone, Debug)]
+struct ThemeEditorChange {
+    table_path: String,
+    key: String,
+    value: ThemeEditorValue,
+}
+
+fn render_theme_property_controls(state: &mut ThemeEditorState, ui: &mut egui::Ui) {
+    if state.source.is_empty() || state.source.len() > MAX_THEME_EDITOR_SOURCE_BYTES {
+        return;
+    }
+    let document = match toml::from_str::<toml::Value>(&state.source) {
+        Ok(document) => document,
+        Err(_) => {
+            ui.colored_label(
+                ui.visuals().weak_text_color(),
+                "Structured theme controls become available after the TOML parses successfully.",
+            );
+            return;
+        }
+    };
+    let schema_version = document
+        .get("theme")
+        .and_then(toml::Value::as_table)
+        .and_then(|theme| theme.get("schema_version"))
+        .and_then(toml::Value::as_integer)
+        .unwrap_or(1);
+
+    ui.collapsing("Theme geometry and menu metrics", |ui| {
+        ui.label(
+            egui::RichText::new(
+                "These controls edit Light and Dark independently. The TOML editor below remains available for every other schema property.",
+            )
+            .small()
+            .weak(),
+        );
+
+        if schema_version == 1 {
+            ui.label("This file uses schema v1. Upgrade the working copy to v2 to edit numeric radii, menu metrics and viewport geometry.");
+            if ui
+                .add(crate::app::ui::AppButton::new("Upgrade working copy to schema v2"))
+                .clicked()
+            {
+                match upgrade_legacy_theme_to_v2(&state.source) {
+                    Ok(source) => {
+                        state.source = source;
+                        state.invalidate();
+                    }
+                    Err(error) => state.validation_error = Some(error),
+                }
+            }
+            return;
+        }
+        if schema_version != 2 {
+            ui.colored_label(ui.visuals().error_fg_color, "Structured controls support theme schema v1 and v2.");
+            return;
+        }
+
+        let mut changes = Vec::<ThemeEditorChange>::new();
+        for variant_name in ["light", "dark"] {
+            let Some(variant) = document.get(variant_name).and_then(toml::Value::as_table) else {
+                continue;
+            };
+            let variant_label = if variant_name == "light" { "Light variant" } else { "Dark variant" };
+            egui::CollapsingHeader::new(variant_label)
+                .id_salt(("theme_editor_properties", variant_name))
+                .default_open(variant_name == "light")
+                .show(ui, |ui| {
+                    render_variant_property_controls(
+                        ui,
+                        variant_name,
+                        variant,
+                        &mut changes,
+                    );
+                });
+        }
+
+        if !changes.is_empty() {
+            let mut source = state.source.clone();
+            for change in changes {
+                let result = set_theme_editor_value(
+                    &source,
+                    &change.table_path,
+                    &change.key,
+                    change.value,
+                );
+                match result {
+                    Ok(updated) => source = updated,
+                    Err(error) => {
+                        state.validation_error = Some(format!("Could not update structured property: {error}"));
+                        return;
+                    }
+                }
+            }
+            state.source = source;
+            state.invalidate();
+        }
+    });
+}
+
+fn render_variant_property_controls(
+    ui: &mut egui::Ui,
+    variant_name: &str,
+    variant: &toml::Table,
+    changes: &mut Vec<ThemeEditorChange>,
+) {
+    let geometry = variant.get("geometry").and_then(toml::Value::as_table);
+    let radii = geometry
+        .and_then(|geometry| geometry.get("corner_radii"))
+        .and_then(toml::Value::as_table);
+    let radius_path = format!("{variant_name}.geometry.corner_radii");
+    let mut subtle = radii
+        .and_then(|table| table.get("subtle"))
+        .and_then(toml::Value::as_integer)
+        .unwrap_or(4)
+        .clamp(0, 64);
+    let mut rounded = radii
+        .and_then(|table| table.get("rounded"))
+        .and_then(toml::Value::as_integer)
+        .unwrap_or(10)
+        .clamp(subtle, 64);
+
+    ui.label(egui::RichText::new("Corner radii (logical points)").strong());
+    ui.horizontal_wrapped(|ui| {
+        let square = radii
+            .and_then(|table| table.get("square"))
+            .and_then(toml::Value::as_integer)
+            .unwrap_or(0);
+        ui.label("Square (fixed at 0)");
+        if square != 0 && ui.button("Reset").clicked() {
+            changes.push(ThemeEditorChange {
+                table_path: radius_path.clone(),
+                key: "square".to_owned(),
+                value: ThemeEditorValue::Integer(0),
+            });
+        }
+
+        ui.label("Subtle");
+        if ui.add(egui::DragValue::new(&mut subtle).range(0..=rounded)).changed() {
+            changes.push(ThemeEditorChange {
+                table_path: radius_path.clone(),
+                key: "subtle".to_owned(),
+                value: ThemeEditorValue::Integer(subtle),
+            });
+        }
+
+        ui.label("Rounded");
+        if ui.add(egui::DragValue::new(&mut rounded).range(subtle..=64)).changed() {
+            changes.push(ThemeEditorChange {
+                table_path: radius_path,
+                key: "rounded".to_owned(),
+                value: ThemeEditorValue::Integer(rounded),
+            });
+        }
+    });
+
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new("Menu metrics").strong());
+    let menus = variant.get("menus").and_then(toml::Value::as_table);
+    let menu_path = format!("{variant_name}.menus");
+    let float_fields = [
+        ("item_min_height", "Minimum item height", 24.0, 1.0, 128.0),
+        ("horizontal_padding", "Horizontal padding", 8.0, 0.0, 64.0),
+        ("item_spacing", "Item spacing", 0.0, 0.0, 32.0),
+        ("submenu_gap", "Submenu gap", 2.0, 0.0, 32.0),
+        ("icon_size", "Icon size", 16.0, 1.0, 64.0),
+        ("icon_action_size", "Icon action size", 34.0, 1.0, 128.0),
+        ("border_stroke", "Border stroke", 1.0, 0.0, 8.0),
+        ("bevel_stroke", "Bevel stroke", 1.0, 0.0, 8.0),
+        ("separator_stroke", "Separator stroke", 1.0, 0.0, 8.0),
+    ];
+    egui::Grid::new(("theme_editor_menu_metrics", variant_name))
+        .num_columns(2)
+        .spacing([12.0, 3.0])
+        .show(ui, |ui| {
+            for (key, label, default, min, max) in float_fields {
+                let mut value = menus
+                    .and_then(|table| table.get(key))
+                    .and_then(toml_numeric)
+                    .unwrap_or(default);
+                ui.label(label);
+                if ui
+                    .add(egui::DragValue::new(&mut value).speed(0.1).range(min..=max))
+                    .changed()
+                {
+                    changes.push(ThemeEditorChange {
+                        table_path: menu_path.clone(),
+                        key: key.to_owned(),
+                        value: ThemeEditorValue::Number(value),
+                    });
+                }
+                ui.end_row();
+            }
+
+            let mut popup_margin = menus
+                .and_then(|table| table.get("popup_margin"))
+                .and_then(toml::Value::as_integer)
+                .unwrap_or(5);
+            ui.label("Popup margin");
+            if ui
+                .add(egui::DragValue::new(&mut popup_margin).range(0..=32))
+                .changed()
+            {
+                changes.push(ThemeEditorChange {
+                    table_path: menu_path,
+                    key: "popup_margin".to_owned(),
+                    value: ThemeEditorValue::Integer(popup_margin),
+                });
+            }
+            ui.end_row();
+        });
+
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new("Image viewport geometry").strong());
+    let default_padding = [0.0_f64; 4];
+    let mut padding = geometry
+        .and_then(|table| table.get("image_viewport_padding"))
+        .and_then(toml::Value::as_array)
+        .filter(|values| values.len() == 4)
+        .map(|values| {
+            [
+                toml_numeric(&values[0]).unwrap_or(0.0),
+                toml_numeric(&values[1]).unwrap_or(0.0),
+                toml_numeric(&values[2]).unwrap_or(0.0),
+                toml_numeric(&values[3]).unwrap_or(0.0),
+            ]
+        })
+        .unwrap_or(default_padding);
+    let labels = ["Top", "Right", "Bottom", "Left"];
+    let mut padding_changed = false;
+    ui.horizontal_wrapped(|ui| {
+        for index in 0..4 {
+            ui.label(labels[index]);
+            padding_changed |= ui
+                .add(egui::DragValue::new(&mut padding[index]).speed(0.5).range(0.0..=400.0))
+                .changed();
+        }
+    });
+    if padding_changed {
+        changes.push(ThemeEditorChange {
+            table_path: format!("{variant_name}.geometry"),
+            key: "image_viewport_padding".to_owned(),
+            value: ThemeEditorValue::Quad(padding),
+        });
+    }
+
+    let mut fit_padding = geometry
+        .and_then(|table| table.get("fit_window_padding"))
+        .and_then(toml::Value::as_str)
+        .unwrap_or("none")
+        .to_owned();
+    let mut fit_padding_changed = false;
+    ui.horizontal(|ui| {
+        ui.label("Fit-window padding");
+        egui::ComboBox::from_id_salt(("theme_editor_fit_padding", variant_name))
+            .selected_text(&fit_padding)
+            .show_ui(ui, |ui| {
+                for option in ["none", "top_only", "all"] {
+                    fit_padding_changed |= ui
+                        .selectable_value(&mut fit_padding, option.to_owned(), option)
+                        .changed();
+                }
+            });
+    });
+    if fit_padding_changed {
+        let option = match fit_padding.as_str() {
+            "top_only" => "top_only",
+            "all" => "all",
+            _ => "none",
+        };
+        changes.push(ThemeEditorChange {
+            table_path: format!("{variant_name}.geometry"),
+            key: "fit_window_padding".to_owned(),
+            value: ThemeEditorValue::Text(option),
+        });
+    }
+}
+
+fn toml_numeric(value: &toml::Value) -> Option<f64> {
+    value
+        .as_float()
+        .or_else(|| value.as_integer().map(|number| number as f64))
+        .filter(|number| number.is_finite())
+}
+
+fn set_theme_editor_value(
+    source: &str,
+    table_path: &str,
+    key: &str,
+    new_value: ThemeEditorValue,
+) -> Result<String, String> {
+    let mut document = source
+        .parse::<DocumentMut>()
+        .map_err(|error| format!("invalid TOML working copy: {error}"))?;
+    let mut segments = table_path.split('.');
+    let first = segments
+        .next()
+        .filter(|segment| !segment.is_empty())
+        .ok_or_else(|| "empty TOML table path".to_owned())?;
+    let mut current = document
+        .as_table_mut()
+        .get_mut(first)
+        .ok_or_else(|| format!("missing table '{first}'"))?;
+
+    for segment in segments {
+        let table = current
+            .as_table_mut()
+            .ok_or_else(|| format!("'{table_path}' contains a non-table component"))?;
+        if !table.contains_key(segment) {
+            table.insert(segment, EditItem::Table(EditTable::new()));
+        }
+        current = table
+            .get_mut(segment)
+            .ok_or_else(|| format!("could not create table '{segment}'"))?;
+    }
+
+    let table = current
+        .as_table_mut()
+        .ok_or_else(|| format!("'{table_path}' is not a table"))?;
+    let replacement = match new_value {
+        ThemeEditorValue::Integer(number) => edit_value(number),
+        ThemeEditorValue::Number(number) => edit_value(number),
+        ThemeEditorValue::Text(text) => edit_value(text),
+        ThemeEditorValue::Quad(values) => {
+            let mut array = EditArray::new();
+            for number in values {
+                array.push(number);
+            }
+            edit_value(array)
+        }
+    };
+
+    if let Some(existing) = table.get_mut(key) {
+        let decor = existing.as_value().map(|value| value.decor().clone());
+        let mut replacement = replacement;
+        if let (Some(new_value), Some(old_decor)) = (replacement.as_value_mut(), decor) {
+            *new_value.decor_mut() = old_decor;
+        }
+        *existing = replacement;
+    } else {
+        table.insert(key, replacement);
+    }
+    Ok(document.to_string())
+}
+
+fn upgrade_legacy_theme_to_v2(source: &str) -> Result<String, String> {
+    let parsed = toml::from_str::<toml::Value>(source)
+        .map_err(|error| format!("cannot upgrade invalid TOML: {error}"))?;
+    let mut updated = set_theme_editor_value(
+        source,
+        "theme",
+        "schema_version",
+        ThemeEditorValue::Integer(2),
+    )?;
+    let menu_defaults = [
+        ("item_min_height", 24.0),
+        ("horizontal_padding", 8.0),
+        ("item_spacing", 0.0),
+        ("submenu_gap", 2.0),
+        ("icon_size", 16.0),
+        ("icon_action_size", 34.0),
+        ("border_stroke", 1.0),
+        ("bevel_stroke", 1.0),
+        ("separator_stroke", 1.0),
+    ];
+    for variant_name in ["light", "dark"] {
+        if parsed.get(variant_name).and_then(toml::Value::as_table).is_none() {
+            continue;
+        }
+        let geometry_path = format!("{variant_name}.geometry");
+        for (key, value) in [("square", 0_i64), ("subtle", 4), ("rounded", 10)] {
+            updated = set_theme_editor_value(
+                &updated,
+                &format!("{geometry_path}.corner_radii"),
+                key,
+                ThemeEditorValue::Integer(value),
+            )?;
+        }
+        updated = set_theme_editor_value(
+            &updated,
+            &geometry_path,
+            "image_viewport_padding",
+            ThemeEditorValue::Quad([0.0; 4]),
+        )?;
+        updated = set_theme_editor_value(
+            &updated,
+            &geometry_path,
+            "fit_window_padding",
+            ThemeEditorValue::Text("none"),
+        )?;
+        let menu_path = format!("{variant_name}.menus");
+        for (key, value) in menu_defaults {
+            updated = set_theme_editor_value(
+                &updated,
+                &menu_path,
+                key,
+                ThemeEditorValue::Number(value),
+            )?;
+        }
+        updated = set_theme_editor_value(
+            &updated,
+            &menu_path,
+            "popup_margin",
+            ThemeEditorValue::Integer(5),
+        )?;
+    }
+    Ok(updated)
 }
 
 fn load_active_theme(app: &mut ViewerApp) {
@@ -364,10 +786,10 @@ fn render_variant_preview(ui: &mut egui::Ui, label: &str, variant: &ResolvedThem
                     let (rect, _) =
                         ui.allocate_exact_size(egui::vec2(34.0, 25.0), egui::Sense::hover());
                     ui.painter()
-                        .rect_filled(rect, egui::CornerRadius::same(3), color);
+                        .rect_filled(rect, crate::ui_theme::widget_corner_radius(ui.ctx()), color);
                     ui.painter().rect_stroke(
                         rect,
-                        egui::CornerRadius::same(3),
+                        crate::ui_theme::widget_corner_radius(ui.ctx()),
                         egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
                         egui::StrokeKind::Inside,
                     );
@@ -395,10 +817,10 @@ fn render_variant_preview(ui: &mut egui::Ui, label: &str, variant: &ResolvedThem
             egui::Sense::hover(),
         );
         ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(5), background);
+            .rect_filled(rect, crate::ui_theme::widget_corner_radius(ui.ctx()), background);
         ui.painter().rect_stroke(
             rect,
-            egui::CornerRadius::same(5),
+            crate::ui_theme::widget_corner_radius(ui.ctx()),
             egui::Stroke::new(1.0, accent),
             egui::StrokeKind::Inside,
         );
@@ -408,6 +830,102 @@ fn render_variant_preview(ui: &mut egui::Ui, label: &str, variant: &ResolvedThem
             "Sample control",
             egui::FontId::proportional(12.0),
             foreground,
+        );
+
+        let radii = variant
+            .table("geometry")
+            .and_then(|table| table.get("corner_radii"))
+            .and_then(toml::Value::as_table);
+        if let Some(radii) = radii {
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("Corner presets").small().strong());
+            ui.horizontal(|ui| {
+                for (name, key) in [("Square", "square"), ("Subtle", "subtle"), ("Rounded", "rounded")] {
+                    let radius = radii
+                        .get(key)
+                        .and_then(toml::Value::as_integer)
+                        .unwrap_or(0)
+                        .clamp(0, 64) as u8;
+                    ui.vertical(|ui| {
+                        let (sample, _) = ui.allocate_exact_size(
+                            egui::vec2(34.0, 24.0),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter().rect_filled(sample, egui::CornerRadius::same(radius), accent);
+                        ui.painter().rect_stroke(
+                            sample,
+                            egui::CornerRadius::same(radius),
+                            egui::Stroke::new(1.0, foreground),
+                            egui::StrokeKind::Inside,
+                        );
+                        ui.label(egui::RichText::new(format!("{name} · {radius}")).small().weak());
+                    });
+                }
+            });
+        }
+
+        let menu_metrics = variant.table("menus");
+        let item_height = menu_metrics
+            .and_then(|table| table.get("item_min_height"))
+            .and_then(toml_numeric)
+            .unwrap_or(24.0)
+            .clamp(16.0, 32.0) as f32;
+        let horizontal_padding = menu_metrics
+            .and_then(|table| table.get("horizontal_padding"))
+            .and_then(toml_numeric)
+            .unwrap_or(8.0)
+            .clamp(0.0, 32.0) as f32;
+        let popup_margin = menu_metrics
+            .and_then(|table| table.get("popup_margin"))
+            .and_then(toml::Value::as_integer)
+            .unwrap_or(5)
+            .clamp(0, 16) as f32;
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new("Menu sample").small().strong());
+        let sample_width = ui.available_width().min(190.0).max(120.0);
+        let row_height = item_height.clamp(16.0, 32.0);
+        let sample_height = popup_margin * 2.0 + row_height * 2.0 + 1.0;
+        let (menu_rect, _) = ui.allocate_exact_size(
+            egui::vec2(sample_width, sample_height),
+            egui::Sense::hover(),
+        );
+        let menu_radius = egui::CornerRadius::same(
+            radii
+                .and_then(|table| table.get("subtle"))
+                .and_then(toml::Value::as_integer)
+                .unwrap_or(4)
+                .clamp(0, 64) as u8,
+        );
+        ui.painter().rect_filled(menu_rect, menu_radius, background);
+        ui.painter().rect_stroke(
+            menu_rect,
+            menu_radius,
+            egui::Stroke::new(1.0, accent),
+            egui::StrokeKind::Inside,
+        );
+        let left = menu_rect.left() + popup_margin + horizontal_padding;
+        let top = menu_rect.top() + popup_margin;
+        for (index, label) in ["Open file…", "Compare"].into_iter().enumerate() {
+            let y = top + row_height * (index as f32 + 0.5);
+            ui.painter().text(
+                egui::pos2(left, y),
+                egui::Align2::LEFT_CENTER,
+                label,
+                egui::FontId::proportional(11.0),
+                foreground,
+            );
+        }
+        ui.painter().hline(
+            menu_rect.left() + popup_margin..=menu_rect.right() - popup_margin,
+            top + row_height,
+            egui::Stroke::new(
+                menu_metrics
+                    .and_then(|table| table.get("separator_stroke"))
+                    .and_then(toml_numeric)
+                    .unwrap_or(1.0)
+                    .clamp(0.0, 8.0) as f32,
+                accent,
+            ),
         );
     });
 }
@@ -612,7 +1130,7 @@ fn validate_relative_path(path: &Path) -> Result<(), String> {
 }
 
 fn new_theme_template() -> String {
-    r##"# JPEG Viewer theme v1
+    r##"# JPEG Viewer theme v2
 # Edit this working copy, validate it, then export it as a new theme folder.
 
 [theme]
@@ -620,7 +1138,7 @@ id = "my-theme"
 name = "My Theme"
 author = ""
 version = "1.0.0"
-schema_version = 1
+schema_version = 2
 description = "A custom JPEG Viewer theme"
 license = ""
 
@@ -638,12 +1156,60 @@ surface = "#FFFFFF"
 text = "#202020"
 accent = "#00857B"
 
+[light.geometry]
+density = "normal"
+corner_style = "rounded"
+window_corner_style = "rounded"
+image_viewport_padding = [0.0, 0.0, 0.0, 0.0]
+fit_window_padding = "none"
+
+[light.geometry.corner_radii]
+square = 0
+subtle = 4
+rounded = 10
+
+[light.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.0
+
 [dark.colors]
 window = "#202124"
 panel = "#292A2D"
 surface = "#303134"
 text = "#F1F3F4"
 accent = "#71CFC3"
+
+[dark.geometry]
+density = "normal"
+corner_style = "rounded"
+window_corner_style = "rounded"
+image_viewport_padding = [0.0, 0.0, 0.0, 0.0]
+fit_window_padding = "none"
+
+[dark.geometry.corner_radii]
+square = 0
+subtle = 4
+rounded = 10
+
+[dark.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.0
 "##
     .to_owned()
 }
@@ -715,5 +1281,55 @@ mod tests {
     fn export_rejects_traversal_asset_paths() {
         assert!(validate_relative_path(Path::new("../outside.png")).is_err());
         assert!(validate_relative_path(Path::new("nested/../../outside.png")).is_err());
+    }
+
+    #[test]
+    fn structured_value_edit_preserves_comments_and_updates_only_the_requested_field() {
+        let source = "[theme]\nid = \"test\"\nname = \"Test\"\nversion = \"1.0.0\"\nschema_version = 2 # keep this note\n\n[light.geometry.corner_radii]\nsquare = 0\nsubtle = 4 # subtle radius\nrounded = 10\n";
+        let updated = set_theme_editor_value(
+            source,
+            "light.geometry.corner_radii",
+            "subtle",
+            ThemeEditorValue::Integer(6),
+        )
+        .expect("structured field update should succeed");
+        assert!(updated.contains("schema_version = 2 # keep this note"));
+        assert!(updated.contains("subtle = 6 # subtle radius"));
+        let parsed: toml::Value = toml::from_str(&updated).expect("updated source remains valid TOML");
+        assert_eq!(
+            parsed["light"]["geometry"]["corner_radii"]["subtle"].as_integer(),
+            Some(6)
+        );
+    }
+
+    #[test]
+    fn legacy_upgrade_adds_required_v2_geometry_and_menu_defaults() {
+        let source = r##"[theme]
+id = "legacy"
+name = "Legacy"
+version = "1.0.0"
+schema_version = 1
+
+[light.colors]
+window = "#ffffff"
+panel = "#eeeeee"
+surface = "#ffffff"
+text = "#202020"
+accent = "#00857b"
+
+[dark.colors]
+window = "#202124"
+panel = "#292a2d"
+surface = "#303134"
+text = "#f1f3f4"
+accent = "#71cfc3"
+"##;
+        let upgraded = upgrade_legacy_theme_to_v2(source).expect("legacy theme should upgrade");
+        let definition = ThemeRegistry::validate_source(&upgraded, None)
+            .expect("upgraded theme should pass the runtime schema");
+        assert_eq!(definition.metadata.schema_version, 2);
+        let parsed: toml::Value = toml::from_str(&upgraded).expect("upgraded TOML parses");
+        assert_eq!(parsed["light"]["geometry"]["corner_radii"]["rounded"].as_integer(), Some(10));
+        assert_eq!(parsed["dark"]["menus"]["icon_action_size"].as_float(), Some(34.0));
     }
 }

@@ -1,7 +1,6 @@
 //! Platform-specific desktop detection, accent settings, and font loading.
 
-#[cfg(target_os = "linux")]
-use super::resolve_look_profile;
+use crate::ui_theme::external::ResolvedThemeVariant;
 use eframe::egui;
 
 /// Returns the desktop profile reported by the current Linux desktop session.
@@ -32,64 +31,29 @@ pub(super) fn detect_desktop_look() -> &'static str {
     "native"
 }
 
-/// Build font definitions with optional system fonts for the selected look.
-/// `fc-match` is queried only while the application runs. If fontconfig, the
-/// preferred font, or the font file is unavailable, egui's bundled fonts remain
-/// available as a fallback. No native UI toolkit is linked by this function.
-pub fn font_definitions_for_profile(preference: &str) -> egui::FontDefinitions {
-    let _ = preference; // Used by the Linux-only desktop font selection below.
+/// Build the platform's neutral font fallback set.
+///
+/// Theme identity is deliberately not consulted here. The active theme's declared
+/// family preferences are added separately by `font_definitions_for_theme`.
+pub fn font_definitions_for_platform() -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
-
-    // Keep emoji separate from normal text; it remains the last font fallback.
-    fonts.font_data.insert(
-        "noto_emoji".to_owned(),
-        egui::FontData::from_static(include_bytes!("../../assets/fonts/NotoEmoji-Regular.ttf"))
-            .into(),
-    );
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .push("noto_emoji".to_owned());
-    }
 
     #[cfg(target_os = "linux")]
     {
-        let profile = resolve_look_profile(preference);
-        let (profile_sans, profile_mono) = preferred_font_families(profile);
-        // Ask fontconfig for the desktop's generic default first. The profile-specific
-        // family is only a secondary system-font choice; egui's built-in font remains
-        // the final fallback if neither system font can be loaded.
-        let sans = load_font_from_fontconfig("sans-serif")
-            .or_else(|| load_font_from_fontconfig(&profile_sans));
-        let mono = load_font_from_fontconfig("monospace")
-            .or_else(|| load_font_from_fontconfig(&profile_mono));
-
-        if let Some(data) = sans {
-            fonts.font_data.insert(
-                "desktop_proportional".to_owned(),
-                egui::FontData::from_owned(data).into(),
-            );
-            let family = fonts
-                .families
-                .entry(egui::FontFamily::Proportional)
-                .or_default();
-            family.retain(|name| name != "desktop_proportional");
-            family.insert(0, "desktop_proportional".to_owned());
-        }
-        if let Some(data) = mono {
-            fonts.font_data.insert(
-                "desktop_monospace".to_owned(),
-                egui::FontData::from_owned(data).into(),
-            );
-            let family = fonts
-                .families
-                .entry(egui::FontFamily::Monospace)
-                .or_default();
-            family.retain(|name| name != "desktop_monospace");
-            family.insert(0, "desktop_monospace".to_owned());
-        }
+        // Prefer the host's generic UI families. Theme-declared family names are
+        // inserted after these defaults, as fallback candidates, below.
+        add_fontconfig_font(
+            &mut fonts,
+            "sans-serif",
+            "desktop_proportional",
+            egui::FontFamily::Proportional,
+        );
+        add_fontconfig_font(
+            &mut fonts,
+            "monospace",
+            "desktop_monospace",
+            egui::FontFamily::Monospace,
+        );
     }
 
     #[cfg(target_os = "windows")]
@@ -152,65 +116,133 @@ pub fn font_definitions_for_profile(preference: &str) -> egui::FontDefinitions {
         }
     }
 
+    add_emoji_fallback(&mut fonts);
     fonts
 }
 
-#[cfg(target_os = "linux")]
-fn preferred_font_families(profile: &str) -> (String, String) {
-    match profile {
-        "gnome" => (
-            gnome_font_family("font-name").unwrap_or_else(|| "Adwaita Sans".to_owned()),
-            gnome_font_family("monospace-font-name").unwrap_or_else(|| "Adwaita Mono".to_owned()),
-        ),
-        "cosmic" => (
-            cosmic_font_family("interface_font").unwrap_or_else(|| "Open Sans".to_owned()),
-            cosmic_font_family("monospace_font").unwrap_or_else(|| "Noto Sans Mono".to_owned()),
-        ),
-        "win98" => ("Tahoma".to_owned(), "Courier New".to_owned()),
-        _ => ("sans-serif".to_owned(), "monospace".to_owned()),
+/// Add the active theme's declared system-font family preferences.
+///
+/// Family names come from the resolved theme variant, not its ID. On Linux they
+/// are resolved through fontconfig and appended after the host's generic family
+/// so they act as fallback choices. Explicit theme font assets are merged after
+/// this function and take precedence. Other platforms retain their native system
+/// font fallback and can still use explicit theme font assets.
+pub fn font_definitions_for_theme(
+    theme: &ResolvedThemeVariant,
+) -> egui::FontDefinitions {
+    #[cfg(target_os = "linux")]
+    let mut fonts = font_definitions_for_platform();
+    #[cfg(not(target_os = "linux"))]
+    let fonts = font_definitions_for_platform();
+
+    #[cfg(not(target_os = "linux"))]
+    let _ = theme;
+
+    #[cfg(target_os = "linux")]
+    {
+        let ui_family = theme.string("fonts", "ui_family");
+        let monospace_family = theme.string("fonts", "monospace_family");
+        let fallback_families = theme
+            .table("fonts")
+            .and_then(|table| table.get("fallback_families"))
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .collect::<Vec<_>>();
+
+        let mut ui_candidates = Vec::new();
+        if let Some(family) = ui_family {
+            ui_candidates.push(family);
+        }
+        ui_candidates.extend(fallback_families);
+        add_fontconfig_fallbacks(
+            &mut fonts,
+            &ui_candidates,
+            "theme_proportional",
+            egui::FontFamily::Proportional,
+            "desktop_proportional",
+        );
+        if let Some(family) = monospace_family {
+            add_fontconfig_fallbacks(
+                &mut fonts,
+                &[family],
+                "theme_monospace",
+                egui::FontFamily::Monospace,
+                "desktop_monospace",
+            );
+        }
+    }
+
+    fonts
+}
+
+fn add_emoji_fallback(fonts: &mut egui::FontDefinitions) {
+    // Keep emoji separate from normal text; it remains the last font fallback.
+    fonts.font_data.insert(
+        "noto_emoji".to_owned(),
+        egui::FontData::from_static(include_bytes!("../../assets/fonts/NotoEmoji-Regular.ttf"))
+            .into(),
+    );
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        let entries = fonts.families.entry(family).or_default();
+        if !entries.iter().any(|name| name == "noto_emoji") {
+            entries.push("noto_emoji".to_owned());
+        }
     }
 }
 
 #[cfg(target_os = "linux")]
-fn gnome_font_family(setting: &str) -> Option<String> {
-    if detect_desktop_look() != "gnome" {
-        return None;
-    }
-    let output = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", setting])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let value = String::from_utf8(output.stdout).ok()?;
-    let value = value.trim().trim_matches(|ch| ch == '\'' || ch == '"');
-    let mut parts = value.split_whitespace().collect::<Vec<_>>();
-    // GNOME settings normally serialize a family and trailing point size (e.g.
-    // "Adwaita Sans 11"). Keep multiword family names intact.
-    if parts.last().is_some_and(|last| last.parse::<f32>().is_ok()) {
-        parts.pop();
-    }
-    let family = parts.join(" ");
-    (!family.is_empty()).then_some(family)
+fn add_fontconfig_font(
+    fonts: &mut egui::FontDefinitions,
+    family_name: &str,
+    font_data_name: &str,
+    family: egui::FontFamily,
+) {
+    let Some(data) = load_font_from_fontconfig(family_name) else {
+        return;
+    };
+    fonts.font_data.insert(
+        font_data_name.to_owned(),
+        egui::FontData::from_owned(data).into(),
+    );
+    let entries = fonts.families.entry(family).or_default();
+    entries.retain(|entry| entry != font_data_name);
+    entries.insert(0, font_data_name.to_owned());
 }
 
 #[cfg(target_os = "linux")]
-fn cosmic_font_family(key: &str) -> Option<String> {
-    let value = cosmic_tk_config_value(key)?;
-    // COSMIC Tk serializes configured font families as RON structs such as
-    // (family: "Open Sans", weight: Normal, stretch: Normal, style: Normal).
-    let marker = "family:";
-    let family_start = value.find(marker)? + marker.len();
-    let after_marker = value[family_start..].trim_start();
-    let quote = after_marker.chars().next()?;
-    if quote != '\'' && quote != '"' {
-        return None;
+fn add_fontconfig_fallbacks(
+    fonts: &mut egui::FontDefinitions,
+    candidates: &[&str],
+    name_prefix: &str,
+    family: egui::FontFamily,
+    preferred_anchor: &str,
+) {
+    let entries = fonts.families.entry(family).or_default();
+    let insert_at = entries
+        .iter()
+        .position(|name| name == preferred_anchor)
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    let mut inserted = 0;
+    let mut seen = std::collections::BTreeSet::new();
+
+    for candidate in candidates.iter().map(|value| value.trim()) {
+        if candidate.is_empty() || !seen.insert(candidate.to_ascii_lowercase()) {
+            continue;
+        }
+        let Some(data) = load_font_from_fontconfig(candidate) else {
+            continue;
+        };
+        let font_name = format!("{name_prefix}_{inserted}");
+        fonts.font_data.insert(
+            font_name.clone(),
+            egui::FontData::from_owned(data).into(),
+        );
+        entries.insert(insert_at + inserted, font_name);
+        inserted += 1;
     }
-    let rest = &after_marker[quote.len_utf8()..];
-    let end = rest.find(quote)?;
-    let family = rest[..end].trim();
-    (!family.is_empty()).then_some(family.to_owned())
 }
 
 #[cfg(target_os = "linux")]
@@ -288,23 +320,6 @@ pub(super) fn detect_cosmic_accent(_dark: bool) -> Option<egui::Color32> {
 }
 
 #[cfg(target_os = "linux")]
-fn cosmic_tk_config_value(key: &str) -> Option<String> {
-    let mut roots = Vec::new();
-    if let Some(home) = dirs::home_dir() {
-        roots.push(home.join(".config/cosmic"));
-    }
-    roots.push(std::path::PathBuf::from("/usr/share/cosmic"));
-
-    for root in roots {
-        let path = root.join("com.system76.CosmicTk").join("v1").join(key);
-        if let Ok(value) = std::fs::read_to_string(path) {
-            return Some(value);
-        }
-    }
-    None
-}
-
-#[cfg(target_os = "linux")]
 fn cosmic_theme_config_value_for_mode(dark: bool, key: &str, versions: &[&str]) -> Option<String> {
     let mode = if dark { "Dark" } else { "Light" };
     let mut roots = Vec::new();
@@ -333,7 +348,7 @@ fn cosmic_theme_config_value_for_mode(dark: bool, key: &str, versions: &[&str]) 
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn detect_cosmic_frosted(dark: bool) -> Option<bool> {
+pub(super) fn detect_platform_frosted_windows(dark: bool) -> Option<bool> {
     if detect_desktop_look() != "cosmic" {
         return None;
     }
@@ -356,7 +371,7 @@ pub(super) fn detect_cosmic_frosted(dark: bool) -> Option<bool> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) fn detect_cosmic_frosted(_dark: bool) -> Option<bool> {
+pub(super) fn detect_platform_frosted_windows(_dark: bool) -> Option<bool> {
     None
 }
 

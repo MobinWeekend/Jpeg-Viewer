@@ -347,6 +347,14 @@ impl SettingsManager {
         section.set("ui_text_scale", settings.ui_text_scale.to_string());
         section.set("ui_accent_color", &settings.ui_accent_color);
         section.set("favorite_icon_style", &settings.favorite_icon_style);
+        section.set(
+            "theme_corner_radius_subtle_override",
+            settings.theme_corner_radius_subtle_override.map(|value| value.to_string()).unwrap_or_else(|| "theme".to_owned()),
+        );
+        section.set(
+            "theme_corner_radius_rounded_override",
+            settings.theme_corner_radius_rounded_override.map(|value| value.to_string()).unwrap_or_else(|| "theme".to_owned()),
+        );
         section.set("main_view_background", &settings.main_view_background);
         section.set(
             "main_view_background_opacity",
@@ -516,17 +524,35 @@ impl SettingsManager {
             settings.new_tab_recent_rows.clamp(0, 2).to_string(),
         );
         section.set("view_padding_mode", &settings.view_padding_mode);
-        for profile in ["native", "cosmic", "gnome", "win98"] {
-            let values = settings
-                .view_padding_fine_tune
-                .get(profile)
-                .copied()
-                .unwrap_or([0.0; 4]);
-            section.set(
-                format!("view_padding_fine_tune_{profile}"),
-                format!("{},{},{},{}", values[0], values[1], values[2], values[3]),
-            );
+        for (theme_id, values) in &settings.view_padding_fine_tune {
+            let valid_id = !theme_id.is_empty()
+                && theme_id.len() <= 64
+                && theme_id.bytes().enumerate().all(|(index, byte)| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || (index > 0 && matches!(byte, b'.' | b'_' | b'-'))
+                });
+            if valid_id
+                && values
+                    .iter()
+                    .all(|value| value.is_finite() && (-300.0..=300.0).contains(value))
+            {
+                section.set(
+                    format!("view_padding_fine_tune_{theme_id}"),
+                    format!("{},{},{},{}", values[0], values[1], values[2], values[3]),
+                );
+            }
         }
+        // Retain the old native alias so older installations can still read the JPEG Viewer value.
+        let native_values = settings
+            .view_padding_fine_tune
+            .get("jpeg-viewer")
+            .copied()
+            .unwrap_or([0.0; 4]);
+        section.set(
+            "view_padding_fine_tune_native",
+            format!("{},{},{},{}", native_values[0], native_values[1], native_values[2], native_values[3]),
+        );
         section.set(
             "view_padding_custom",
             format!(

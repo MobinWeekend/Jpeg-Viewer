@@ -1,29 +1,45 @@
 //use crate::app::aspect_ratio::AspectRatio;
 use crate::app::constants::BTN_GSIZE;
 use crate::app::types::ViewerApp;
-use crate::app::ui::helpers::paint_sidebar_drawer_icon;
 use crate::app::ui::{SvgIcon, paint_svg_icon};
 use crate::input::shortcuts::ViewerCommand;
 use crate::ui_theme::scaled_text_size;
 use eframe::egui;
 
-/// Render toolbar buttons with the classic raised/sunken bevel in the Windows 98
-/// profile, while delegating the actual interaction and state handling to egui.
-trait ProfileToolbarButtonExt {
-    fn add_profile_button<'a>(&mut self, button: egui::Button<'a>) -> egui::Response;
+/// Render reusable navigation buttons and apply the bevel only when the active
+/// theme declares a beveled button border and supplies a bevel palette.
+trait ThemedToolbarButtonExt {
+    fn add_themed_button<'a>(&mut self, button: egui::Button<'a>) -> egui::Response;
     /* //for some reason this shows missplaced to bottom, so I removed it
-     fn add_sized_profile_button<'a>(
+     fn add_sized_themed_button<'a>(
         &mut self,
         size: egui::Vec2,
         button: egui::Button<'a>,
     ) -> egui::Response; */
 }
 
-impl ProfileToolbarButtonExt for egui::Ui {
-    fn add_profile_button<'a>(&mut self, button: egui::Button<'a>) -> egui::Response {
-        let response = self.add(button);
-        if crate::ui_theme::current_look_profile(self.ctx()) == "win98" {
-            crate::ui_theme::paint_win98_bevel(
+impl ThemedToolbarButtonExt for egui::Ui {
+    fn add_themed_button<'a>(&mut self, button: egui::Button<'a>) -> egui::Response {
+        let accent_only = !crate::ui_theme::chrome_actions_use_theme_button_style(self.ctx());
+        let response = if accent_only {
+            self.scope(|ui| {
+                let base = ui.visuals().text_color();
+                let accent = crate::ui_theme::main_accent_color(ui.ctx());
+                let mix = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
+                    .map(|tokens| tokens.accent_hover_mix)
+                    .unwrap_or(0.38);
+                crate::ui_theme::apply_accent_foreground_hover(ui, base, accent, mix);
+                ui.add(button.frame(false))
+            })
+            .inner
+        } else {
+            self.add(button)
+        };
+        if !accent_only
+            && crate::ui_theme::button_uses_bevel(self.ctx())
+            && !response.hovered()
+        {
+            crate::ui_theme::paint_theme_bevel(
                 self,
                 response.rect,
                 response.is_pointer_button_down_on(),
@@ -33,14 +49,14 @@ impl ProfileToolbarButtonExt for egui::Ui {
     }
 
     /*
-    fn add_sized_profile_button<'a>(
+    fn add_sized_themed_button<'a>(
         &mut self,
         size: egui::Vec2,
         button: egui::Button<'a>,
     ) -> egui::Response {
         let response = self.add_sized(size, button);
-        if crate::ui_theme::current_look_profile(self.ctx()) == "win98" {
-            crate::ui_theme::paint_win98_bevel(
+        if crate::ui_theme::button_uses_bevel(self.ctx()) {
+            crate::ui_theme::paint_theme_bevel(
                 self,
                 response.rect,
                 response.is_pointer_button_down_on(),
@@ -51,30 +67,36 @@ impl ProfileToolbarButtonExt for egui::Ui {
     */
 }
 
-fn paint_navigation_icon(ui: &egui::Ui, button_rect: egui::Rect, icon: SvgIcon, hovered: bool) {
-    let icon_rect =
-        egui::Rect::from_center_size(button_rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
-    let color = if hovered {
-        ui.visuals().widgets.hovered.fg_stroke.color
-    } else {
-        ui.visuals().text_color()
-    };
+fn paint_navigation_icon(ui: &egui::Ui, response: &egui::Response, icon: SvgIcon) {
+    let icon_rect = egui::Rect::from_center_size(
+        response.rect.center(),
+        egui::vec2(BTN_GSIZE, BTN_GSIZE),
+    );
+    let color = crate::ui_theme::chrome_action_foreground(
+        ui.ctx(),
+        ui.visuals().text_color(),
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+    );
     paint_svg_icon(ui, icon_rect, icon, color);
 }
 
-fn paint_zoom_sign_icon(ui: &egui::Ui, button_rect: egui::Rect, zoom_in: bool, hovered: bool) {
+fn paint_zoom_sign_icon(ui: &egui::Ui, response: &egui::Response, zoom_in: bool) {
     let icon = if zoom_in {
         SvgIcon::ZoomIn
     } else {
         SvgIcon::ZoomOut
     };
-    let color = if hovered {
-        ui.visuals().widgets.hovered.fg_stroke.color
-    } else {
-        ui.visuals().text_color()
-    };
-    let icon_rect =
-        egui::Rect::from_center_size(button_rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
+    let icon_rect = egui::Rect::from_center_size(
+        response.rect.center(),
+        egui::vec2(BTN_GSIZE, BTN_GSIZE),
+    );
+    let color = crate::ui_theme::chrome_action_foreground(
+        ui.ctx(),
+        ui.visuals().text_color(),
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+    );
     paint_svg_icon(ui, icon_rect, icon, color);
 }
 
@@ -92,17 +114,22 @@ impl ViewerApp {
         };
 
         let response = ui
-            .add_profile_button(
+            .add_themed_button(
                 egui::Button::new("")
-                    .min_size(egui::vec2(self.btn_size().x * 0.8, BTN_GSIZE))
-                    .fill(toolbar_button_fill(ui))
-                    .stroke(toolbar_button_stroke(ui)),
+                    .min_size(egui::vec2(self.btn_size().x * 0.8, BTN_GSIZE)),
             )
             .on_hover_text(tooltip);
         // Paint the custom icon *over* the already-rendered button.
         let icon_rect =
             egui::Rect::from_center_size(response.rect.center(), egui::vec2(BTN_GSIZE, BTN_GSIZE));
-        paint_sidebar_drawer_icon(ui, icon_rect, !sidebar_open);
+        let icon = if sidebar_open { SvgIcon::SidebarHide } else { SvgIcon::SidebarShow };
+        let tint = crate::ui_theme::chrome_action_foreground(
+            ui.ctx(),
+            ui.visuals().text_color(),
+            response.hovered(),
+            response.is_pointer_button_down_on(),
+        );
+        paint_svg_icon(ui, icon_rect, icon, tint);
 
         if response.clicked() {
             let _ = self.settings_manager.update(|s| {
@@ -117,17 +144,14 @@ impl ViewerApp {
     /// vector geometry so their appearance does not depend on symbol fonts.
     pub fn navigation_previous_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_profile_button(
-                egui::Button::new("")
-                    .fill(toolbar_button_fill(ui))
-                    .stroke(toolbar_button_stroke(ui)),
+            .add_themed_button(
+                egui::Button::new(""),
             )
             .on_hover_text("Previous");
         paint_navigation_icon(
             ui,
-            response.rect,
+            &response,
             SvgIcon::NavigationPrevious,
-            response.hovered(),
         );
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::PreviousImage);
@@ -136,17 +160,14 @@ impl ViewerApp {
 
     pub fn navigation_next_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_profile_button(
-                egui::Button::new("")
-                    .fill(toolbar_button_fill(ui))
-                    .stroke(toolbar_button_stroke(ui)),
+            .add_themed_button(
+                egui::Button::new(""),
             )
             .on_hover_text("Next");
         paint_navigation_icon(
             ui,
-            response.rect,
+            &response,
             SvgIcon::NavigationNext,
-            response.hovered(),
         );
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::NextImage);
@@ -164,17 +185,15 @@ impl ViewerApp {
         };
 
         let button = ui
-            .add_profile_button(
-                egui::Button::new("")
-                    .fill(toolbar_button_fill(ui))
-                    .stroke(toolbar_button_stroke(ui)),
+            .add_themed_button(
+                egui::Button::new(""),
             )
             .on_hover_text(slideshow_tooltip);
 
         if self.slideshow_enabled {
-            paint_navigation_icon(ui, button.rect, SvgIcon::SlideshowPause, button.hovered());
+            paint_navigation_icon(ui, &button, SvgIcon::SlideshowPause);
         } else {
-            paint_navigation_icon(ui, button.rect, SvgIcon::Slideshow, button.hovered());
+            paint_navigation_icon(ui, &button, SvgIcon::Slideshow);
         }
 
         if button.clicked() {
@@ -207,11 +226,9 @@ impl ViewerApp {
         }
 
         let slower_button = ui
-            .add_profile_button(
+            .add_themed_button(
                 egui::Button::new(egui::RichText::new("−").size(scaled_text_size(ui.ctx(), 16.0)))
-                    .min_size(self.btn_size_medium())
-                    .fill(toolbar_button_fill(ui))
-                    .stroke(toolbar_button_stroke(ui)),
+                    .min_size(self.btn_size_medium()),
             )
             .on_hover_text("Fewer photos per minute");
         if slower_button.clicked() {
@@ -219,11 +236,9 @@ impl ViewerApp {
         }
 
         let faster_button = ui
-            .add_profile_button(
+            .add_themed_button(
                 egui::Button::new(egui::RichText::new("+").size(scaled_text_size(ui.ctx(), 16.0)))
-                    .min_size(self.btn_size_medium())
-                    .fill(toolbar_button_fill(ui))
-                    .stroke(toolbar_button_stroke(ui)),
+                    .min_size(self.btn_size_medium()),
             )
             .on_hover_text("More photos per minute");
         if faster_button.clicked() {
@@ -415,14 +430,12 @@ impl ViewerApp {
     // Zoom in
     pub fn zoom_in_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_profile_button(
+            .add_themed_button(
                 egui::Button::new("")
-                    .min_size(self.btn_size_small())
-                    .fill(toolbar_button_fill(ui))
-                    .stroke(toolbar_button_stroke(ui)),
+                    .min_size(self.btn_size_small()),
             )
             .on_hover_text("Zoom in");
-        paint_zoom_sign_icon(ui, response.rect, true, response.hovered());
+        paint_zoom_sign_icon(ui, &response, true);
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::ZoomIn);
         }
@@ -431,14 +444,12 @@ impl ViewerApp {
     // Zoom out
     pub fn zoom_out_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let response = ui
-            .add_profile_button(
+            .add_themed_button(
                 egui::Button::new("")
-                    .min_size(self.btn_size_small())
-                    .fill(toolbar_button_fill(ui))
-                    .stroke(toolbar_button_stroke(ui)),
+                    .min_size(self.btn_size_small()),
             )
             .on_hover_text("Zoom out");
-        paint_zoom_sign_icon(ui, response.rect, false, response.hovered());
+        paint_zoom_sign_icon(ui, &response, false);
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::ZoomOut);
         }
@@ -471,14 +482,12 @@ impl ViewerApp {
         };
 
         if ui
-            .add_profile_button(
+            .add_themed_button(
                 egui::Button::new(
                     egui::RichText::new(play_text)
                         .size(scaled_text_size(ui.ctx(), BTN_GSIZE - 2.0)),
                 )
-                .min_size(btn)
-                .fill(toolbar_button_fill(ui))
-                .stroke(toolbar_button_stroke(ui)),
+                .min_size(btn),
             )
             .clicked()
         {
@@ -495,13 +504,11 @@ impl ViewerApp {
         };
 
         if ui
-            .add_profile_button(
+            .add_themed_button(
                 egui::Button::new(
                     egui::RichText::new(&speed_text).size(scaled_text_size(ui.ctx(), 12.0)),
                 )
-                .min_size(egui::vec2(2.0 * (BTN_GSIZE - 4.0), BTN_GSIZE))
-                .fill(toolbar_button_fill(ui))
-                .stroke(toolbar_button_stroke(ui)),
+                .min_size(egui::vec2(2.0 * (BTN_GSIZE - 4.0), BTN_GSIZE)),
             )
             .clicked()
         {
@@ -579,15 +586,3 @@ impl ViewerApp {
     }
 }
 
-fn toolbar_button_fill(ui: &egui::Ui) -> egui::Color32 {
-    if crate::ui_theme::current_look_profile(ui.ctx()) == "win98" {
-        ui.visuals().widgets.inactive.bg_fill
-    } else {
-        egui::Color32::TRANSPARENT
-    }
-}
-
-fn toolbar_button_stroke(_ui: &egui::Ui) -> egui::Stroke {
-    // A raised/sunken bevel is painted by ProfileToolbarButtonExt for Win98.
-    egui::Stroke::NONE
-}

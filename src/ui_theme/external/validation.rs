@@ -1,6 +1,6 @@
-//! Versioned validation for the application-owned theme schema v1.
+//! Versioned validation for the application-owned theme schemas v1 and v2.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use toml::{Table, Value};
 
@@ -60,7 +60,7 @@ pub(crate) const COLOR_KEYS: &[&str] = &[
     "success",
 ];
 
-pub(crate) const VARIANT_TABLE_KEYS: &[&str] = &[
+const VARIANT_TABLE_KEYS_V1: &[&str] = &[
     "colors",
     "geometry",
     "windows",
@@ -80,6 +80,27 @@ pub(crate) const VARIANT_TABLE_KEYS: &[&str] = &[
     "textures",
     "effects",
 ];
+const VARIANT_TABLE_KEYS_V2: &[&str] = &[
+    "colors",
+    "geometry",
+    "windows",
+    "titlebar",
+    "desktop_menu_bar",
+    "toolbar",
+    "tabs",
+    "masonry_dock",
+    "sidebar",
+    "bevel",
+    "widgets",
+    "buttons",
+    "context_menus",
+    "menus",
+    "shadows",
+    "fonts",
+    "icons",
+    "textures",
+    "effects",
+];
 
 const COMMON_KEYS: &[&str] = &[
     "density",
@@ -90,16 +111,47 @@ const COMMON_KEYS: &[&str] = &[
 ];
 
 const PREFERENCE_KEYS: &[&str] = KNOWN_PREFERENCES;
-const GEOMETRY_KEYS: &[&str] = &["density", "corner_style", "window_corner_style"];
+const GEOMETRY_KEYS_V1: &[&str] = &["density", "corner_style", "window_corner_style"];
+const GEOMETRY_KEYS_V2: &[&str] = &[
+    "density",
+    "corner_style",
+    "window_corner_style",
+    "corner_radii",
+    "image_viewport_padding",
+    "fit_window_padding",
+];
+const CORNER_RADIUS_KEYS: &[&str] = &["square", "subtle", "rounded"];
+const MAX_THEME_CORNER_RADIUS: i64 = 64;
 const WINDOW_KEYS: &[&str] = &["border_style", "shadow_style"];
-const TITLEBAR_KEYS: &[&str] = &["style", "corner_style", "caption_button_style", "colors"];
-const DESKTOP_MENU_KEYS: &[&str] = &["style", "colors"];
+const TITLEBAR_KEYS: &[&str] = &[
+    "style",
+    "corner_style",
+    "caption_button_style",
+    "navigation_slot_width",
+    "colors",
+];
+const DESKTOP_MENU_KEYS: &[&str] = &[
+    "style",
+    "horizontal_padding",
+    "item_spacing",
+    "compact_item_spacing",
+    "button_padding_x",
+    "compact_button_padding_x",
+    "colors",
+];
 const SIDEBAR_KEYS: &[&str] = &["background_source"];
 const TOOLBAR_KEYS: &[&str] = &[
     "style",
     "corner_style",
     "border_style",
     "shadow_style",
+    "padding_x",
+    "padding_y",
+    "compact_padding_x",
+    "compact_padding_y",
+    "content_margin_x",
+    "compact_content_margin_x",
+    "slideshow_options_position",
     "colors",
 ];
 const TABS_KEYS: &[&str] = &["style", "shape", "colors"];
@@ -108,11 +160,25 @@ const WIDGET_KEYS: &[&str] = &[
     "border_style",
     "slider_style",
     "switch_style",
+    "accent_hover_mix",
+    "accent_pressed_mix",
     "colors",
     "foregrounds",
 ];
 const BUTTON_KEYS: &[&str] = &["style", "shape", "border_style", "colors"];
 const CONTEXT_MENU_KEYS: &[&str] = &["style", "corner_style", "border_style", "colors"];
+const MENU_METRIC_KEYS: &[&str] = &[
+    "item_min_height",
+    "horizontal_padding",
+    "item_spacing",
+    "popup_margin",
+    "submenu_gap",
+    "icon_size",
+    "icon_action_size",
+    "border_stroke",
+    "bevel_stroke",
+    "separator_stroke",
+];
 const SHADOW_KEYS: &[&str] = &["window", "popup"];
 const SHADOW_COMPONENT_KEYS: &[&str] = &["offset_x", "offset_y", "blur", "spread", "color"];
 const BEVEL_KEYS: &[&str] = &[
@@ -120,6 +186,7 @@ const BEVEL_KEYS: &[&str] = &[
     "highlight_inner",
     "shadow_inner",
     "shadow_outer",
+    "stroke",
 ];
 const FONT_KEYS: &[&str] = &[
     "ui_family",
@@ -243,10 +310,28 @@ pub(crate) fn validate_document(
     validate_common(&common, origin)?;
 
     let light = optional_table(root, "light", origin, "root")?
-        .map(|table| validate_variant(table, "light", &capabilities, origin, &mut warnings))
+        .map(|table| {
+            validate_variant(
+                table,
+                "light",
+                metadata.schema_version,
+                &capabilities,
+                origin,
+                &mut warnings,
+            )
+        })
         .transpose()?;
     let dark = optional_table(root, "dark", origin, "root")?
-        .map(|table| validate_variant(table, "dark", &capabilities, origin, &mut warnings))
+        .map(|table| {
+            validate_variant(
+                table,
+                "dark",
+                metadata.schema_version,
+                &capabilities,
+                origin,
+                &mut warnings,
+            )
+        })
         .transpose()?;
 
     if light.is_none() && dark.is_none() {
@@ -314,12 +399,12 @@ fn validate_metadata(table: &Table, origin: &str) -> Result<super::ThemeMetadata
     let schema_version = table
         .get("schema_version")
         .and_then(Value::as_integer)
-        .filter(|value| *value == 1)
+        .filter(|value| matches!(*value, 1 | 2))
         .ok_or_else(|| {
             ThemeError::validation(
                 origin,
                 "theme.schema_version",
-                "only schema version 1 is supported",
+                "supported schema versions are 1 and 2",
             )
         })? as u32;
 
@@ -420,7 +505,16 @@ fn validate_preferences(
     for (key, allowed) in [
         (
             "main_ui_placement",
-            &["auto", "native", "cosmic", "gnome", "win98"][..],
+            &[
+                "auto",
+                "native",
+                "floating_bottom",
+                "floating_top",
+                "full_width_top",
+                "cosmic",
+                "gnome",
+                "win98",
+            ][..],
         ),
         ("desktop_menu_bar", &["auto", "on", "off"][..]),
         ("navigation_auto_hide", &["auto", "on", "off"][..]),
@@ -474,15 +568,64 @@ fn validate_common(table: &Table, origin: &str) -> Result<(), ThemeError> {
     Ok(())
 }
 
+fn validate_corner_radii(
+    table: &Table,
+    origin: &str,
+    path: &str,
+) -> Result<(), ThemeError> {
+    check_keys(table, CORNER_RADIUS_KEYS, origin, path)?;
+
+    let mut values = BTreeMap::new();
+    for key in CORNER_RADIUS_KEYS {
+        let value = table.get(*key).and_then(Value::as_integer).ok_or_else(|| {
+            ThemeError::validation(
+                origin,
+                format!("{path}.{key}"),
+                "must be an integer between 0 and 64",
+            )
+        })?;
+        if !(0..=MAX_THEME_CORNER_RADIUS).contains(&value) {
+            return Err(ThemeError::validation(
+                origin,
+                format!("{path}.{key}"),
+                "must be between 0 and 64",
+            ));
+        }
+        values.insert(*key, value);
+    }
+
+    if values.get("square") != Some(&0) {
+        return Err(ThemeError::validation(
+            origin,
+            format!("{path}.square"),
+            "must be 0 because the square preset has no rounded corners",
+        ));
+    }
+    if values.get("subtle") > values.get("rounded") {
+        return Err(ThemeError::validation(
+            origin,
+            path,
+            "subtle must not exceed rounded",
+        ));
+    }
+    Ok(())
+}
+
 fn validate_variant(
     table: &Table,
     variant_name: &str,
+    schema_version: u32,
     capabilities: &super::ThemeCapabilities,
     origin: &str,
     warnings: &mut Vec<ThemeWarning>,
 ) -> Result<Table, ThemeError> {
     let where_base = variant_name.to_owned();
-    check_keys(table, VARIANT_TABLE_KEYS, origin, &where_base)?;
+    let allowed_variant_keys = if schema_version >= 2 {
+        VARIANT_TABLE_KEYS_V2
+    } else {
+        VARIANT_TABLE_KEYS_V1
+    };
+    check_keys(table, allowed_variant_keys, origin, &where_base)?;
 
     let colors = required_table(table, "colors", origin, variant_name)?;
     check_colors(
@@ -502,9 +645,14 @@ fn validate_variant(
     }
 
     if let Some(geometry) = optional_table(table, "geometry", origin, variant_name)? {
+        let geometry_keys = if schema_version >= 2 {
+            GEOMETRY_KEYS_V2
+        } else {
+            GEOMETRY_KEYS_V1
+        };
         check_keys(
             geometry,
-            GEOMETRY_KEYS,
+            geometry_keys,
             origin,
             &format!("{variant_name}.geometry"),
         )?;
@@ -512,6 +660,7 @@ fn validate_variant(
             ("density", &["compact", "normal", "comfortable"][..]),
             ("corner_style", &["square", "subtle", "rounded", "pill"][..]),
             ("window_corner_style", &["square", "subtle", "rounded"][..]),
+            ("fit_window_padding", &["none", "top_only", "all"][..]),
         ] {
             validate_enum_if_present(
                 geometry,
@@ -521,6 +670,33 @@ fn validate_variant(
                 &format!("{variant_name}.geometry"),
             )?;
         }
+        if schema_version >= 2 {
+            let radii = required_table(
+                geometry,
+                "corner_radii",
+                origin,
+                &format!("{variant_name}.geometry"),
+            )?;
+            validate_corner_radii(
+                radii,
+                origin,
+                &format!("{variant_name}.geometry.corner_radii"),
+            )?;
+            validate_numeric_quad(
+                geometry,
+                "image_viewport_padding",
+                0.0,
+                400.0,
+                origin,
+                &format!("{variant_name}.geometry"),
+            )?;
+        }
+    } else if schema_version >= 2 {
+        return Err(ThemeError::validation(
+            origin,
+            format!("{variant_name}.geometry"),
+            "is required by schema version 2",
+        ));
     }
 
     if let Some(windows) = optional_table(table, "windows", origin, variant_name)? {
@@ -637,8 +813,34 @@ fn validate_variant(
         warnings,
     )?;
 
+    if let Some(menus) = optional_table(table, "menus", origin, variant_name)? {
+        validate_menu_metrics(menus, origin, &format!("{variant_name}.menus"))?;
+    }
+
     if let Some(bevel) = optional_table(table, "bevel", origin, variant_name)? {
-        check_colors(bevel, BEVEL_KEYS, origin, &format!("{variant_name}.bevel"))?;
+        let location = format!("{variant_name}.bevel");
+        check_keys(bevel, BEVEL_KEYS, origin, &location)?;
+        for (key, value) in bevel {
+            if key != "stroke" {
+                validate_color_value(value, origin, &format!("{location}.{key}"))?;
+            }
+        }
+        if let Some(value) = bevel.get("stroke") {
+            let Some(number) = finite_number(value) else {
+                return Err(ThemeError::validation(
+                    origin,
+                    format!("{location}.stroke"),
+                    "must be a finite number between 0 and 8",
+                ));
+            };
+            if !(0.0..=8.0).contains(&number) {
+                return Err(ThemeError::validation(
+                    origin,
+                    format!("{location}.stroke"),
+                    "must be between 0 and 8",
+                ));
+            }
+        }
     }
     if let Some(shadows) = optional_table(table, "shadows", origin, variant_name)? {
         check_keys(
@@ -811,6 +1013,78 @@ fn validate_variant(
     Ok(table.clone())
 }
 
+fn validate_menu_metrics(table: &Table, origin: &str, location: &str) -> Result<(), ThemeError> {
+    check_keys(table, MENU_METRIC_KEYS, origin, location)?;
+
+    let numeric_ranges = [
+        ("item_min_height", 1.0, 128.0),
+        ("horizontal_padding", 0.0, 64.0),
+        ("item_spacing", 0.0, 32.0),
+        ("submenu_gap", 0.0, 32.0),
+        ("icon_size", 1.0, 64.0),
+        ("icon_action_size", 1.0, 128.0),
+        ("border_stroke", 0.0, 8.0),
+        ("bevel_stroke", 0.0, 8.0),
+        ("separator_stroke", 0.0, 8.0),
+    ];
+
+    for (key, min, max) in numeric_ranges {
+        let Some(value) = table.get(key) else {
+            continue;
+        };
+        let Some(number) = finite_number(value) else {
+            return Err(ThemeError::validation(
+                origin,
+                format!("{location}.{key}"),
+                "must be a finite number",
+            ));
+        };
+        if !(min..=max).contains(&number) {
+            return Err(ThemeError::validation(
+                origin,
+                format!("{location}.{key}"),
+                format!("must be between {min} and {max}"),
+            ));
+        }
+    }
+
+    if let Some(value) = table.get("popup_margin") {
+        let Some(margin) = value.as_integer() else {
+            return Err(ThemeError::validation(
+                origin,
+                format!("{location}.popup_margin"),
+                "must be an integer between 0 and 32",
+            ));
+        };
+        if !(0..=32).contains(&margin) {
+            return Err(ThemeError::validation(
+                origin,
+                format!("{location}.popup_margin"),
+                "must be between 0 and 32",
+            ));
+        }
+    }
+
+    // The icon-only action hitbox must not be smaller than the icon it contains.
+    let icon_size = table
+        .get("icon_size")
+        .and_then(finite_number)
+        .unwrap_or(16.0);
+    let icon_action_size = table
+        .get("icon_action_size")
+        .and_then(finite_number)
+        .unwrap_or(34.0);
+    if icon_action_size < icon_size {
+        return Err(ThemeError::validation(
+            origin,
+            location,
+            "icon_action_size must be greater than or equal to icon_size",
+        ));
+    }
+
+    Ok(())
+}
+
 fn validate_component(
     variant: &Table,
     name: &str,
@@ -859,6 +1133,7 @@ fn validate_component(
                 origin,
                 &location,
             )?;
+            validate_bounded_number(component, "navigation_slot_width", 0.0, 160.0, origin, &location)?;
             validate_nested_colors(component, "colors", TITLEBAR_COLOR_KEYS, origin, &location)?;
         }
         "desktop_menu_bar" => {
@@ -869,6 +1144,15 @@ fn validate_component(
                 origin,
                 &location,
             )?;
+            for key in [
+                "horizontal_padding",
+                "item_spacing",
+                "compact_item_spacing",
+                "button_padding_x",
+                "compact_button_padding_x",
+            ] {
+                validate_bounded_number(component, key, 0.0, 40.0, origin, &location)?;
+            }
             validate_nested_colors(
                 component,
                 "colors",
@@ -903,6 +1187,19 @@ fn validate_component(
                 component,
                 "shadow_style",
                 &["none", "soft", "raised", "system"],
+                origin,
+                &location,
+            )?;
+            for key in ["padding_x", "compact_padding_x", "content_margin_x", "compact_content_margin_x"] {
+                validate_bounded_number(component, key, 0.0, 40.0, origin, &location)?;
+            }
+            for key in ["padding_y", "compact_padding_y"] {
+                validate_bounded_number(component, key, -8.0, 40.0, origin, &location)?;
+            }
+            validate_enum_if_present(
+                component,
+                "slideshow_options_position",
+                &["before_primary", "after_primary"],
                 origin,
                 &location,
             )?;
@@ -977,6 +1274,8 @@ fn validate_component(
                 origin,
                 &location,
             )?;
+            validate_bounded_number(component, "accent_hover_mix", 0.0, 1.0, origin, &location)?;
+            validate_bounded_number(component, "accent_pressed_mix", 0.0, 1.0, origin, &location)?;
             validate_nested_colors(component, "colors", WIDGET_COLOR_KEYS, origin, &location)?;
             validate_nested_colors(
                 component,
@@ -1162,6 +1461,30 @@ fn validate_color_value(value: &Value, origin: &str, location: &str) -> Result<(
     Ok(())
 }
 
+fn validate_bounded_number(
+    table: &Table,
+    key: &str,
+    min: f64,
+    max: f64,
+    origin: &str,
+    location: &str,
+) -> Result<(), ThemeError> {
+    let Some(value) = table.get(key) else {
+        return Ok(());
+    };
+    let number = finite_number(value).ok_or_else(|| {
+        ThemeError::validation(origin, format!("{location}.{key}"), "must be a finite number")
+    })?;
+    if !(min..=max).contains(&number) {
+        return Err(ThemeError::validation(
+            origin,
+            format!("{location}.{key}"),
+            format!("must be between {min} and {max}"),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_enum_if_present(
     table: &Table,
     key: &str,
@@ -1307,6 +1630,38 @@ fn valid_id(id: &str) -> bool {
             .is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
 }
 
+fn validate_numeric_quad(
+    table: &Table,
+    key: &str,
+    min: f64,
+    max: f64,
+    origin: &str,
+    location: &str,
+) -> Result<(), ThemeError> {
+    let Some(value) = table.get(key) else {
+        return Ok(());
+    };
+    let Some(values) = value.as_array() else {
+        return Err(ThemeError::validation(
+            origin,
+            format!("{location}.{key}"),
+            "must be an array of exactly four numbers in top, right, bottom, left order",
+        ));
+    };
+    if values.len() != 4
+        || values.iter().any(|value| {
+            finite_number(value).is_none_or(|number| number < min || number > max)
+        })
+    {
+        return Err(ThemeError::validation(
+            origin,
+            format!("{location}.{key}"),
+            format!("must contain exactly four finite numbers between {min} and {max}"),
+        ));
+    }
+    Ok(())
+}
+
 fn finite_number(value: &Value) -> Option<f64> {
     if let Some(number) = value.as_float() {
         number.is_finite().then_some(number)
@@ -1321,6 +1676,13 @@ mod tests {
 
     fn parse(source: &str) -> Value {
         toml::from_str(source).expect("test TOML must parse")
+    }
+
+    fn minimal_v2_with_geometry() -> String {
+        format!(
+            "{}\n[light.geometry.corner_radii]\nsquare = 0\nsubtle = 4\nrounded = 10\n",
+            MINIMAL.replace("schema_version = 1", "schema_version = 2")
+        )
     }
 
     const MINIMAL: &str = r##"
@@ -1395,8 +1757,188 @@ accent = "#00857B"
     }
 
     #[test]
-    fn rejects_non_v1_schema() {
-        let value = parse(&MINIMAL.replace("schema_version = 1", "schema_version = 2"));
-        assert!(validate_document(&value, "test").is_err());
+    fn accepts_schema_v2_with_complete_corner_radii() {
+        let source = format!(
+            "{}\n[light.geometry]\ndensity = \"normal\"\ncorner_style = \"rounded\"\nwindow_corner_style = \"rounded\"\n[light.geometry.corner_radii]\nsquare = 0\nsubtle = 5\nrounded = 12\n",
+            MINIMAL.replace("schema_version = 1", "schema_version = 2")
+        );
+        let value = parse(&source);
+        validate_document(&value, "test").expect("valid schema-v2 geometry should validate");
+    }
+
+    #[test]
+    fn rejects_schema_v2_without_all_corner_radii() {
+        let source = format!(
+            "{}\n[light.geometry]\n[light.geometry.corner_radii]\nsquare = 0\nsubtle = 4\n",
+            MINIMAL.replace("schema_version = 1", "schema_version = 2")
+        );
+        let value = parse(&source);
+        let error = validate_document(&value, "test")
+            .expect_err("schema v2 must define all three semantic radii");
+        assert!(error.to_string().contains("rounded"));
+    }
+
+    #[test]
+    fn rejects_invalid_corner_radius_values() {
+        let source = format!(
+            "{}\n[light.geometry]\n[light.geometry.corner_radii]\nsquare = 1\nsubtle = 4\nrounded = 10\n",
+            MINIMAL.replace("schema_version = 1", "schema_version = 2")
+        );
+        let value = parse(&source);
+        let error = validate_document(&value, "test")
+            .expect_err("square radius must remain exactly zero");
+        assert!(error.to_string().contains("square"));
+    }
+
+    #[test]
+    fn rejects_subtle_radius_larger_than_rounded() {
+        let source = format!(
+            "{}\n[light.geometry]\n[light.geometry.corner_radii]\nsquare = 0\nsubtle = 12\nrounded = 10\n",
+            MINIMAL.replace("schema_version = 1", "schema_version = 2")
+        );
+        let value = parse(&source);
+        let error = validate_document(&value, "test")
+            .expect_err("subtle radius must not exceed rounded radius");
+        assert!(error.to_string().contains("subtle must not exceed rounded"));
+    }
+
+    #[test]
+    fn rejects_out_of_range_corner_radius() {
+        let source = format!(
+            "{}\n[light.geometry]\n[light.geometry.corner_radii]\nsquare = 0\nsubtle = 4\nrounded = 65\n",
+            MINIMAL.replace("schema_version = 1", "schema_version = 2")
+        );
+        let value = parse(&source);
+        let error = validate_document(&value, "test")
+            .expect_err("corner radius must remain within the supported range");
+        assert!(error.to_string().contains("between 0 and 64"));
+    }
+
+    #[test]
+    fn accepts_theme_bevel_stroke_alongside_bevel_colors() {
+        let source = format!(
+            "{}\n[light.bevel]\nstroke = 1.75\nhighlight_outer = \"#FFFFFF\"\nhighlight_inner = \"#DFDFDF\"\nshadow_inner = \"#808080\"\nshadow_outer = \"#000000\"\n",
+            minimal_v2_with_geometry()
+        );
+        let value = parse(&source);
+        validate_document(&value, "test").expect("theme bevel stroke should validate");
+    }
+
+    #[test]
+    fn rejects_invalid_theme_bevel_stroke() {
+        for value in ["-0.1", "8.1", "nan", "\"thick\""] {
+            let source = format!(
+                "{}\n[light.bevel]\nstroke = {}\nhighlight_outer = \"#FFFFFF\"\nhighlight_inner = \"#DFDFDF\"\nshadow_inner = \"#808080\"\nshadow_outer = \"#000000\"\n",
+                minimal_v2_with_geometry(), value
+            );
+            let parsed = toml::from_str::<Value>(&source);
+            let Ok(parsed) = parsed else { continue };
+            let error = validate_document(&parsed, "test")
+                .expect_err("invalid bevel stroke must be rejected");
+            assert!(error.to_string().contains("bevel.stroke"));
+        }
+    }
+
+    #[test]
+    fn schema_v2_accepts_and_validates_image_viewport_geometry() {
+        let source = minimal_v2_with_geometry().replace(
+            "[light.geometry.corner_radii]",
+            "[light.geometry]\nimage_viewport_padding = [4.0, 8.0, 12.0, 16.0]\nfit_window_padding = \"top_only\"\n\n[light.geometry.corner_radii]",
+        );
+        let parsed = parse(&source);
+        validate_document(&parsed, "viewport-test").expect("valid viewport geometry should pass");
+
+        let invalid = source.replace("[4.0, 8.0, 12.0, 16.0]", "[4.0, 8.0, -1.0, 16.0]");
+        let parsed = parse(&invalid);
+        assert!(validate_document(&parsed, "viewport-test").is_err());
+
+        let wrong_length = source.replace("[4.0, 8.0, 12.0, 16.0]", "[4.0, 8.0, 12.0]");
+        let parsed = parse(&wrong_length);
+        assert!(validate_document(&parsed, "viewport-test").is_err());
+    }
+
+    #[test]
+    fn schema_v1_keeps_its_original_variant_key_allowlist() {
+        let source = format!("{}\n[light.menus]\nitem_min_height = 24.0\n", MINIMAL);
+        let parsed = parse(&source);
+        let error = validate_document(&parsed, "test")
+            .expect_err("schema v1 must not accept schema-v2 menu geometry");
+        assert!(error.to_string().contains("menus"));
+    }
+
+    #[test]
+    fn accepts_theme_owned_menu_metrics() {
+        let source = format!(
+            "{}\n[light.geometry.corner_radii]\nsquare = 0\nsubtle = 4\nrounded = 10\n[light.menus]\nitem_min_height = 28.0\nhorizontal_padding = 10.0\nitem_spacing = 1.5\npopup_margin = 7\nsubmenu_gap = 3.0\nicon_size = 18.0\nicon_action_size = 36.0\nborder_stroke = 1.5\nbevel_stroke = 2.0\nseparator_stroke = 0.75\n",
+            MINIMAL.replace("schema_version = 1", "schema_version = 2")
+        );
+        let value = parse(&source);
+        validate_document(&value, "test").expect("valid menu metrics should validate");
+    }
+
+    #[test]
+    fn accepts_partial_menu_metrics_for_compatibility() {
+        let source = format!(
+            "{}\n[light.menus]\nitem_min_height = 26.0\n",
+            minimal_v2_with_geometry()
+        );
+        let value = parse(&source);
+        validate_document(&value, "test")
+            .expect("a partial menu table should retain documented defaults for omitted values");
+    }
+
+    #[test]
+    fn rejects_unknown_menu_metric_keys() {
+        let source = format!(
+            "{}\n[light.menus]\nitem_min_height = 24.0\nunknown = 1.0\n",
+            minimal_v2_with_geometry()
+        );
+        let value = parse(&source);
+        let error = validate_document(&value, "test").expect_err("unknown menu keys must fail");
+        assert!(error.to_string().contains("unknown"));
+    }
+
+    #[test]
+    fn rejects_invalid_menu_metric_ranges_and_types() {
+        for (key, value) in [
+            ("item_min_height", "0.0"),
+            ("horizontal_padding", "65.0"),
+            ("item_spacing", "-1.0"),
+            ("popup_margin", "1.5"),
+            ("submenu_gap", "33.0"),
+            ("icon_size", "65.0"),
+            ("icon_action_size", "129.0"),
+            ("border_stroke", "9.0"),
+            ("bevel_stroke", "-0.1"),
+            ("separator_stroke", "9.0"),
+        ] {
+            let source = format!(
+                "{}\n[light.menus]\n{key} = {value}\n",
+                minimal_v2_with_geometry()
+            );
+            let parsed = parse(&source);
+            assert!(validate_document(&parsed, "test").is_err(), "{key} = {value} should fail");
+        }
+    }
+
+    #[test]
+    fn rejects_icon_action_smaller_than_icon() {
+        let source = format!(
+            "{}\n[light.menus]\nicon_size = 24.0\nicon_action_size = 20.0\n",
+            minimal_v2_with_geometry()
+        );
+        let parsed = parse(&source);
+        let error = validate_document(&parsed, "test")
+            .expect_err("icon action must contain its icon");
+        assert!(error.to_string().contains("icon_action_size"));
+    }
+
+    #[test]
+    fn rejects_unsupported_schema_versions() {
+        for version in [0, 3] {
+            let source = MINIMAL.replace("schema_version = 1", &format!("schema_version = {version}"));
+            let value = parse(&source);
+            assert!(validate_document(&value, "test").is_err());
+        }
     }
 }

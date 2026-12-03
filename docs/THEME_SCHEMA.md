@@ -1,23 +1,22 @@
-# JPEG Viewer Theme File Schema — Version 1
+# JPEG Viewer Theme File Schema — Versions 1 and 2
 
-**Status:** Stage 1 design baseline  
+**Status:** Runtime schema; v2 adds theme-defined component geometry and presentation metrics  
 **Format:** TOML (UTF-8)  
-**Ownership:** JPEG Viewer application; independent of `egui`  
-**Runtime implementation:** Not part of this stage
+**Ownership:** JPEG Viewer application; independent of `egui`
 
-This document defines the first version of JPEG Viewer's external theme format. It is the normative design reference for the schema, not a description of a runtime loader that already exists.
+This document defines the supported versions of JPEG Viewer's external theme format. Schema v1 remains supported for existing themes. Schema v2 adds numeric corner-radius presets, menu metrics, image-viewport geometry, and component-specific titlebar, desktop-menu and toolbar metrics. The menu table remains optional and partial for compatibility with schema-v2 themes created before the menu migration; new and updated schema-v2 themes should define all menu metrics explicitly.
 
 ## 1. Design decisions
 
 1. A theme file describes semantic JPEG Viewer appearance. It must not serialize `egui::Style`, `egui::Visuals`, framework widget structs, or other GUI-framework types.
 2. Rust remains responsible for application behavior, feature implementations, platform integration, layout logic, custom painting, and translation of resolved theme values into the active GUI framework.
-3. TOML is the sole v1 authoring format. A theme is a `theme.toml` file, normally inside its own directory. A standalone file with no external assets is also valid.
+3. TOML is the sole authoring format for supported schema versions 1 and 2. A theme is a `theme.toml` file, normally inside its own directory. A standalone file with no external assets is also valid.
 4. Theme identity is a stable `id`, not a display name or path. Display names and file locations may change without changing identity.
 5. A file may contain `[light]`, `[dark]`, or both. The existence of those tables declares the variants the theme supplies. There is no implicit color inversion and no implicit inheritance from one variant to the other.
 6. `[common]` contains variant-independent visual choices. A value in a light or dark variant overrides the corresponding common value. Light and dark variant data never inherit from each other.
 7. Optional values are resolved through documented, deterministic application defaults. Required identity and core palette values are validated rather than silently guessed.
 8. Theme preferences are optional requests, not settings mutations. They apply only to supported features, only when declared by the theme, and only when the user has not explicitly overridden that preference.
-9. Exact UI dimensions, button heights/widths, control hit targets, global scaling, text scaling, and touch multipliers do not belong in theme files. Themes use semantic density and shape tokens; the application's centralized sizing system resolves those tokens into dimensions.
+9. Application-wide sizing remains application-owned: global UI/text scaling, touch multipliers, and standard control hit targets must not be duplicated in theme files. Schema v2 deliberately permits bounded component-specific visual geometry—corner-radius presets, native-menu metrics, image-viewport padding, and titlebar/desktop-menu/toolbar presentation metrics. These properties do not replace the application sizing system or expose arbitrary widget dimensions.
 10. Theme files contain data only. No scripts, executable commands, callbacks, expressions, or arbitrary application logic are allowed.
 
 ## 2. File structure
@@ -56,7 +55,7 @@ id = "example-dual"
 name = "Example Dual Theme"
 author = "Theme Author"
 version = "1.0.0"
-schema_version = 1
+schema_version = 2
 description = "An example theme for JPEG Viewer"
 license = "MIT"
 homepage = "https://example.invalid/theme"
@@ -69,7 +68,7 @@ preview = "assets/preview.png"
 | `name` | string | Required, non-empty display name. |
 | `author` | string | Optional. |
 | `version` | string | Required semantic version for the theme, independent of `schema_version`. |
-| `schema_version` | integer | Required. V1 must be exactly `1`; unsupported schema versions fail validation with a clear error. |
+| `schema_version` | integer | Required. Supported values are `1` and `2`. V1 retains the original variant-key contract; v2 adds theme-defined numeric corner radii, menu metrics, viewport geometry, and component layout metrics. Unsupported versions fail validation. |
 | `description` | string | Optional plain text. |
 | `license` | string | Optional license identifier or explanatory text. |
 | `homepage` | string | Optional informational URL; it is never executed or fetched by the theme loader. |
@@ -129,11 +128,11 @@ button_animations = true
 
 Each preference is optional. A preference is active only when its key is also listed in `capabilities.preferences` and JPEG Viewer recognizes and supports it. A preference listed in `capabilities.preferences` but omitted from `[preferences]` makes no request.
 
-V1 accepted values:
+Accepted values in schema v1 and v2:
 
 | Preference | Type / accepted values | Meaning |
 |---|---|---|
-| `main_ui_placement` | `auto`, `native`, `cosmic`, `gnome`, `win98` | Requests a default toolbar/navigation placement supported by the application. |
+| `main_ui_placement` | `auto`, `native`, `floating_bottom`, `floating_top`, `full_width_top` | Requests a generic default toolbar/navigation placement. Legacy values `cosmic`, `gnome`, and `win98` remain accepted as compatibility aliases but should not be used by new themes. |
 | `desktop_menu_bar` | `auto`, `on`, `off` | Requests the menu-bar default. |
 | `navigation_auto_hide` | `auto`, `on`, `off` | Requests the navigation auto-hide default. |
 | `custom_titlebar_navigation` | boolean | Requests whether navigation is integrated into the custom titlebar by default. |
@@ -143,7 +142,7 @@ V1 accepted values:
 
 The precedence order is mandatory application/platform constraint → explicit user override → theme preference → safe application default. A theme switch must never set an unrelated setting, change the selected appearance mode, or mark a theme-provided default as an explicit user choice.
 
-**Appearance mode is deliberately not a theme preference.** `system`, `light`, and `dark` remain an independent application setting. No v1 theme key may request or force appearance mode. This prevents a Win98 theme from changing the user's Light/Dark/System choice.
+**Appearance mode is deliberately not a theme preference.** `system`, `light`, and `dark` remain an independent application setting. No supported schema version may request or force appearance mode. A theme cannot change the user's Light/Dark/System choice.
 
 The implemented preference precedence and persistence rules are documented in `docs/THEME_PREFERENCES.md`. Stage 7 adds explicit override tracking for OS/DE blur, removes the startup migration that promoted a profile default into a titlebar-navigation override, and preserves pre-marker legacy values conservatively. Button animation preference parsing is reserved for the future button animation API and is not yet applied by the current UI. The existing main accent setting remains independent: an explicit user accent wins; when it is set to automatic, application-owned host accent integration may supply a desktop accent where supported, otherwise the theme's `accent` role is used.
 
@@ -168,13 +167,13 @@ Accepted values:
 | `button_style` | `standard`, `flat`, `outlined`, `raised`, `classic` | Default ordinary-button visual family. |
 | `context_menu_style` | `standard`, `flat`, `classic` | Default context-menu visual family. |
 
-The same keys may be overridden under `[light.geometry]` or `[dark.geometry]`. Exact points, pixel dimensions, padding, minimum sizes, corner radii, and width multipliers are prohibited in v1. The application maps these semantic choices to its centralized sizing and control-style system. Global UI scaling, text scaling, touch sizing, and application-wide sizing constants are applied once by the application; themes must not duplicate or multiply them.
+The same keys may be overridden under `[light.geometry]` or `[dark.geometry]`. Schema v1 does not permit numeric corner-radius or menu-metric tables. Schema v2 adds theme-controlled corner radii, native-menu metrics, and image-viewport spacing under `[variant.geometry]`, documented below. Component-specific presentation metrics are described in their respective sections. These are bounded surface/layout defaults, not global widget scaling. Global UI scaling, text scaling, touch sizing, and application-wide sizing constants remain application-owned and are applied once; themes must not duplicate or multiply them.
 
-The schema deliberately does not encode the existing raw `egui::Spacing` values. Each density token resolves to an application-owned preset in the centralized sizing system. That preset is a structured set of base metrics (item spacing, button padding, minimum interaction size, menu/window margins, and relevant control categories), not a single theme-supplied scalar. The current native, COSMIC, GNOME, and Win98 metrics are retained in those centralized presets. `BTN_GSIZE`, width multipliers, touch-target adjustment, UI/text scaling, corner radii, and other sizing exceptions remain owned by the one application sizing file and are applied exactly once.
+The schema deliberately does not encode the existing raw `egui::Spacing` values. Each density token resolves to an application-owned preset in the centralized sizing system. That preset is a structured set of base metrics (item spacing, button padding, minimum interaction size, menu/window margins, and relevant control categories), not a single theme-supplied scalar. `BTN_GSIZE`, width multipliers, touch-target adjustment, UI/text scaling and other non-theme physical sizing exceptions remain application-owned and are applied exactly once. Numeric corner radii are the schema-v2 exception described below.
 
 ## 7. Light and dark variant structure
 
-Each variant contains one `[variant.colors]` table and may contain geometry, window, titlebar, desktop-menu-bar, toolbar, workspace-tab, bevel, widget, button, context-menu, shadow, font, icon, texture, and effect tables.
+Each variant contains one `[variant.colors]` table and may contain geometry, window, titlebar, desktop-menu-bar, toolbar, workspace-tab, bevel, widget, button, context-menu, menu-metrics, shadow, font, icon, texture, and effect tables.
 
 ```toml
 [light.colors]
@@ -220,6 +219,33 @@ shadow_style = "soft"
 
 `border_style` accepts `none`, `solid`, or `beveled`. `shadow_style` accepts `none`, `soft`, `raised`, or `system`. These are appearance tokens, not layout or window-management instructions. The current custom resize-frame color branch is not exposed as a theme field because the painter currently multiplies its alpha by zero, making the color invisible. Platform-native corner rules remain application/platform constraints.
 
+#### Schema v2: theme-defined corner radii
+
+Schema v2 requires all three numeric corner presets in every declared Light/Dark variant:
+
+```toml
+[light.geometry.corner_radii]
+square = 0
+subtle = 4
+rounded = 10
+```
+
+The same table is required under `[dark.geometry.corner_radii]` when a Dark variant is declared. Each theme may choose its own values independently for Light and Dark. Values are integers from `0` through `64`; `square` must be exactly `0`, and `subtle` must not exceed `rounded`. Settings > Appearance also provides per-user Subtle and Rounded overrides; these are stored in the application INI file and do not modify the theme. Square remains fixed at zero. Choose **Use theme** to return either override to the active variant value.
+
+#### Image viewport geometry
+
+```toml
+[light.geometry]
+image_viewport_padding = [64.0, 12.0, 12.0, 12.0] # top, right, bottom, left
+fit_window_padding = "top_only"
+```
+
+`image_viewport_padding` is an optional four-number array in logical points, ordered top, right, bottom, left. Each value must be finite and between `0` and `400`. It supplies the theme's default image-edge padding; the user's theme-default, per-theme fine-tune, and custom padding choices are applied on top of it. `fit_window_padding` controls how that effective padding is accounted for when the window is automatically fitted to an image: `none` removes padding at the 1× fitted image zoom (the user's padding returns after manual zoom), `top_only` reserves only the top lane, and `all` retains all four edges. Missing values in older themes normalize to zero padding and `none`, preserving the previous neutral default without inferring behavior from a theme ID.
+
+Existing semantic selectors (`geometry.corner_style`, `window_corner_style`, `buttons.shape`, `tabs.shape`, `toolbar.corner_style`, `masonry_dock.corner_style`, `context_menus.corner_style`, and `titlebar.corner_style`) continue to select a shape. The adapter resolves `square`, `subtle`, or `rounded` through the active variant's numeric table. `pill` is dynamic: its radius is calculated as half the rendered control height and is not another numeric preset.
+
+Schema-v1 themes remain supported. Since v1 did not allow numeric radii, normalization supplies compatibility defaults of `square = 0`, `subtle = 4`, and `rounded = 10`. V1 files must not add the v2 `corner_radii` table; unknown v1 keys remain validation errors.
+
 ### 7.3 Custom titlebar
 
 ```toml
@@ -227,6 +253,7 @@ shadow_style = "soft"
 style = "standard"
 corner_style = "inherit"
 caption_button_style = "integrated"
+navigation_slot_width = 48.0
 
 [light.titlebar.colors]
 background = "#ECECEC"
@@ -239,13 +266,18 @@ active_tab = "#FFFFFF"
 inactive_tab = "#DEDEDE"
 ```
 
-This table is optional and requires `custom_titlebar_styling` in `[capabilities].features`. `style` accepts `standard`, `flat`, or `classic`; `corner_style` accepts `inherit`, `square`, `subtle`, or `rounded`. `caption_button_style` accepts `integrated` or `classic`; `integrated` uses the modern edge-aligned caption-button treatment, while `classic` uses square classic caption controls with the application-painted bevel. Recognized color keys are `background`, `foreground`, `border`, `caption_hover`, `caption_pressed`, `caption_close_hover`, `active_tab`, and `inactive_tab`. All color values are optional and use the same validated color syntax as the palette. These values style a custom titlebar when the application is configured to use one; they do not enable it, alter native window decorations, or override the user's titlebar settings.
+This table is optional and requires `custom_titlebar_styling` in `[capabilities].features`. `style` accepts `standard`, `flat`, or `classic`; `corner_style` accepts `inherit`, `square`, `subtle`, or `rounded`. `caption_button_style` accepts `integrated` or `classic`; `integrated` uses the modern edge-aligned caption-button treatment, while `classic` uses square classic caption controls with the application-painted bevel. `navigation_slot_width` is an optional number from `0` to `160` logical points reserving space for the titlebar's navigation slot. Recognized color keys are `background`, `foreground`, `border`, `caption_hover`, `caption_pressed`, `caption_close_hover`, `active_tab`, and `inactive_tab`. All color values are optional and use the same validated color syntax as the palette. These values style a custom titlebar when the application is configured to use one; they do not enable it, alter native window decorations, or override the user's titlebar settings. When `colors.border` is present, the custom titlebar paints an outline using the resolved window-stroke width (with a one-point minimum); omit it for no theme-provided titlebar outline.
 
 ### 7.4 Desktop menu bar
 
 ```toml
 [light.desktop_menu_bar]
 style = "standard"
+horizontal_padding = 8.0
+item_spacing = 4.0
+compact_item_spacing = 2.0
+button_padding_x = 5.0
+compact_button_padding_x = 3.0
 
 [light.desktop_menu_bar.colors]
 background = "#ECECEC"
@@ -257,7 +289,7 @@ disabled_foreground = "#777777"
 shortcut_foreground = "#686868"
 ```
 
-This table is optional and requires `desktop_menu_bar_styling` in `[capabilities].features`. `style` accepts `standard`, `flat`, or `classic`. Menu-bar visibility, placement, integration into the custom titlebar, item actions, submenu behavior, and keyboard navigation remain application-owned. This table describes only the menu bar's visual tokens; it is deliberately separate from `[variant.context_menus]`.
+This table is optional and requires `desktop_menu_bar_styling` in `[capabilities].features`. `style` accepts `standard`, `flat`, or `classic`. The optional geometry fields `horizontal_padding`, `item_spacing`, `compact_item_spacing`, `button_padding_x`, and `compact_button_padding_x` each accept finite numbers from `0` to `40` logical points. They control the menu strip's horizontal inset, normal/compact item spacing, and normal/compact button padding. Menu-bar visibility, placement, integration into the custom titlebar, item actions, submenu behavior, and keyboard navigation remain application-owned. This table describes only the menu bar's visual tokens and dimensions; it is deliberately separate from `[variant.context_menus]` and `[variant.menus]`.
 
 ### 7.5 Toolbar surface
 
@@ -267,6 +299,13 @@ style = "floating"
 corner_style = "rounded"
 border_style = "none"
 shadow_style = "soft"
+padding_x = 8.0
+padding_y = 4.0
+compact_padding_x = 5.0
+compact_padding_y = 2.0
+content_margin_x = 8.0
+compact_content_margin_x = 4.0
+slideshow_options_position = "after_primary"
 
 [light.toolbar.colors]
 background = "#ECECEC"
@@ -274,7 +313,7 @@ foreground = "#202020"
 border = "#C8C8C8"
 ```
 
-This table controls only the toolbar's surface appearance. `style` accepts `floating`, `flat`, or `classic`; corner, border, and shadow values use the corresponding geometry/window enums. Colors are optional and fall back to the palette. Toolbar placement, anchoring, visibility, content, responsive layout, and compact-mode decisions remain application behavior. Transparency is controlled by `[variant.effects]` and the user/platform gates, not by a toolbar style name.
+This table controls the toolbar's surface appearance and its theme-owned inner geometry. `style` accepts `floating`, `flat`, or `classic`; corner, border, and shadow values use the corresponding geometry/window enums. `padding_x`, `compact_padding_x`, `content_margin_x`, and `compact_content_margin_x` each accept finite values from `0` to `40`; `padding_y` and `compact_padding_y` accept `-8` to `40`. `slideshow_options_position` accepts `before_primary` or `after_primary`. These fields control the normal/compact toolbar's internal spacing and the position of slideshow options. Colors are optional and fall back to the palette. When `colors.foreground` is provided, it is contrast-checked against the declared toolbar background (or inherited panel fill) and sets the text and interactive-control foreground within the toolbar child UI without changing the global widget palette. Placement/anchoring and visibility still use generic preferences and application constraints; content and responsive layout remain application behavior. Transparency is controlled by `[variant.effects]` and the user/platform gates, not by a toolbar style name.
 
 ### 7.6 Workspace tabs
 
@@ -326,7 +365,7 @@ shadow_inner = "#808080"
 shadow_outer = "#000000"
 ```
 
-This optional table provides the four semantic colors for an application-painted raised/sunken bevel. A control or surface must separately request `border_style = "beveled"`; the Rust painter decides how the four colors are arranged for raised versus pressed state. Bevel line thickness and offsets remain in the centralized sizing/painting implementation. Dark variants may provide their own four colors.
+This optional table provides the four semantic colors and an optional `stroke` width for an application-painted raised/sunken bevel. `stroke` accepts a finite value from `0` to `8` and defaults to `1.0` for older themes. A control or surface must separately request `border_style = "beveled"`; the generic Rust painter decides how the four colors are arranged for raised versus pressed state. The painter derives its inset offsets from the configured stroke width. Dark variants may provide their own four colors and stroke width.
 
 ### 7.10 Widget states
 
@@ -335,6 +374,8 @@ This optional table provides the four semantic colors for an application-painted
 border_style = "solid"
 slider_style = "bordered"
 switch_style = "standard"
+accent_hover_mix = 0.38
+accent_pressed_mix = 0.72
 
 [light.widgets.colors]
 inactive = "#FFFFFF"
@@ -345,7 +386,7 @@ open = "#E1EFED"
 disabled = "#E5E5E5"
 ```
 
-`border_style` accepts `none`, `solid`, or `beveled`. `slider_style` accepts `standard`, `bordered`, or `classic`; `switch_style` accepts `standard` or `classic`. The `colors` fields are optional state background overrides for ordinary application widgets; `slider_rail_border` is the separately painted outline used by the custom bordered slider rail. Text foregrounds are derived from contrast-safe semantic colors unless explicitly provided through `foregrounds`:
+`border_style` accepts `none`, `solid`, or `beveled`. `slider_style` accepts `standard`, `bordered`, or `classic`; `switch_style` accepts `standard` or `classic`. `accent_hover_mix` and `accent_pressed_mix` are optional finite fractions from `0.0` to `1.0` that control how strongly chrome action text/icons blend toward the theme accent while hovered and pressed. They default to `0.38` and `0.72` respectively. The `colors` fields are optional state background overrides for ordinary application widgets; `slider_rail_border` is the separately painted outline used by the custom bordered slider rail. Text foregrounds are derived from contrast-safe semantic colors unless explicitly provided through `foregrounds`:
 
 ```toml
 [light.widgets.foregrounds]
@@ -401,6 +442,41 @@ shortcut_foreground = "#444444"
 
 `style` accepts `standard`, `flat`, or `classic`. `corner_style` accepts `inherit`, `square`, `subtle`, or `rounded`. `border_style` accepts `inherit`, `none`, `solid`, or `beveled`. Context-menu actions, submenu behavior, shortcuts, keyboard traversal, focus, selection semantics, and close behavior remain implemented by the application.
 
+### 7.12.1 Menu geometry and strokes (schema v2)
+
+```toml
+[light.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.0
+```
+
+The same table may be defined as `[dark.menus]`; Light and Dark values are resolved independently. The table is optional so schema-v2 themes created before menu metrics were introduced remain compatible. When the table is present, each key is optional and omitted keys use the defaults below. New or updated themes should define all ten keys in both variants.
+
+| Key | Type | Accepted range | Purpose |
+|---|---|---:|---|
+| `item_min_height` | number | 1–128 | Minimum height for menu command and toggle rows. |
+| `horizontal_padding` | number | 0–64 | Horizontal menu-button padding. |
+| `item_spacing` | number | 0–32 | X and Y spacing between menu items. |
+| `popup_margin` | integer | 0–32 | Popup frame inner margin in points; integer because egui's `Margin::same` takes an integer. |
+| `submenu_gap` | number | 0–32 | Separation between a menu and its submenu. |
+| `icon_size` | number | 1–64 | Display size of menu icons. |
+| `icon_action_size` | number | 1–128 | Minimum square hitbox size for icon-only actions; must be at least `icon_size`. |
+| `border_stroke` | number | 0–8 | Solid popup outer-border width. |
+| `bevel_stroke` | number | 0–8 | Width of each classic bevel edge. |
+| `separator_stroke` | number | 0–8 | Menu separator width when a separator color is configured. |
+
+All numbers except `popup_margin` may be TOML integers or finite floats. Unknown keys and out-of-range values fail validation. `border_stroke`, `bevel_stroke`, and `separator_stroke` are deliberately separate: popup borders do not change bevel widths or separator widths, and no menu border metric is used as a text/icon foreground stroke width.
+
+Schema-v1 themes retain their original variant-key allowlist and do not add a `[variant.menus]` table. At runtime, the loader supplies these compatibility defaults: item height `24`, horizontal padding `8`, item spacing `0`, popup margin `5`, submenu gap `2`, icon size `16`, icon-action size `34`, and each stroke width `1`. This preserves existing menus without requiring edits to old theme files.
+
 ### 7.13 Shadows
 
 ```toml
@@ -434,7 +510,7 @@ emoji = "assets/fonts/NotoEmoji-Regular.ttf"
 fallback_families = ["Noto Sans", "Sans"]
 ```
 
-Family names are preferences, not guaranteed installed fonts. Standalone TTF and OTF file assets are supported and registered with egui; TTC collections and WOFF/WOFF2 web fonts are rejected rather than silently cached without a renderer. `ui_family`, `monospace_family`, and `fallback_families` remain descriptive preferences in schema v1; the current runtime keeps its platform-provided system-font discovery and only the explicit file assets override those font families. Asset paths are optional and are only valid when `fonts` is declared in `[capabilities].assets`. The application retains host-font discovery and its built-in fallbacks. V1 does not let a theme set font point sizes, UI scale, text scale, or arbitrary font-rendering parameters; semantic text sizing remains application-owned.
+Family names are preferences, not guaranteed installed fonts. On Linux, the runtime first registers the host's generic `sans-serif` and `monospace` families, then appends the active theme's `ui_family`, `monospace_family`, and `fallback_families` as fallback candidates using fontconfig. These names are read from the resolved theme variant; the renderer does not infer a font family from the theme ID or desktop profile. On Windows and macOS, the application retains its neutral platform font fallback; explicit theme font assets remain available on every platform. Standalone TTF and OTF file assets are supported and registered with egui; TTC collections and WOFF/WOFF2 web fonts are rejected rather than silently cached without a renderer. Asset paths are optional and are only valid when `fonts` is declared in `[capabilities].assets`. The application retains host-font discovery and its built-in fallbacks. Themes cannot set font point sizes, UI scale, text scale, or arbitrary font-rendering parameters; semantic text sizing remains application-owned.
 
 ### 7.15 Semantic icons and textures
 
@@ -465,17 +541,30 @@ button_animation = "subtle"
 button_transition_ms = 120
 ```
 
-`panel_opacity`, `window_opacity`, `popup_opacity`, `toolbar_opacity`, `toolbar_opacity_compact`, and `titlebar_opacity` are optional finite numbers in the range `0.0`–`1.0` and require the `window_transparency` feature capability. Actual transparency/blur is still gated by the user's explicit setting and platform support. `toolbar_opacity` is the normal-width toolbar value; `toolbar_opacity_compact` is an optional compact-layout override. `titlebar_opacity` applies only when the titlebar is using its profile-derived opacity; an explicit main-view opacity mode remains controlled by the user setting. These per-surface values record the current COSMIC/GNOME/native opacity values without embedding them in profile-specific Rust branches. `button_animation` accepts `none`, `subtle`, or `full`; `button_transition_ms` is an integer from `0` to `1000`. These fields require `button_animations` in `capabilities.features`. User reduced-motion/accessibility settings and platform constraints take precedence.
+`panel_opacity`, `window_opacity`, `popup_opacity`, `toolbar_opacity`, `toolbar_opacity_compact`, and `titlebar_opacity` are optional finite numbers in the range `0.0`–`1.0` and require the `window_transparency` feature capability. Actual transparency/blur is still gated by the user's explicit setting and platform support. `toolbar_opacity` is the normal-width toolbar value; `toolbar_opacity_compact` is an optional compact-layout override. `titlebar_opacity` supplies the theme-defined titlebar surface opacity when the selected titlebar style uses a translucent surface; an explicit main-view opacity mode remains controlled by the user setting. These per-surface values are ordinary theme properties and are resolved without depending on the theme ID. `button_animation` accepts `none`, `subtle`, or `full`; `button_transition_ms` is an integer from `0` to `1000`. These fields require `button_animations` in `capabilities.features`. User reduced-motion/accessibility settings and platform constraints take precedence.
+
+## 7.17 Geometry and presentation property ownership (schema v2)
+
+Schema v2 keeps theme-owned visual geometry in variant tables and theme-independent behavior in generic preferences. The following properties are resolved once when a theme is applied and cached for rendering:
+
+- `[variant.geometry.corner_radii]`: required `square`, `subtle`, and `rounded` integer values. `square` is exactly `0`; the other values are bounded to `0..=64` and `subtle` cannot exceed `rounded`. Pill geometry remains dynamic and is calculated from control height.
+- `[variant.geometry.image_viewport_padding]` and `fit_window_padding`: optional four-edge padding and automatic-fit policy.
+- `[variant.menus]`: optional, partial menu metrics with defaults described in Section 7.12.1.
+- `[variant.titlebar]`, `[variant.desktop_menu_bar]`, and `[variant.toolbar]`: optional component geometry/style metrics described above.
+- `[variant.bevel].stroke`: optional numeric bevel edge width in `0..=8`, defaulting to `1.0`.
+
+A theme selects generic appearance and placement properties; shared rendering code must not branch on bundled theme IDs such as `cosmic`, `gnome`, or `win98`. Legacy preference values with those names remain accepted as compatibility aliases and should not be used by newly authored themes. Schema-v1 themes retain their original key allowlists and are normalized with application-owned compatibility defaults.
 
 ## 8. Defaults, validation, and error behavior
 
 ### 8.1 Required validation
 
-A v1 theme is invalid when:
+A theme is invalid when:
 
 - TOML is malformed or is not valid UTF-8.
 - `[theme]` or a required metadata field is missing/invalid.
-- `schema_version` is not `1`.
+- `schema_version` is not a supported value (`1` or `2`).
+- A schema-v2 variant omits `[variant.geometry.corner_radii]`, omits one of its three keys, uses a non-integer/out-of-range value, sets `square` to a nonzero value, or makes `subtle` greater than `rounded`.
 - Neither `[light]` nor `[dark]` exists.
 - A declared variant lacks `[variant.colors]` or any of its five required roles (`window`, `panel`, `surface`, `text`, `accent`).
 - A color is malformed, a numeric field is non-finite/out of range, or a known enum has an unsupported value.
@@ -484,7 +573,7 @@ A v1 theme is invalid when:
 - A resource table is used without its matching asset capability.
 - A `[variant.titlebar]` or `[variant.desktop_menu_bar]` table is used without its matching visual-feature capability.
 
-Unknown keys in v1 tables are errors with a path to the offending key. Unknown capability names and unknown semantic icon names are non-fatal warnings and are ignored safely. Unknown entries inside `[extensions]` are retained/ignored as plain data and never interpreted as executable content.
+Unknown keys in schema-versioned tables are errors with a path to the offending key; schema-v1 tables retain their original v1 allow-lists. Unknown capability names and unknown semantic icon names are non-fatal warnings and are ignored safely. Unknown entries inside `[extensions]` are retained/ignored as plain data and never interpreted as executable content.
 
 ### 8.2 Missing optional values
 
@@ -495,7 +584,7 @@ Missing optional appearance values resolve in this order:
 3. Documented generic schema default or deterministic derivation from required semantic palette roles.
 4. Untouched GUI-framework defaults only for properties the application deliberately leaves unstyled.
 
-There must not be a parallel Rust copy of the JPEG Viewer/native appearance hidden in the resolver. The default JPEG Viewer appearance will be represented by its bundled theme file in Stage 2.
+There must not be a parallel Rust copy of the JPEG Viewer/native appearance hidden in the resolver. The default JPEG Viewer appearance is represented by the bundled `jpeg-viewer` theme file.
 
 ### 8.3 Unsupported light/dark variant
 
@@ -527,22 +616,22 @@ Theme selection belongs in `settings.ini` as stable IDs, not as file paths alone
 
 Selecting the same ID for both fields means one theme is used for both modes. Different IDs select different themes. The file format itself is independent of where the theme is installed or selected from. A path is useful for browsing/import but is not the durable theme identity.
 
-## 11. Mapping the four existing designs to v1
+## 11. Mapping the four existing designs to schema v2
 
 The current source was checked against this model. All four actual designs already contain both light and dark color branches; `auto` is a desktop-selection policy, not a fifth design.
 
-| Existing design | v1 representation | Source details preserved / follow-up |
+| Existing design | Schema-v2 representation | Source details preserved / follow-up |
 |---|---|---|
-| JPEG Viewer / native | `id = "jpeg-viewer"`; `[light]` and `[dark]`; semantic neutral surfaces and accent; `density = "normal"`; rounded standard controls | The common palette and state colors in `style.rs` become palette/widget roles. Its current profile-specific spacing is represented by the application density preset, not literal dimensions. |
-| COSMIC | `id = "cosmic"`; dual variants; comfortable density; rounded/flat styling; optional font asset/family; transparency capability and opacity values | Preserve its 10×9 item spacing, 13×8 button padding, 32×34 interaction size, 10-point menu margin, 16-point window margin through the centralized density mapping. Current frost detection remains an application/platform service, gated by user settings. |
-| GNOME / Adwaita | `id = "gnome"`; dual variants; normal density; rounded styling; explicit neutral state/border roles; optional Adwaita Sans family preference | Preserve GNOME's opaque neutral surface hierarchy and desktop accent lookup as application/platform integration. Current dimensions (8×6 item spacing, 12×6 button padding, 30×32 interaction size) are not serialized into the theme. |
+| JPEG Viewer / native | `id = "jpeg-viewer"`; `[light]` and `[dark]`; semantic neutral surfaces and accent; `density = "normal"`; theme-defined corner radii, menu metrics, viewport geometry, and component metrics | The bundled theme explicitly describes its palette, state colors, geometry and presentation. Native window decoration and OS integration remain platform concerns. |
+| COSMIC | `id = "cosmic"`; dual variants; comfortable density; rounded/flat styling; optional font asset/family; transparency capability and opacity values | Its menu, toolbar, titlebar, desktop-menu and viewport geometry are declared in the theme. Frost/backdrop availability remains an application/platform capability gated by user settings. |
+| GNOME / Adwaita | `id = "gnome"`; dual variants; normal density; rounded styling; explicit neutral state/border roles; optional Adwaita Sans family preference | Its component dimensions and spacing are represented by theme properties. Desktop accent lookup and native font discovery remain application/platform integration. |
 | Windows 98 | `id = "win98"`; dual variants; compact density; square corners; classic buttons/context menus; beveled borders and four bevel colors; no shadows; optional default `dialup_reveal = true` preference | Both the light classic palette and its existing dark palette are representable. Classic system colors, hover/pressed states, square popup surfaces, and bevel colors are theme data; pressed/raised line arrangement and dial-up reveal remain Rust features. This theme must not define `appearance_mode`. |
 
-The style source and its titlebar/desktop-menu consumers confirm these profiles can be expressed without adding new application behavior to theme files. Exact profile values are extracted in Stage 2; this Stage 1 document does not modify or duplicate the current Rust palettes.
+The four bundled themes now express their intended palettes, component metrics and geometry through the schema. Shared rendering consumes resolved theme properties; the theme ID remains an identifier and selection key, not a rendering instruction.
 
-## 12. Stable v1 theme IDs and automatic selection
+## 12. Stable built-in theme IDs and automatic selection
 
-Stage 2 should use these initial bundled IDs:
+The bundled themes use these stable IDs:
 
 - `jpeg-viewer`
 - `cosmic`
@@ -551,12 +640,10 @@ Stage 2 should use these initial bundled IDs:
 
 The current `auto` choice remains an application-owned selection policy. It resolves the host desktop to one of the bundled stable IDs; it is not written as a theme file and is not included in the theme schema. Manual selection of a theme by file or installed ID bypasses automatic detection.
 
-## 13. Stage 2 entry criteria
+## 13. Migration and compatibility notes
 
-Before extraction begins:
-
-- The schema in this document and `docs/theme-schema/example-dual-mode.toml` must be reviewed as the canonical v1 design.
-- The four-profile mapping in Section 11 must remain complete; any visual property that cannot be represented must be added to the schema before extracting profiles.
-- Do not move raw layout dimensions into TOML to paper over gaps in the current centralized sizing system.
-- Do not add a TOML parser or theme loader in Stage 1. Those are Stage 3 implementation work; Stage 1 is the design/schema baseline.
-- Do not modify the runtime style, settings behavior, or packaging yet.
+- Schema v1 remains supported for existing external themes with its original key allowlists and documented application-owned compatibility defaults.
+- Schema v2 adds theme-defined radii, menu metrics, viewport geometry and component presentation metrics. New themes should use schema v2.
+- `docs/theme-schema/example-dual-mode.toml` and `docs/theme-schema/theme-editor-template.toml` are maintained as current schema-v2 examples.
+- Legacy placement aliases are accepted for compatibility; new themes should use generic placement values.
+- The runtime resolves and caches theme properties before rendering. Shared egui components must not infer appearance or layout from a theme ID.

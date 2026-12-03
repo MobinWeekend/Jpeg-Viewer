@@ -85,16 +85,16 @@ impl ViewerApp {
             0.0
         };
         let right_panel = self.right_sidebar_actual_width.max(0.0);
+        let effective_padding = self.effective_view_padding(ctx);
+        let (_, _, fit_mode) = crate::app::settings_menu::viewing::theme_viewport_geometry(ctx);
         let padding = if settings.fit_window_to_image {
-            let profile = crate::ui_theme::current_look_profile(ctx);
-            if matches!(profile, "win98" | "cosmic" | "gnome") {
-                let safe_top = self.effective_view_padding(ctx)[0];
-                [safe_top, 0.0, 0.0, 0.0]
-            } else {
-                [0.0; 4]
-            }
+            crate::app::settings_menu::viewing::apply_fit_window_padding(
+                effective_padding,
+                fit_mode,
+                true,
+            )
         } else {
-            self.effective_view_padding(ctx)
+            effective_padding
         };
         let horizontal_padding = padding[1] + padding[3];
         let vertical_padding = padding[0] + padding[2];
@@ -198,26 +198,11 @@ impl ViewerApp {
         ctx.request_repaint();
     }
 
-    /// Resolve the padding used for the active Look profile, including its per-look fine tune.
+    /// Resolve the active theme's default viewport padding with user adjustments.
     pub fn effective_view_padding(&self, ctx: &egui::Context) -> [f32; 4] {
         let settings = self.settings_manager.get();
-        let profile = crate::ui_theme::current_look_profile(ctx);
-        let placement =
-            crate::ui_theme::resolve_main_ui_placement(&settings.main_ui_placement_preference, ctx);
-        let base = crate::app::settings_menu::viewing::default_look_padding(profile, placement);
-        match settings.view_padding_mode.as_str() {
-            "custom" => settings
-                .view_padding_custom
-                .map(|value| value.clamp(0.0, 400.0)),
-            "fine_tune" => {
-                let delta = settings
-                    .view_padding_fine_tune
-                    .get(profile)
-                    .copied()
-                    .unwrap_or([0.0; 4]);
-                std::array::from_fn(|index| (base[index] + delta[index]).clamp(0.0, 400.0))
-            }
-            _ => base,
-        }
+        let (theme_id, theme_default, _) =
+            crate::app::settings_menu::viewing::theme_viewport_geometry(ctx);
+        crate::app::settings_menu::viewing::effective_padding(settings, &theme_id, theme_default)
     }
 }

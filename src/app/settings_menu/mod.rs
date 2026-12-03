@@ -64,7 +64,7 @@ pub(crate) fn settings_search_anchor(
                 48,
             ))
             .stroke(egui::Stroke::new(1.0, ui.visuals().selection.stroke.color))
-            .corner_radius(egui::CornerRadius::same(7))
+            .corner_radius(crate::ui_theme::widget_corner_radius(ui.ctx()))
             .inner_margin(egui::Margin::same(0))
             .show(ui, contents)
             .response
@@ -124,8 +124,11 @@ pub(crate) fn section(
         } else {
             &ui.visuals().widgets.hovered
         };
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(5), visuals.bg_fill);
+        ui.painter().rect_filled(
+            rect,
+            crate::ui_theme::widget_corner_radius(ui.ctx()),
+            visuals.bg_fill,
+        );
     }
     let center_y = rect.center().y;
     let chevron = if open { "▾" } else { "▸" };
@@ -924,7 +927,7 @@ pub fn render_settings_viewport(app: &mut ViewerApp, ctx: &egui::Context) {
         let [r, g, b, _] = ui.visuals().panel_fill.to_srgba_unmultiplied();
         ui.painter().rect_filled(
             ui.max_rect(),
-            egui::CornerRadius::ZERO,
+            crate::ui_theme::square_corner_radius(ui.ctx()),
             egui::Color32::from_rgb(r, g, b),
         );
 
@@ -1041,9 +1044,7 @@ fn restore_preview_runtime(
         &settings.look_preference,
     ));
     crate::ui_theme::set_look_profile(ctx, &settings.look_preference);
-    ctx.set_fonts(crate::ui_theme::font_definitions_for_profile(
-        &settings.look_preference,
-    ));
+    ctx.set_fonts(crate::ui_theme::font_definitions_for_platform());
     crate::ui_theme::apply_polished_style_with_options(
         ctx,
         &settings.ui_accent_color,
@@ -1187,7 +1188,7 @@ fn render_settings_window_contents_inner(
                 egui::Frame::new()
                     .fill(visuals.extreme_bg_color)
                     .stroke(egui::Stroke::new(0.7, visuals.widgets.noninteractive.bg_stroke.color))
-                    .corner_radius(egui::CornerRadius::same(8))
+                    .corner_radius(crate::ui_theme::widget_corner_radius(body.ctx()))
                     .inner_margin(egui::Margin::same(8))
                     .show(body, |nav| {
                         // A Frame inherits its parent's layout. The body is
@@ -1262,7 +1263,11 @@ fn render_settings_window_contents_inner(
                                                 } else {
                                                     results.visuals().widgets.hovered.bg_fill
                                                 };
-                                                results.painter().rect_filled(rect, egui::CornerRadius::same(6), fill);
+                                                results.painter().rect_filled(
+                                                    rect,
+                                                    crate::ui_theme::widget_corner_radius(results.ctx()),
+                                                    fill,
+                                                );
                                             }
                                             let foreground = if selected || response.hovered() {
                                                 results.visuals().text_color()

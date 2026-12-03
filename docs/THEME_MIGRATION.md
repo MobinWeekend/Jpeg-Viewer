@@ -1,3 +1,5 @@
+> **Historical implementation record.** This document tracks an earlier, broader external-theme implementation sequence and is retained for architectural history. It is not the active handoff tracker for the current staged geometry/rendering transition. The authoritative current state, completed stages, known limitations, and next actions are recorded in [the current migration progress file](../THEME_MIGRATION_PROGRESS.md).
+
 # JPEG Viewer External Theme Migration
 
 **Current stage:** Stage 12 — full regression and packaging audit  \

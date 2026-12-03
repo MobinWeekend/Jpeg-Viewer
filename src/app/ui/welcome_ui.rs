@@ -197,11 +197,10 @@ impl ViewerApp {
                                         } else if settings.title_bar_color_mode == "main_view" {
                                             (settings.main_view_background_opacity.clamp(0.15, 1.0) * 255.0).round() as u8
                                         } else {
-                                            match crate::ui_theme::current_look_profile(ctx) {
-                                                "gnome" => 222,
-                                                "cosmic" => 218,
-                                                _ => 198,
-                                            }
+                                            crate::ui_theme::active_theme_paint_tokens(ctx)
+                                                .and_then(|tokens| tokens.titlebar_opacity)
+                                                .map(|opacity| (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
+                                                .unwrap_or(198)
                                         },
                                         &settings.title_bar_color_mode,
                                         &settings.main_view_background,
@@ -216,7 +215,7 @@ impl ViewerApp {
                                 egui::Frame::new()
                                     .fill(hero_surface)
                                     .stroke(frame_stroke)
-                                    .corner_radius(egui::CornerRadius::same(16))
+                                    .corner_radius(crate::ui_theme::window_corner_radius(page.ctx()))
                                     .inner_margin(egui::Margin::same(20))
                                     .show(page, |hero| {
                                         hero.set_min_width((content_width - 42.0).max(0.0));
@@ -738,7 +737,7 @@ fn render_recent_section(
     if recent_paths.is_empty() {
         egui::Frame::new()
             .fill(ui.visuals().faint_bg_color)
-            .corner_radius(egui::CornerRadius::same(10))
+            .corner_radius(crate::ui_theme::widget_corner_radius(ui.ctx()))
             .inner_margin(egui::Margin::same(16))
             .show(ui, |empty| {
                 empty.label(
@@ -813,7 +812,7 @@ fn render_shortcuts_section(
     if pinned_paths.is_empty() {
         egui::Frame::new()
             .fill(ui.visuals().faint_bg_color)
-            .corner_radius(egui::CornerRadius::same(10))
+            .corner_radius(crate::ui_theme::widget_corner_radius(ui.ctx()))
             .inner_margin(egui::Margin::same(16))
             .show(ui, |empty| {
                 empty.label(
@@ -946,11 +945,12 @@ fn render_new_tab_card(
         let shadow_alpha = (hover_t * 34.0).round() as u8;
         painter.rect_filled(
             rect.translate(egui::vec2(0.0, 2.0 + hover_t)),
-            9.0,
+            crate::ui_theme::widget_corner_radius(ui.ctx()),
             egui::Color32::from_black_alpha(shadow_alpha),
         );
     }
-    painter.rect_filled(rect, egui::CornerRadius::same(9), card_fill);
+    let card_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+    painter.rect_filled(rect, card_corner_radius, card_fill);
     let card_text_color = crate::ui_theme::contrast_foreground(card_fill);
     let card_weak_text_color = if crate::ui_theme::contrast_prefers_light_text(card_fill) {
         egui::Color32::from_rgb(220, 225, 232)
@@ -964,7 +964,7 @@ fn render_new_tab_card(
     );
     painter.rect_filled(
         preview_rect,
-        egui::CornerRadius::same(7),
+        card_corner_radius,
         visuals.extreme_bg_color,
     );
     if let Some(texture) = &card.thumbnail {
@@ -1082,7 +1082,7 @@ fn render_new_tab_card(
     };
     painter.rect_stroke(
         rect,
-        egui::CornerRadius::same(9),
+        card_corner_radius,
         egui::Stroke::new(
             if is_drop_target {
                 2.5

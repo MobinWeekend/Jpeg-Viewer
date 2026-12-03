@@ -396,18 +396,46 @@ impl SettingsManager {
                     {
                         settings.view_padding_mode = value.to_string();
                     }
-                    for profile in ["native", "cosmic", "gnome", "win98"] {
-                        let key = format!("view_padding_fine_tune_{profile}");
-                        if let Some(value) = section.get(&key)
-                            && let Some(values) = Self::parse_f32_quad(value)
-                            && values
-                                .iter()
-                                .all(|v| v.is_finite() && (-300.0..=300.0).contains(v))
+                    let mut loaded_jpeg_viewer_padding = false;
+                    let mut legacy_native_padding = None;
+                    for (key, value) in section.iter() {
+                        let Some(theme_id) = key.strip_prefix("view_padding_fine_tune_") else {
+                            continue;
+                        };
+                        if theme_id.is_empty()
+                            || theme_id.len() > 64
+                            || !theme_id.bytes().enumerate().all(|(index, byte)| {
+                                byte.is_ascii_lowercase()
+                                    || byte.is_ascii_digit()
+                                    || (index > 0 && matches!(byte, b'.' | b'_' | b'-'))
+                            })
                         {
-                            settings
-                                .view_padding_fine_tune
-                                .insert(profile.to_string(), values);
+                            continue;
                         }
+                        let Some(values) = Self::parse_f32_quad(value) else {
+                            continue;
+                        };
+                        if !values
+                            .iter()
+                            .all(|v| v.is_finite() && (-300.0..=300.0).contains(v))
+                        {
+                            continue;
+                        }
+                        match theme_id {
+                            "native" => legacy_native_padding = Some(values),
+                            "jpeg-viewer" => {
+                                loaded_jpeg_viewer_padding = true;
+                                settings.view_padding_fine_tune.insert(theme_id.to_owned(), values);
+                            }
+                            _ => {
+                                settings.view_padding_fine_tune.insert(theme_id.to_owned(), values);
+                            }
+                        }
+                    }
+                    if !loaded_jpeg_viewer_padding
+                        && let Some(values) = legacy_native_padding
+                    {
+                        settings.view_padding_fine_tune.insert("jpeg-viewer".to_owned(), values);
                     }
                     if let Some(value) = section.get("view_padding_custom")
                         && let Some(values) = Self::parse_f32_quad(value)
@@ -531,6 +559,18 @@ impl SettingsManager {
                         } else {
                             "star".to_string()
                         };
+                    }
+                    for (key, target) in [
+                        ("theme_corner_radius_subtle_override", &mut settings.theme_corner_radius_subtle_override),
+                        ("theme_corner_radius_rounded_override", &mut settings.theme_corner_radius_rounded_override),
+                    ] {
+                        if let Some(value) = section.get(key) {
+                            *target = if value.eq_ignore_ascii_case("theme") || value.eq_ignore_ascii_case("auto") {
+                                None
+                            } else {
+                                value.parse::<u8>().ok().filter(|radius| *radius <= 64)
+                            };
+                        }
                     }
                     if let Some(value) = section.get("main_view_background")
                         && (value == "dark"
@@ -723,7 +763,7 @@ impl SettingsManager {
                     {
                         settings.look_preference = value.to_string();
                     }
-                    // Desktop menu bar can follow the Look profile or be explicitly enabled/disabled.
+                    // Desktop menu bar can follow the active theme or be explicitly enabled/disabled.
                     if let Some(value) = section.get("desktop_menu_bar_preference")
                         && ["auto", "on", "off"].contains(&value)
                     {
@@ -771,7 +811,17 @@ impl SettingsManager {
                     }
                     // Main toolbar/navigation placement is independently selectable.
                     if let Some(value) = section.get("main_ui_placement_preference")
-                        && ["auto", "native", "cosmic", "gnome"].contains(&value)
+                        && [
+                            "auto",
+                            "native",
+                            "floating_bottom",
+                            "floating_top",
+                            "full_width_top",
+                            "cosmic",
+                            "gnome",
+                            "win98",
+                        ]
+                        .contains(&value)
                     {
                         settings.main_ui_placement_preference = value.to_string();
                     }

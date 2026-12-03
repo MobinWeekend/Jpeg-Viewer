@@ -98,11 +98,11 @@ fn render_keycap(ui: &mut egui::Ui, key: &str) {
     } else {
         fill
     };
-    ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(3), key_fill);
+    let keycap_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+    ui.painter().rect_filled(rect, keycap_corner_radius, key_fill);
     ui.painter().rect_stroke(
         rect,
-        egui::CornerRadius::same(3),
+        keycap_corner_radius,
         egui::Stroke::new(outline.width.max(0.8), outline.color),
         egui::epaint::StrokeKind::Inside,
     );
@@ -262,7 +262,7 @@ impl ViewerApp {
                 let [r, g, b, _] = ui.visuals().panel_fill.to_srgba_unmultiplied();
                 ui.painter().rect_filled(
                     ui.max_rect(),
-                    egui::CornerRadius::ZERO,
+                    crate::ui_theme::square_corner_radius(ui.ctx()),
                     egui::Color32::from_rgb(r, g, b),
                 );
 
@@ -314,7 +314,7 @@ impl ViewerApp {
                                     egui::Frame::new()
                                         .fill(meta.visuals().faint_bg_color)
                                         .stroke(egui::Stroke::new(0.7, border))
-                                        .corner_radius(egui::CornerRadius::same(8))
+                                        .corner_radius(crate::ui_theme::widget_corner_radius(meta.ctx()))
                                         .inner_margin(egui::Margin::symmetric(32, 4))
                                         .show(meta, |meta| {
                                             meta.label(
@@ -344,7 +344,7 @@ impl ViewerApp {
                         egui::Frame::new()
                             .fill(body.visuals().extreme_bg_color)
                             .stroke(egui::Stroke::new(0.7, border))
-                            .corner_radius(egui::CornerRadius::same(9))
+                            .corner_radius(crate::ui_theme::widget_corner_radius(body.ctx()))
                             .inner_margin(egui::Margin::same(8))
                             .show(body, |nav| {
                                 // The content area is laid out horizontally;
@@ -402,7 +402,7 @@ impl ViewerApp {
                             egui::Frame::new()
                                 .fill(content.visuals().extreme_bg_color)
                                 .stroke(egui::Stroke::new(0.7, border))
-                                .corner_radius(egui::CornerRadius::same(9))
+                                .corner_radius(crate::ui_theme::widget_corner_radius(content.ctx()))
                                 .inner_margin(egui::Margin::same(13))
                                 .show(content, |panel| {
                                     egui::ScrollArea::vertical()
@@ -660,7 +660,7 @@ impl ViewerApp {
                         0.7,
                         value.visuals().widgets.noninteractive.bg_stroke.color,
                     ))
-                    .corner_radius(egui::CornerRadius::same(5))
+                    .corner_radius(crate::ui_theme::widget_corner_radius(value.ctx()))
                     .inner_margin(egui::Margin::symmetric(8, 4))
                     .show(value, |value| {
                         value.label(egui::RichText::new(version).monospace().size(12.5).strong());

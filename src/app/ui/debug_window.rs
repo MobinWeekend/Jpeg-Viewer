@@ -824,7 +824,7 @@ fn render_debug_window_contents(app: &AppReportSnapshot, ui: &mut egui::Ui) {
     let [r, g, b, _] = ui.visuals().panel_fill.to_srgba_unmultiplied();
     ui.painter().rect_filled(
         ui.max_rect(),
-        egui::CornerRadius::ZERO,
+        crate::ui_theme::square_corner_radius(ui.ctx()),
         egui::Color32::from_rgb(r, g, b),
     );
 
@@ -1413,7 +1413,11 @@ fn render_history_graph(
     let (rect, _) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
     let visuals = ui.visuals().clone();
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, egui::CornerRadius::same(7), visuals.extreme_bg_color);
+    painter.rect_filled(
+        rect,
+        crate::ui_theme::widget_corner_radius(ui.ctx()),
+        visuals.extreme_bg_color,
+    );
 
     let plot = egui::Rect::from_min_max(
         egui::pos2(rect.left() + 46.0, rect.top() + 12.0),

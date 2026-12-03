@@ -42,6 +42,32 @@ pub struct ThemeApplyOptions {
     /// A separately configured user/desktop accent takes precedence over the
     /// theme's preferred accent. `None` uses the theme palette.
     pub accent_override: Option<egui::Color32>,
+    /// Per-user corner presets override the active theme without changing the
+    /// theme file. `None` for each entry preserves that theme's value.
+    pub corner_radius_overrides: ThemeCornerRadiusOverrides,
+}
+
+/// Optional user overrides for the theme-defined Subtle and Rounded presets. Square remains fixed at zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThemeCornerRadiusOverrides {
+    /// User override for the theme's subtle preset. Square remains fixed at zero.
+    pub subtle: Option<u8>,
+    /// User override for the theme's rounded preset.
+    pub rounded: Option<u8>,
+}
+
+impl ThemeCornerRadiusOverrides {
+    fn apply(self, theme: ThemeCornerRadii) -> ThemeCornerRadii {
+        // Preserve the semantic ordering even if an old or hand-edited INI file
+        // contains inconsistent values. The user-facing controls also enforce it.
+        let rounded = self.rounded.unwrap_or(theme.rounded).clamp(0, 64);
+        let subtle = self.subtle.unwrap_or(theme.subtle).clamp(0, rounded);
+        ThemeCornerRadii {
+            square: 0,
+            subtle,
+            rounded,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +75,39 @@ pub enum ThemeDensity {
     Compact,
     Normal,
     Comfortable,
+}
+
+/// Numeric corner presets supplied by the active theme variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThemeCornerRadii {
+    pub square: u8,
+    pub subtle: u8,
+    pub rounded: u8,
+}
+
+/// Semantic corner behavior. Pill is resolved from the actual control height,
+/// rather than represented by an arbitrary oversized fixed radius.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeCornerShape {
+    Square,
+    Subtle,
+    Rounded,
+    Pill,
+}
+
+impl ThemeCornerShape {
+    pub fn resolve(self, radii: ThemeCornerRadii, height: f32) -> egui::CornerRadius {
+        let radius = match self {
+            Self::Square => radii.square,
+            Self::Subtle => radii.subtle,
+            Self::Rounded => radii.rounded,
+            Self::Pill => {
+                let safe_height = if height.is_finite() { height.max(0.0) } else { 0.0 };
+                (safe_height * 0.5).round().clamp(0.0, u8::MAX as f32) as u8
+            }
+        };
+        egui::CornerRadius::same(radius)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,9 +124,33 @@ pub enum ThemeSwitchStyle {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeButtonStyle {
+    Standard,
+    Flat,
+    Outlined,
+    Raised,
+    Classic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeBorderStyle {
+    None,
+    Solid,
+    Beveled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeSidebarBackground {
     MainView,
     Panel,
+}
+
+/// How the image viewport's theme padding is reduced while fitting the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeFitWindowPadding {
+    None,
+    TopOnly,
+    All,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +160,35 @@ pub enum ThemeCaptionButtonStyle {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeTitlebarStyle {
+    Standard,
+    Flat,
+    Classic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeToolbarShadowStyle {
+    None,
+    Soft,
+    Raised,
+    System,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeToolbarSlideshowPosition {
+    BeforePrimary,
+    AfterPrimary,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeMenuBarStyle {
+    Standard,
+    Flat,
+    Classic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeTabStyle {
     Standard,
     Flat,
     Classic,
@@ -111,15 +222,45 @@ pub struct ThemeBevelPalette {
     pub highlight_inner: egui::Color32,
     pub shadow_inner: egui::Color32,
     pub shadow_outer: egui::Color32,
+    pub stroke: f32,
+}
+
+/// Resolved physical metrics for native egui menus. These values are parsed
+/// and validated with the theme, then cached alongside the other paint tokens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThemeMenuMetrics {
+    pub item_min_height: f32,
+    pub horizontal_padding: f32,
+    pub item_spacing: f32,
+    pub popup_margin: i8,
+    pub submenu_gap: f32,
+    pub icon_size: f32,
+    pub icon_action_size: f32,
+    pub border_stroke: f32,
+    pub bevel_stroke: f32,
+    pub separator_stroke: f32,
+}
+
+impl Default for ThemeMenuMetrics {
+    fn default() -> Self {
+        Self {
+            item_min_height: 24.0,
+            horizontal_padding: 8.0,
+            item_spacing: 0.0,
+            popup_margin: 5,
+            submenu_gap: 2.0,
+            icon_size: 16.0,
+            icon_action_size: 34.0,
+            border_stroke: 1.0,
+            bevel_stroke: 1.0,
+            separator_stroke: 1.0,
+        }
+    }
 }
 
 /// Small, already-decoded set of values needed by custom-painted controls.
 /// Stored in egui context data as an Arc so controls do not repeatedly walk
 /// TOML tables or parse color strings while rendering.
-// Keep the full resolved token set together while the remaining themed surfaces
-// are migrated to consume it. Fields not read by the currently migrated widgets
-// are intentional schema-to-renderer staging data, not abandoned state.
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct ThemePaintTokens {
     pub theme_id: String,
@@ -127,8 +268,19 @@ pub struct ThemePaintTokens {
     pub density: ThemeDensity,
     pub widget_corner_radius: egui::CornerRadius,
     pub window_corner_radius: egui::CornerRadius,
-    pub button_corner_radius: egui::CornerRadius,
+    pub titlebar_corner_radius: egui::CornerRadius,
+    /// Numeric values defined by the active theme before user overrides.
+    pub theme_corner_radii: ThemeCornerRadii,
+    /// Effective values after applying user overrides.
+    pub corner_radii: ThemeCornerRadii,
+    pub corner_radius_overrides: ThemeCornerRadiusOverrides,
+    /// Default image viewport padding in top, right, bottom, left order.
+    pub image_viewport_padding: [f32; 4],
+    /// Generic fit-window padding behavior; no theme ID is consulted by renderers.
+    pub fit_window_padding: ThemeFitWindowPadding,
+    pub button_corner_shape: ThemeCornerShape,
     pub context_menu_corner_radius: egui::CornerRadius,
+    pub menu_metrics: ThemeMenuMetrics,
     pub context_menu_style: ThemeContextMenuStyle,
     pub context_menu_border_style: ThemeContextMenuBorderStyle,
     pub context_menu_background: Option<egui::Color32>,
@@ -142,11 +294,28 @@ pub struct ThemePaintTokens {
     pub context_menu_disabled_foreground: Option<egui::Color32>,
     pub context_menu_shortcut_foreground: Option<egui::Color32>,
     pub tab_corner_radius: egui::CornerRadius,
+    pub tab_style: ThemeTabStyle,
+    pub tab_strip_background: Option<egui::Color32>,
+    pub tab_active_background: Option<egui::Color32>,
+    pub tab_active_foreground: Option<egui::Color32>,
+    pub tab_inactive_background: Option<egui::Color32>,
+    pub tab_inactive_foreground: Option<egui::Color32>,
+    pub tab_hover_background: Option<egui::Color32>,
+    pub tab_border: Option<egui::Color32>,
     pub toolbar_corner_radius: egui::CornerRadius,
     pub dock_corner_radius: egui::CornerRadius,
     pub slider_style: ThemeSliderStyle,
     pub slider_rail_border: Option<egui::Color32>,
     pub switch_style: ThemeSwitchStyle,
+    /// Fraction of the accent color blended into toolbar/titlebar action text on hover.
+    pub accent_hover_mix: f32,
+    /// Stronger accent blend used while a chrome action button is pressed.
+    pub accent_pressed_mix: f32,
+    /// Active variant's generic button style. Classic buttons keep their regular
+    /// themed surfaces; other styles use the transparent accent-only chrome treatment.
+    pub button_style: ThemeButtonStyle,
+    pub widget_border_style: ThemeBorderStyle,
+    pub button_border_style: ThemeBorderStyle,
     pub bevel: Option<ThemeBevelPalette>,
     pub palette_window: egui::Color32,
     pub palette_panel: egui::Color32,
@@ -156,6 +325,8 @@ pub struct ThemePaintTokens {
     pub palette_text: egui::Color32,
     pub palette_accent: egui::Color32,
     pub caption_button_style: ThemeCaptionButtonStyle,
+    pub titlebar_style: ThemeTitlebarStyle,
+    pub titlebar_navigation_slot_width: f32,
     pub titlebar_opacity: Option<f32>,
     pub toolbar_opacity: Option<f32>,
     pub toolbar_opacity_compact: Option<f32>,
@@ -168,6 +339,21 @@ pub struct ThemePaintTokens {
     pub menu_bar_disabled_foreground: Option<egui::Color32>,
     pub menu_bar_shortcut_foreground: Option<egui::Color32>,
     pub toolbar_style: ThemeToolbarStyle,
+    pub toolbar_border_style: ThemeBorderStyle,
+    pub toolbar_shadow_style: ThemeToolbarShadowStyle,
+    pub toolbar_padding_x: f32,
+    pub toolbar_padding_y: f32,
+    pub toolbar_compact_padding_x: f32,
+    pub toolbar_compact_padding_y: f32,
+    pub toolbar_content_margin_x: f32,
+    pub toolbar_compact_content_margin_x: f32,
+    pub toolbar_slideshow_position: ThemeToolbarSlideshowPosition,
+    pub dock_border_style: ThemeBorderStyle,
+    pub desktop_menu_bar_horizontal_padding: f32,
+    pub desktop_menu_bar_item_spacing: f32,
+    pub desktop_menu_bar_compact_item_spacing: f32,
+    pub desktop_menu_bar_button_padding_x: f32,
+    pub desktop_menu_bar_compact_button_padding_x: f32,
     pub titlebar_background: Option<egui::Color32>,
     pub titlebar_foreground: Option<egui::Color32>,
     pub titlebar_border: Option<egui::Color32>,
@@ -176,7 +362,6 @@ pub struct ThemePaintTokens {
     pub toolbar_foreground: Option<egui::Color32>,
     pub toolbar_border: Option<egui::Color32>,
     pub sidebar_background: ThemeSidebarBackground,
-    pub window_transparency_supported: bool,
 }
 
 /// Apply one fully resolved theme variant to egui in one style replacement.
@@ -340,20 +525,30 @@ fn build_style(
     let widget_colors = nested_table(theme, "widgets", "colors");
     let widget_foregrounds = nested_table(theme, "widgets", "foregrounds");
     let button_colors = nested_table(theme, "buttons", "colors");
+    let theme_corner_radii = theme_corner_radii(theme);
+    let corner_radius_overrides = options.corner_radius_overrides;
+    let corner_radii = corner_radius_overrides.apply(theme_corner_radii);
+    let default_interact_height = egui::Style::default().spacing.interact_size.y;
 
-    let widget_radius = corner_radius(
+    let widget_radius = resolve_corner_radius(
         geometry.and_then(|table| string_value(table, "corner_style")),
         "rounded",
+        corner_radii,
+        default_interact_height,
     );
-    let window_radius = corner_radius(
+    let window_radius = resolve_corner_radius(
         geometry.and_then(|table| string_value(table, "window_corner_style")),
         "rounded",
+        corner_radii,
+        default_interact_height,
     );
-    let menu_radius = corner_radius(
+    let menu_radius = resolve_corner_radius(
         theme.string("context_menus", "corner_style"),
         geometry
             .and_then(|table| string_value(table, "window_corner_style"))
             .unwrap_or("rounded"),
+        corner_radii,
+        default_interact_height,
     );
 
     let widget_border_style = widgets
@@ -644,7 +839,16 @@ fn build_style(
         font_id.size = base_size * text_scale;
     }
 
-    let tokens = build_paint_tokens(theme, palette, widget_radius, window_radius)?;
+    let tokens = build_paint_tokens(
+        theme,
+        palette,
+        widget_radius,
+        window_radius,
+        theme_corner_radii,
+        corner_radii,
+        corner_radius_overrides,
+        default_interact_height,
+    )?;
     Ok((style, tokens))
 }
 
@@ -723,8 +927,20 @@ fn build_paint_tokens(
     palette: ThemePalette,
     widget_corner_radius: egui::CornerRadius,
     window_corner_radius: egui::CornerRadius,
+    theme_corner_radii: ThemeCornerRadii,
+    corner_radii: ThemeCornerRadii,
+    corner_radius_overrides: ThemeCornerRadiusOverrides,
+    default_interact_height: f32,
 ) -> Result<ThemePaintTokens, ThemeAdapterError> {
     let widgets = theme.table("widgets");
+    let menu_radius = resolve_corner_radius(
+        theme.string("context_menus", "corner_style"),
+        theme
+            .string("geometry", "window_corner_style")
+            .unwrap_or("rounded"),
+        corner_radii,
+        default_interact_height,
+    );
     let slider_style = match widgets.and_then(|table| string_value(table, "slider_style")) {
         Some("bordered") => ThemeSliderStyle::Bordered,
         Some("classic") => ThemeSliderStyle::Classic,
@@ -734,12 +950,48 @@ fn build_paint_tokens(
         Some("classic") => ThemeSwitchStyle::Classic,
         _ => ThemeSwitchStyle::Standard,
     };
+    let button_style = match theme.string("buttons", "style").unwrap_or("standard") {
+        "flat" => ThemeButtonStyle::Flat,
+        "outlined" => ThemeButtonStyle::Outlined,
+        "raised" => ThemeButtonStyle::Raised,
+        "classic" => ThemeButtonStyle::Classic,
+        _ => ThemeButtonStyle::Standard,
+    };
+    let parse_border_style = |value: &str| match value {
+        "none" => ThemeBorderStyle::None,
+        "beveled" => ThemeBorderStyle::Beveled,
+        _ => ThemeBorderStyle::Solid,
+    };
+    let widget_border_style = parse_border_style(
+        widgets
+            .and_then(|table| string_value(table, "border_style"))
+            .unwrap_or("solid"),
+    );
+    let button_border_setting = theme.string("buttons", "border_style").unwrap_or("inherit");
+    let button_border_style = if button_border_setting == "inherit" {
+        widget_border_style
+    } else {
+        parse_border_style(button_border_setting)
+    };
+    let toolbar_border_setting = theme.string("toolbar", "border_style").unwrap_or("inherit");
+    let toolbar_border_style = if toolbar_border_setting == "inherit" {
+        widget_border_style
+    } else {
+        parse_border_style(toolbar_border_setting)
+    };
+    let dock_border_setting = theme.string("masonry_dock", "border_style").unwrap_or("inherit");
+    let dock_border_style = if dock_border_setting == "inherit" {
+        widget_border_style
+    } else {
+        parse_border_style(dock_border_setting)
+    };
     let bevel = if let Some(table) = theme.table("bevel") {
         Some(ThemeBevelPalette {
             highlight_outer: color_from_table(theme, "bevel", table, "highlight_outer")?,
             highlight_inner: color_from_table(theme, "bevel", table, "highlight_inner")?,
             shadow_inner: color_from_table(theme, "bevel", table, "shadow_inner")?,
             shadow_outer: color_from_table(theme, "bevel", table, "shadow_outer")?,
+            stroke: theme.number("bevel", "stroke").unwrap_or(1.0).clamp(0.0, 8.0) as f32,
         })
     } else {
         None
@@ -748,6 +1000,24 @@ fn build_paint_tokens(
     let toolbar_colors = nested_table(theme, "toolbar", "colors");
     let menu_bar_colors = nested_table(theme, "desktop_menu_bar", "colors");
     let context_menu_colors = nested_table(theme, "context_menus", "colors");
+    let tab_colors = nested_table(theme, "tabs", "colors");
+    let context_menu_style = match theme.string("context_menus", "style").unwrap_or("standard") {
+        "classic" => ThemeContextMenuStyle::Classic,
+        "flat" => ThemeContextMenuStyle::Flat,
+        _ => ThemeContextMenuStyle::Standard,
+    };
+    let context_menu_separator = optional_color(
+        theme,
+        "context_menus.colors",
+        "separator",
+        context_menu_colors,
+    )?.or_else(|| {
+        // Non-classic themes should never inherit egui's nearly invisible
+        // default separator. Blend a modest amount of text into the border
+        // color to preserve contrast on both light and dark surfaces.
+        (context_menu_style != ThemeContextMenuStyle::Classic)
+            .then(|| mix_color(palette.border, palette.text, 0.30))
+    });
     let sidebar_background = match theme
         .string("sidebar", "background_source")
         .unwrap_or("main_view")
@@ -766,23 +1036,32 @@ fn build_paint_tokens(
         },
         widget_corner_radius,
         window_corner_radius,
-        button_corner_radius: corner_radius(
+        titlebar_corner_radius: resolve_corner_radius(
+            theme.string("titlebar", "corner_style"),
+            theme
+                .string("geometry", "corner_style")
+                .unwrap_or("rounded"),
+            corner_radii,
+            default_interact_height,
+        ),
+        theme_corner_radii,
+        corner_radii,
+        corner_radius_overrides,
+        image_viewport_padding: theme_quad(theme, "geometry", "image_viewport_padding", [0.0; 4]),
+        fit_window_padding: match theme.string("geometry", "fit_window_padding").unwrap_or("none") {
+            "top_only" => ThemeFitWindowPadding::TopOnly,
+            "all" => ThemeFitWindowPadding::All,
+            _ => ThemeFitWindowPadding::None,
+        },
+        button_corner_shape: corner_shape(
             theme.string("buttons", "shape"),
             theme
                 .string("geometry", "corner_style")
                 .unwrap_or("rounded"),
         ),
-        context_menu_corner_radius: corner_radius(
-            theme.string("context_menus", "corner_style"),
-            theme
-                .string("geometry", "window_corner_style")
-                .unwrap_or("rounded"),
-        ),
-        context_menu_style: match theme.string("context_menus", "style").unwrap_or("standard") {
-            "classic" => ThemeContextMenuStyle::Classic,
-            "flat" => ThemeContextMenuStyle::Flat,
-            _ => ThemeContextMenuStyle::Standard,
-        },
+        context_menu_corner_radius: menu_radius,
+        menu_metrics: theme_menu_metrics(theme),
+        context_menu_style,
         context_menu_border_style: match theme
             .string("context_menus", "border_style")
             .unwrap_or("inherit")
@@ -810,12 +1089,7 @@ fn build_paint_tokens(
             "border",
             context_menu_colors,
         )?,
-        context_menu_separator: optional_color(
-            theme,
-            "context_menus.colors",
-            "separator",
-            context_menu_colors,
-        )?,
+        context_menu_separator,
         context_menu_item_hover: optional_color(
             theme,
             "context_menus.colors",
@@ -852,23 +1126,41 @@ fn build_paint_tokens(
             "shortcut_foreground",
             context_menu_colors,
         )?,
-        tab_corner_radius: corner_radius(
+        tab_corner_radius: resolve_corner_radius(
             theme.string("tabs", "shape"),
             theme
                 .string("geometry", "corner_style")
                 .unwrap_or("rounded"),
+            corner_radii,
+            default_interact_height,
         ),
-        toolbar_corner_radius: corner_radius(
+        tab_style: match theme.string("tabs", "style").unwrap_or("standard") {
+            "flat" => ThemeTabStyle::Flat,
+            "classic" => ThemeTabStyle::Classic,
+            _ => ThemeTabStyle::Standard,
+        },
+        tab_strip_background: optional_color(theme, "tabs.colors", "strip_background", tab_colors)?,
+        tab_active_background: optional_color(theme, "tabs.colors", "active_background", tab_colors)?,
+        tab_active_foreground: optional_color(theme, "tabs.colors", "active_foreground", tab_colors)?,
+        tab_inactive_background: optional_color(theme, "tabs.colors", "inactive_background", tab_colors)?,
+        tab_inactive_foreground: optional_color(theme, "tabs.colors", "inactive_foreground", tab_colors)?,
+        tab_hover_background: optional_color(theme, "tabs.colors", "hover_background", tab_colors)?,
+        tab_border: optional_color(theme, "tabs.colors", "border", tab_colors)?,
+        toolbar_corner_radius: resolve_corner_radius(
             theme.string("toolbar", "corner_style"),
             theme
                 .string("geometry", "corner_style")
                 .unwrap_or("rounded"),
+            corner_radii,
+            default_interact_height,
         ),
-        dock_corner_radius: corner_radius(
+        dock_corner_radius: resolve_corner_radius(
             theme.string("masonry_dock", "corner_style"),
             theme
                 .string("geometry", "corner_style")
                 .unwrap_or("rounded"),
+            corner_radii,
+            default_interact_height,
         ),
         slider_style,
         slider_rail_border: optional_color(
@@ -878,6 +1170,11 @@ fn build_paint_tokens(
             nested_table(theme, "widgets", "colors"),
         )?,
         switch_style,
+        accent_hover_mix: theme.number("widgets", "accent_hover_mix").unwrap_or(0.38).clamp(0.0, 1.0) as f32,
+        accent_pressed_mix: theme.number("widgets", "accent_pressed_mix").unwrap_or(0.72).clamp(0.0, 1.0) as f32,
+        button_style,
+        widget_border_style,
+        button_border_style,
         bevel,
         palette_window: palette.window,
         palette_panel: palette.panel,
@@ -893,6 +1190,15 @@ fn build_paint_tokens(
             "classic" => ThemeCaptionButtonStyle::Classic,
             _ => ThemeCaptionButtonStyle::Integrated,
         },
+        titlebar_style: match theme.string("titlebar", "style").unwrap_or("standard") {
+            "classic" => ThemeTitlebarStyle::Classic,
+            "flat" => ThemeTitlebarStyle::Flat,
+            _ => ThemeTitlebarStyle::Standard,
+        },
+        titlebar_navigation_slot_width: theme
+            .number("titlebar", "navigation_slot_width")
+            .unwrap_or(28.0)
+            .clamp(0.0, 160.0) as f32,
         titlebar_opacity: theme
             .number("effects", "titlebar_opacity")
             .map(clamp_opacity),
@@ -957,6 +1263,65 @@ fn build_paint_tokens(
             "flat" => ThemeToolbarStyle::Flat,
             _ => ThemeToolbarStyle::Floating,
         },
+        toolbar_border_style,
+        toolbar_shadow_style: match theme.string("toolbar", "shadow_style").unwrap_or("soft") {
+            "none" => ThemeToolbarShadowStyle::None,
+            "raised" => ThemeToolbarShadowStyle::Raised,
+            "system" => ThemeToolbarShadowStyle::System,
+            _ => ThemeToolbarShadowStyle::Soft,
+        },
+        toolbar_padding_x: theme
+            .number("toolbar", "padding_x")
+            .unwrap_or(6.0)
+            .clamp(0.0, 40.0) as f32,
+        toolbar_padding_y: theme
+            .number("toolbar", "padding_y")
+            .unwrap_or(3.0)
+            .clamp(-8.0, 40.0) as f32,
+        toolbar_compact_padding_x: theme
+            .number("toolbar", "compact_padding_x")
+            .unwrap_or(4.0)
+            .clamp(0.0, 40.0) as f32,
+        toolbar_compact_padding_y: theme
+            .number("toolbar", "compact_padding_y")
+            .unwrap_or(-4.0)
+            .clamp(-8.0, 40.0) as f32,
+        toolbar_content_margin_x: theme
+            .number("toolbar", "content_margin_x")
+            .unwrap_or(6.0)
+            .clamp(0.0, 40.0) as f32,
+        toolbar_compact_content_margin_x: theme
+            .number("toolbar", "compact_content_margin_x")
+            .unwrap_or(4.0)
+            .clamp(0.0, 40.0) as f32,
+        toolbar_slideshow_position: match theme
+            .string("toolbar", "slideshow_options_position")
+            .unwrap_or("after_primary")
+        {
+            "before_primary" => ThemeToolbarSlideshowPosition::BeforePrimary,
+            _ => ThemeToolbarSlideshowPosition::AfterPrimary,
+        },
+        dock_border_style,
+        desktop_menu_bar_horizontal_padding: theme
+            .number("desktop_menu_bar", "horizontal_padding")
+            .unwrap_or(8.0)
+            .clamp(0.0, 40.0) as f32,
+        desktop_menu_bar_item_spacing: theme
+            .number("desktop_menu_bar", "item_spacing")
+            .unwrap_or(18.0)
+            .clamp(0.0, 40.0) as f32,
+        desktop_menu_bar_compact_item_spacing: theme
+            .number("desktop_menu_bar", "compact_item_spacing")
+            .unwrap_or(6.0)
+            .clamp(0.0, 40.0) as f32,
+        desktop_menu_bar_button_padding_x: theme
+            .number("desktop_menu_bar", "button_padding_x")
+            .unwrap_or(12.0)
+            .clamp(0.0, 40.0) as f32,
+        desktop_menu_bar_compact_button_padding_x: theme
+            .number("desktop_menu_bar", "compact_button_padding_x")
+            .unwrap_or(8.0)
+            .clamp(0.0, 40.0) as f32,
         titlebar_background: optional_color(
             theme,
             "titlebar.colors",
@@ -980,7 +1345,6 @@ fn build_paint_tokens(
         toolbar_foreground: optional_color(theme, "toolbar.colors", "foreground", toolbar_colors)?,
         toolbar_border: optional_color(theme, "toolbar.colors", "border", toolbar_colors)?,
         sidebar_background,
-        window_transparency_supported: theme.capabilities.features.contains("window_transparency"),
     })
 }
 
@@ -1054,22 +1418,94 @@ fn string_value<'a>(table: &'a Table, key: &str) -> Option<&'a str> {
     table.get(key)?.as_str()
 }
 
-fn corner_radius(value: Option<&str>, fallback: &str) -> egui::CornerRadius {
-    use crate::app::constants::{
-        THEME_CORNER_RADIUS_PILL, THEME_CORNER_RADIUS_ROUNDED, THEME_CORNER_RADIUS_SQUARE,
-        THEME_CORNER_RADIUS_SUBTLE,
-    };
+fn corner_shape(value: Option<&str>, fallback: &str) -> ThemeCornerShape {
     let token = match value {
         Some("inherit") | None => fallback,
         Some(value) => value,
     };
-    let radius = match token {
-        "square" => THEME_CORNER_RADIUS_SQUARE,
-        "subtle" => THEME_CORNER_RADIUS_SUBTLE,
-        "pill" => THEME_CORNER_RADIUS_PILL,
-        _ => THEME_CORNER_RADIUS_ROUNDED,
+    match token {
+        "square" => ThemeCornerShape::Square,
+        "subtle" => ThemeCornerShape::Subtle,
+        "pill" => ThemeCornerShape::Pill,
+        _ => ThemeCornerShape::Rounded,
+    }
+}
+
+fn resolve_corner_radius(
+    value: Option<&str>,
+    fallback: &str,
+    radii: ThemeCornerRadii,
+    height: f32,
+) -> egui::CornerRadius {
+    corner_shape(value, fallback).resolve(radii, height)
+}
+
+fn theme_menu_metrics(theme: &ResolvedThemeVariant) -> ThemeMenuMetrics {
+    let defaults = ThemeMenuMetrics::default();
+    let number = |key: &str, fallback: f32| {
+        theme
+            .number("menus", key)
+            .filter(|value| value.is_finite())
+            .map(|value| value as f32)
+            .unwrap_or(fallback)
     };
-    egui::CornerRadius::same(radius)
+    ThemeMenuMetrics {
+        item_min_height: number("item_min_height", defaults.item_min_height),
+        horizontal_padding: number("horizontal_padding", defaults.horizontal_padding),
+        item_spacing: number("item_spacing", defaults.item_spacing),
+        popup_margin: number("popup_margin", f32::from(defaults.popup_margin))
+            .round()
+            .clamp(0.0, i8::MAX as f32) as i8,
+        submenu_gap: number("submenu_gap", defaults.submenu_gap),
+        icon_size: number("icon_size", defaults.icon_size),
+        icon_action_size: number("icon_action_size", defaults.icon_action_size),
+        border_stroke: number("border_stroke", defaults.border_stroke),
+        bevel_stroke: number("bevel_stroke", defaults.bevel_stroke),
+        separator_stroke: number("separator_stroke", defaults.separator_stroke),
+    }
+}
+
+fn theme_quad(
+    theme: &ResolvedThemeVariant,
+    table_name: &str,
+    key: &str,
+    fallback: [f32; 4],
+) -> [f32; 4] {
+    let Some(values) = theme
+        .table(table_name)
+        .and_then(|table| table.get(key))
+        .and_then(Value::as_array)
+        .filter(|values| values.len() == 4)
+    else {
+        return fallback;
+    };
+    let mut result = fallback;
+    for (index, value) in values.iter().enumerate() {
+        let number = value
+            .as_float()
+            .or_else(|| value.as_integer().map(|number| number as f64));
+        let Some(number) = number.filter(|number| number.is_finite() && (0.0..=400.0).contains(number)) else {
+            return fallback;
+        };
+        result[index] = number as f32;
+    }
+    result
+}
+
+fn theme_corner_radii(theme: &ResolvedThemeVariant) -> ThemeCornerRadii {
+    let table = nested_table(theme, "geometry", "corner_radii");
+    let radius = |key: &str, fallback: u8| {
+        table
+            .and_then(|table| table.get(key))
+            .and_then(Value::as_integer)
+            .and_then(|value| u8::try_from(value).ok())
+            .unwrap_or(fallback)
+    };
+    ThemeCornerRadii {
+        square: radius("square", 0),
+        subtle: radius("subtle", 4),
+        rounded: radius("rounded", 10),
+    }
 }
 
 fn border_stroke(style: &str, color: egui::Color32) -> egui::Stroke {
@@ -1197,6 +1633,23 @@ fn clamp_opacity(value: f64) -> f32 {
     value.clamp(0.0, 1.0) as f32
 }
 
+fn mix_color(base: egui::Color32, tint: egui::Color32, amount: f32) -> egui::Color32 {
+    let amount = amount.clamp(0.0, 1.0);
+    let [br, bg, bb, ba] = base.to_srgba_unmultiplied();
+    let [tr, tg, tb, ta] = tint.to_srgba_unmultiplied();
+    let mix = |left: u8, right: u8| {
+        (left as f32 + (right as f32 - left as f32) * amount)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    egui::Color32::from_rgba_unmultiplied(
+        mix(br, tr),
+        mix(bg, tg),
+        mix(bb, tb),
+        mix(ba, ta),
+    )
+}
+
 fn multiply_alpha(color: egui::Color32, opacity: f32) -> egui::Color32 {
     let [red, green, blue, alpha] = color.to_srgba_unmultiplied();
     egui::Color32::from_rgba_unmultiplied(
@@ -1283,8 +1736,16 @@ mod tests {
                 density = "compact"
                 corner_style = "square"
                 window_corner_style = "subtle"
+                image_viewport_padding = [11.0, 12.0, 13.0, 14.0]
+                fit_window_padding = "top_only"
+
+                [geometry.corner_radii]
+                square = 0
+                subtle = 6
+                rounded = 13
 
                 [widgets]
+                border_style = "beveled"
                 slider_style = "bordered"
                 switch_style = "classic"
 
@@ -1292,7 +1753,16 @@ mod tests {
                 slider_rail_border = "#707172"
 
                 [buttons]
+                style = "classic"
                 shape = "pill"
+                border_style = "beveled"
+
+                [bevel]
+                stroke = 2.0
+                highlight_outer = "#FFFFFF"
+                highlight_inner = "#DFDFDF"
+                shadow_inner = "#808080"
+                shadow_outer = "#000000"
 
                 [context_menus]
                 style = "classic"
@@ -1304,6 +1774,15 @@ mod tests {
                 foreground = "#F0F1F2"
                 item_hover = "#404142"
                 item_hover_foreground = "#FFFFFF"
+
+                [titlebar]
+                corner_style = "rounded"
+
+                [titlebar.colors]
+                border = "#334455"
+
+                [toolbar.colors]
+                foreground = "#AABBCC"
 
                 [tabs]
                 shape = "subtle"
@@ -1325,8 +1804,30 @@ mod tests {
         assert_eq!(tokens.density, ThemeDensity::Compact);
         assert_eq!(tokens.switch_style, ThemeSwitchStyle::Classic);
         assert_eq!(tokens.slider_style, ThemeSliderStyle::Bordered);
+        assert_eq!(tokens.widget_border_style, ThemeBorderStyle::Beveled);
+        assert_eq!(tokens.button_border_style, ThemeBorderStyle::Beveled);
+        assert_eq!(tokens.bevel.expect("bevel palette should resolve").stroke, 2.0);
         assert_eq!(tokens.widget_corner_radius, egui::CornerRadius::ZERO);
-        assert_eq!(tokens.button_corner_radius, egui::CornerRadius::same(255));
+        assert_eq!(tokens.button_corner_shape, ThemeCornerShape::Pill);
+        assert_eq!(tokens.corner_radii.square, 0);
+        assert_eq!(tokens.corner_radii.subtle, 6);
+        assert_eq!(tokens.corner_radii.rounded, 13);
+        assert_eq!(tokens.image_viewport_padding, [11.0, 12.0, 13.0, 14.0]);
+        assert_eq!(tokens.fit_window_padding, ThemeFitWindowPadding::TopOnly);
+        assert_eq!(tokens.window_corner_radius, egui::CornerRadius::same(6));
+        assert_eq!(tokens.titlebar_corner_radius, egui::CornerRadius::same(13));
+        assert_eq!(
+            tokens.titlebar_border,
+            Some(egui::Color32::from_rgb(0x33, 0x44, 0x55))
+        );
+        assert_eq!(
+            tokens.toolbar_foreground,
+            Some(egui::Color32::from_rgb(0xAA, 0xBB, 0xCC))
+        );
+        assert_eq!(
+            tokens.button_corner_shape.resolve(tokens.corner_radii, 30.0),
+            egui::CornerRadius::same(15)
+        );
         assert_eq!(tokens.context_menu_corner_radius, egui::CornerRadius::ZERO);
         assert_eq!(tokens.context_menu_style, ThemeContextMenuStyle::Classic);
         assert_eq!(
@@ -1345,13 +1846,139 @@ mod tests {
             tokens.context_menu_item_hover_foreground,
             Some(egui::Color32::WHITE)
         );
-        assert_eq!(tokens.tab_corner_radius, egui::CornerRadius::same(8));
+        assert_eq!(tokens.tab_corner_radius, egui::CornerRadius::same(6));
         assert_eq!(tokens.toolbar_corner_radius, egui::CornerRadius::ZERO);
-        assert_eq!(tokens.dock_corner_radius, egui::CornerRadius::same(10));
+        assert_eq!(tokens.dock_corner_radius, egui::CornerRadius::same(13));
         assert_eq!(
             tokens.slider_rail_border,
             Some(egui::Color32::from_rgb(0x70, 0x71, 0x72))
         );
+    }
+
+    #[test]
+    fn resolves_theme_owned_titlebar_toolbar_and_desktop_menu_metrics() {
+        let theme = variant(
+            r##"
+                [colors]
+                window = "#101112"
+                panel = "#202122"
+                surface = "#303132"
+                text = "#F0F1F2"
+                accent = "#55AA99"
+
+                [widgets]
+                border_style = "beveled"
+
+                [titlebar]
+                style = "flat"
+                navigation_slot_width = 72.0
+
+                [desktop_menu_bar]
+                style = "flat"
+                horizontal_padding = 9.0
+                item_spacing = 17.0
+                compact_item_spacing = 5.0
+                button_padding_x = 11.0
+                compact_button_padding_x = 7.0
+
+                [toolbar]
+                style = "classic"
+                border_style = "beveled"
+                shadow_style = "raised"
+                padding_x = 12.0
+                padding_y = 5.0
+                compact_padding_x = 6.0
+                compact_padding_y = -2.0
+                content_margin_x = 10.0
+                compact_content_margin_x = 4.0
+                slideshow_options_position = "before_primary"
+
+                [masonry_dock]
+                border_style = "none"
+            "##,
+            ThemeMode::Light,
+        );
+        let (_, tokens) = build_style(&theme, ThemeApplyOptions::default(), 1.0).unwrap();
+
+        assert_eq!(tokens.titlebar_style, ThemeTitlebarStyle::Flat);
+        assert_eq!(tokens.titlebar_navigation_slot_width, 72.0);
+        assert_eq!(tokens.desktop_menu_bar_style, ThemeMenuBarStyle::Flat);
+        assert_eq!(tokens.desktop_menu_bar_horizontal_padding, 9.0);
+        assert_eq!(tokens.desktop_menu_bar_item_spacing, 17.0);
+        assert_eq!(tokens.desktop_menu_bar_compact_item_spacing, 5.0);
+        assert_eq!(tokens.desktop_menu_bar_button_padding_x, 11.0);
+        assert_eq!(tokens.desktop_menu_bar_compact_button_padding_x, 7.0);
+        assert_eq!(tokens.toolbar_style, ThemeToolbarStyle::Classic);
+        assert_eq!(tokens.toolbar_border_style, ThemeBorderStyle::Beveled);
+        assert_eq!(tokens.toolbar_shadow_style, ThemeToolbarShadowStyle::Raised);
+        assert_eq!(tokens.toolbar_padding_x, 12.0);
+        assert_eq!(tokens.toolbar_padding_y, 5.0);
+        assert_eq!(tokens.toolbar_compact_padding_x, 6.0);
+        assert_eq!(tokens.toolbar_compact_padding_y, -2.0);
+        assert_eq!(tokens.toolbar_content_margin_x, 10.0);
+        assert_eq!(tokens.toolbar_compact_content_margin_x, 4.0);
+        assert_eq!(
+            tokens.toolbar_slideshow_position,
+            ThemeToolbarSlideshowPosition::BeforePrimary
+        );
+        assert_eq!(tokens.dock_border_style, ThemeBorderStyle::None);
+    }
+
+    #[test]
+    fn resolves_theme_owned_menu_metrics_and_legacy_defaults() {
+        let themed = variant(
+            r##"
+                [colors]
+                window = "#101112"
+                panel = "#202122"
+                surface = "#303132"
+                text = "#F0F1F2"
+                accent = "#55AA99"
+
+                [menus]
+                item_min_height = 28.0
+                horizontal_padding = 10.0
+                item_spacing = 1.5
+                popup_margin = 7
+                submenu_gap = 3.0
+                icon_size = 18.0
+                icon_action_size = 36.0
+                border_stroke = 1.5
+                bevel_stroke = 2.0
+                separator_stroke = 0.75
+            "##,
+            ThemeMode::Dark,
+        );
+        let (_, tokens) = build_style(&themed, ThemeApplyOptions::default(), 1.0).unwrap();
+        assert_eq!(
+            tokens.menu_metrics,
+            ThemeMenuMetrics {
+                item_min_height: 28.0,
+                horizontal_padding: 10.0,
+                item_spacing: 1.5,
+                popup_margin: 7,
+                submenu_gap: 3.0,
+                icon_size: 18.0,
+                icon_action_size: 36.0,
+                border_stroke: 1.5,
+                bevel_stroke: 2.0,
+                separator_stroke: 0.75,
+            }
+        );
+
+        let legacy = variant(
+            r##"
+                [colors]
+                window = "#101112"
+                panel = "#202122"
+                surface = "#303132"
+                text = "#F0F1F2"
+                accent = "#55AA99"
+            "##,
+            ThemeMode::Dark,
+        );
+        let (_, tokens) = build_style(&legacy, ThemeApplyOptions::default(), 1.0).unwrap();
+        assert_eq!(tokens.menu_metrics, ThemeMenuMetrics::default());
     }
 
     #[test]
@@ -1378,6 +2005,80 @@ mod tests {
         )
         .unwrap();
         assert_eq!(tokens.palette_accent, override_color);
+    }
+
+    #[test]
+    fn user_corner_radius_overrides_replace_only_the_effective_theme_values() {
+        let theme = variant(
+            r##"
+                [colors]
+                window = "#101112"
+                panel = "#202122"
+                surface = "#303132"
+                text = "#F0F1F2"
+                accent = "#55AA99"
+
+                [geometry]
+                corner_style = "subtle"
+                window_corner_style = "rounded"
+
+                [geometry.corner_radii]
+                square = 0
+                subtle = 5
+                rounded = 12
+
+                [tabs]
+                style = "flat"
+                shape = "rounded"
+
+                [tabs.colors]
+                active_foreground = "#FFFFFF"
+
+                [widgets]
+                accent_hover_mix = 0.62
+                accent_pressed_mix = 0.84
+            "##,
+            ThemeMode::Dark,
+        );
+        let (_, tokens) = build_style(
+            &theme,
+            ThemeApplyOptions {
+                corner_radius_overrides: ThemeCornerRadiusOverrides {
+                    subtle: Some(8),
+                    rounded: Some(16),
+                },
+                ..Default::default()
+            },
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(tokens.theme_corner_radii.square, 0);
+        assert_eq!(tokens.theme_corner_radii.subtle, 5);
+        assert_eq!(tokens.theme_corner_radii.rounded, 12);
+        assert_eq!(tokens.corner_radii.square, 0);
+        assert_eq!(tokens.corner_radii.subtle, 8);
+        assert_eq!(tokens.corner_radii.rounded, 16);
+        assert_eq!(tokens.tab_style, ThemeTabStyle::Flat);
+        assert_eq!(tokens.accent_hover_mix, 0.62);
+        assert_eq!(tokens.accent_pressed_mix, 0.84);
+        assert_eq!(tokens.button_style, ThemeButtonStyle::Standard);
+        assert_eq!(tokens.tab_active_foreground, Some(egui::Color32::WHITE));
+    }
+
+    #[test]
+    fn user_corner_radius_overrides_preserve_square_and_semantic_order() {
+        let resolved = ThemeCornerRadiusOverrides {
+            subtle: Some(20),
+            rounded: Some(15),
+        }
+        .apply(ThemeCornerRadii {
+            square: 0,
+            subtle: 6,
+            rounded: 12,
+        });
+        assert_eq!(resolved.square, 0);
+        assert_eq!(resolved.subtle, 15);
+        assert_eq!(resolved.rounded, 15);
     }
 
     #[test]

@@ -3,7 +3,7 @@ id = "win98"
 name = "Windows 98 Classic"
 author = "JPEG Viewer"
 version = "1.0.0"
-schema_version = 1
+schema_version = 2
 description = "Classic gray surfaces, square controls and raised/sunken bevels with a separate dark palette."
 license = "GPL-3.0-or-later"
 
@@ -13,8 +13,8 @@ preferences = ["main_ui_placement", "desktop_menu_bar", "navigation_auto_hide", 
 assets = []
 
 [preferences]
-main_ui_placement = "auto"
-desktop_menu_bar = "auto"
+main_ui_placement = "full_width_top"
+desktop_menu_bar = "on"
 navigation_auto_hide = "auto"
 custom_titlebar_navigation = false
 dialup_reveal = true
@@ -45,6 +45,13 @@ link = "#0000EE"
 density = "compact"
 corner_style = "square"
 window_corner_style = "square"
+image_viewport_padding = [76.0, 12.0, 12.0, 12.0]
+fit_window_padding = "top_only"
+
+[light.geometry.corner_radii]
+square = 0
+subtle = 4
+rounded = 10
 
 [light.windows]
 border_style = "beveled"
@@ -52,6 +59,7 @@ shadow_style = "none"
 
 
 [light.titlebar]
+navigation_slot_width = 28.0
 style = "classic"
 corner_style = "square"
 
@@ -61,6 +69,11 @@ caption_close_hover = "#C42B1C"
 
 background = "#000080"
 [light.desktop_menu_bar]
+horizontal_padding = 0.0
+item_spacing = 12.0
+compact_item_spacing = 6.0
+button_padding_x = 8.0
+compact_button_padding_x = 4.0
 style = "classic"
 
 [light.desktop_menu_bar.colors]
@@ -74,6 +87,13 @@ shortcut_foreground = "#444444"
 background_source = "panel"
 
 [light.toolbar]
+padding_x = 5.0
+padding_y = 3.0
+compact_padding_x = 5.0
+compact_padding_y = 3.0
+content_margin_x = 5.0
+compact_content_margin_x = 5.0
+slideshow_options_position = "after_primary"
 style = "classic"
 corner_style = "square"
 border_style = "beveled"
@@ -92,6 +112,8 @@ border_style = "inherit"
 border_style = "beveled"
 slider_style = "classic"
 switch_style = "classic"
+accent_hover_mix = 0.38
+accent_pressed_mix = 0.72
 
 [light.widgets.colors]
 inactive = "#C0C0C0"
@@ -117,6 +139,18 @@ pressed_background = "#D4D0C8"
 disabled_background = "#C0C0C0"
 disabled_foreground = "#777777"
 
+[light.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.0
+
 [light.context_menus]
 style = "classic"
 corner_style = "square"
@@ -133,6 +167,7 @@ disabled_foreground = "#777777"
 shortcut_foreground = "#444444"
 
 [light.bevel]
+stroke = 1.0
 highlight_outer = "#FFFFFF"
 highlight_inner = "#DFDFDF"
 shadow_inner = "#808080"
@@ -161,6 +196,13 @@ accent = "#2E6BBD"
 density = "compact"
 corner_style = "square"
 window_corner_style = "square"
+image_viewport_padding = [76.0, 12.0, 12.0, 12.0]
+fit_window_padding = "top_only"
+
+[dark.geometry.corner_radii]
+square = 0
+subtle = 4
+rounded = 10
 
 [dark.windows]
 border_style = "beveled"
@@ -168,6 +210,7 @@ shadow_style = "none"
 
 
 [dark.titlebar]
+navigation_slot_width = 28.0
 style = "classic"
 corner_style = "square"
 
@@ -177,6 +220,11 @@ caption_close_hover = "#C42B1C"
 
 background = "#000080"
 [dark.desktop_menu_bar]
+horizontal_padding = 0.0
+item_spacing = 12.0
+compact_item_spacing = 6.0
+button_padding_x = 8.0
+compact_button_padding_x = 4.0
 style = "classic"
 
 [dark.desktop_menu_bar.colors]
@@ -189,6 +237,13 @@ shortcut_foreground = "#AEB4BC"
 background_source = "panel"
 
 [dark.toolbar]
+padding_x = 5.0
+padding_y = 3.0
+compact_padding_x = 5.0
+compact_padding_y = 3.0
+content_margin_x = 5.0
+compact_content_margin_x = 5.0
+slideshow_options_position = "after_primary"
 style = "classic"
 corner_style = "square"
 border_style = "beveled"
@@ -207,6 +262,8 @@ border_style = "inherit"
 border_style = "beveled"
 slider_style = "classic"
 switch_style = "classic"
+accent_hover_mix = 0.38
+accent_pressed_mix = 0.72
 
 [dark.widgets.colors]
 inactive = "#26282B"
@@ -229,6 +286,18 @@ foreground = "#EEF0F3"
 disabled_background = "#26282B"
 disabled_foreground = "#777B80"
 
+[dark.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.0
+
 [dark.context_menus]
 style = "classic"
 corner_style = "square"
@@ -245,6 +314,7 @@ disabled_foreground = "#777B80"
 shortcut_foreground = "#AEB4BC"
 
 [dark.bevel]
+stroke = 1.0
 highlight_outer = "#53565B"
 highlight_inner = "#3E4146"
 shadow_inner = "#191B1E"

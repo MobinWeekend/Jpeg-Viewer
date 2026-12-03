@@ -1,6 +1,4 @@
-use crate::app::constants::{
-    BTN_GSIZE, BTN_HAMBURGER_ICON_HEIGHT_MULTIPLIER, BTN_HAMBURGER_ICON_WIDTH_MULTIPLIER,
-};
+use crate::app::constants::BTN_GSIZE;
 use crate::app::types::ViewerApp;
 use crate::app::ui::toolbar_frame;
 use crate::app::ui::{SvgIcon, paint_svg_icon};
@@ -11,20 +9,59 @@ use eframe::egui;
 const MENU_OFFSET: f32 = 8.0;
 
 impl ViewerApp {
-    ///Toolbar row (horizontal cluster of icon actions)
+    /// Frequently used actions use the exact same row renderer as the rest of
+    /// the hamburger menu. This keeps hit targets, hover surfaces, borders,
+    /// icon alignment and typography consistent.
     fn top_content(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            //self.hamburger_copy_button(ctx, ui);
-            self.hamburger_share_button(ui);
-            ui.separator();
-            self.hamburger_zoom_button(ctx, ui);
-            ui.add_space(2.0);
-            self.hamburger_fullscreen_button(ctx, ui);
-            ui.add_space(2.0);
-            self.hamburger_pin_button(ctx, ui);
-            ui.separator();
-            self.hamburger_home_button(ui);
-        });
+        let can_share = !self.is_home_surface_active()
+            && self.image_entries.get(self.current_index).is_some();
+        if Self::hamburger_menu_item(
+            ui,
+            SvgIcon::ContextShare,
+            "Share current image",
+            can_share,
+            if can_share { "Share current image" } else { "No image to share" },
+        ) {
+            self.share_current_image();
+            self.hamburger_menu_open = false;
+        }
+
+        let (zoom_icon, zoom_label, zoom_tooltip, zoom_command) = if self.b_zoom_used {
+            (SvgIcon::Fit, "Fit to window", "Fit image to window", ViewerCommand::MakeFit)
+        } else {
+            (SvgIcon::OneToOne, "Make 1:1", "Show image at 100%", ViewerCommand::ResetZoom)
+        };
+        if Self::hamburger_menu_item(ui, zoom_icon, zoom_label, true, zoom_tooltip) {
+            self.handle_command(ctx, zoom_command);
+        }
+
+        if Self::hamburger_menu_item(
+            ui,
+            SvgIcon::Fullscreen,
+            "Toggle fullscreen",
+            true,
+            "Toggle fullscreen",
+        ) {
+            self.toggle_fullscreen(ctx);
+            self.hamburger_menu_open = false;
+        }
+
+        let (pin_icon, pin_label, pin_tooltip) = if self.window_always_on_top {
+            (SvgIcon::Unpin, "Unpin window", "Remove window from top")
+        } else {
+            (SvgIcon::Pin, "Pin window to top", "Keep window above other windows")
+        };
+        if Self::hamburger_menu_item(ui, pin_icon, pin_label, true, pin_tooltip) {
+            self.window_always_on_top = !self.window_always_on_top;
+            let level = if self.window_always_on_top {
+                egui::WindowLevel::AlwaysOnTop
+            } else {
+                egui::WindowLevel::Normal
+            };
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
+        }
+
+        self.hamburger_home_button(ui);
     }
 
     ///settings and help
@@ -102,38 +139,34 @@ impl ViewerApp {
     /// Render the application menu button. The sidebar drawer is a separate
     /// window-edge affordance and is intentionally not repeated in this toolbar.
     pub fn render_hamburger_ui(&mut self, ui: &mut egui::Ui) {
-        let platform_profile = crate::ui_theme::current_look_profile(ui.ctx());
-        let win98 = platform_profile == "win98";
-        let unframed_custom_titlebar = !self.settings_manager.get().show_titlebar;
-        let button_fill = if win98 && !unframed_custom_titlebar {
-            ui.visuals().widgets.inactive.bg_fill
-        } else {
-            egui::Color32::TRANSPARENT
-        };
-        let button_stroke = if win98 && !unframed_custom_titlebar {
-            ui.visuals().widgets.inactive.bg_stroke
-        } else {
-            egui::Stroke::NONE
-        };
-        let button_width = if platform_profile == "cosmic" || platform_profile == "gnome" {
-            BTN_GSIZE * 1.5
-        } else {
-            BTN_GSIZE * 1.4
-        };
+        let uses_bevel = crate::ui_theme::button_uses_bevel(ui.ctx());
+        let comfortable_density = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
+            .is_some_and(|tokens| tokens.density == crate::ui_theme::external::ThemeDensity::Comfortable);
+        let button_width = BTN_GSIZE * if comfortable_density { 1.5 } else { 1.4 };
         let btnsize = egui::vec2(button_width, BTN_GSIZE);
         // A blank button provides the normal egui hit target and visual states;
         // its appearance comes from an editable, theme-tinted SVG asset.
         let button = ui
             .add(
                 egui::Button::new(egui::RichText::new(""))
-                    .min_size(btnsize)
-                    .fill(button_fill)
-                    .stroke(button_stroke),
+                    .min_size(btnsize),
             )
             .on_hover_text("Menu");
+        if uses_bevel && !button.hovered() {
+            crate::ui_theme::paint_theme_bevel(
+                ui,
+                button.rect,
+                button.is_pointer_button_down_on(),
+            );
+        }
 
         let icon_rect = egui::Rect::from_center_size(button.rect.center(), btnsize);
-        paint_svg_icon(ui, icon_rect, SvgIcon::Hamburger, ui.visuals().text_color());
+        let tint = if button.hovered() {
+            ui.visuals().widgets.hovered.fg_stroke.color
+        } else {
+            ui.visuals().text_color()
+        };
+        paint_svg_icon(ui, icon_rect, SvgIcon::Hamburger, tint);
 
         self.hamburger_button_rect = Some(button.rect);
         if button.clicked() {
@@ -241,8 +274,8 @@ impl ViewerApp {
             } else {
                 visuals.bg_fill
             };
-            ui.painter()
-                .rect_filled(rect, egui::CornerRadius::same(5), fill);
+            let corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+            ui.painter().rect_filled(rect, corner_radius, fill);
             let stroke = if visuals.bg_stroke.width > 0.0 {
                 visuals.bg_stroke
             } else {
@@ -250,7 +283,7 @@ impl ViewerApp {
             };
             ui.painter().rect_stroke(
                 rect,
-                egui::CornerRadius::same(5),
+                corner_radius,
                 egui::Stroke::new(0.8, stroke.color),
                 egui::StrokeKind::Inside,
             );
@@ -278,96 +311,6 @@ impl ViewerApp {
             tint,
         );
         response.on_hover_text(tooltip).clicked()
-    }
-
-    /// Compact toolbar action buttons use the shared button component so
-    /// keyboard focus, disabled state, selected state, and accessibility stay
-    /// consistent with the rest of the application.
-    fn hamburger_icon_action_button(
-        ui: &mut egui::Ui,
-        icon: SvgIcon,
-        enabled: bool,
-        active: bool,
-        tooltip: &str,
-    ) -> egui::Response {
-        ui.add(
-            crate::app::ui::AppButton::icon_only(icon, tooltip)
-                .enabled(enabled)
-                .selected(active)
-                .width_multiplier(BTN_HAMBURGER_ICON_WIDTH_MULTIPLIER)
-                .height_multiplier(BTN_HAMBURGER_ICON_HEIGHT_MULTIPLIER)
-                .tooltip(tooltip),
-        )
-    }
-
-    fn hamburger_zoom_button(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let (icon, tooltip, command) = if self.b_zoom_used {
-            (SvgIcon::Fit, "Fit to window", ViewerCommand::MakeFit)
-        } else {
-            (
-                SvgIcon::OneToOne,
-                "Make 1:1 ratio",
-                ViewerCommand::ResetZoom,
-            )
-        };
-        if Self::hamburger_icon_action_button(ui, icon, true, false, tooltip).clicked() {
-            self.handle_command(ctx, command);
-        }
-    }
-
-    fn hamburger_fullscreen_button(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        if Self::hamburger_icon_action_button(
-            ui,
-            SvgIcon::Fullscreen,
-            true,
-            false,
-            "Toggle fullscreen",
-        )
-        .clicked()
-        {
-            self.toggle_fullscreen(ctx);
-            self.hamburger_menu_open = false;
-        }
-    }
-
-    fn hamburger_pin_button(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let (icon, tooltip) = if self.window_always_on_top {
-            (SvgIcon::Unpin, "Unpin window from top")
-        } else {
-            (SvgIcon::Pin, "Pin window to top")
-        };
-        if Self::hamburger_icon_action_button(ui, icon, true, self.window_always_on_top, tooltip)
-            .clicked()
-        {
-            self.window_always_on_top = !self.window_always_on_top;
-            let level = if self.window_always_on_top {
-                egui::WindowLevel::AlwaysOnTop
-            } else {
-                egui::WindowLevel::Normal
-            };
-            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
-        }
-    }
-
-    /// Share control in the top toolbar row, using the shared icon button.
-    fn hamburger_share_button(&mut self, ui: &mut egui::Ui) {
-        let enabled =
-            !self.is_home_surface_active() && self.image_entries.get(self.current_index).is_some();
-        let response = ui.add(
-            crate::app::ui::AppButton::icon_only(SvgIcon::ContextShare, "Share current image")
-                .enabled(enabled)
-                .width_multiplier(BTN_HAMBURGER_ICON_WIDTH_MULTIPLIER)
-                .height_multiplier(BTN_HAMBURGER_ICON_HEIGHT_MULTIPLIER)
-                .tooltip(if enabled {
-                    "Share current image"
-                } else {
-                    "No image to share"
-                }),
-        );
-        if response.clicked() {
-            self.share_current_image();
-            self.hamburger_menu_open = false;
-        }
     }
 
     fn hamburger_open_file_button(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {

@@ -411,10 +411,10 @@ fn render_palette_preview(ui: &mut egui::Ui, ctx: &egui::Context) {
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(48.0, 24.0), egui::Sense::hover());
                 ui.painter()
-                    .rect_filled(rect, egui::CornerRadius::same(4), color);
+                    .rect_filled(rect, tokens.widget_corner_radius, color);
                 ui.painter().rect_stroke(
                     rect,
-                    egui::CornerRadius::same(4),
+                    tokens.widget_corner_radius,
                     egui::Stroke::new(1.0, tokens.palette_border),
                     egui::StrokeKind::Inside,
                 );

@@ -29,58 +29,46 @@ pub(in crate::app::queues) fn fit_cards(available: f32, preferred_size: f32) -> 
     (columns, card_size)
 }
 
-/// Wrap a card label within its measured width. Long unbroken filenames are split
-/// at character boundaries rather than overflowing the sidebar; at most `max_lines`
-/// are drawn so card hitboxes remain predictable.
-pub(super) fn wrap_label(ui: &egui::Ui, text: &str, max_width: f32, max_lines: usize) -> String {
-    let font = egui::TextStyle::Button.resolve(ui.style());
+/// Keep a filename on one line and preserve both its beginning and extension
+/// when the card is too narrow. The actual active button font is measured, so
+/// proportional glyph widths cannot make the label wrap unexpectedly.
+pub(in crate::app::queues) fn middle_ellipsis_to_width(
+    ui: &egui::Ui,
+    text: &str,
+    max_width: f32,
+    font: egui::FontId,
+) -> String {
+    let width = max_width.max(0.0);
+    if width <= 0.0 || text.is_empty() {
+        return String::new();
+    }
     let measure = |value: &str| -> f32 {
         ui.painter()
             .layout_no_wrap(value.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
             .size()
             .x
     };
-    let width = max_width.max(4.0);
-    let mut lines: Vec<String> = Vec::new();
-    let mut line = String::new();
-
-    for word in text.split_whitespace() {
-        let candidate = if line.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{line} {word}")
-        };
-        if measure(&candidate) <= width {
-            line = candidate;
-            continue;
-        }
-        if !line.is_empty() {
-            lines.push(std::mem::take(&mut line));
-        }
-        // A single long token can be wider than the card. Split it by Unicode
-        // scalar value so the displayed label never establishes a larger width.
-        for character in word.chars() {
-            let mut candidate = line.clone();
-            candidate.push(character);
-            if !line.is_empty() && measure(&candidate) > width {
-                lines.push(std::mem::take(&mut line));
-            }
-            line.push(character);
-        }
+    if measure(text) <= width {
+        return text.to_owned();
     }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    if lines.is_empty() {
+    if measure("...") > width {
         return String::new();
     }
-    if lines.len() > max_lines.max(1) {
-        lines.truncate(max_lines.max(1));
-        let last = lines.last_mut().expect("at least one line");
-        while !last.is_empty() && measure(&format!("{last}…")) > width {
-            last.pop();
+
+    let chars: Vec<char> = text.chars().collect();
+    for retained in (2..chars.len()).rev() {
+        // Favor the filename stem while preserving enough of the suffix to keep
+        // extensions and similarly named files distinguishable.
+        let left = (retained * 3 + 2) / 5;
+        let right = retained - left;
+        let candidate = format!(
+            "{}...{}",
+            chars[..left].iter().collect::<String>(),
+            chars[chars.len() - right..].iter().collect::<String>(),
+        );
+        if measure(&candidate) <= width {
+            return candidate;
         }
-        last.push('…');
     }
-    lines.join("\n")
+    "...".to_owned()
 }

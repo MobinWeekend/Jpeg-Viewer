@@ -1,3 +1,5 @@
+> **Historical audit (pre-migration).** This document records the source-to-theme extraction inventory before the staged geometry/rendering migration. Statements that say TOML is not loaded, numeric radii remain application-owned, or profile-specific rendering is still active describe that earlier snapshot and are not current implementation guidance. For the current architecture and remaining verification, see [the migration progress tracker](../THEME_MIGRATION_PROGRESS.md), [the theme schema](THEME_SCHEMA.md), and [the adapter guide](THEME_ADAPTER.md).
+
 # JPEG Viewer Theme Extraction — Stage 2
 
 **Status:** PARTIALLY COMPLETE  

@@ -31,11 +31,11 @@ fn render_tab_popout_badge(
     } else {
         egui::Stroke::new(0.7_f32, visuals.widgets.inactive.bg_stroke.color)
     };
-    ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(5), fill);
+    let badge_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+    ui.painter().rect_filled(rect, badge_radius, fill);
     ui.painter().rect_stroke(
         rect,
-        egui::CornerRadius::same(5),
+        badge_radius,
         stroke,
         egui::StrokeKind::Inside,
     );
@@ -627,8 +627,11 @@ impl crate::app::types::ViewerApp {
 
         // Reserve only the actual tab widths, leaving remaining space for the
         // centered window title and a usable draggable title-bar region.
-        let win98 = crate::ui_theme::current_look_profile(ctx) == "win98";
-        let caption_button_width = if win98 { 22.0 } else { 46.0 };
+        let classic_titlebar = crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(|tokens| {
+            tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Classic
+                || tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
+        });
+        let caption_button_width = if classic_titlebar { 22.0 } else { 46.0 };
         let controls_width = caption_button_width * 3.0 + 4.0;
         let tab_gap = 3.0;
         let desired_tabs_width = tabs
@@ -671,8 +674,8 @@ impl crate::app::types::ViewerApp {
         let mut activate = None;
         let mut close = None;
         let mut toggle_popout_sidebar = None;
-        let row_height = if win98 { 24.0 } else { 36.0 };
-        let chip_height = if win98 { 22.0 } else { 28.0 };
+        let row_height = if classic_titlebar { 24.0 } else { 36.0 };
+        let chip_height = if classic_titlebar { 22.0 } else { 28.0 };
         ui.allocate_ui_with_layout(
             egui::vec2(tab_width, row_height),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -720,12 +723,7 @@ impl crate::app::types::ViewerApp {
                                         egui::Sense::hover(),
                                     );
                                     let visuals = row.visuals().clone();
-                                    let rounding =
-                                        if crate::ui_theme::current_look_profile(ctx) == "win98" {
-                                            egui::CornerRadius::ZERO
-                                        } else {
-                                            egui::CornerRadius::same(7)
-                                        };
+                                    let rounding = crate::ui_theme::tab_corner_radius(ctx);
                                     let hovered = ctx
                                         .pointer_hover_pos()
                                         .is_some_and(|pos| rect.contains(pos));
@@ -1011,14 +1009,8 @@ impl crate::app::types::ViewerApp {
         let mut toggle_popout_sidebar = None;
         let mut tab_rects: Vec<(u64, egui::Rect)> = Vec::with_capacity(descriptors.len());
 
-        let profile = crate::ui_theme::current_look_profile(ctx);
-        let tab_rounding = if profile == "win98" {
-            egui::CornerRadius::ZERO
-        } else if profile == "cosmic" || profile == "gnome" {
-            egui::CornerRadius::same(9)
-        } else {
-            egui::CornerRadius::same(7)
-        };
+        let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+        let tab_rounding = crate::ui_theme::tab_corner_radius(ctx);
         let native_titlebar = self.settings_manager.get().show_titlebar;
         let strip_height = if native_titlebar { 40.0 } else { 48.0 };
         ui.allocate_ui_with_layout(
@@ -1053,11 +1045,10 @@ impl crate::app::types::ViewerApp {
                                     row.add_space(2.0);
                                 }
                                 let hamburger_width = if show_tab_strip_hamburger {
-                                    if profile == "cosmic" || profile == "gnome" {
-                                        82.0
-                                    } else {
-                                        40.0
-                                    }
+                                    theme_tokens
+                                        .as_ref()
+                                        .map(|tokens| tokens.titlebar_navigation_slot_width.max(40.0) + 6.0)
+                                        .unwrap_or(40.0)
                                 } else {
                                     0.0
                                 };

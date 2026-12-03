@@ -20,13 +20,7 @@ impl ViewerApp {
             egui::Frame::NONE
                 .fill(ui.visuals().window_fill())
                 .stroke(ui.visuals().window_stroke())
-                .corner_radius(
-                    if crate::ui_theme::current_look_profile(ui.ctx()) == "win98" {
-                        egui::CornerRadius::ZERO
-                    } else {
-                        egui::CornerRadius::same(16)
-                    },
-                )
+                .corner_radius(crate::ui_theme::window_corner_radius(ui.ctx()))
                 .inner_margin(egui::Margin::same(32))
                 .show(ui, |ui| {
                     ui.style_mut().visuals.override_text_color = None;
@@ -49,13 +43,7 @@ impl ViewerApp {
                         egui::Frame::NONE
                             .fill(ui.visuals().window_fill())
                             .stroke(ui.visuals().window_stroke())
-                            .corner_radius(
-                                if crate::ui_theme::current_look_profile(ui.ctx()) == "win98" {
-                                    egui::CornerRadius::ZERO
-                                } else {
-                                    egui::CornerRadius::same(10)
-                                },
-                            )
+                            .corner_radius(crate::ui_theme::widget_corner_radius(ui.ctx()))
                             .inner_margin(egui::Margin::symmetric(12, 12))
                             .show(ui, |ui| {
                                 ui.label(egui::RichText::new(error).size(14.0).monospace());

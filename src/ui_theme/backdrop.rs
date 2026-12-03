@@ -2,7 +2,6 @@
 
 use super::colors::{main_accent_color, main_view_background_color, with_alpha};
 use super::external::active_theme_paint_tokens;
-use super::profiles::current_look_profile;
 use eframe::egui;
 
 const OS_BACKGROUND_BLUR_ID: &str = "jpeg_viewer_os_background_blur_preference";
@@ -29,7 +28,7 @@ pub fn main_view_surface_color(
 }
 
 /// Resolve the custom title-bar surface from the selected color source.
-/// `system` follows the active UI profile's neutral surface, `main_view` uses
+/// `system` follows the active theme's neutral surface, `main_view` uses
 /// the exact canvas background, and `main_color` uses the selected accent.
 pub fn title_bar_surface_color(
     ctx: &egui::Context,
@@ -44,11 +43,7 @@ pub fn title_bar_surface_color(
         _ => active_theme_paint_tokens(ctx)
             .and_then(|tokens| tokens.titlebar_background)
             .unwrap_or_else(|| {
-                if current_look_profile(ctx) == "win98" {
-                    egui::Color32::from_rgb(0, 0, 128)
-                } else {
-                    visuals.panel_fill
-                }
+                visuals.panel_fill
             }),
     };
     with_alpha(color, opacity)
@@ -142,21 +137,22 @@ pub fn disable_os_background_blur_in_fullscreen_preference(ctx: &egui::Context) 
 }
 
 /// Whether glass is currently effective for drawing UI surfaces. This returns false
-/// when the preference is off, the Win98 profile is selected, or fullscreen suppression
-/// is enabled while the native viewport is fullscreen.
+/// when the preference is off, the active theme or desktop does not permit the
+/// effect, or fullscreen suppression is enabled while the viewport is fullscreen.
 pub fn os_background_blur_enabled(ctx: &egui::Context) -> bool {
     let requested = os_background_blur_preference(ctx);
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     let suppressed_in_fullscreen =
         fullscreen && disable_os_background_blur_in_fullscreen_preference(ctx);
-    let cosmic_allows_frosted =
-        current_look_profile(ctx) != "cosmic" || super::profiles::cosmic_frosted_preference(ctx);
-    // Resolve capability from the active theme definition, not the paint adapter.
-    // This makes the constraint switch atomically with the theme preference cache
-    // and avoids consulting stale painter tokens during a profile transition.
+    // The compositor's own frosted-window setting is cached as a platform
+    // capability. Rendering only consumes this generic allow/deny value; it does
+    // not inspect a theme or desktop identity.
+    let desktop_allows_frosted = ctx
+        .data(|data| data.get_temp::<bool>(egui::Id::unique("jpeg_viewer_desktop_allows_frosted")))
+        .unwrap_or(true);
     let theme_allows_transparency =
         super::preferences::active_theme_feature_preferences(ctx).supports_window_transparency;
-    requested && cosmic_allows_frosted && theme_allows_transparency && !suppressed_in_fullscreen
+    requested && desktop_allows_frosted && theme_allows_transparency && !suppressed_in_fullscreen
 }
 
 /// Synchronize the native backdrop with the effective UI preference. Returns true if
@@ -187,49 +183,31 @@ pub fn sync_os_background_blur(ctx: &egui::Context) -> bool {
     changed
 }
 
-/// Paint the classic Windows 98 two-pixel raised/sunken bevel around a control.
-pub(crate) fn paint_win98_bevel(ui: &egui::Ui, rect: egui::Rect, pressed: bool) {
-    let painter = ui.painter();
-    let dark_mode = ui.visuals().dark_mode;
-    let theme_bevel = active_theme_paint_tokens(ui.ctx()).and_then(|tokens| tokens.bevel);
-    let (white, light, gray, black) = if let Some(bevel) = theme_bevel {
-        (
-            bevel.highlight_outer,
-            bevel.highlight_inner,
-            bevel.shadow_inner,
-            bevel.shadow_outer,
-        )
-    } else {
-        (
-            if dark_mode {
-                egui::Color32::from_rgb(83, 86, 91)
-            } else {
-                egui::Color32::WHITE
-            },
-            if dark_mode {
-                egui::Color32::from_rgb(62, 65, 70)
-            } else {
-                egui::Color32::from_rgb(223, 223, 223)
-            },
-            if dark_mode {
-                egui::Color32::from_rgb(25, 27, 30)
-            } else {
-                egui::Color32::from_rgb(128, 128, 128)
-            },
-            if dark_mode {
-                egui::Color32::from_rgb(8, 9, 10)
-            } else {
-                egui::Color32::BLACK
-            },
-        )
+/// Paint a theme-declared raised/sunken bevel around a control.
+/// The painter is generic; component style decides whether this should be used.
+pub(crate) fn paint_theme_bevel(ui: &egui::Ui, rect: egui::Rect, pressed: bool) {
+    let Some(bevel) = active_theme_paint_tokens(ui.ctx()).and_then(|tokens| tokens.bevel) else {
+        return;
     };
+    let stroke_width = bevel.stroke;
+    if stroke_width <= 0.0 || !stroke_width.is_finite() {
+        return;
+    }
+    let painter = ui.painter();
+    let white = bevel.highlight_outer;
+    let light = bevel.highlight_inner;
+    let gray = bevel.shadow_inner;
+    let black = bevel.shadow_outer;
     let (tl_outer, tl_inner, br_inner, br_outer) = if pressed {
         (black, gray, light, white)
     } else {
         (white, light, gray, black)
     };
-    for (offset, color) in [(0.5, tl_outer), (1.5, tl_inner)] {
-        let stroke = egui::Stroke::new(1.0_f32, color);
+    for (offset, color) in [
+        (stroke_width * 0.5, tl_outer),
+        (stroke_width * 1.5, tl_inner),
+    ] {
+        let stroke = egui::Stroke::new(stroke_width, color);
         painter.line_segment(
             [
                 egui::pos2(rect.left() + offset, rect.top() + offset),
@@ -245,8 +223,11 @@ pub(crate) fn paint_win98_bevel(ui: &egui::Ui, rect: egui::Rect, pressed: bool) 
             stroke,
         );
     }
-    for (offset, color) in [(0.5, br_outer), (1.5, br_inner)] {
-        let stroke = egui::Stroke::new(1.0_f32, color);
+    for (offset, color) in [
+        (stroke_width * 0.5, br_outer),
+        (stroke_width * 1.5, br_inner),
+    ] {
+        let stroke = egui::Stroke::new(stroke_width, color);
         painter.line_segment(
             [
                 egui::pos2(rect.left() + offset, rect.bottom() - offset),

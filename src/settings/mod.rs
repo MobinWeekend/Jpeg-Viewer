@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 18;
+const SETTINGS_SCHEMA_VERSION: u32 = 19;
 const PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA: u32 = 15;
 const CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA: u32 = 14;
 const WINDOW_GEOMETRY_NORMALIZED_SCHEMA: u32 = 4;
@@ -84,12 +84,13 @@ pub struct AppSettings {
     pub auto_reload_external_themes: bool,
     /// Visual design profile: auto, native, cosmic, or gnome.
     pub look_preference: String,
-    /// Placement preset for the main toolbar and image-navigation controls: auto, native, cosmic, or gnome.
+    /// Main toolbar layout: auto, native, floating_bottom, floating_top, or full_width_top.
+    /// Legacy cosmic/gnome/win98 values remain readable as compatibility aliases.
     pub main_ui_placement_preference: String,
     /// Desktop-style application menu bar preference: auto, on, or off.
     pub desktop_menu_bar_preference: String,
     /// Auto-hide mode for navigation overlays: auto, on, or off.
-    /// Automatic only hides controls when the main UI uses the original JPEG Viewer placement.
+    /// Automatic hides controls only when the main toolbar uses native/original placement.
     pub navigation_ui_auto_hide_preference: String,
     /// Inactivity delay before navigation/overlay controls are hidden (500–5000 ms).
     pub navigation_ui_auto_hide_ms: u64,
@@ -112,6 +113,10 @@ pub struct AppSettings {
     pub ui_accent_color: String,
     /// Favorite marker: colored star or colored heart.
     pub favorite_icon_style: String,
+    /// Optional per-user overrides for the active theme's Subtle and Rounded radii.
+    /// Square is always zero; None uses the active Light/Dark theme value.
+    pub theme_corner_radius_subtle_override: Option<u8>,
+    pub theme_corner_radius_rounded_override: Option<u8>,
     /// Main image-view background: dark, light, or custom:#RRGGBB.
     pub main_view_background: String,
     /// Main image-view background opacity when OS/DE glass is enabled (0.15-1.0).
@@ -188,9 +193,9 @@ pub struct AppSettings {
     pub masonry_show_folder_headers: bool,
     /// Number of Recently opened rows on the Home page (0 = disabled, 1-2 rows).
     pub new_tab_recent_rows: usize,
-    // Viewing padding mode: look, fine_tune, or custom.
+    // Viewing padding mode: theme defaults (`look` is retained for INI compatibility), fine_tune, or custom.
     pub view_padding_mode: String,
-    /// Per-look adjustments in [top, right, bottom, left] order.
+    /// Per-theme adjustments in [top, right, bottom, left] order, keyed by theme ID.
     pub view_padding_fine_tune: HashMap<String, [f32; 4]>,
     /// Explicit custom padding in [top, right, bottom, left] order.
     pub view_padding_custom: [f32; 4],
@@ -270,6 +275,8 @@ impl Default for AppSettings {
             ui_text_scale: 1.0,
             ui_accent_color: "auto".to_string(),
             favorite_icon_style: "star".to_string(),
+            theme_corner_radius_subtle_override: None,
+            theme_corner_radius_rounded_override: None,
             main_view_background: "dark".to_string(),
             main_view_background_opacity: 0.35,
             show_alpha_checkerboard: false,
@@ -322,7 +329,7 @@ impl Default for AppSettings {
             new_tab_recent_rows: 2,
             view_padding_mode: "look".to_string(),
             view_padding_fine_tune: HashMap::from([
-                ("native".to_string(), [0.0; 4]),
+                ("jpeg-viewer".to_string(), [0.0; 4]),
                 ("cosmic".to_string(), [0.0; 4]),
                 ("gnome".to_string(), [0.0; 4]),
                 ("win98".to_string(), [0.0; 4]),

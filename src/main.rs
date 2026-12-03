@@ -147,7 +147,7 @@ fn main() -> eframe::Result<()> {
     // Build fonts once before starting the event loop. Desktop font discovery is
     // runtime-only and silently falls back to egui defaults when unavailable.
     let initial_font_definitions =
-        crate::ui_theme::font_definitions_for_profile(&app_settings.look_preference);
+        crate::ui_theme::font_definitions_for_platform();
 
     eframe::run_native(
         "JPEG Viewer",

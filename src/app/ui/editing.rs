@@ -468,17 +468,11 @@ impl ViewerApp {
         let sidebar_settings = self.settings_manager.get().clone();
         let target_width = sidebar_settings.settings_sidebar_width.clamp(280.0, 560.0);
         let default_width = target_width;
-        let sidebar_background = if crate::ui_theme::current_look_profile(ctx) == "win98" {
-            // Use the active Win98 palette for both Light and Dark themes; other looks
-            // retain the existing image-view surface behavior.
-            ctx.global_style().visuals.panel_fill
-        } else {
-            crate::ui_theme::main_view_surface_color(
-                ctx,
-                &sidebar_settings.main_view_background,
-                sidebar_settings.main_view_background_opacity,
-            )
-        };
+        let sidebar_background = crate::ui_theme::sidebar_background_color(
+            ctx,
+            &sidebar_settings.main_view_background,
+            sidebar_settings.main_view_background_opacity,
+        );
         let sidebar_frame = egui::Frame::side_top_panel(&ctx.global_style())
             .fill(sidebar_background)
             .stroke(egui::Stroke::NONE);

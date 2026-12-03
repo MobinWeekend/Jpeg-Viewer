@@ -60,7 +60,7 @@ fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                     &settings.theme_preference,
                     &selected,
                 ));
-                ctx.set_fonts(crate::ui_theme::font_definitions_for_profile(&selected));
+                ctx.set_fonts(crate::ui_theme::font_definitions_for_platform());
                 crate::ui_theme::apply_polished_style_with_options(
                     ctx,
                     &settings.ui_accent_color,
@@ -91,7 +91,7 @@ fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
             ui.label(egui::RichText::new(description).small().weak());
             ui.label(
             egui::RichText::new(
-                "This legacy layout profile controls desktop-specific behavior. External theme files below control colors and widget appearance.",
+                "The Look profile selects a bundled appearance preset. The active theme can also provide layout defaults; explicit settings override them.",
             )
             .small()
             .weak(),
@@ -189,8 +189,112 @@ fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                 .small()
                 .weak(),
             );
+            render_corner_radius_overrides(app, ui, ctx);
         },
     );
+}
+
+fn render_corner_radius_overrides(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.add_space(8.0);
+    ui.separator();
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::Layout,
+        "Corner radius",
+    );
+    ui.label(
+        egui::RichText::new(
+            "The active theme supplies all three semantic radii. Square is always 0; Subtle and Rounded can be overridden here. Use theme restores the active theme's value.",
+        )
+        .small()
+        .weak(),
+    );
+
+    let settings = app.settings_manager.get().clone();
+    let theme_radii = crate::ui_theme::active_theme_paint_tokens(ctx)
+        .map(|tokens| tokens.theme_corner_radii)
+        .unwrap_or(crate::ui_theme::external::ThemeCornerRadii {
+            square: 0,
+            subtle: 4,
+            rounded: 10,
+        });
+    let mut subtle = settings.theme_corner_radius_subtle_override;
+    let mut rounded = settings.theme_corner_radius_rounded_override;
+    let mut changed = false;
+
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Square").strong());
+        ui.label("0 · fixed square geometry");
+    });
+
+    let effective_rounded = rounded.unwrap_or(theme_radii.rounded).clamp(0, 64);
+    let effective_theme_subtle = theme_radii.subtle.min(effective_rounded);
+    changed |= corner_radius_override_row(
+        ui,
+        "Subtle",
+        effective_theme_subtle,
+        0..=effective_rounded,
+        &mut subtle,
+    );
+    let effective_subtle = subtle.unwrap_or(effective_theme_subtle).min(effective_rounded);
+    changed |= corner_radius_override_row(
+        ui,
+        "Rounded",
+        theme_radii.rounded,
+        effective_subtle..=64,
+        &mut rounded,
+    );
+
+    if changed {
+        let _ = app.settings_manager.update(|settings| {
+            settings.theme_corner_radius_subtle_override = subtle;
+            settings.theme_corner_radius_rounded_override = rounded;
+        });
+        let updated = app.settings_manager.get().clone();
+        app.apply_external_theme_from_settings(ctx, &updated);
+    }
+}
+
+fn corner_radius_override_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    theme_value: u8,
+    range: std::ops::RangeInclusive<u8>,
+    override_value: &mut Option<u8>,
+) -> bool {
+    let minimum = *range.start();
+    let maximum = *range.end();
+    let initial = (*override_value).unwrap_or(theme_value).clamp(minimum, maximum);
+    let mut value = u32::from(initial);
+    let mut changed = override_value.is_some_and(|value| value != initial);
+    if changed {
+        *override_value = Some(initial);
+    }
+    ui.horizontal(|ui| {
+        ui.set_min_width(0.0);
+        ui.label(egui::RichText::new(label).strong());
+        let slider_width = (ui.available_width() - 112.0).clamp(72.0, 170.0);
+        if ui
+            .add_sized(
+                [slider_width, ui.spacing().interact_size.y],
+                egui::Slider::new(&mut value, u32::from(*range.start())..=u32::from(*range.end()))
+                    .show_value(true),
+            )
+            .changed()
+        {
+            *override_value = Some(value as u8);
+            changed = true;
+        }
+        if override_value.is_some() {
+            if crate::app::ui::small_button(ui, "Use theme").clicked() {
+                *override_value = None;
+                changed = true;
+            }
+        } else {
+            ui.label(egui::RichText::new(format!("Theme: {theme_value}")).small().weak());
+        }
+    });
+    changed
 }
 
 fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -202,7 +306,6 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         true,
         |ui| {
             ui.add_space(4.0);
-            let effective = crate::ui_theme::current_look_profile(ctx);
             ui.label(egui::RichText::new("Main toolbar and navigation placement").strong());
             let current = app
                 .settings_manager
@@ -210,47 +313,35 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .main_ui_placement_preference
                 .clone();
             let mut selected = current.clone();
-            ui.add_enabled_ui(effective != "win98", |ui| {
-                egui::ComboBox::from_id_salt("main_ui_placement_profile")
-                    .selected_text(if effective == "win98" {
-                        "Windows 98 layout (required; saved choice retained)"
-                    } else {
-                        placement_label(&selected)
-                    })
-                    .width(ui.available_width().max(150.0) - 8.0)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut selected,
-                            "auto".to_owned(),
-                            "Automatic (follow look / desktop)",
-                        );
-                        ui.selectable_value(
-                            &mut selected,
-                            "native".to_owned(),
-                            "JPEG Viewer (original positions)",
-                        );
-                        ui.selectable_value(
-                            &mut selected,
-                            "cosmic".to_owned(),
-                            "COSMIC (bottom center)",
-                        );
-                        ui.selectable_value(
-                            &mut selected,
-                            "gnome".to_owned(),
-                            "GNOME (top center)",
-                        );
-                    });
-            });
+            egui::ComboBox::from_id_salt("main_ui_placement_profile")
+                .selected_text(placement_label(&selected))
+                .width(ui.available_width().max(150.0) - 8.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut selected, "auto".to_owned(), "Automatic (follow theme)");
+                    ui.selectable_value(&mut selected, "native".to_owned(), "Original viewer positions");
+                    ui.selectable_value(
+                        &mut selected,
+                        "floating_bottom".to_owned(),
+                        "Floating toolbar — bottom center",
+                    );
+                    ui.selectable_value(
+                        &mut selected,
+                        "floating_top".to_owned(),
+                        "Floating toolbar — top center",
+                    );
+                    ui.selectable_value(
+                        &mut selected,
+                        "full_width_top".to_owned(),
+                        "Full-width toolbar — top",
+                    );
+                });
             if selected != current {
                 let _ = app.settings_manager.update(|settings| {
                     settings.main_ui_placement_preference = selected;
                 });
             }
-            let placement_note = if effective == "win98" {
-                "Windows 98 uses its classic full-width toolbar below the menu bar. The saved preference for other looks is retained."
-            } else {
-                "Automatic first follows the active theme's placement request; when the theme requests Auto, it follows the active Look profile. COSMIC places controls at bottom center; GNOME places them at top center."
-            };
+            let placement_note =
+                "Automatic follows the active theme's layout preference. Explicit choices are independent of the selected visual theme.";
             ui.label(egui::RichText::new(placement_note).small().weak());
 
             ui.add_space(6.0);
@@ -262,28 +353,14 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .desktop_menu_bar_preference
                 .clone();
             let mut selected = current.clone();
-            ui.add_enabled_ui(effective != "win98", |ui| {
-                egui::ComboBox::from_id_salt("desktop_menu_bar_preference")
-                    .selected_text(if effective == "win98" {
-                        match selected.as_str() {
-                            "off" => "Off (saved preference)",
-                            "on" => "On (saved preference)",
-                            _ => "Automatic (Windows 98 menu bar)",
-                        }
-                    } else {
-                        menu_bar_label(&selected)
-                    })
-                    .width(ui.available_width().max(150.0) - 8.0)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut selected,
-                            "auto".to_owned(),
-                            "Automatic (COSMIC / GNOME)",
-                        );
-                        ui.selectable_value(&mut selected, "on".to_owned(), "On");
-                        ui.selectable_value(&mut selected, "off".to_owned(), "Off");
-                    });
-            });
+            egui::ComboBox::from_id_salt("desktop_menu_bar_preference")
+                .selected_text(menu_bar_label(&selected))
+                .width(ui.available_width().max(150.0) - 8.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut selected, "auto".to_owned(), "Automatic (follow theme)");
+                    ui.selectable_value(&mut selected, "on".to_owned(), "On");
+                    ui.selectable_value(&mut selected, "off".to_owned(), "Off");
+                });
             if selected != current {
                 let _ = app.settings_manager.update(|settings| {
                     settings.desktop_menu_bar_preference = selected.clone();
@@ -291,19 +368,8 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 crate::app::ui::set_desktop_menu_bar_preference(ctx, &selected);
                 ctx.request_repaint();
             }
-            let menu_bar_note = if effective == "win98" {
-                match current.as_str() {
-                    "off" => {
-                        "Your saved Off preference is preserved, so the classic menu bar is hidden for this session."
-                    }
-                    "on" => "Your saved On preference is preserved for this look.",
-                    _ => {
-                        "Automatic enables the classic menu bar for this look. Your saved preference is retained when you switch looks."
-                    }
-                }
-            } else {
-                "Automatic follows the active theme's menu-bar request, then the active Look profile. On forces it on for any look; Off keeps floating controls."
-            };
+            let menu_bar_note =
+                "Automatic follows the active theme's request. On and Off always override the theme.";
             ui.label(egui::RichText::new(menu_bar_note).small().weak());
 
             ui.add_space(6.0);
@@ -353,7 +419,7 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     ctx,
                 ) == "native" =>
                 {
-                    "Automatic is enabled with the original JPEG Viewer placement and disabled for COSMIC/GNOME-style placements. Fullscreen always enables auto-hide."
+                    "Automatic is enabled for native toolbar placement and disabled for floating or full-width placement. Fullscreen always enables auto-hide."
                 }
                 _ => {
                     "Automatic is disabled for this desktop-style placement. Select On to force auto-hide; fullscreen enables it temporarily."
@@ -527,10 +593,11 @@ fn auto_hide_label(preference: &str) -> &'static str {
 
 fn placement_label(placement: &str) -> &'static str {
     match placement {
-        "native" => "JPEG Viewer (original positions)",
-        "cosmic" => "COSMIC (bottom center)",
-        "gnome" => "GNOME (top center)",
-        _ => "Automatic (follow look / desktop)",
+        "native" => "Original viewer positions",
+        "floating_bottom" | "cosmic" => "Floating toolbar — bottom center",
+        "floating_top" | "gnome" => "Floating toolbar — top center",
+        "full_width_top" | "win98" => "Full-width toolbar — top",
+        _ => "Automatic (follow theme)",
     }
 }
 
@@ -538,6 +605,6 @@ fn menu_bar_label(preference: &str) -> &'static str {
     match preference {
         "on" => "On",
         "off" => "Off",
-        _ => "Automatic (COSMIC / GNOME)",
+        _ => "Automatic (follow theme)",
     }
 }

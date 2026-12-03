@@ -34,7 +34,7 @@ impl PopoutWindow {
 
         ui.painter().rect_filled(
             viewport_rect,
-            egui::CornerRadius::ZERO,
+            crate::ui_theme::square_corner_radius(ui.ctx()),
             egui::Color32::TRANSPARENT,
         );
         // The native window is sized to the source aspect ratio. Painting into

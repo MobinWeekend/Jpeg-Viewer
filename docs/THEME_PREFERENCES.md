@@ -19,12 +19,12 @@ A theme preference is not an override. Selecting another theme changes only the 
 
 | Feature | Theme capability / preference | Explicit user override | Application constraint / fallback |
 |---|---|---|---|
-| Main toolbar placement | `main_ui_placement` (`auto`, `native`, `cosmic`, `gnome`) | `main_ui_placement_preference`; `auto` releases to theme | Win98 requires its classic full-width placement; `auto` theme fallback follows active Look. |
-| Desktop menu bar | `desktop_menu_bar` (`auto`, `on`, `off`) | `desktop_menu_bar_preference`; `auto` releases to theme | Hidden in fullscreen; otherwise unresolved `auto` follows the existing profile policy. |
-| Navigation auto-hide | `navigation_auto_hide` (`auto`, `on`, `off`) | `navigation_ui_auto_hide_preference`; `auto` releases to theme | Fullscreen temporarily enables auto-hide; unresolved `auto` derives from effective toolbar placement. |
+| Main toolbar placement | `main_ui_placement` (`auto`, `native`, `floating_bottom`, `floating_top`, `full_width_top`) | `main_ui_placement_preference`; `auto` releases to theme | Application default is `native`. Legacy values `cosmic`, `gnome`, and `win98` remain accepted as compatibility aliases and resolve to generic placements. |
+| Desktop menu bar | `desktop_menu_bar` (`auto`, `on`, `off`) | `desktop_menu_bar_preference`; `auto` releases to theme | Hidden in fullscreen; unresolved `auto` uses the safe application default (`off`). |
+| Navigation auto-hide | `navigation_auto_hide` (`auto`, `on`, `off`) | `navigation_ui_auto_hide_preference`; `auto` releases to theme | Fullscreen temporarily enables auto-hide; unresolved `auto` is disabled for non-native placements and enabled for native placement. |
 | Custom-titlebar navigation | `custom_titlebar_navigation` (boolean) | `custom_titlebar_navigation` when `custom_titlebar_navigation_preference_configured=true` | Hidden/disabled when native decorations are enabled; absent theme value falls back to `AppSettings::default()`. |
 | Dial-up reveal | `dialup_reveal` boolean plus the `dialup_reveal` capability | `win98_dialup_enabled` when `win98_dialup_preference_configured=true` | Unsupported themes force the feature off, even if an old user override is stored. |
-| OS/DE background blur | `os_background_blur` boolean plus `window_transparency` capability | `os_background_blur` when `os_background_blur_preference_configured=true` | Capability, compositor/platform support, COSMIC frost policy, and fullscreen suppression can prevent the effect. |
+| OS/DE background blur | `os_background_blur` boolean plus `window_transparency` capability | `os_background_blur` when `os_background_blur_preference_configured=true` | Capability, compositor/platform support, user preference, and fullscreen suppression can prevent the effect. Theme identity does not grant platform capabilities. |
 | Button animations | `button_animations` plus `button_animations` capability | Not implemented yet | Reserved for the future button animation API; not currently consumed by UI code. |
 
 ## Theme definition contract
@@ -60,6 +60,6 @@ The loader extracts a feature value only when its key is declared in `[capabilit
 
 `src/ui_theme/profiles.rs` resolves layout defaults and application constraints. `src/ui_theme/backdrop.rs` resolves the background-blur request and separately applies transparency/platform/fullscreen capability gates.
 
-## Known limitation
+## Current integration note
 
-The application still selects the four built-in profiles through the legacy Look selector. The external theme loader and registry are not yet wired into Settings. The preference snapshot API is ready to receive feature preferences from a future external-theme selection, but this stage does not add theme browsing or change the Settings UI architecture.
+The application retains the Look selector for choosing among bundled appearance families. Theme preferences are loaded from the bundled/external TOML definitions and cached as a resolved preference snapshot. Legacy placement names remain accepted only for compatibility; new theme files should use the generic placement values. Ordinary egui rendering must not infer appearance or layout from the theme ID.
