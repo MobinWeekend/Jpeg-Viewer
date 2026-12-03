@@ -8,7 +8,16 @@ pub(in crate::app::queues) const CELL_MIN: f32 = 64.0;
 /// Gap between grid cells (both axes).
 pub(in crate::app::queues) const GAP: f32 = 4.0;
 /// Entry-size preference below which sidebar cards use compact row layout.
-pub(in crate::app::queues) const COMPACT_ENTRY_SIZE_THRESHOLD: f32 = 92.0;
+pub(in crate::app::queues) const COMPACT_ENTRY_SIZE_THRESHOLD: f32 = 100.0;
+
+/// Height allocated to one sidebar card, matching the custom card renderer.
+pub(in crate::app::queues) fn entry_card_height(card_width: f32, entry_size: f32) -> f32 {
+    if entry_size < COMPACT_ENTRY_SIZE_THRESHOLD {
+        (card_width / 7.0).max(24.0)
+    } else {
+        card_width.max(1.0)
+    }
+}
 
 /// Choose a responsive column count and the width each card should occupy.
 ///
@@ -76,6 +85,13 @@ pub(in crate::app::queues) fn middle_ellipsis_to_width(
 #[cfg(test)]
 mod tests {
     use super::fit_cards;
+
+    #[test]
+    fn compact_and_regular_card_heights_match_the_renderer_geometry() {
+        assert_eq!(super::entry_card_height(280.0, 96.0), 40.0);
+        assert_eq!(super::entry_card_height(180.0, 112.0), 180.0);
+        assert_eq!(super::entry_card_height(180.0, 176.0), 180.0);
+    }
 
     #[test]
     fn compact_entries_remain_single_full_width_rows() {

@@ -1,5 +1,5 @@
 //! Queue and favorites tab content.
-use super::layout::{COMPACT_ENTRY_SIZE_THRESHOLD, GAP, fit_cards};
+use super::layout::{COMPACT_ENTRY_SIZE_THRESHOLD, GAP, entry_card_height, fit_cards};
 use crate::app::queues::actions;
 use crate::app::queues::storage::{absolute_path, paths_equal};
 use crate::app::types::ViewerApp;
@@ -181,15 +181,19 @@ impl ViewerApp {
                 fit_cards(available, self.settings_manager.get().queue_entry_size);
             ui.spacing_mut().item_spacing.y = 0.0;
 
+            let card_height = entry_card_height(card_size, entry_size);
             egui::ScrollArea::both()
                 .id_salt("queue_sidebar_items")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    egui::Grid::new("queue_sidebar_grid")
-                        .num_columns(columns)
-                        .spacing(egui::vec2(GAP, GAP))
-                        .show(ui, |ui| {
-                            for (index, path) in queue_items.iter().enumerate() {
+                    ui.set_min_width(0.0);
+                    ui.set_max_width(available.max(1.0));
+                    ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
+                    for (row_index, row_items) in queue_items.chunks(columns).enumerate() {
+                        let row_start = row_index * columns;
+                        ui.horizontal(|ui| {
+                            for (column_index, path) in row_items.iter().enumerate() {
+                                let index = row_start + column_index;
                                 let name = path
                                     .file_name()
                                     .unwrap_or_default()
@@ -206,8 +210,8 @@ impl ViewerApp {
                                 // stacked vertically and centered under each other.
                                 let mut card_clicked = false;
                                 ui.allocate_ui_with_layout(
-                                    egui::vec2(card_size, 0.0),
-                                    egui::Layout::top_down(egui::Align::Center),
+                                    egui::vec2(card_size, card_height),
+                                    egui::Layout::centered_and_justified(egui::Direction::TopDown),
                                     |ui| {
                                         card_clicked = self.render_thumbnail_card(
                                             ui,
@@ -283,14 +287,9 @@ impl ViewerApp {
                                 if card_clicked {
                                     open_index = Some(index);
                                 }
-                                if (index + 1) % columns == 0 {
-                                    ui.end_row();
-                                }
-                            }
-                            if !queue_items.len().is_multiple_of(columns) {
-                                ui.end_row();
                             }
                         });
+                    }
                 });
             if let Some(index) = remove_index {
                 self.queue_paths.remove(index);
@@ -417,6 +416,9 @@ impl ViewerApp {
                 self.open_masonry_from_paths(&paths, "Masonry · Favorites");
             }
         });
+        // The list begins directly below the action row; inter-widget spacing
+        // inside the preceding toolbar should not leak into the scroll region.
+        ui.spacing_mut().item_spacing.y = 0.0;
         if self.favorite_paths.is_empty() {
             ui.label("No favorites yet. Right-click an image in Browse or Queue to add it here.");
             return;
@@ -425,15 +427,19 @@ impl ViewerApp {
         let available = ui.available_width().max(1.0);
         let (columns, card_size) =
             fit_cards(available, self.settings_manager.get().favorites_entry_size);
+        let card_height = entry_card_height(card_size, entry_size);
         egui::ScrollArea::both()
             .id_salt("favorites_sidebar_items")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                egui::Grid::new("favorites_sidebar_grid")
-                    .num_columns(columns)
-                    .spacing(egui::vec2(GAP, GAP))
-                    .show(ui, |ui| {
-                        for (index, path) in items.iter().enumerate() {
+                ui.set_min_width(0.0);
+                ui.set_max_width(available.max(1.0));
+                ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
+                for (row_index, row_items) in items.chunks(columns).enumerate() {
+                    let row_start = row_index * columns;
+                    ui.horizontal(|ui| {
+                        for (column_index, path) in row_items.iter().enumerate() {
+                            let index = row_start + column_index;
                             let name = path
                                 .file_name()
                                 .unwrap_or_default()
@@ -447,8 +453,8 @@ impl ViewerApp {
                             let key = format!("file:{}", absolute_path(path).display());
                             let mut clicked = false;
                             ui.allocate_ui_with_layout(
-                                egui::vec2(card_size, 0.0),
-                                egui::Layout::top_down(egui::Align::Center),
+                                egui::vec2(card_size, card_height),
+                                egui::Layout::centered_and_justified(egui::Direction::TopDown),
                                 |ui| {
                                     clicked = self.render_thumbnail_card(
                                         ui,
@@ -540,14 +546,9 @@ impl ViewerApp {
                                         Some("This favorite item is unavailable.".into());
                                 }
                             }
-                            if (index + 1) % columns == 0 {
-                                ui.end_row();
-                            }
-                        }
-                        if !items.len().is_multiple_of(columns) {
-                            ui.end_row();
                         }
                     });
+                }
             });
     }
 

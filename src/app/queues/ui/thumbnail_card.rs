@@ -1,5 +1,5 @@
 //! Custom-painted thumbnail cards used by Browse, Queue, and Favorites.
-use super::layout::{COMPACT_ENTRY_SIZE_THRESHOLD, middle_ellipsis_to_width};
+use super::layout::{COMPACT_ENTRY_SIZE_THRESHOLD, entry_card_height, middle_ellipsis_to_width};
 use crate::app::queues::{
     SIDEBAR_CURRENT_PRIORITY, SIDEBAR_HOVER_PRIORITY, SIDEBAR_VISIBLE_PRIORITY,
 };
@@ -31,12 +31,8 @@ impl ViewerApp {
         } else {
             (card_width * 0.24).clamp(28.0, 48.0)
         };
-        // Compact entries are horizontal rows with a 8:1 width-to-height ratio.
-        let card_height = if compact {
-            (card_width / 7.0).max(24.0)
-        } else {
-            card_width.max(1.0)
-        };
+        // Keep the renderer and its parent grid allocation on identical geometry.
+        let card_height = entry_card_height(card_width, entry_size);
         let (cell_rect, response) = ui.allocate_exact_size(
             egui::vec2(card_width, card_height),
             egui::Sense::click_and_drag(),

@@ -1,5 +1,5 @@
 //! Resizable file and image-information sidebar.
-use super::ui::{COMPACT_ENTRY_SIZE_THRESHOLD, GAP, fit_cards};
+use super::ui::{COMPACT_ENTRY_SIZE_THRESHOLD, GAP, entry_card_height, fit_cards};
 use crate::app::types::ViewerApp;
 use crate::imaging::entry::ImageEntry;
 use eframe::egui;
@@ -520,6 +520,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                 let entries = browse_items.iter().map(|item| item.entry.clone()).collect::<Vec<_>>();
                 let available = ui.available_width();
                 let (columns, card_size) = fit_cards(available, app.settings_manager.get().browse_entry_size);
+                let card_height = entry_card_height(card_size, entry_size);
 
                 let auto_scroll_current =
                     app.sidebar_last_current_index != Some(current_grid_index);
@@ -549,15 +550,9 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                     // don't build thumbnail widgets for rows outside the viewport.
                                     // This is a lightweight form of virtualization: it preserves
                                     // scrolling geometry while avoiding per-card work off-screen.
-                                    let compact_entry = app.settings_manager.get().browse_entry_size < COMPACT_ENTRY_SIZE_THRESHOLD;
-                                    // Match render_thumbnail_card's actual compact
-                                    // row height so Grid virtualization, hit testing,
-                                    // and the tab controls share the same geometry.
-                                    let estimated_height = if compact_entry {
-                                        (card_size / 7.0).max(24.0)
-                                    } else {
-                                        card_size
-                                    };
+                                    // Use the same card geometry for virtualization,
+                                    // hit testing, and the thumbnail renderer.
+                                    let estimated_height = card_height;
                                     let estimated_rect = egui::Rect::from_min_size(
                                         ui.cursor().min,
                                         egui::vec2(card_size, estimated_height),
@@ -591,10 +586,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                             // stay consistent between Browse and Queue.
                                             let mut clicked = false;
                                             let card_output = ui.allocate_ui_with_layout(
-                                                egui::vec2(
-                                                    card_size,
-                                                    if entry_size < COMPACT_ENTRY_SIZE_THRESHOLD { (card_size / 7.0).max(24.0) } else { card_size },
-                                                ),
+                                                egui::vec2(card_size, card_height),
                                                 egui::Layout::centered_and_justified(
                                                     egui::Direction::TopDown,
                                                 ),
