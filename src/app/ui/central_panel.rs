@@ -65,6 +65,7 @@ impl ViewerApp {
 
     pub fn render_central_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.update_zoom_animation(ctx);
+        self.update_view_transform_animation(ctx);
         if self.inspect_mode && self.inspect_source_path != self.current_image_path {
             self.inspect_source = None;
             self.inspect_texture = None;
@@ -402,10 +403,19 @@ impl ViewerApp {
                 }
                 // Update fit-to-window if needed for virtual texture
                 if self.b_fit_to_window {
-                    self.calculate_fit_zoom(texture_size, image_viewport_rect.size());
+                    if self.pending_fit_animation {
+                        let (target_zoom, target_pan, _) =
+                            self.fitted_view_transform(texture_size, image_viewport_rect.size());
+                        self.start_view_transform_animation(target_zoom, target_pan);
+                        self.pending_fit_animation = false;
+                    } else {
+                        self.calculate_fit_zoom(texture_size, image_viewport_rect.size());
+                    }
                     self.b_fit_to_window = false;
                 }
-                self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
+                if self.view_transform_animation.is_none() {
+                    self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
+                }
 
                 // Render using virtual texture. Keep the exact screen-space image
                 // bounds so an empty margin drag can move the native window.
@@ -506,10 +516,19 @@ impl ViewerApp {
                 return;
             }
             if self.b_fit_to_window {
-                self.calculate_fit_zoom(texture_size, image_viewport_rect.size());
+                if self.pending_fit_animation {
+                    let (target_zoom, target_pan, _) =
+                        self.fitted_view_transform(texture_size, image_viewport_rect.size());
+                    self.start_view_transform_animation(target_zoom, target_pan);
+                    self.pending_fit_animation = false;
+                } else {
+                    self.calculate_fit_zoom(texture_size, image_viewport_rect.size());
+                }
                 self.b_fit_to_window = false;
             }
-            self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
+            if self.view_transform_animation.is_none() {
+                self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
+            }
 
             let base_image_rect = self.get_image_rect(texture_size, image_viewport_rect.center());
             let mut image_rect = base_image_rect;
@@ -568,9 +587,10 @@ impl ViewerApp {
                     self.slideshow_transition_started,
                 ) && previous.id() != texture_id
                 {
-                    let transition = crate::app::transition::resolved_transition(
+                    let transition = crate::app::transition::resolved_transition_with_exclusions(
                         &self.slideshow_transition,
                         self.current_index,
+                        &settings.slideshow_transition_exclusions,
                     );
                     let duration = std::time::Duration::from_millis(
                         settings.slideshow_transition_duration_ms.clamp(50, 2000),
@@ -616,9 +636,10 @@ impl ViewerApp {
                 self.main_view_transition_started,
             ) && previous.id() != texture_id
             {
-                let transition = crate::app::transition::resolved_transition(
+                let transition = crate::app::transition::resolved_transition_with_exclusions(
                     &self.main_view_transition,
                     self.current_index,
+                    &settings.main_view_transition_exclusions,
                 );
                 let duration = std::time::Duration::from_millis(
                     settings.main_view_transition_duration_ms.clamp(50, 2000),

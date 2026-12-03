@@ -132,6 +132,9 @@ fn apply_runtime_defaults(
         defaults.window_pos.is_none() && defaults.window_size.is_none();
     app.startup_fullscreen_handled = true;
     app.startup_window_placement_handled = true;
+    app.zoom_animation = None;
+    app.view_transform_animation = None;
+    app.pending_fit_animation = false;
     app.main_view_pan_drag_active = false;
     app.main_view_window_drag_active = false;
     app.window_mouse_operation_active = false;

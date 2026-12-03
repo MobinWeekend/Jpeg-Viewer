@@ -293,6 +293,14 @@ impl SettingsManager {
                     {
                         settings.slideshow_transition = value.to_string();
                     }
+                    settings.main_view_transition_exclusions = section
+                        .get("main_view_transition_exclusions")
+                        .map(super::normalize_transition_exclusions)
+                        .unwrap_or_default();
+                    settings.slideshow_transition_exclusions = section
+                        .get("slideshow_transition_exclusions")
+                        .map(super::normalize_transition_exclusions)
+                        .unwrap_or_default();
                     load_transition_parameters(section, "main_view_transition", &mut settings);
                     load_transition_parameters(section, "slideshow_transition", &mut settings);
                     if let Some(value) = section.get("slideshow_motion")

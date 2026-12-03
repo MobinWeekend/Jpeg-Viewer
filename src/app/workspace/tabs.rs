@@ -271,13 +271,15 @@ impl crate::app::types::ViewerApp {
     }
 
     pub(crate) fn activate_workspace_tab(&mut self, id: u64) {
-        self.zoom_animation = None;
         let Some(target_index) = self.workspace.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
         if target_index == self.workspace.active_index {
             return;
         }
+        self.zoom_animation = None;
+        self.view_transform_animation = None;
+        self.pending_fit_animation = false;
         self.sidebar_last_current_index = None;
         if self.workspace.active_kind() == WorkspaceTabKind::Image {
             self.workspace.last_image_tab_id = self.workspace.active_tab().map(|tab| tab.id);

@@ -323,11 +323,14 @@ impl eframe::App for ViewerApp {
         }
 
         // ========== UPDATE ANIMATION STATE ==========
-        let is_animating = if let Some(gif) = &self.gif_animation {
-            gif.is_playing && gif.is_animated()
-        } else {
-            false
-        };
+        let is_animating = self
+            .gif_animation
+            .as_ref()
+            .is_some_and(|gif| gif.is_playing && gif.is_animated())
+            || self.zoom_animation.is_some()
+            || self.view_transform_animation.is_some()
+            || self.main_view_transition_started.is_some()
+            || self.slideshow_transition_started.is_some();
         self.set_animating(is_animating);
 
         // ========== SLIDESHOW LOGIC ==========

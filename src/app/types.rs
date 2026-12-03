@@ -137,6 +137,19 @@ pub(crate) struct SettingsRuntimeSnapshot {
     pub preserve_reset_window_geometry: bool,
 }
 
+/// Smoothly interpolates the main viewer's zoom and pan for explicit Fit/1:1 commands.
+/// Automatic image fitting deliberately continues to use the immediate path.
+#[derive(Clone, Copy)]
+pub struct ViewTransformAnimation {
+    pub from_zoom: f32,
+    pub to_zoom: f32,
+    /// Pan translated into screen-space points, so its motion eases independently of zoom.
+    pub from_pan_offset: egui::Vec2,
+    pub to_pan_offset: egui::Vec2,
+    pub started: Instant,
+    pub duration: Duration,
+}
+
 pub struct ViewerApp {
     // ====== IMAGE ======
     pub texture: Option<egui::TextureHandle>,
@@ -170,6 +183,10 @@ pub struct ViewerApp {
     pub zoom: f32,
     /// (start zoom, target zoom, animation start, zoom-in direction).
     pub zoom_animation: Option<(f32, f32, Instant, bool)>,
+    /// Explicit Fit/1:1 view transition. Kept separate from navigation/loading fit.
+    pub view_transform_animation: Option<ViewTransformAnimation>,
+    /// Explicit Fit command waiting for texture dimensions and the final viewport.
+    pub pending_fit_animation: bool,
     pub pan: egui::Vec2,
     pub b_fit_to_window: bool,
     pub b_zoom_used: bool,
@@ -585,6 +602,8 @@ impl ViewerApp {
             // ====== IMAGE VIEW ======
             zoom: 1.0,
             zoom_animation: None,
+            view_transform_animation: None,
+            pending_fit_animation: false,
             pan: egui::Vec2::ZERO,
             b_fit_to_window: false,
             b_zoom_used: false,

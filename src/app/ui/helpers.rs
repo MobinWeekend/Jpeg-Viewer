@@ -5,43 +5,44 @@ use crate::ui_theme::scaled_text_size;
 use eframe::egui;
 
 impl ViewerApp {
-    /// Calculate the fit zoom for the image
-    pub fn calculate_fit_zoom(&mut self, texture_size: egui::Vec2, available: egui::Vec2) -> bool {
-        // Check if we should actually apply fit
-        let should_fit = {
-            let width = texture_size.x;
-            let height = texture_size.y;
-            let ratio = if width > height {
-                height / width
-            } else {
-                width / height
-            };
-            // Only apply fit if ratio is >= 0.1 (not extreme aspect ratio)
-            ratio >= 0.1
+    /// Calculate the target zoom and pan for the current Fit policy without
+    /// mutating the live view. Explicit Fit commands animate toward this target;
+    /// automatic fitting during load/navigation applies it immediately.
+    pub fn fitted_view_transform(
+        &self,
+        texture_size: egui::Vec2,
+        available: egui::Vec2,
+    ) -> (f32, egui::Vec2, bool) {
+        let width = texture_size.x.max(1.0);
+        let height = texture_size.y.max(1.0);
+        let ratio = if width > height {
+            height / width
+        } else {
+            width / height
         };
-        let zoom_x = available.x / texture_size.x;
-        let zoom_y = available.y / texture_size.y;
+        // Preserve the existing one-axis fit behavior for extreme aspect ratios.
+        let should_fit = ratio >= 0.1;
+        let zoom_x = available.x.max(1.0) / width;
+        let zoom_y = available.y.max(1.0) / height;
         let allow_upscale = self.settings_manager.get().image_fit_mode == "all";
 
-        // The all-images policy always contains the complete image in the
-        // available area, including panoramas and very tall images, and may
-        // enlarge small images. The default big-only policy keeps the prior
-        // 1.0 zoom ceiling and the existing extreme-aspect-ratio behavior.
         if allow_upscale {
-            self.zoom = zoom_x.min(zoom_y);
-            self.pan = egui::Vec2::ZERO;
-            true
+            (zoom_x.min(zoom_y), egui::Vec2::ZERO, true)
         } else if should_fit {
-            self.zoom = zoom_x.min(zoom_y).min(1.0);
-            self.pan = egui::Vec2::ZERO;
-            true // Applied fit all sides without enlarging small images.
+            (zoom_x.min(zoom_y).min(1.0), egui::Vec2::ZERO, true)
         } else {
-            let max_fit_zoom = zoom_x.max(zoom_y).min(1.0);
-            self.zoom = max_fit_zoom;
-            let snap_to_top = (texture_size.y / 2.0) - (available.y / 2.0) / max_fit_zoom;
-            self.pan = egui::Vec2::new(0.0, snap_to_top);
-            false // Preserve the existing one-axis fit for extreme ratios.
+            let max_fit_zoom = zoom_x.max(zoom_y).min(1.0).max(0.001);
+            let snap_to_top = (height / 2.0) - (available.y.max(1.0) / 2.0) / max_fit_zoom;
+            (max_fit_zoom, egui::Vec2::new(0.0, snap_to_top), false)
         }
+    }
+
+    /// Calculate and immediately apply the fit zoom for automatic load/navigation.
+    pub fn calculate_fit_zoom(&mut self, texture_size: egui::Vec2, available: egui::Vec2) -> bool {
+        let (zoom, pan, fully_fitted) = self.fitted_view_transform(texture_size, available);
+        self.zoom = zoom;
+        self.pan = pan;
+        fully_fitted
     }
 
     /// Keep a useful portion of the image inside the viewport without trapping

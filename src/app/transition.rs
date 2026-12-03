@@ -850,33 +850,48 @@ fn hash_grid(x: u32, y: u32, seed: u64) -> u32 {
     (value ^ (value >> 31)) as u32
 }
 
+#[cfg(test)]
 /// Resolve the Random selection deterministically so the effect never changes
 /// midway through a transition or behaves differently between repaint frames.
 pub fn resolved_transition(setting: &str, image_index: usize) -> &'static str {
-    const RANDOM: [&str; 8] = [
-        "fade",
-        "slide",
-        "dial-up",
-        "cyberpunk-glitch",
-        "dissolve-blocks",
-        "dither-gradient",
-        "book-page-flip",
-        "glass-shatter",
-    ];
+    resolved_transition_with_exclusions(setting, image_index, "")
+}
+
+/// Resolve Random after filtering the configured comma-separated exclusion IDs.
+/// The settings UI prevents excluding every effect; `none` is still a safe
+/// fallback for manually edited or malformed settings files.
+pub fn resolved_transition_with_exclusions(
+    setting: &str,
+    image_index: usize,
+    exclusions: &str,
+) -> &'static str {
     if setting == "random" {
-        RANDOM[image_index % RANDOM.len()]
-    } else {
-        match setting {
-            "fade" => "fade",
-            "slide" => "slide",
-            "dial-up" => "dial-up",
-            "cyberpunk-glitch" => "cyberpunk-glitch",
-            "dissolve-blocks" => "dissolve-blocks",
-            "dither-gradient" => "dither-gradient",
-            "book-page-flip" => "book-page-flip",
-            "glass-shatter" => "glass-shatter",
-            _ => "none",
-        }
+        let available: Vec<&'static str> = crate::settings::RANDOM_TRANSITION_EFFECTS
+            .iter()
+            .copied()
+            .filter(|effect| {
+                !exclusions
+                    .split(',')
+                    .map(str::trim)
+                    .any(|excluded| excluded == *effect)
+            })
+            .collect();
+        return available
+            .get(image_index % available.len().max(1))
+            .copied()
+            .unwrap_or("none");
+    }
+
+    match setting {
+        "fade" => "fade",
+        "slide" => "slide",
+        "dial-up" => "dial-up",
+        "cyberpunk-glitch" => "cyberpunk-glitch",
+        "dissolve-blocks" => "dissolve-blocks",
+        "dither-gradient" => "dither-gradient",
+        "book-page-flip" => "book-page-flip",
+        "glass-shatter" => "glass-shatter",
+        _ => "none",
     }
 }
 
@@ -947,6 +962,30 @@ mod tests {
         assert_eq!(resolved_transition("random", 4), "dissolve-blocks");
         assert_eq!(resolved_transition("random", 4), "dissolve-blocks");
         assert_eq!(resolved_transition("random", 5), "dither-gradient");
+    }
+
+    #[test]
+    fn random_navigation_transitions_respect_exclusions_deterministically() {
+        assert_eq!(
+            resolved_transition_with_exclusions("random", 0, "fade,slide"),
+            "dial-up"
+        );
+        assert_eq!(
+            resolved_transition_with_exclusions("random", 5, "fade,slide"),
+            "glass-shatter"
+        );
+        assert_eq!(
+            resolved_transition_with_exclusions("random", 6, "fade,slide"),
+            "dial-up"
+        );
+        assert_eq!(
+            resolved_transition_with_exclusions(
+                "random",
+                0,
+                "fade,slide,dial-up,cyberpunk-glitch,dissolve-blocks,dither-gradient,book-page-flip,glass-shatter",
+            ),
+            "none"
+        );
     }
 
     #[test]

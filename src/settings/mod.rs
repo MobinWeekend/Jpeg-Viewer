@@ -3,13 +3,38 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 22;
+const SETTINGS_SCHEMA_VERSION: u32 = 23;
 // These preference markers were introduced in schema 20. Keep their one-time
 // migration boundary stable when later settings schemas are added.
 const THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA: u32 = 20;
 const PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA: u32 = 15;
 const CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA: u32 = 14;
 const WINDOW_GEOMETRY_NORMALIZED_SCHEMA: u32 = 4;
+
+/// Effects available to the Random navigation-transition profile, in selection order.
+pub(crate) const RANDOM_TRANSITION_EFFECTS: [&str; 8] = [
+    "fade",
+    "slide",
+    "dial-up",
+    "cyberpunk-glitch",
+    "dissolve-blocks",
+    "dither-gradient",
+    "book-page-flip",
+    "glass-shatter",
+];
+
+/// Keep persisted exclusion lists limited to known effect IDs and remove duplicates.
+pub(crate) fn normalize_transition_exclusions(value: &str) -> String {
+    let mut excluded = Vec::new();
+    for candidate in value.split(',').map(str::trim) {
+        if RANDOM_TRANSITION_EFFECTS.contains(&candidate)
+            && !excluded.contains(&candidate)
+        {
+            excluded.push(candidate);
+        }
+    }
+    excluded.join(",")
+}
 
 mod load;
 mod save;
@@ -64,8 +89,12 @@ pub struct AppSettings {
     pub slideshow_random: bool,
     /// Transition used when navigating manually in the main image viewer.
     pub main_view_transition: String,
+    /// Comma-separated effect IDs excluded from the main-view Random pool.
+    pub main_view_transition_exclusions: String,
     /// Transition used by automatic slideshow advancement.
     pub slideshow_transition: String,
+    /// Comma-separated effect IDs excluded from the slideshow Random pool.
+    pub slideshow_transition_exclusions: String,
     /// Shared per-mode transition timing and effect parameters.
     pub main_view_transition_duration_ms: u64,
     /// Slide movement axis: horizontal or vertical; the entry side follows next/previous.
@@ -287,7 +316,9 @@ impl Default for AppSettings {
             slideshow_loop: true,
             slideshow_random: false,
             main_view_transition: "none".to_string(),
+            main_view_transition_exclusions: String::new(),
             slideshow_transition: "fade".to_string(),
+            slideshow_transition_exclusions: String::new(),
             main_view_transition_duration_ms: 450,
             main_view_transition_direction: "horizontal".to_string(),
             main_view_transition_dither_direction: "left".to_string(),

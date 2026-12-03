@@ -14,6 +14,9 @@ impl ViewerApp {
             self.show_edit_menu = true;
             return false;
         }
+        self.zoom_animation = None;
+        self.view_transform_animation = None;
+        self.pending_fit_animation = false;
         if self.edit_session.is_some() {
             self.edit_session = None;
             self.show_edit_menu = false;
@@ -140,6 +143,8 @@ impl ViewerApp {
         // Reset image view and stop any in-flight keyboard zoom animation so
         // it cannot continue changing the next image's initial fit.
         self.zoom_animation = None;
+        self.view_transform_animation = None;
+        self.pending_fit_animation = false;
         self.b_fit_to_window = true;
         self.window_fit_pending = self.settings_manager.get().fit_window_to_image;
         self.image_rect = None;

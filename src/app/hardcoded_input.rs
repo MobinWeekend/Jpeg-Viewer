@@ -151,6 +151,8 @@ impl ViewerApp {
                 let offset = center - pan_viewport.center();
                 let image_point = offset / self.zoom - self.pan;
                 self.zoom_animation = None;
+                self.view_transform_animation = None;
+                self.pending_fit_animation = false;
                 self.zoom = (self.zoom * zoom_delta).clamp(0.005, 50.0);
                 self.pan = offset / self.zoom - image_point;
                 if let Some(texture_size) = texture_size {
@@ -176,6 +178,9 @@ impl ViewerApp {
                 && (!alt || !move_shortcut_enabled)
                 && !self.image_entries.is_empty()
             {
+                self.zoom_animation = None;
+                self.view_transform_animation = None;
+                self.pending_fit_animation = false;
                 self.main_view_pan_drag_active = true;
                 self.main_view_window_drag_active = false;
             } else if windowed && !alt {
@@ -234,6 +239,9 @@ impl ViewerApp {
         }
 
         if response.drag_started_by(egui::PointerButton::Secondary) {
+            self.zoom_animation = None;
+            self.view_transform_animation = None;
+            self.pending_fit_animation = false;
             self.zoom_drag_start_pos = response.interact_pointer_pos();
             self.zoom_drag_start_zoom = self.zoom;
             self.zoom_drag_start_pan = self.pan;
@@ -265,6 +273,8 @@ impl ViewerApp {
             let mouse_offset = start_pos - start_center;
             let image_point = mouse_offset / start_zoom - self.zoom_drag_start_pan;
             self.zoom_animation = None;
+            self.view_transform_animation = None;
+            self.pending_fit_animation = false;
             self.zoom = new_zoom;
             self.pan = mouse_offset / new_zoom - image_point;
             if let Some(texture_size) = texture_size {
@@ -592,6 +602,12 @@ impl ViewerApp {
             && prev != curr
             && !self.b_zoom_used
         {
+            // Retarget an explicit Fit animation to the resized viewport instead
+            // of allowing its previous target to overwrite the new fit result.
+            if self.view_transform_animation.is_some() {
+                self.view_transform_animation = None;
+                self.pending_fit_animation = true;
+            }
             self.b_fit_to_window = true;
         }
 

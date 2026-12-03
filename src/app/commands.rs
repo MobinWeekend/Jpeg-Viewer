@@ -57,6 +57,8 @@ impl ViewerApp {
             }
             ViewerCommand::ZoomIn => {
                 let from = self.zoom;
+                self.view_transform_animation = None;
+                self.pending_fit_animation = false;
                 let base = self
                     .zoom_animation
                     .map(|(_, target, _, _)| target)
@@ -74,6 +76,8 @@ impl ViewerApp {
             }
             ViewerCommand::ZoomOut => {
                 let from = self.zoom;
+                self.view_transform_animation = None;
+                self.pending_fit_animation = false;
                 let base = self
                     .zoom_animation
                     .map(|(_, target, _, _)| target)
@@ -91,13 +95,20 @@ impl ViewerApp {
             }
             ViewerCommand::ResetZoom => {
                 self.zoom_animation = None;
-                self.zoom = 1.0;
+                self.pending_fit_animation = false;
+                self.start_view_transform_animation(1.0, egui::Vec2::ZERO);
+                self.b_fit_to_window = false;
                 self.b_zoom_used = true;
+                ctx.request_repaint();
             }
             ViewerCommand::MakeFit => {
                 self.zoom_animation = None;
+                self.view_transform_animation = None;
+                self.pending_fit_animation = !self.image_entries.is_empty()
+                    || self.virtual_texture.is_some();
                 self.b_fit_to_window = true;
                 self.b_zoom_used = false;
+                ctx.request_repaint();
             }
             ViewerCommand::WrapWindowToImage => {
                 if !self.is_home_surface_active() && !self.image_entries.is_empty() {
@@ -196,6 +207,59 @@ impl ViewerApp {
             ViewerCommand::ToggleCompact => {
                 self.toggle_compactui();
             }
+        }
+    }
+
+    /// Start a smooth transition for explicit Fit and 1:1 commands. The
+    /// interpolation uses smoothstep easing for both zoom and pan, unlike the
+    /// directional keyboard zoom curve below.
+    pub(crate) fn start_view_transform_animation(
+        &mut self,
+        target_zoom: f32,
+        target_pan: egui::Vec2,
+    ) {
+        let target_zoom = target_zoom.max(0.000001);
+        if (self.zoom - target_zoom).abs() <= 0.0001
+            && (self.pan - target_pan).length_sq() <= 0.0001
+        {
+            self.zoom = target_zoom;
+            self.pan = target_pan;
+            self.view_transform_animation = None;
+            return;
+        }
+
+        self.zoom_animation = None;
+        self.view_transform_animation = Some(super::types::ViewTransformAnimation {
+            from_zoom: self.zoom,
+            to_zoom: target_zoom,
+            from_pan_offset: self.pan * self.zoom,
+            to_pan_offset: target_pan * target_zoom,
+            started: Instant::now(),
+            duration: std::time::Duration::from_millis(240),
+        });
+    }
+
+    /// Advance the explicit Fit/1:1 zoom-and-pan transition.
+    pub(crate) fn update_view_transform_animation(&mut self, ctx: &egui::Context) {
+        let Some(animation) = self.view_transform_animation else {
+            return;
+        };
+        let t = (animation.started.elapsed().as_secs_f32()
+            / animation.duration.as_secs_f32().max(0.001))
+        .clamp(0.0, 1.0);
+        // Smoothstep has zero velocity at both ends, avoiding abrupt starts or stops.
+        let eased = t * t * (3.0 - 2.0 * t);
+        self.zoom = animation.from_zoom + (animation.to_zoom - animation.from_zoom) * eased;
+        let pan_offset = animation.from_pan_offset
+            + (animation.to_pan_offset - animation.from_pan_offset) * eased;
+        self.pan = pan_offset / self.zoom.max(0.000001);
+
+        if t >= 1.0 {
+            self.zoom = animation.to_zoom;
+            self.pan = animation.to_pan_offset / animation.to_zoom.max(0.000001);
+            self.view_transform_animation = None;
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
     }
 

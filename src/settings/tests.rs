@@ -37,7 +37,7 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=22"));
+    assert!(saved.contains("schema_version=23"));
     let _ = fs::remove_file(path);
 }
 
@@ -51,6 +51,7 @@ fn navigation_transition_settings_round_trip_independently() {
     let path = std::env::temp_dir().join(format!("jpeg-viewer-transition-settings-{unique}.ini"));
     let mut settings = AppSettings::default();
     settings.main_view_transition = "cyberpunk-glitch".to_owned();
+    settings.main_view_transition_exclusions = "slide,fade,slide,invalid".to_owned();
     settings.main_view_transition_duration_ms = 900;
     settings.main_view_transition_glitch_strength = 82.0;
     settings.main_view_transition_block_size = 12;
@@ -59,6 +60,7 @@ fn navigation_transition_settings_round_trip_independently() {
     settings.main_view_transition_dither_direction = "left".to_owned();
     settings.main_view_transition_dialup_kbps = 14;
     settings.slideshow_transition = "dither-gradient".to_owned();
+    settings.slideshow_transition_exclusions = "glass-shatter".to_owned();
     settings.slideshow_transition_duration_ms = 1250;
     settings.slideshow_transition_direction = "vertical".to_owned();
     settings.slideshow_transition_dither_direction = "right".to_owned();
@@ -72,6 +74,7 @@ fn navigation_transition_settings_round_trip_independently() {
     let loaded = SettingsManager::load_from_file(&path, &mut error);
     assert!(error.is_none());
     assert_eq!(loaded.main_view_transition, "cyberpunk-glitch");
+    assert_eq!(loaded.main_view_transition_exclusions, "slide,fade");
     assert_eq!(loaded.main_view_transition_duration_ms, 900);
     assert!((loaded.main_view_transition_glitch_strength - 82.0).abs() < f32::EPSILON);
     assert_eq!(loaded.main_view_transition_block_size, 12);
@@ -80,6 +83,7 @@ fn navigation_transition_settings_round_trip_independently() {
     assert_eq!(loaded.main_view_transition_dither_direction, "left");
     assert_eq!(loaded.main_view_transition_dialup_kbps, 14);
     assert_eq!(loaded.slideshow_transition, "dither-gradient");
+    assert_eq!(loaded.slideshow_transition_exclusions, "glass-shatter");
     assert_eq!(loaded.slideshow_transition_duration_ms, 1250);
     assert_eq!(loaded.slideshow_transition_direction, "vertical");
     assert_eq!(loaded.slideshow_transition_dither_direction, "right");
@@ -102,7 +106,7 @@ fn navigation_transition_settings_accept_new_effects_and_clamp_ranges() {
         &path,
         concat!(
             "[Settings]\n",
-            "schema_version=22\n",
+            "schema_version=23\n",
             "main_view_transition=book-page-flip\n",
             "slideshow_transition=glass-shatter\n",
             "main_view_transition_duration_ms=3000\n",

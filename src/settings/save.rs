@@ -203,6 +203,14 @@ impl SettingsManager {
             "slideshow_transition",
             settings.slideshow_transition.clone(),
         );
+        section.set(
+            "main_view_transition_exclusions",
+            super::normalize_transition_exclusions(&settings.main_view_transition_exclusions),
+        );
+        section.set(
+            "slideshow_transition_exclusions",
+            super::normalize_transition_exclusions(&settings.slideshow_transition_exclusions),
+        );
         for (key, value) in transition_parameter_values("main_view_transition", settings)
             .into_iter()
             .chain(transition_parameter_values(
