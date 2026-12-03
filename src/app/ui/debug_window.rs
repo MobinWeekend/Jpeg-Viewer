@@ -188,8 +188,7 @@ impl Drop for ReportWorkerGuard {
 
 /// Fast-path guard used by debug-only logging and decoder instrumentation.
 pub(crate) fn capture_enabled() -> bool {
-    MONITORING_ENABLED.load(Ordering::Relaxed)
-        && DEBUG_WINDOW_VISIBLE.load(Ordering::Relaxed)
+    MONITORING_ENABLED.load(Ordering::Relaxed) && DEBUG_WINDOW_VISIBLE.load(Ordering::Relaxed)
 }
 
 fn diagnostics() -> &'static Mutex<Diagnostics> {
@@ -356,7 +355,11 @@ fn host_metrics_worker() {
 
     loop {
         let (monitoring, debug_window_open, generation) = with_diagnostics(|state| {
-            (state.monitoring, state.debug_window_open, state.monitoring_generation)
+            (
+                state.monitoring,
+                state.debug_window_open,
+                state.monitoring_generation,
+            )
         });
         if !monitoring || !debug_window_open {
             previous_cpu_ticks = None;
@@ -379,8 +382,7 @@ fn host_metrics_worker() {
                 let total_delta = total_now.saturating_sub(total_before);
                 let idle_delta = idle_now.saturating_sub(idle_before);
                 (total_delta > 0).then_some(
-                    (100.0 * total_delta.saturating_sub(idle_delta) as f32
-                        / total_delta as f32)
+                    (100.0 * total_delta.saturating_sub(idle_delta) as f32 / total_delta as f32)
                         .clamp(0.0, 100.0),
                 )
             }
@@ -441,8 +443,8 @@ fn host_metrics_worker() {
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             telemetry.cpu_percent = cpu_percent;
-            telemetry.process_memory_mib = process_memory
-                .map(|bytes| bytes as f32 / (1024.0 * 1024.0));
+            telemetry.process_memory_mib =
+                process_memory.map(|bytes| bytes as f32 / (1024.0 * 1024.0));
             telemetry.system_memory_percent = system_memory_percent;
         });
         std::thread::sleep(Duration::from_secs(1));
@@ -455,7 +457,11 @@ fn gpu_metrics_worker() {
 
     loop {
         let (monitoring, debug_window_open, generation) = with_diagnostics(|state| {
-            (state.monitoring, state.debug_window_open, state.monitoring_generation)
+            (
+                state.monitoring,
+                state.debug_window_open,
+                state.monitoring_generation,
+            )
         });
         if !monitoring || !debug_window_open {
             observed_generation = Some(generation);
@@ -537,7 +543,8 @@ fn log_history_snapshot() -> (Vec<Arc<LogEntry>>, u64) {
     with_diagnostics(|state| {
         (
             state.logs.iter().cloned().collect(),
-            state.dropped_logs
+            state
+                .dropped_logs
                 .saturating_add(LOGS_DROPPED_DUE_TO_CONTENTION.load(Ordering::Relaxed)),
         )
     })
@@ -562,7 +569,8 @@ fn visible_log_history_snapshot(
             visible,
             state.logs.len(),
             matching,
-            state.dropped_logs
+            state
+                .dropped_logs
                 .saturating_add(LOGS_DROPPED_DUE_TO_CONTENTION.load(Ordering::Relaxed)),
         )
     })
@@ -620,7 +628,8 @@ fn reset_counters() {
         state.system_memory_percent = None;
         state.system_memory_available_bytes = None;
         state.gpu = None;
-        state.status = Some("Diagnostic counters, frame history, and decoder history reset.".to_owned());
+        state.status =
+            Some("Diagnostic counters, frame history, and decoder history reset.".to_owned());
         std::mem::take(&mut state.decode_samples)
     });
     // Match the sampler's lock order (telemetry, then frame history) to avoid
@@ -687,7 +696,9 @@ impl ViewerApp {
             ctx.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Close);
             ctx.data_mut(|data| {
                 data.remove::<bool>(egui::Id::unique(DEBUG_INITIALIZED_ID));
-                data.remove::<Arc<RwLock<AppReportSnapshot>>>(egui::Id::unique(DEBUG_APP_SNAPSHOT_ID));
+                data.remove::<Arc<RwLock<AppReportSnapshot>>>(egui::Id::unique(
+                    DEBUG_APP_SNAPSHOT_ID,
+                ));
             });
         } else {
             // Geometry is initialized on each opening and never written to
@@ -696,7 +707,9 @@ impl ViewerApp {
             // starts by inspecting the main viewer, never the Debug window.
             ctx.data_mut(|data| {
                 data.remove::<bool>(egui::Id::unique(DEBUG_INITIALIZED_ID));
-                data.remove::<Arc<RwLock<AppReportSnapshot>>>(egui::Id::unique(DEBUG_APP_SNAPSHOT_ID));
+                data.remove::<Arc<RwLock<AppReportSnapshot>>>(egui::Id::unique(
+                    DEBUG_APP_SNAPSHOT_ID,
+                ));
                 data.insert_temp(egui::Id::unique(DEBUG_TARGET_ID), egui::ViewportId::ROOT);
             });
             DEBUG_CLOSE_REQUESTED.store(false, Ordering::Relaxed);
@@ -714,9 +727,11 @@ impl ViewerApp {
             self.show_debug_window = false;
             set_debug_window_open(false);
             ctx.data_mut(|data| data.remove::<bool>(initialized_id));
-            ctx.data_mut(|data| data.remove::<Arc<RwLock<AppReportSnapshot>>>(
-                egui::Id::unique(DEBUG_APP_SNAPSHOT_ID),
-            ));
+            ctx.data_mut(|data| {
+                data.remove::<Arc<RwLock<AppReportSnapshot>>>(egui::Id::unique(
+                    DEBUG_APP_SNAPSHOT_ID,
+                ))
+            });
         }
         if !self.show_debug_window {
             return;
@@ -724,8 +739,8 @@ impl ViewerApp {
         ensure_background_workers();
 
         let snapshot_id = egui::Id::unique(DEBUG_APP_SNAPSHOT_ID);
-        let shared_snapshot = ctx
-            .data(|data| data.get_temp::<Arc<RwLock<AppReportSnapshot>>>(snapshot_id));
+        let shared_snapshot =
+            ctx.data(|data| data.get_temp::<Arc<RwLock<AppReportSnapshot>>>(snapshot_id));
         let shared_snapshot = if let Some(shared) = shared_snapshot {
             shared
         } else {
@@ -788,9 +803,7 @@ impl ViewerApp {
             render_debug_window_contents(&app_snapshot, ui);
         });
     }
-
 }
-
 
 fn render_debug_window_contents(app: &AppReportSnapshot, ui: &mut egui::Ui) {
     let viewport_ctx = ui.ctx().clone();
@@ -798,9 +811,9 @@ fn render_debug_window_contents(app: &AppReportSnapshot, ui: &mut egui::Ui) {
     // egui Style::debug is shared by the main viewer. Keep the diagnostics
     // window itself free of the overlays it is configuring.
     ui.style_mut().debug = Default::default();
-    if viewport_ctx.input(|input| {
-        input.viewport().close_requested() || input.key_pressed(egui::Key::F12)
-    }) {
+    if viewport_ctx
+        .input(|input| input.viewport().close_requested() || input.key_pressed(egui::Key::F12))
+    {
         DEBUG_CLOSE_REQUESTED.store(true, Ordering::Relaxed);
         viewport_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         viewport_ctx.request_repaint();
@@ -834,36 +847,26 @@ fn render_debug_window_contents(app: &AppReportSnapshot, ui: &mut egui::Ui) {
                         .weak(),
                     );
                 });
-                header.with_layout(
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |right| {
-                        if right
-                            .add(egui::Button::new("×").min_size(egui::vec2(32.0, 30.0)))
-                            .on_hover_text("Close Debug Window")
-                            .clicked()
-                        {
-                            DEBUG_CLOSE_REQUESTED.store(true, Ordering::Relaxed);
-                            right.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                            right.ctx().request_repaint();
-                            right.ctx().request_repaint_of(egui::ViewportId::ROOT);
-                        }
-                    },
-                );
+                header.with_layout(egui::Layout::right_to_left(egui::Align::Center), |right| {
+                    if right
+                        .add(crate::app::ui::AppButton::new("×").min_size(egui::vec2(32.0, 30.0)))
+                        .on_hover_text("Close Debug Window")
+                        .clicked()
+                    {
+                        DEBUG_CLOSE_REQUESTED.store(true, Ordering::Relaxed);
+                        right.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        right.ctx().request_repaint();
+                        right.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                    }
+                });
             });
 
             ui.add_space(8.0);
-            let (target_viewport_id, target_label) =
-                render_debug_toolbar(app, ui, &viewport_ctx);
+            let (target_viewport_id, target_label) = render_debug_toolbar(app, ui, &viewport_ctx);
             ui.add_space(7.0);
             ui.separator();
             ui.add_space(7.0);
-            render_debug_tabs(
-                app,
-                ui,
-                &viewport_ctx,
-                target_viewport_id,
-                &target_label,
-            );
+            render_debug_tabs(app, ui, &viewport_ctx, target_viewport_id, &target_label);
         });
 
     // This repaint belongs to the deferred child viewport. It does not force
@@ -967,18 +970,22 @@ fn render_debug_toolbar(
         } else {
             "Resume monitoring"
         };
-        if ui.button(monitoring_label).clicked() {
+        if crate::app::ui::button(ui, monitoring_label).clicked() {
             set_monitoring(!current.monitoring);
         }
-        if ui.button("Clear logs").clicked() {
+        if crate::app::ui::button(ui, "Clear logs").clicked() {
             clear_logs();
         }
-        if ui.button("Reset diagnostic counters").clicked() {
+        if crate::app::ui::button(ui, "Reset diagnostic counters").clicked() {
             reset_counters();
         }
         let report_busy = REPORT_WORKER_RUNNING.load(Ordering::Relaxed);
-        if ui.add_enabled(!report_busy, egui::Button::new("Copy all diagnostics")).clicked()
-            && REPORT_WORKER_RUNNING.compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+        if ui
+            .add(crate::app::ui::AppButton::new("Copy all diagnostics").enabled(!report_busy))
+            .clicked()
+            && REPORT_WORKER_RUNNING
+                .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
         {
             let app_snapshot = app.clone();
             let report_ctx = app_ctx.clone();
@@ -1008,13 +1015,19 @@ fn render_debug_toolbar(
                 set_status("Preparing diagnostic report for the clipboard in the background…");
             }
         }
-        if ui.add_enabled(!report_busy, egui::Button::new("Export report…")).clicked() {
+        if ui
+            .add(crate::app::ui::AppButton::new("Export report…").enabled(!report_busy))
+            .clicked()
+        {
             let selected = rfd::FileDialog::new()
                 .add_filter("Text report", &["txt"])
                 .set_file_name("jpeg-viewer-debug-report.txt")
                 .save_file();
             if let Some(path) = selected {
-                if REPORT_WORKER_RUNNING.compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+                if REPORT_WORKER_RUNNING
+                    .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+                {
                     let app_snapshot = app.clone();
                     let report_ctx = app_ctx.clone();
                     let report_target_label = target_label.clone();
@@ -1075,7 +1088,12 @@ fn render_debug_tabs(
             egui::Layout::top_down(egui::Align::Min),
             |sidebar| {
                 sidebar.set_width(sidebar_width);
-                sidebar.label(egui::RichText::new("DEBUG SECTIONS").strong().small().weak());
+                sidebar.label(
+                    egui::RichText::new("DEBUG SECTIONS")
+                        .strong()
+                        .small()
+                        .weak(),
+                );
                 sidebar.add_space(5.0);
                 egui::ScrollArea::vertical()
                     .id_salt("jpeg_viewer_debug_tab_navigation")
@@ -1083,12 +1101,12 @@ fn render_debug_tabs(
                     .show(sidebar, |tabs| {
                         tabs.set_width(sidebar_width);
                         for (tab, label) in DebugTab::ALL {
-                            let button = egui::Button::selectable(active_tab == tab, label);
                             let tab_width = tabs.available_width();
-                            if tabs
-                                .add_sized([tab_width, 31.0], button)
-                                .clicked()
-                            {
+                            let button = crate::app::ui::AppButton::new(label)
+                                .selected(active_tab == tab)
+                                .accessible_name(label)
+                                .min_size(egui::vec2(tab_width, 31.0));
+                            if tabs.add_sized([tab_width, 31.0], button).clicked() {
                                 active_tab = tab;
                             }
                         }
@@ -1113,19 +1131,12 @@ fn render_debug_tabs(
                         DebugTab::Graphics => render_graphics(app, content),
                         DebugTab::Loading => render_loading(app, content),
                         DebugTab::Cache => render_cache(app, content),
-                        DebugTab::EguiUi => render_egui_ui(
-                            app,
-                            content,
-                            app_ctx,
-                            target_viewport_id,
-                            target_label,
-                        ),
-                        DebugTab::EguiTools => render_egui_tools(
-                            app_ctx,
-                            content,
-                            target_viewport_id,
-                            target_label,
-                        ),
+                        DebugTab::EguiUi => {
+                            render_egui_ui(app, content, app_ctx, target_viewport_id, target_label)
+                        }
+                        DebugTab::EguiTools => {
+                            render_egui_tools(app_ctx, content, target_viewport_id, target_label)
+                        }
                         DebugTab::TextureAllocations => {
                             render_texture_allocations(app, content, app_ctx)
                         }
@@ -1140,7 +1151,8 @@ fn render_debug_tabs(
         );
     });
 
-    ui.ctx().data_mut(|data| data.insert_temp(tab_id, active_tab));
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(tab_id, active_tab));
 }
 
 fn render_overview(app: &AppReportSnapshot, ui: &mut egui::Ui) {
@@ -1158,7 +1170,9 @@ fn render_overview(app: &AppReportSnapshot, ui: &mut egui::Ui) {
         metric_card(
             &mut columns[1],
             "Frame interval",
-            frame_ms.map(format_ms).unwrap_or_else(|| "Waiting…".to_owned()),
+            frame_ms
+                .map(format_ms)
+                .unwrap_or_else(|| "Waiting…".to_owned()),
         );
         metric_card(
             &mut columns[2],
@@ -1196,7 +1210,11 @@ fn render_overview(app: &AppReportSnapshot, ui: &mut egui::Ui) {
     });
 
     ui.add_space(14.0);
-    ui.label(egui::RichText::new("Current application state").strong().size(16.0));
+    ui.label(
+        egui::RichText::new("Current application state")
+            .strong()
+            .size(16.0),
+    );
     egui::Grid::new("jpeg_viewer_debug_overview_grid")
         .num_columns(2)
         .striped(true)
@@ -1206,12 +1224,24 @@ fn render_overview(app: &AppReportSnapshot, ui: &mut egui::Ui) {
             metric_row(ui, "Loading state", app.loading_state.clone());
             metric_row(ui, "Current index", app.current_index.clone());
             metric_row(ui, "Zoom", format!("{:.1}%", app.zoom * 100.0));
-            metric_row(ui, "Pan", format!("x {:.1} · y {:.1}", app.pan_x, app.pan_y));
+            metric_row(
+                ui,
+                "Pan",
+                format!("x {:.1} · y {:.1}", app.pan_x, app.pan_y),
+            );
             metric_row(ui, "Overlay visible", yes_no(app.overlay_visible));
             metric_row(ui, "Idle mode", yes_no(app.is_idle));
             metric_row(ui, "Animation active", yes_no(app.is_animating));
-            metric_row(ui, "Monitoring", if data.monitoring { "Running" } else { "Paused" }.to_owned());
-            metric_row(ui, "Diagnostic uptime", format_duration(data.started_at.elapsed()));
+            metric_row(
+                ui,
+                "Monitoring",
+                if data.monitoring { "Running" } else { "Paused" }.to_owned(),
+            );
+            metric_row(
+                ui,
+                "Diagnostic uptime",
+                format_duration(data.started_at.elapsed()),
+            );
             ui.end_row();
         });
 
@@ -1235,17 +1265,25 @@ fn render_performance(app: &AppReportSnapshot, ui: &mut egui::Ui) {
         metric_card(
             &mut columns[1],
             "Frame interval",
-            interval.map(format_ms).unwrap_or_else(|| "Waiting…".to_owned()),
+            interval
+                .map(format_ms)
+                .unwrap_or_else(|| "Waiting…".to_owned()),
         );
         metric_card(
             &mut columns[2],
             "System CPU",
-            data.cpu_percent.map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable".to_owned()),
+            data.cpu_percent
+                .map(|value| format!("{value:.1}%"))
+                .unwrap_or_else(|| "Unavailable".to_owned()),
         );
         metric_card(
             &mut columns[3],
             "GPU utilization",
-            data.gpu.as_ref().and_then(|gpu| gpu.utilization_percent).map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable".to_owned()),
+            data.gpu
+                .as_ref()
+                .and_then(|gpu| gpu.utilization_percent)
+                .map(|value| format!("{value:.1}%"))
+                .unwrap_or_else(|| "Unavailable".to_owned()),
         );
     });
     ui.add_space(8.0);
@@ -1253,17 +1291,23 @@ fn render_performance(app: &AppReportSnapshot, ui: &mut egui::Ui) {
         metric_card(
             &mut columns[0],
             "Process resident memory",
-            data.process_memory_bytes.map(format_bytes).unwrap_or_else(|| "Unavailable".to_owned()),
+            data.process_memory_bytes
+                .map(format_bytes)
+                .unwrap_or_else(|| "Unavailable".to_owned()),
         );
         metric_card(
             &mut columns[1],
             "System RAM in use",
-            data.system_memory_percent.map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable".to_owned()),
+            data.system_memory_percent
+                .map(|value| format!("{value:.1}%"))
+                .unwrap_or_else(|| "Unavailable".to_owned()),
         );
         metric_card(
             &mut columns[2],
             "GPU memory",
-            data.gpu.as_ref().and_then(|gpu| Some((gpu.memory_used_mib?, gpu.memory_total_mib?)))
+            data.gpu
+                .as_ref()
+                .and_then(|gpu| Some((gpu.memory_used_mib?, gpu.memory_total_mib?)))
                 .map(|(used, total)| format!("{used:.0} / {total:.0} MiB"))
                 .unwrap_or_else(|| "Unavailable".to_owned()),
         );
@@ -1277,31 +1321,71 @@ fn render_performance(app: &AppReportSnapshot, ui: &mut egui::Ui) {
         .weak(),
     );
     ui.add_space(12.0);
-    render_history_graph(ui, "Frame interval · last 60 seconds", &frames, GraphValue::FrameMs);
+    render_history_graph(
+        ui,
+        "Frame interval · last 60 seconds",
+        &frames,
+        GraphValue::FrameMs,
+    );
     ui.add_space(14.0);
-    render_history_graph(ui, "Effective FPS · last 60 seconds", &frames, GraphValue::Fps);
+    render_history_graph(
+        ui,
+        "Effective FPS · last 60 seconds",
+        &frames,
+        GraphValue::Fps,
+    );
     if frames.iter().any(|sample| sample.cpu_percent.is_some()) {
         ui.add_space(14.0);
-        render_history_graph(ui, "System CPU utilization · last 60 seconds", &frames, GraphValue::Cpu);
+        render_history_graph(
+            ui,
+            "System CPU utilization · last 60 seconds",
+            &frames,
+            GraphValue::Cpu,
+        );
     }
     if frames.iter().any(|sample| sample.gpu_percent.is_some()) {
         ui.add_space(14.0);
-        render_history_graph(ui, "GPU utilization · last 60 seconds", &frames, GraphValue::Gpu);
+        render_history_graph(
+            ui,
+            "GPU utilization · last 60 seconds",
+            &frames,
+            GraphValue::Gpu,
+        );
     }
-    if frames.iter().any(|sample| sample.process_memory_mib.is_some()) {
+    if frames
+        .iter()
+        .any(|sample| sample.process_memory_mib.is_some())
+    {
         ui.add_space(14.0);
-        render_history_graph(ui, "Process resident memory · MiB · last 60 seconds", &frames, GraphValue::ProcessMemory);
+        render_history_graph(
+            ui,
+            "Process resident memory · MiB · last 60 seconds",
+            &frames,
+            GraphValue::ProcessMemory,
+        );
     }
-    if frames.iter().any(|sample| sample.system_memory_percent.is_some()) {
+    if frames
+        .iter()
+        .any(|sample| sample.system_memory_percent.is_some())
+    {
         ui.add_space(14.0);
-        render_history_graph(ui, "System RAM utilization · last 60 seconds", &frames, GraphValue::SystemMemory);
+        render_history_graph(
+            ui,
+            "System RAM utilization · last 60 seconds",
+            &frames,
+            GraphValue::SystemMemory,
+        );
     }
     ui.add_space(8.0);
     ui.label(
         egui::RichText::new(format!(
             "{} samples retained · 60-second rolling history · {}",
             frames.len(),
-            if data.monitoring { "monitoring active" } else { "monitoring paused" }
+            if data.monitoring {
+                "monitoring active"
+            } else {
+                "monitoring paused"
+            }
         ))
         .small()
         .weak(),
@@ -1329,11 +1413,7 @@ fn render_history_graph(
     let (rect, _) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
     let visuals = ui.visuals().clone();
     let painter = ui.painter_at(rect);
-    painter.rect_filled(
-        rect,
-        egui::CornerRadius::same(7),
-        visuals.extreme_bg_color,
-    );
+    painter.rect_filled(rect, egui::CornerRadius::same(7), visuals.extreme_bg_color);
 
     let plot = egui::Rect::from_min_max(
         egui::pos2(rect.left() + 46.0, rect.top() + 12.0),
@@ -1375,7 +1455,9 @@ fn render_history_graph(
         let label = match value {
             GraphValue::FrameMs => format!("{label_value:.0} ms"),
             GraphValue::Fps => format!("{label_value:.0}"),
-            GraphValue::Cpu | GraphValue::Gpu | GraphValue::SystemMemory => format!("{label_value:.0}%"),
+            GraphValue::Cpu | GraphValue::Gpu | GraphValue::SystemMemory => {
+                format!("{label_value:.0}%")
+            }
             GraphValue::ProcessMemory => format!("{label_value:.0}"),
         };
         painter.text(
@@ -1442,15 +1524,14 @@ fn render_history_graph(
             previous_valid_at = None;
             continue;
         };
-        if previous_valid_at.is_some_and(|previous| {
-            sample.at.saturating_duration_since(previous) > MAX_GRAPH_GAP
-        }) {
+        if previous_valid_at
+            .is_some_and(|previous| sample.at.saturating_duration_since(previous) > MAX_GRAPH_GAP)
+        {
             flush_segment(&mut segments, &mut segment, &mut last_point);
         }
 
         let x = plot.right() - (age / HISTORY_WINDOW.as_secs_f32()) * plot.width();
-        let y = plot.bottom()
-            - (sample_value.clamp(0.0, y_max) / y_max) * plot.height();
+        let y = plot.bottom() - (sample_value.clamp(0.0, y_max) / y_max) * plot.height();
         let point = egui::pos2(x, y);
         last_point = Some(point);
         if segment.is_empty() || index % stride == 0 || index + 1 == samples.len() {
@@ -1485,18 +1566,67 @@ fn render_history_graph(
 fn render_graphics(_app: &AppReportSnapshot, ui: &mut egui::Ui) {
     let diagnostics = snapshot();
 
-    ui.label(egui::RichText::new("Renderer and GPU telemetry").strong().size(16.0));
+    ui.label(
+        egui::RichText::new("Renderer and GPU telemetry")
+            .strong()
+            .size(16.0),
+    );
     egui::Grid::new("jpeg_viewer_debug_graphics_grid")
         .num_columns(2)
         .striped(true)
         .spacing([18.0, 6.0])
         .show(ui, |ui| {
             metric_row(ui, "Renderer", "Glow / OpenGL".to_owned());
-            metric_row(ui, "GPU model", diagnostics.gpu.as_ref().map(|gpu| gpu.name.clone()).unwrap_or_else(|| "NVIDIA telemetry unavailable".to_owned()));
-            metric_row(ui, "Graphics driver", diagnostics.gpu.as_ref().map(|gpu| gpu.driver_version.clone()).unwrap_or_else(|| "Not exposed by the current renderer integration".to_owned()));
-            metric_row(ui, "GPU utilization", diagnostics.gpu.as_ref().and_then(|gpu| gpu.utilization_percent).map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable".to_owned()));
-            metric_row(ui, "GPU memory", diagnostics.gpu.as_ref().and_then(|gpu| Some((gpu.memory_used_mib?, gpu.memory_total_mib?))).map(|(used, total)| format!("{used:.0} / {total:.0} MiB")).unwrap_or_else(|| "Unavailable".to_owned()));
-            metric_row(ui, "GPU temperature", diagnostics.gpu.as_ref().and_then(|gpu| gpu.temperature_c).map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Unavailable".to_owned()));
+            metric_row(
+                ui,
+                "GPU model",
+                diagnostics
+                    .gpu
+                    .as_ref()
+                    .map(|gpu| gpu.name.clone())
+                    .unwrap_or_else(|| "NVIDIA telemetry unavailable".to_owned()),
+            );
+            metric_row(
+                ui,
+                "Graphics driver",
+                diagnostics
+                    .gpu
+                    .as_ref()
+                    .map(|gpu| gpu.driver_version.clone())
+                    .unwrap_or_else(|| {
+                        "Not exposed by the current renderer integration".to_owned()
+                    }),
+            );
+            metric_row(
+                ui,
+                "GPU utilization",
+                diagnostics
+                    .gpu
+                    .as_ref()
+                    .and_then(|gpu| gpu.utilization_percent)
+                    .map(|value| format!("{value:.1}%"))
+                    .unwrap_or_else(|| "Unavailable".to_owned()),
+            );
+            metric_row(
+                ui,
+                "GPU memory",
+                diagnostics
+                    .gpu
+                    .as_ref()
+                    .and_then(|gpu| Some((gpu.memory_used_mib?, gpu.memory_total_mib?)))
+                    .map(|(used, total)| format!("{used:.0} / {total:.0} MiB"))
+                    .unwrap_or_else(|| "Unavailable".to_owned()),
+            );
+            metric_row(
+                ui,
+                "GPU temperature",
+                diagnostics
+                    .gpu
+                    .as_ref()
+                    .and_then(|gpu| gpu.temperature_c)
+                    .map(|value| format!("{value:.0} °C"))
+                    .unwrap_or_else(|| "Unavailable".to_owned()),
+            );
             ui.end_row();
         });
     ui.add_space(8.0);
@@ -1511,7 +1641,11 @@ fn render_graphics(_app: &AppReportSnapshot, ui: &mut egui::Ui) {
 
 fn render_loading(app: &AppReportSnapshot, ui: &mut egui::Ui) {
     let decode_history = decode_history_snapshot();
-    ui.label(egui::RichText::new("Current image and decoder pipeline").strong().size(16.0));
+    ui.label(
+        egui::RichText::new("Current image and decoder pipeline")
+            .strong()
+            .size(16.0),
+    );
     egui::Grid::new("jpeg_viewer_debug_loading_grid")
         .num_columns(2)
         .striped(true)
@@ -1522,25 +1656,48 @@ fn render_loading(app: &AppReportSnapshot, ui: &mut egui::Ui) {
             metric_row(ui, "File metadata name", app.file_metadata_name.clone());
             metric_row(ui, "Detected format", app.file_format.clone());
             metric_row(ui, "Original dimensions", app.original_dimensions.clone());
-            metric_row(ui, "Current texture size", dimensions_text(app.active_texture_size));
+            metric_row(
+                ui,
+                "Current texture size",
+                dimensions_text(app.active_texture_size),
+            );
             metric_row(ui, "Source file size", app.source_file_size.clone());
-            metric_row(ui, "Estimated decoded size", app.estimated_decoded_size.clone());
+            metric_row(
+                ui,
+                "Estimated decoded size",
+                app.estimated_decoded_size.clone(),
+            );
             metric_row(ui, "Animated", app.animated.clone());
             metric_row(ui, "Preview mode", yes_no(app.is_preview));
             metric_row(ui, "Active preload tasks", app.preload_tasks.to_string());
             metric_row(ui, "Preloading indices", app.preloading_indices.to_string());
             metric_row(ui, "Preload workers", app.preload_workers.to_string());
-            metric_row(ui, "Preload scheduler active", yes_no(app.preload_scheduler_active));
+            metric_row(
+                ui,
+                "Preload scheduler active",
+                yes_no(app.preload_scheduler_active),
+            );
             metric_row(ui, "Image error", app.image_error.clone());
             if let Some(decode) = decode_history.last() {
                 metric_row(ui, "Latest decoder", decode.decoder.clone());
                 metric_row(ui, "Last decoded format", decode.format.clone());
-                metric_row(ui, "Last decode duration", format!("{:.2} ms", decode.duration_ms));
-                metric_row(ui, "Last decode source size", format_bytes(decode.source_bytes as u64));
+                metric_row(
+                    ui,
+                    "Last decode duration",
+                    format!("{:.2} ms", decode.duration_ms),
+                );
+                metric_row(
+                    ui,
+                    "Last decode source size",
+                    format_bytes(decode.source_bytes as u64),
+                );
                 metric_row(
                     ui,
                     "Last decoded dimensions",
-                    decode.dimensions.map(|(w, h)| format!("{w} × {h}")).unwrap_or_else(|| "Decode failed".to_owned()),
+                    decode
+                        .dimensions
+                        .map(|(w, h)| format!("{w} × {h}"))
+                        .unwrap_or_else(|| "Decode failed".to_owned()),
                 );
                 if let Some(error) = &decode.error {
                     metric_row(ui, "Last decoder error", error.clone());
@@ -1559,7 +1716,12 @@ fn render_loading(app: &AppReportSnapshot, ui: &mut egui::Ui) {
         let result = decode
             .dimensions
             .map(|(w, h)| format!("{w} × {h}"))
-            .unwrap_or_else(|| decode.error.clone().unwrap_or_else(|| "No dimensions".to_owned()));
+            .unwrap_or_else(|| {
+                decode
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "No dimensions".to_owned())
+            });
         ui.label(format!(
             "{when} · {} · {} · {:.2} ms · {} · {result}",
             decode.format,
@@ -1571,26 +1733,78 @@ fn render_loading(app: &AppReportSnapshot, ui: &mut egui::Ui) {
 }
 
 fn render_cache(app: &AppReportSnapshot, ui: &mut egui::Ui) {
-    ui.label(egui::RichText::new("Cache inventory and background work").strong().size(16.0));
+    ui.label(
+        egui::RichText::new("Cache inventory and background work")
+            .strong()
+            .size(16.0),
+    );
     egui::Grid::new("jpeg_viewer_debug_cache_grid")
         .num_columns(2)
         .striped(true)
         .spacing([18.0, 6.0])
         .show(ui, |ui| {
-            metric_row(ui, "Image cache entries", format!("{} / {}", app.image_cache_textures, app.max_cache_size));
-            metric_row(ui, "Estimated image cache bytes", format_bytes(app.estimated_image_texture_bytes));
-            metric_row(ui, "Sidebar thumbnail entries", app.sidebar_thumbnail_textures.to_string());
-            metric_row(ui, "Estimated sidebar thumbnail bytes", format_bytes(app.estimated_thumbnail_texture_bytes));
-            metric_row(ui, "Thumbnail jobs pending", app.sidebar_thumbnail_jobs_pending.to_string());
-            metric_row(ui, "Thumbnail jobs failed", app.sidebar_thumbnail_jobs_failed.to_string());
-            metric_row(ui, "Thumbnail sources visible", app.sidebar_visible_sources.to_string());
-            metric_row(ui, "Thumbnail sources prefetched", app.sidebar_prefetch_sources.to_string());
+            metric_row(
+                ui,
+                "Image cache entries",
+                format!("{} / {}", app.image_cache_textures, app.max_cache_size),
+            );
+            metric_row(
+                ui,
+                "Estimated image cache bytes",
+                format_bytes(app.estimated_image_texture_bytes),
+            );
+            metric_row(
+                ui,
+                "Sidebar thumbnail entries",
+                app.sidebar_thumbnail_textures.to_string(),
+            );
+            metric_row(
+                ui,
+                "Estimated sidebar thumbnail bytes",
+                format_bytes(app.estimated_thumbnail_texture_bytes),
+            );
+            metric_row(
+                ui,
+                "Thumbnail jobs pending",
+                app.sidebar_thumbnail_jobs_pending.to_string(),
+            );
+            metric_row(
+                ui,
+                "Thumbnail jobs failed",
+                app.sidebar_thumbnail_jobs_failed.to_string(),
+            );
+            metric_row(
+                ui,
+                "Thumbnail sources visible",
+                app.sidebar_visible_sources.to_string(),
+            );
+            metric_row(
+                ui,
+                "Thumbnail sources prefetched",
+                app.sidebar_prefetch_sources.to_string(),
+            );
             metric_row(ui, "Preload radius", app.cache_radius.to_string());
             metric_row(ui, "Preload generation", app.preload_generation.to_string());
-            metric_row(ui, "Skipped preload entries", app.preload_skipped.to_string());
-            metric_row(ui, "Pending sidebar thumbnail receivers", app.sidebar_thumbnail_receivers_pending.to_string());
-            metric_row(ui, "Pending Home preview receivers", app.home_preview_receivers_pending.to_string());
-            metric_row(ui, "Home cache writes pending", app.home_thumbnail_cache_writes_pending.to_string());
+            metric_row(
+                ui,
+                "Skipped preload entries",
+                app.preload_skipped.to_string(),
+            );
+            metric_row(
+                ui,
+                "Pending sidebar thumbnail receivers",
+                app.sidebar_thumbnail_receivers_pending.to_string(),
+            );
+            metric_row(
+                ui,
+                "Pending Home preview receivers",
+                app.home_preview_receivers_pending.to_string(),
+            );
+            metric_row(
+                ui,
+                "Home cache writes pending",
+                app.home_thumbnail_cache_writes_pending.to_string(),
+            );
             ui.end_row();
         });
 }
@@ -1661,14 +1875,17 @@ fn render_egui_ui(
     });
     let target_frames = app_ctx.cumulative_frame_nr_for(target_viewport_id);
     let target_passes = app_ctx.cumulative_pass_nr_for(target_viewport_id);
-    let repaint_requested = app_ctx
-        .requested_repaint_last_pass_for(&target_viewport_id);
+    let repaint_requested = app_ctx.requested_repaint_last_pass_for(&target_viewport_id);
     let global_style = app_ctx.global_style();
     let spacing = &global_style.spacing;
     let target_is_main_viewer = target_viewport_id == egui::ViewportId::ROOT;
     let diagnostics = snapshot();
 
-    ui.label(egui::RichText::new("Selected native window").strong().size(16.0));
+    ui.label(
+        egui::RichText::new("Selected native window")
+            .strong()
+            .size(16.0),
+    );
     ui.label(egui::RichText::new(target_label).strong());
     ui.label(
         egui::RichText::new(
@@ -1679,7 +1896,11 @@ fn render_egui_ui(
     );
     ui.add_space(8.0);
 
-    ui.label(egui::RichText::new("Selected viewport runtime and input").strong().size(16.0));
+    ui.label(
+        egui::RichText::new("Selected viewport runtime and input")
+            .strong()
+            .size(16.0),
+    );
     egui::Grid::new("jpeg_viewer_debug_egui_grid")
         .num_columns(2)
         .striped(true)
@@ -1691,9 +1912,23 @@ fn render_egui_ui(
             metric_row(ui, "eframe version", "0.37.0 (Cargo.lock)".to_owned());
             metric_row(ui, "winit version", "0.30.13 (Cargo.lock)".to_owned());
             metric_row(ui, "Renderer", "Glow".to_owned());
-            metric_row(ui, "Application theme profile", crate::ui_theme::current_look_profile(app_ctx).to_owned());
-            metric_row(ui, "Application dark mode", yes_no(global_style.visuals.dark_mode));
-            metric_row(ui, "Native pixels per point", native_ppp.map(|v| format!("{v:.2}")).unwrap_or_else(|| "Unavailable".to_owned()));
+            metric_row(
+                ui,
+                "Application theme profile",
+                crate::ui_theme::current_look_profile(app_ctx).to_owned(),
+            );
+            metric_row(
+                ui,
+                "Application dark mode",
+                yes_no(global_style.visuals.dark_mode),
+            );
+            metric_row(
+                ui,
+                "Native pixels per point",
+                native_ppp
+                    .map(|v| format!("{v:.2}"))
+                    .unwrap_or_else(|| "Unavailable".to_owned()),
+            );
             metric_row(ui, "Viewport inner rect", rect_text(inner_rect));
             metric_row(ui, "Viewport outer rect", rect_text(outer_rect));
             metric_row(ui, "Viewport focused", yes_no(focused));
@@ -1701,18 +1936,64 @@ fn render_egui_ui(
             metric_row(ui, "Viewport maximized", yes_no(maximized));
             metric_row(ui, "Viewport fullscreen", yes_no(fullscreen));
             metric_row(ui, "Keys held in selected window", keys_down.to_string());
-            metric_row(ui, "Input events in current raw frame", event_count.to_string());
+            metric_row(
+                ui,
+                "Input events in current raw frame",
+                event_count.to_string(),
+            );
             metric_row(ui, "egui completed frames", target_frames.to_string());
             metric_row(ui, "egui completed passes", target_passes.to_string());
             metric_row(ui, "Repaint requested last pass", yes_no(repaint_requested));
-            metric_row(ui, "Pointer hover position", hover_pos.map(|p| format!("{:.1}, {:.1}", p.x, p.y)).unwrap_or_else(|| "None".to_owned()));
-            metric_row(ui, "Pointer delta", format!("{:.2}, {:.2}", pointer_delta.x, pointer_delta.y));
+            metric_row(
+                ui,
+                "Pointer hover position",
+                hover_pos
+                    .map(|p| format!("{:.1}, {:.1}", p.x, p.y))
+                    .unwrap_or_else(|| "None".to_owned()),
+            );
+            metric_row(
+                ui,
+                "Pointer delta",
+                format!("{:.2}, {:.2}", pointer_delta.x, pointer_delta.y),
+            );
             metric_row(ui, "Pointer button down", yes_no(pointer_down));
-            metric_row(ui, "Frame history samples", if target_is_main_viewer { diagnostics.frame_count.to_string() } else { "Main-viewer scoped".to_owned() });
-            metric_row(ui, "Selected viewport size", inner_rect.map(|rect| format!("{:.1} × {:.1} pt", rect.width(), rect.height())).unwrap_or_else(|| "Unavailable".to_owned()));
-            metric_row(ui, "egui item spacing (shared style)", format!("{:.1} × {:.1}", spacing.item_spacing.x, spacing.item_spacing.y));
-            metric_row(ui, "egui button padding (shared style)", format!("{:.1} × {:.1}", spacing.button_padding.x, spacing.button_padding.y));
-            metric_row(ui, "Widget hover inspection (global)", yes_no(app_ctx.debug_on_hover()));
+            metric_row(
+                ui,
+                "Frame history samples",
+                if target_is_main_viewer {
+                    diagnostics.frame_count.to_string()
+                } else {
+                    "Main-viewer scoped".to_owned()
+                },
+            );
+            metric_row(
+                ui,
+                "Selected viewport size",
+                inner_rect
+                    .map(|rect| format!("{:.1} × {:.1} pt", rect.width(), rect.height()))
+                    .unwrap_or_else(|| "Unavailable".to_owned()),
+            );
+            metric_row(
+                ui,
+                "egui item spacing (shared style)",
+                format!(
+                    "{:.1} × {:.1}",
+                    spacing.item_spacing.x, spacing.item_spacing.y
+                ),
+            );
+            metric_row(
+                ui,
+                "egui button padding (shared style)",
+                format!(
+                    "{:.1} × {:.1}",
+                    spacing.button_padding.x, spacing.button_padding.y
+                ),
+            );
+            metric_row(
+                ui,
+                "Widget hover inspection (global)",
+                yes_no(app_ctx.debug_on_hover()),
+            );
             ui.end_row();
         });
 
@@ -1739,7 +2020,11 @@ fn render_egui_ui(
             metric_row(ui, "Active workspace", app.workspace.clone());
             metric_row(ui, "Settings window", yes_no(app.settings_window_open));
             metric_row(ui, "Help window", yes_no(app.help_window_open));
-            metric_row(ui, "Debug window", "Open (excluded from targets)".to_owned());
+            metric_row(
+                ui,
+                "Debug window",
+                "Open (excluded from targets)".to_owned(),
+            );
             metric_row(ui, "Hamburger menu open", yes_no(app.hamburger_open));
             metric_row(ui, "Overlay visible", yes_no(app.overlay_visible));
             metric_row(ui, "Editing panel visible", yes_no(app.edit_panel_open));
@@ -1747,16 +2032,36 @@ fn render_egui_ui(
             metric_row(ui, "Dialog open", yes_no(app.dialog_open));
             metric_row(ui, "Compact UI", yes_no(app.compact_ui));
             metric_row(ui, "Sidebar queue tab", yes_no(app.sidebar_queue_tab));
-            metric_row(ui, "Sidebar favorites tab", yes_no(app.sidebar_favorites_tab));
+            metric_row(
+                ui,
+                "Sidebar favorites tab",
+                yes_no(app.sidebar_favorites_tab),
+            );
             metric_row(ui, "Sidebar info tab", yes_no(app.sidebar_info_tab));
-            metric_row(ui, "Sidebar resize active", yes_no(app.sidebar_resize_active));
-            metric_row(ui, "Right sidebar width", format!("{:.1} pt", app.right_sidebar_actual_width));
-            metric_row(ui, "Left sidebar width", format!("{:.1} pt", app.sidebar_actual_width));
+            metric_row(
+                ui,
+                "Sidebar resize active",
+                yes_no(app.sidebar_resize_active),
+            );
+            metric_row(
+                ui,
+                "Right sidebar width",
+                format!("{:.1} pt", app.right_sidebar_actual_width),
+            );
+            metric_row(
+                ui,
+                "Left sidebar width",
+                format!("{:.1} pt", app.sidebar_actual_width),
+            );
             ui.end_row();
         });
 
     ui.add_space(12.0);
-    ui.label(egui::RichText::new("Selected window input inspector").strong().size(16.0));
+    ui.label(
+        egui::RichText::new("Selected window input inspector")
+            .strong()
+            .size(16.0),
+    );
     ui.label(
         egui::RichText::new(
             "The input inspector below is explicitly bound to the selected native window. It does not show the Debug window's input or enumerate other windows' event streams.",
@@ -1771,14 +2076,41 @@ fn render_egui_ui(
             .striped(true)
             .spacing([18.0, 6.0])
             .show(ui, |ui| {
-                metric_row(ui, "Viewport ID", format!("{:?}", selected_input.raw.viewport_id));
+                metric_row(
+                    ui,
+                    "Viewport ID",
+                    format!("{:?}", selected_input.raw.viewport_id),
+                );
                 metric_row(ui, "Focused", yes_no(selected_input.focused));
                 metric_row(ui, "Modifiers", format!("{:?}", selected_input.modifiers));
                 metric_row(ui, "Keys held", selected_input.keys_down.len().to_string());
-                metric_row(ui, "Events this frame", selected_input.raw.events.len().to_string());
-                metric_row(ui, "Raw input time", selected_input.raw.time.map(|time| format!("{time:.3}s")).unwrap_or_else(|| "Unavailable".to_owned()));
-                metric_row(ui, "Predicted frame delta", format!("{:.2} ms", selected_input.raw.predicted_dt * 1000.0));
-                metric_row(ui, "Smooth scroll delta", format!("{:.2}, {:.2}", selected_input.smooth_scroll_delta.x, selected_input.smooth_scroll_delta.y));
+                metric_row(
+                    ui,
+                    "Events this frame",
+                    selected_input.raw.events.len().to_string(),
+                );
+                metric_row(
+                    ui,
+                    "Raw input time",
+                    selected_input
+                        .raw
+                        .time
+                        .map(|time| format!("{time:.3}s"))
+                        .unwrap_or_else(|| "Unavailable".to_owned()),
+                );
+                metric_row(
+                    ui,
+                    "Predicted frame delta",
+                    format!("{:.2} ms", selected_input.raw.predicted_dt * 1000.0),
+                );
+                metric_row(
+                    ui,
+                    "Smooth scroll delta",
+                    format!(
+                        "{:.2}, {:.2}",
+                        selected_input.smooth_scroll_delta.x, selected_input.smooth_scroll_delta.y
+                    ),
+                );
                 ui.end_row();
             });
         ui.collapsing("Pointer state", |ui| {
@@ -1811,7 +2143,11 @@ fn render_egui_tools(
     target_viewport_id: egui::ViewportId,
     target_label: &str,
 ) {
-    ui.label(egui::RichText::new("egui built-in tools").strong().size(17.0));
+    ui.label(
+        egui::RichText::new("egui built-in tools")
+            .strong()
+            .size(17.0),
+    );
     ui.label(
         egui::RichText::new(
             "These tools inspect shared egui context resources. Window-specific input and viewport statistics remain in the Window & UI tab and follow the Inspect window selector.",
@@ -1821,7 +2157,8 @@ fn render_egui_tools(
     );
     ui.add_space(8.0);
 
-    let selected_event_count = app_ctx.input_for(target_viewport_id, |input| input.raw.events.len());
+    let selected_event_count =
+        app_ctx.input_for(target_viewport_id, |input| input.raw.events.len());
     let pending_images = app_ctx.has_pending_images();
     let text_galleys = app_ctx.fonts(|fonts| fonts.num_galleys_in_cache());
     ui.columns(4, |columns| {
@@ -1848,7 +2185,11 @@ fn render_egui_tools(
     });
     ui.add_space(12.0);
 
-    ui.label(egui::RichText::new("Image loader diagnostics").strong().size(15.0));
+    ui.label(
+        egui::RichText::new("Image loader diagnostics")
+            .strong()
+            .size(15.0),
+    );
     egui::Frame::group(ui.style())
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
@@ -1864,7 +2205,11 @@ fn render_egui_tools(
         });
 
     ui.add_space(12.0);
-    ui.label(egui::RichText::new("egui memory inspector").strong().size(15.0));
+    ui.label(
+        egui::RichText::new("egui memory inspector")
+            .strong()
+            .size(15.0),
+    );
     egui::Frame::group(ui.style())
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
@@ -1894,13 +2239,11 @@ fn render_egui_tools(
         });
 }
 
-fn render_texture_allocations(
-    app: &AppReportSnapshot,
-    ui: &mut egui::Ui,
-    app_ctx: &egui::Context,
-) {
+fn render_texture_allocations(app: &AppReportSnapshot, ui: &mut egui::Ui, app_ctx: &egui::Context) {
     let active_texture_size = app.active_texture_size;
-    let active_texture_bytes = app.active_texture_size.map(|_| app.active_texture_estimated_bytes);
+    let active_texture_bytes = app
+        .active_texture_size
+        .map(|_| app.active_texture_estimated_bytes);
     let image_cache_bytes = app.estimated_image_texture_bytes;
     let thumbnail_bytes = app.estimated_thumbnail_texture_bytes;
 
@@ -1964,7 +2307,9 @@ fn render_texture_allocations(
                 metric_card(
                     &mut columns[0],
                     "Active image estimate",
-                    active_texture_bytes.map(format_bytes).unwrap_or_else(|| "—".to_owned()),
+                    active_texture_bytes
+                        .map(format_bytes)
+                        .unwrap_or_else(|| "—".to_owned()),
                 );
                 metric_card(
                     &mut columns[1],
@@ -2046,18 +2391,18 @@ fn render_egui_style_debug(
         metric_card(
             &mut columns[1],
             "Debug overlays enabled",
-            if debug_options == Default::default() { "None".to_owned() } else { "One or more".to_owned() },
+            if debug_options == Default::default() {
+                "None".to_owned()
+            } else {
+                "One or more".to_owned()
+            },
         );
         metric_card(
             &mut columns[2],
             "Hover callstacks",
             "Not included".to_owned(),
         );
-        metric_card(
-            &mut columns[3],
-            "Scope",
-            "Shared egui style".to_owned(),
-        );
+        metric_card(&mut columns[3], "Scope", "Shared egui style".to_owned());
     });
     ui.add_space(10.0);
 
@@ -2066,14 +2411,11 @@ fn render_egui_style_debug(
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Debug visualization options").strong());
-                ui.with_layout(
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        if ui.button("Reset to defaults").clicked() {
-                            debug_options = Default::default();
-                        }
-                    },
-                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::app::ui::button(ui, "Reset to defaults").clicked() {
+                        debug_options = Default::default();
+                    }
+                });
             });
             ui.add_space(5.0);
             let previous = debug_options;
@@ -2134,26 +2476,79 @@ fn render_system(ui: &mut egui::Ui) {
         .map(format_bytes)
         .unwrap_or_else(|| "Unavailable or sampling…".to_owned());
 
-    ui.label(egui::RichText::new("Build and host information").strong().size(16.0));
+    ui.label(
+        egui::RichText::new("Build and host information")
+            .strong()
+            .size(16.0),
+    );
     egui::Grid::new("jpeg_viewer_debug_system_grid")
         .num_columns(2)
         .striped(true)
         .spacing([18.0, 6.0])
         .show(ui, |ui| {
-            metric_row(ui, "Application", format!("JPEG Viewer {}", env!("CARGO_PKG_VERSION")));
-            metric_row(ui, "Build profile", "Debug (debug_assertions enabled)".to_owned());
+            metric_row(
+                ui,
+                "Application",
+                format!("JPEG Viewer {}", env!("CARGO_PKG_VERSION")),
+            );
+            metric_row(
+                ui,
+                "Build profile",
+                "Debug (debug_assertions enabled)".to_owned(),
+            );
             metric_row(ui, "Rust compiler", rustc);
-            metric_row(ui, "Operating system", format!("{} ({})", std::env::consts::OS, std::env::consts::FAMILY));
+            metric_row(
+                ui,
+                "Operating system",
+                format!("{} ({})", std::env::consts::OS, std::env::consts::FAMILY),
+            );
             metric_row(ui, "Architecture", std::env::consts::ARCH.to_owned());
             metric_row(ui, "CPU model", cpu);
             metric_row(ui, "System physical memory", system_memory_total);
             metric_row(ui, "System memory available", system_memory_available);
-            metric_row(ui, "System memory utilization", diagnostics.system_memory_percent.map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable".to_owned()));
-            metric_row(ui, "Target environment", option_env!("CARGO_CFG_TARGET_ENV").unwrap_or("not embedded").to_owned());
+            metric_row(
+                ui,
+                "System memory utilization",
+                diagnostics
+                    .system_memory_percent
+                    .map(|value| format!("{value:.1}%"))
+                    .unwrap_or_else(|| "Unavailable".to_owned()),
+            );
+            metric_row(
+                ui,
+                "Target environment",
+                option_env!("CARGO_CFG_TARGET_ENV")
+                    .unwrap_or("not embedded")
+                    .to_owned(),
+            );
             metric_row(ui, "Process resident memory", process_memory);
-            metric_row(ui, "CPU utilization", diagnostics.cpu_percent.map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable on this platform".to_owned()));
-            metric_row(ui, "GPU model / driver", diagnostics.gpu.as_ref().map(|gpu| format!("{} · driver {}", gpu.name, gpu.driver_version)).unwrap_or_else(|| "NVIDIA telemetry unavailable".to_owned()));
-            metric_row(ui, "GPU utilization", diagnostics.gpu.as_ref().and_then(|gpu| gpu.utilization_percent).map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable".to_owned()));
+            metric_row(
+                ui,
+                "CPU utilization",
+                diagnostics
+                    .cpu_percent
+                    .map(|value| format!("{value:.1}%"))
+                    .unwrap_or_else(|| "Unavailable on this platform".to_owned()),
+            );
+            metric_row(
+                ui,
+                "GPU model / driver",
+                diagnostics
+                    .gpu
+                    .as_ref()
+                    .map(|gpu| format!("{} · driver {}", gpu.name, gpu.driver_version))
+                    .unwrap_or_else(|| "NVIDIA telemetry unavailable".to_owned()),
+            );
+            metric_row(
+                ui,
+                "GPU utilization",
+                diagnostics
+                    .gpu
+                    .as_ref()
+                    .and_then(|gpu| gpu.utilization_percent)
+                    .map(|value| format!("{value:.1}%"))
+                    .unwrap_or_else(|| "Unavailable".to_owned()),
+            );
             ui.end_row();
         });
     ui.add_space(8.0);
@@ -2168,7 +2563,11 @@ fn render_system(ui: &mut egui::Ui) {
 
 fn render_io(ui: &mut egui::Ui) {
     let stats = crate::io_metrics::snapshot();
-    ui.label(egui::RichText::new("Aggregate I/O instrumentation").strong().size(16.0));
+    ui.label(
+        egui::RichText::new("Aggregate I/O instrumentation")
+            .strong()
+            .size(16.0),
+    );
     egui::Grid::new("jpeg_viewer_debug_io_grid")
         .num_columns(2)
         .striped(true)
@@ -2179,20 +2578,56 @@ fn render_io(ui: &mut egui::Ui) {
             metric_row(ui, "Source reads", stats.source_reads.to_string());
             metric_row(ui, "Source bytes", format_bytes(stats.source_bytes));
             metric_row(ui, "Source cache hits", stats.source_cache_hits.to_string());
-            metric_row(ui, "Source cache misses", stats.source_cache_misses.to_string());
-            metric_row(ui, "Source cache waits", stats.source_cache_waits.to_string());
+            metric_row(
+                ui,
+                "Source cache misses",
+                stats.source_cache_misses.to_string(),
+            );
+            metric_row(
+                ui,
+                "Source cache waits",
+                stats.source_cache_waits.to_string(),
+            );
             metric_row(ui, "Archive opens", stats.archive_opens.to_string());
-            metric_row(ui, "Archive extractions", stats.archive_extractions.to_string());
+            metric_row(
+                ui,
+                "Archive extractions",
+                stats.archive_extractions.to_string(),
+            );
             metric_row(ui, "Archive bytes", format_bytes(stats.archive_bytes));
             metric_row(ui, "Metadata queries", stats.metadata_queries.to_string());
-            metric_row(ui, "Thumbnail cache reads", stats.thumbnail_cache_reads.to_string());
-            metric_row(ui, "Thumbnail cache bytes", format_bytes(stats.thumbnail_cache_bytes));
-            metric_row(ui, "Thumbnail cache writes", stats.thumbnail_cache_writes.to_string());
-            metric_row(ui, "Thumbnail temporary reads", stats.thumbnail_temp_reads.to_string());
-            metric_row(ui, "Thumbnail temporary bytes", format_bytes(stats.thumbnail_temp_bytes));
+            metric_row(
+                ui,
+                "Thumbnail cache reads",
+                stats.thumbnail_cache_reads.to_string(),
+            );
+            metric_row(
+                ui,
+                "Thumbnail cache bytes",
+                format_bytes(stats.thumbnail_cache_bytes),
+            );
+            metric_row(
+                ui,
+                "Thumbnail cache writes",
+                stats.thumbnail_cache_writes.to_string(),
+            );
+            metric_row(
+                ui,
+                "Thumbnail temporary reads",
+                stats.thumbnail_temp_reads.to_string(),
+            );
+            metric_row(
+                ui,
+                "Thumbnail temporary bytes",
+                format_bytes(stats.thumbnail_temp_bytes),
+            );
             metric_row(ui, "Settings saves", stats.settings_saves.to_string());
             metric_row(ui, "Settings bytes", format_bytes(stats.settings_bytes));
-            metric_row(ui, "Preload cancellations", stats.preload_cancellations.to_string());
+            metric_row(
+                ui,
+                "Preload cancellations",
+                stats.preload_cancellations.to_string(),
+            );
             ui.end_row();
         });
 }
@@ -2216,7 +2651,8 @@ fn render_logs(ui: &mut egui::Ui) {
             .hint_text("Filter by message or source module…")
             .desired_width(ui.available_width()),
     );
-    ui.ctx().data_mut(|data| data.insert_temp(filter_id, filter.clone()));
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(filter_id, filter.clone()));
     ui.add_space(4.0);
 
     let filter_lower = filter.to_lowercase();
@@ -2256,7 +2692,12 @@ fn render_logs(ui: &mut egui::Ui) {
                 log_ui.horizontal_wrapped(|row| {
                     row.label(egui::RichText::new(timestamp).monospace().small().weak());
                     row.colored_label(color, egui::RichText::new(level).monospace().strong());
-                    row.label(egui::RichText::new(&entry.target).monospace().small().weak());
+                    row.label(
+                        egui::RichText::new(&entry.target)
+                            .monospace()
+                            .small()
+                            .weak(),
+                    );
                 });
                 log_ui.add(
                     egui::Label::new(egui::RichText::new(&entry.message).monospace().size(11.5))
@@ -2295,14 +2736,16 @@ fn estimated_image_texture_bytes(app: &ViewerApp) -> u64 {
 }
 
 fn estimated_sidebar_texture_bytes(app: &ViewerApp) -> u64 {
-    app.sidebar_thumbnails.iter().fold(0_u64, |total, (_, texture)| {
-        let [width, height] = texture.size();
-        total.saturating_add(
-            (width as u64)
-                .saturating_mul(height as u64)
-                .saturating_mul(4),
-        )
-    })
+    app.sidebar_thumbnails
+        .iter()
+        .fold(0_u64, |total, (_, texture)| {
+            let [width, height] = texture.size();
+            total.saturating_add(
+                (width as u64)
+                    .saturating_mul(height as u64)
+                    .saturating_mul(4),
+            )
+        })
 }
 
 fn dimensions_text(dimensions: Option<[usize; 2]>) -> String {
@@ -2583,7 +3026,10 @@ fn system_memory_bytes() -> Option<(u64, Option<u64>)> {
             if !output.status.success() {
                 return None;
             }
-            String::from_utf8_lossy(&output.stdout).trim().parse::<u64>().ok()
+            String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .parse::<u64>()
+                .ok()
         });
         total.map(|total| (total, None))
     }
@@ -2716,9 +3162,13 @@ struct DebugReportSnapshot {
 fn capture_debug_app_snapshot(app: &ViewerApp, ctx: &egui::Context) -> AppReportSnapshot {
     let file_metadata = app.file_metadata.as_ref();
     let active_texture_size = app.texture.as_ref().map(|texture| texture.size());
-    let active_texture_estimated_bytes = active_texture_size.map(|[width, height]| {
-        (width as u64).saturating_mul(height as u64).saturating_mul(4)
-    }).unwrap_or(0);
+    let active_texture_estimated_bytes = active_texture_size
+        .map(|[width, height]| {
+            (width as u64)
+                .saturating_mul(height as u64)
+                .saturating_mul(4)
+        })
+        .unwrap_or(0);
     AppReportSnapshot {
         updated_at: Instant::now(),
         current_fps: app.current_fps,
@@ -2726,7 +3176,11 @@ fn capture_debug_app_snapshot(app: &ViewerApp, ctx: &egui::Context) -> AppReport
         loading_state: format!("{:?}", app.loading_state),
         collection_entries: app.image_entries.len(),
         current_index: format_index(app.current_index, app.image_entries.len()),
-        current_path: app.current_image_path.as_ref().map(|path| path.display().to_string()).unwrap_or_else(|| "—".to_owned()),
+        current_path: app
+            .current_image_path
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "—".to_owned()),
         zoom: app.zoom,
         pan_x: app.pan.x,
         pan_y: app.pan.y,
@@ -2737,20 +3191,43 @@ fn capture_debug_app_snapshot(app: &ViewerApp, ctx: &egui::Context) -> AppReport
         image_error: app.image_error.clone().unwrap_or_else(|| "None".to_owned()),
         current_texture_dimensions: dimensions_text(active_texture_size),
         active_texture_size,
-        active_texture_id: app.texture.as_ref().map(|texture| format!("{:?}", texture.id())).unwrap_or_else(|| "No active texture".to_owned()),
+        active_texture_id: app
+            .texture
+            .as_ref()
+            .map(|texture| format!("{:?}", texture.id()))
+            .unwrap_or_else(|| "No active texture".to_owned()),
         active_texture_estimated_bytes,
         image_cache_textures: app.image_cache.len(),
         estimated_image_texture_bytes: estimated_image_texture_bytes(app),
         sidebar_thumbnail_textures: app.sidebar_thumbnails.len(),
         estimated_thumbnail_texture_bytes: estimated_sidebar_texture_bytes(app),
         virtual_texture_active: app.virtual_texture.is_some(),
-        virtual_texture_progress: app.vt_progress.map(|progress| (progress.prepared_tiles, progress.total_tiles)),
-        file_metadata_name: file_metadata.and_then(|metadata| metadata.name.clone()).unwrap_or_else(|| "—".to_owned()),
-        file_format: file_metadata.and_then(|metadata| metadata.format).map(|format| format!("{format:?}")).unwrap_or_else(|| "Not detected".to_owned()),
-        original_dimensions: file_metadata.and_then(|metadata| metadata.dimensions).map(|(width, height)| format!("{width} × {height}")).unwrap_or_else(|| "—".to_owned()),
-        source_file_size: file_metadata.and_then(|metadata| metadata.file_size).map(format_bytes).unwrap_or_else(|| "—".to_owned()),
-        estimated_decoded_size: file_metadata.and_then(|metadata| metadata.estimated_uncompressed_size).map(format_bytes).unwrap_or_else(|| "—".to_owned()),
-        animated: file_metadata.and_then(|metadata| metadata.animated).map(yes_no).unwrap_or_else(|| yes_no(app.is_gif)),
+        virtual_texture_progress: app
+            .vt_progress
+            .map(|progress| (progress.prepared_tiles, progress.total_tiles)),
+        file_metadata_name: file_metadata
+            .and_then(|metadata| metadata.name.clone())
+            .unwrap_or_else(|| "—".to_owned()),
+        file_format: file_metadata
+            .and_then(|metadata| metadata.format)
+            .map(|format| format!("{format:?}"))
+            .unwrap_or_else(|| "Not detected".to_owned()),
+        original_dimensions: file_metadata
+            .and_then(|metadata| metadata.dimensions)
+            .map(|(width, height)| format!("{width} × {height}"))
+            .unwrap_or_else(|| "—".to_owned()),
+        source_file_size: file_metadata
+            .and_then(|metadata| metadata.file_size)
+            .map(format_bytes)
+            .unwrap_or_else(|| "—".to_owned()),
+        estimated_decoded_size: file_metadata
+            .and_then(|metadata| metadata.estimated_uncompressed_size)
+            .map(format_bytes)
+            .unwrap_or_else(|| "—".to_owned()),
+        animated: file_metadata
+            .and_then(|metadata| metadata.animated)
+            .map(yes_no)
+            .unwrap_or_else(|| yes_no(app.is_gif)),
         max_cache_size: app.max_cache_size,
         sidebar_thumbnail_jobs_pending: app.sidebar_thumbnail_pending.len(),
         sidebar_thumbnail_jobs_failed: app.sidebar_thumbnail_failed.len(),
@@ -2825,7 +3302,8 @@ fn capture_report_snapshot(
     app_snapshot.raw_input_events = event_count;
     app_snapshot.egui_frames = ctx.cumulative_frame_nr_for(target_viewport_id);
     app_snapshot.egui_passes = ctx.cumulative_pass_nr_for(target_viewport_id);
-    app_snapshot.repaint_requested_last_pass = ctx.requested_repaint_last_pass_for(&target_viewport_id);
+    app_snapshot.repaint_requested_last_pass =
+        ctx.requested_repaint_last_pass_for(&target_viewport_id);
     app_snapshot.widget_hover_inspector = ctx.debug_on_hover();
 
     let (logs, dropped_logs) = log_history_snapshot();
@@ -2873,16 +3351,78 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
     let _ = writeln!(report, "Generated: {}", snapshot.generated_at);
     let _ = writeln!(report, "Application: {}", env!("CARGO_PKG_VERSION"));
     let _ = writeln!(report, "Build: debug_assertions enabled");
-    let _ = writeln!(report, "Selected native window: {} ({})", snapshot.target_label, snapshot.target_viewport_id);
+    let _ = writeln!(
+        report,
+        "Selected native window: {} ({})",
+        snapshot.target_label, snapshot.target_viewport_id
+    );
     let _ = writeln!(report, "Debug window excluded from selectable targets: yes");
-    let _ = writeln!(report, "Rust: {}", diagnostics.host_info.as_ref().map(|host| host.rustc_version.as_str()).unwrap_or("Unavailable"));
-    let _ = writeln!(report, "OS: {} / {}", std::env::consts::OS, std::env::consts::ARCH);
-    let _ = writeln!(report, "CPU model: {}", diagnostics.host_info.as_ref().map(|host| host.cpu_model.as_str()).unwrap_or("Unavailable"));
-    let _ = writeln!(report, "System physical memory: {}", diagnostics.host_info.as_ref().and_then(|host| host.system_memory_total_bytes).map(format_bytes).unwrap_or_else(|| "Unavailable".to_owned()));
-    let _ = writeln!(report, "System memory available: {}", diagnostics.system_memory_available_bytes.map(format_bytes).unwrap_or_else(|| "Unavailable".to_owned()));
-    let _ = writeln!(report, "System memory utilization: {}", diagnostics.system_memory_percent.map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable".to_owned()));
-    let _ = writeln!(report, "Process resident memory: {}", diagnostics.process_memory_bytes.map(format_bytes).unwrap_or_else(|| "Unavailable".to_owned()));
-    let _ = writeln!(report, "System CPU utilization: {}", diagnostics.cpu_percent.map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable".to_owned()));
+    let _ = writeln!(
+        report,
+        "Rust: {}",
+        diagnostics
+            .host_info
+            .as_ref()
+            .map(|host| host.rustc_version.as_str())
+            .unwrap_or("Unavailable")
+    );
+    let _ = writeln!(
+        report,
+        "OS: {} / {}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let _ = writeln!(
+        report,
+        "CPU model: {}",
+        diagnostics
+            .host_info
+            .as_ref()
+            .map(|host| host.cpu_model.as_str())
+            .unwrap_or("Unavailable")
+    );
+    let _ = writeln!(
+        report,
+        "System physical memory: {}",
+        diagnostics
+            .host_info
+            .as_ref()
+            .and_then(|host| host.system_memory_total_bytes)
+            .map(format_bytes)
+            .unwrap_or_else(|| "Unavailable".to_owned())
+    );
+    let _ = writeln!(
+        report,
+        "System memory available: {}",
+        diagnostics
+            .system_memory_available_bytes
+            .map(format_bytes)
+            .unwrap_or_else(|| "Unavailable".to_owned())
+    );
+    let _ = writeln!(
+        report,
+        "System memory utilization: {}",
+        diagnostics
+            .system_memory_percent
+            .map(|value| format!("{value:.1}%"))
+            .unwrap_or_else(|| "Unavailable".to_owned())
+    );
+    let _ = writeln!(
+        report,
+        "Process resident memory: {}",
+        diagnostics
+            .process_memory_bytes
+            .map(format_bytes)
+            .unwrap_or_else(|| "Unavailable".to_owned())
+    );
+    let _ = writeln!(
+        report,
+        "System CPU utilization: {}",
+        diagnostics
+            .cpu_percent
+            .map(|value| format!("{value:.1}%"))
+            .unwrap_or_else(|| "Unavailable".to_owned())
+    );
     let _ = writeln!(report);
 
     let _ = writeln!(report, "[Application state]");
@@ -2893,29 +3433,81 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
     let _ = writeln!(report, "Current path: {}", app.current_path);
     let _ = writeln!(report, "Zoom: {:.3}", app.zoom);
     let _ = writeln!(report, "Pan: {:.1}, {:.1}", app.pan_x, app.pan_y);
-    let _ = writeln!(report, "Idle: {}; animating: {}; GIF: {}; preview: {}", app.is_idle, app.is_animating, app.is_gif, app.is_preview);
+    let _ = writeln!(
+        report,
+        "Idle: {}; animating: {}; GIF: {}; preview: {}",
+        app.is_idle, app.is_animating, app.is_gif, app.is_preview
+    );
     let _ = writeln!(report, "Image error: {}", app.image_error);
     let _ = writeln!(report);
 
     let _ = writeln!(report, "[Graphics / rendering]");
     let _ = writeln!(report, "Renderer: eframe Glow / OpenGL");
-    let _ = writeln!(report, "Current texture: {}", app.current_texture_dimensions);
+    let _ = writeln!(
+        report,
+        "Current texture: {}",
+        app.current_texture_dimensions
+    );
     let _ = writeln!(report, "Image cache textures: {}", app.image_cache_textures);
-    let _ = writeln!(report, "Estimated image texture memory: {}", format_bytes(app.estimated_image_texture_bytes));
-    let _ = writeln!(report, "Sidebar thumbnail textures: {}", app.sidebar_thumbnail_textures);
-    let _ = writeln!(report, "Estimated thumbnail texture memory: {}", format_bytes(app.estimated_thumbnail_texture_bytes));
-    let _ = writeln!(report, "Virtual texture active: {}", app.virtual_texture_active);
+    let _ = writeln!(
+        report,
+        "Estimated image texture memory: {}",
+        format_bytes(app.estimated_image_texture_bytes)
+    );
+    let _ = writeln!(
+        report,
+        "Sidebar thumbnail textures: {}",
+        app.sidebar_thumbnail_textures
+    );
+    let _ = writeln!(
+        report,
+        "Estimated thumbnail texture memory: {}",
+        format_bytes(app.estimated_thumbnail_texture_bytes)
+    );
+    let _ = writeln!(
+        report,
+        "Virtual texture active: {}",
+        app.virtual_texture_active
+    );
     if let Some((prepared, total)) = app.virtual_texture_progress {
-        let _ = writeln!(report, "Virtual texture preparation: {} / {} tiles", prepared, total);
+        let _ = writeln!(
+            report,
+            "Virtual texture preparation: {} / {} tiles",
+            prepared, total
+        );
     }
     if let Some(gpu) = &diagnostics.gpu {
         let _ = writeln!(report, "GPU model: {}", gpu.name);
         let _ = writeln!(report, "GPU driver: {}", gpu.driver_version);
-        let _ = writeln!(report, "GPU utilization: {}", gpu.utilization_percent.map(|value| format!("{value:.1}%")).unwrap_or_else(|| "Unavailable".to_owned()));
-        let _ = writeln!(report, "GPU memory: {} / {} MiB", gpu.memory_used_mib.map(|value| format!("{value:.0}")).unwrap_or_else(|| "Unavailable".to_owned()), gpu.memory_total_mib.map(|value| format!("{value:.0}")).unwrap_or_else(|| "Unavailable".to_owned()));
-        let _ = writeln!(report, "GPU temperature: {}", gpu.temperature_c.map(|value| format!("{value:.0} °C")).unwrap_or_else(|| "Unavailable".to_owned()));
+        let _ = writeln!(
+            report,
+            "GPU utilization: {}",
+            gpu.utilization_percent
+                .map(|value| format!("{value:.1}%"))
+                .unwrap_or_else(|| "Unavailable".to_owned())
+        );
+        let _ = writeln!(
+            report,
+            "GPU memory: {} / {} MiB",
+            gpu.memory_used_mib
+                .map(|value| format!("{value:.0}"))
+                .unwrap_or_else(|| "Unavailable".to_owned()),
+            gpu.memory_total_mib
+                .map(|value| format!("{value:.0}"))
+                .unwrap_or_else(|| "Unavailable".to_owned())
+        );
+        let _ = writeln!(
+            report,
+            "GPU temperature: {}",
+            gpu.temperature_c
+                .map(|value| format!("{value:.0} °C"))
+                .unwrap_or_else(|| "Unavailable".to_owned())
+        );
     } else {
-        let _ = writeln!(report, "GPU telemetry: nvidia-smi not available or no NVIDIA GPU detected");
+        let _ = writeln!(
+            report,
+            "GPU telemetry: nvidia-smi not available or no NVIDIA GPU detected"
+        );
     }
     let _ = writeln!(report);
 
@@ -2923,7 +3515,11 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
     let _ = writeln!(report, "Detected format: {}", app.file_format);
     let _ = writeln!(report, "Original dimensions: {}", app.original_dimensions);
     let _ = writeln!(report, "Source file size: {}", app.source_file_size);
-    let _ = writeln!(report, "Estimated decoded size: {}", app.estimated_decoded_size);
+    let _ = writeln!(
+        report,
+        "Estimated decoded size: {}",
+        app.estimated_decoded_size
+    );
     let _ = writeln!(report, "Animated: {}", app.animated);
     let _ = writeln!(report, "Recent decoder operations:");
     for decode in snapshot.decode_samples.iter().rev().take(20) {
@@ -2941,39 +3537,127 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
             decode.duration_ms,
             format_bytes(decode.source_bytes as u64),
             dimensions,
-            decode.error.as_ref().map(|error| format!(" · error: {error}")).unwrap_or_default(),
+            decode
+                .error
+                .as_ref()
+                .map(|error| format!(" · error: {error}"))
+                .unwrap_or_default(),
         );
     }
     let _ = writeln!(report);
 
     let _ = writeln!(report, "[Cache / background workers]");
-    let _ = writeln!(report, "Image cache: {} / {}", app.image_cache_textures, app.max_cache_size);
-    let _ = writeln!(report, "Sidebar thumbnail cache: {}", app.sidebar_thumbnail_textures);
-    let _ = writeln!(report, "Pending sidebar thumbnail jobs: {}", app.sidebar_thumbnail_jobs_pending);
-    let _ = writeln!(report, "Failed sidebar thumbnail jobs: {}", app.sidebar_thumbnail_jobs_failed);
-    let _ = writeln!(report, "Pending sidebar thumbnail receivers: {}", app.sidebar_thumbnail_receivers_pending);
-    let _ = writeln!(report, "Pending Home preview receivers: {}", app.home_preview_receivers_pending);
-    let _ = writeln!(report, "Home thumbnail cache writes pending: {}", app.home_thumbnail_cache_writes_pending);
-    let _ = writeln!(report, "Preload tasks: {}; preload workers: {}; scheduler active: {}", app.preload_tasks, app.preload_workers, app.preload_scheduler_active);
-    let _ = writeln!(report, "Preload radius: {}; generation: {}; skipped: {}", app.cache_radius, app.preload_generation, app.preload_skipped);
+    let _ = writeln!(
+        report,
+        "Image cache: {} / {}",
+        app.image_cache_textures, app.max_cache_size
+    );
+    let _ = writeln!(
+        report,
+        "Sidebar thumbnail cache: {}",
+        app.sidebar_thumbnail_textures
+    );
+    let _ = writeln!(
+        report,
+        "Pending sidebar thumbnail jobs: {}",
+        app.sidebar_thumbnail_jobs_pending
+    );
+    let _ = writeln!(
+        report,
+        "Failed sidebar thumbnail jobs: {}",
+        app.sidebar_thumbnail_jobs_failed
+    );
+    let _ = writeln!(
+        report,
+        "Pending sidebar thumbnail receivers: {}",
+        app.sidebar_thumbnail_receivers_pending
+    );
+    let _ = writeln!(
+        report,
+        "Pending Home preview receivers: {}",
+        app.home_preview_receivers_pending
+    );
+    let _ = writeln!(
+        report,
+        "Home thumbnail cache writes pending: {}",
+        app.home_thumbnail_cache_writes_pending
+    );
+    let _ = writeln!(
+        report,
+        "Preload tasks: {}; preload workers: {}; scheduler active: {}",
+        app.preload_tasks, app.preload_workers, app.preload_scheduler_active
+    );
+    let _ = writeln!(
+        report,
+        "Preload radius: {}; generation: {}; skipped: {}",
+        app.cache_radius, app.preload_generation, app.preload_skipped
+    );
     let _ = writeln!(report);
 
     let _ = writeln!(report, "[egui / selected window]");
     let _ = writeln!(report, "egui: 0.37.0; eframe: 0.37.0; winit: 0.30.13");
-    let _ = writeln!(report, "Selected window: {} ({})", snapshot.target_label, snapshot.target_viewport_id);
+    let _ = writeln!(
+        report,
+        "Selected window: {} ({})",
+        snapshot.target_label, snapshot.target_viewport_id
+    );
     let _ = writeln!(report, "Debug window excluded from target selection: yes");
-    let _ = writeln!(report, "Theme profile (application-global): {}", app.theme_profile);
-    let _ = writeln!(report, "Viewport inner rect: {}", app.selected_window_inner_rect);
-    let _ = writeln!(report, "Focused: {}; maximized: {}; fullscreen: {}", app.selected_window_focused, app.selected_window_maximized, app.selected_window_fullscreen);
-    let _ = writeln!(report, "Keys held: {}; raw input events: {}", app.keys_down, app.raw_input_events);
-    let _ = writeln!(report, "egui frames: {}; passes: {}", app.egui_frames, app.egui_passes);
-    let _ = writeln!(report, "Repaint requested last pass: {}", app.repaint_requested_last_pass);
-    let _ = writeln!(report, "Widget hover inspector (application-global): {}", app.widget_hover_inspector);
+    let _ = writeln!(
+        report,
+        "Theme profile (application-global): {}",
+        app.theme_profile
+    );
+    let _ = writeln!(
+        report,
+        "Viewport inner rect: {}",
+        app.selected_window_inner_rect
+    );
+    let _ = writeln!(
+        report,
+        "Focused: {}; maximized: {}; fullscreen: {}",
+        app.selected_window_focused, app.selected_window_maximized, app.selected_window_fullscreen
+    );
+    let _ = writeln!(
+        report,
+        "Keys held: {}; raw input events: {}",
+        app.keys_down, app.raw_input_events
+    );
+    let _ = writeln!(
+        report,
+        "egui frames: {}; passes: {}",
+        app.egui_frames, app.egui_passes
+    );
+    let _ = writeln!(
+        report,
+        "Repaint requested last pass: {}",
+        app.repaint_requested_last_pass
+    );
+    let _ = writeln!(
+        report,
+        "Widget hover inspector (application-global): {}",
+        app.widget_hover_inspector
+    );
     let _ = writeln!(report, "Main view rect: {}", app.main_view_rect);
     let _ = writeln!(report, "Central panel rect: {}", app.central_panel_rect);
-    let _ = writeln!(report, "Settings window: {}; Help window: {}; Debug window: {}", app.settings_window_open, app.help_window_open, app.debug_window_open);
-    let _ = writeln!(report, "Overlay: {}; edit panel: {}; metadata panel: {}; compact UI: {}; hamburger: {}", app.overlay_visible, app.edit_panel_open, app.metadata_panel_open, app.compact_ui, app.hamburger_open);
-    let _ = writeln!(report, "Dialog open: {}; sidebar resize active: {}", app.dialog_open, app.sidebar_resize_active);
+    let _ = writeln!(
+        report,
+        "Settings window: {}; Help window: {}; Debug window: {}",
+        app.settings_window_open, app.help_window_open, app.debug_window_open
+    );
+    let _ = writeln!(
+        report,
+        "Overlay: {}; edit panel: {}; metadata panel: {}; compact UI: {}; hamburger: {}",
+        app.overlay_visible,
+        app.edit_panel_open,
+        app.metadata_panel_open,
+        app.compact_ui,
+        app.hamburger_open
+    );
+    let _ = writeln!(
+        report,
+        "Dialog open: {}; sidebar resize active: {}",
+        app.dialog_open, app.sidebar_resize_active
+    );
     let _ = writeln!(report, "Texture filter: {}", app.texture_filter);
     let _ = writeln!(report);
 
@@ -2981,34 +3665,100 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
     let _ = writeln!(report, "[I/O counters]");
     let _ = writeln!(report, "Source opens: {}", io.source_opens);
     let _ = writeln!(report, "Header probes: {}", io.header_probes);
-    let _ = writeln!(report, "Source reads: {} ({})", io.source_reads, format_bytes(io.source_bytes));
-    let _ = writeln!(report, "Source cache hits/misses/waits: {}/{}/{}", io.source_cache_hits, io.source_cache_misses, io.source_cache_waits);
-    let _ = writeln!(report, "Archive opens/extractions: {}/{} ({})", io.archive_opens, io.archive_extractions, format_bytes(io.archive_bytes));
+    let _ = writeln!(
+        report,
+        "Source reads: {} ({})",
+        io.source_reads,
+        format_bytes(io.source_bytes)
+    );
+    let _ = writeln!(
+        report,
+        "Source cache hits/misses/waits: {}/{}/{}",
+        io.source_cache_hits, io.source_cache_misses, io.source_cache_waits
+    );
+    let _ = writeln!(
+        report,
+        "Archive opens/extractions: {}/{} ({})",
+        io.archive_opens,
+        io.archive_extractions,
+        format_bytes(io.archive_bytes)
+    );
     let _ = writeln!(report, "Metadata queries: {}", io.metadata_queries);
-    let _ = writeln!(report, "Thumbnail cache reads/writes: {}/{} ({})", io.thumbnail_cache_reads, io.thumbnail_cache_writes, format_bytes(io.thumbnail_cache_bytes));
-    let _ = writeln!(report, "Thumbnail temporary reads: {} ({})", io.thumbnail_temp_reads, format_bytes(io.thumbnail_temp_bytes));
-    let _ = writeln!(report, "Settings saves: {} ({})", io.settings_saves, format_bytes(io.settings_bytes));
-    let _ = writeln!(report, "Preload cancellations: {}", io.preload_cancellations);
+    let _ = writeln!(
+        report,
+        "Thumbnail cache reads/writes: {}/{} ({})",
+        io.thumbnail_cache_reads,
+        io.thumbnail_cache_writes,
+        format_bytes(io.thumbnail_cache_bytes)
+    );
+    let _ = writeln!(
+        report,
+        "Thumbnail temporary reads: {} ({})",
+        io.thumbnail_temp_reads,
+        format_bytes(io.thumbnail_temp_bytes)
+    );
+    let _ = writeln!(
+        report,
+        "Settings saves: {} ({})",
+        io.settings_saves,
+        format_bytes(io.settings_bytes)
+    );
+    let _ = writeln!(
+        report,
+        "Preload cancellations: {}",
+        io.preload_cancellations
+    );
     let _ = writeln!(report);
 
     let _ = writeln!(report, "[Monitoring]");
     let _ = writeln!(report, "Monitoring enabled: {}", diagnostics.monitoring);
-    let _ = writeln!(report, "Uptime: {}", format_duration(diagnostics.started_at.elapsed()));
-    let _ = writeln!(report, "Frame samples in 60s history: {}", snapshot.frames.len());
-    let _ = writeln!(report, "Logs captured: {} ({} skipped/discarded)", snapshot.logs.len(), snapshot.dropped_logs);
+    let _ = writeln!(
+        report,
+        "Uptime: {}",
+        format_duration(diagnostics.started_at.elapsed())
+    );
+    let _ = writeln!(
+        report,
+        "Frame samples in 60s history: {}",
+        snapshot.frames.len()
+    );
+    let _ = writeln!(
+        report,
+        "Logs captured: {} ({} skipped/discarded)",
+        snapshot.logs.len(),
+        snapshot.dropped_logs
+    );
     let _ = writeln!(report);
 
-    let _ = writeln!(report, "[Performance history · seconds ago · frame ms · FPS · CPU % · GPU % · process MiB · system RAM %]");
+    let _ = writeln!(
+        report,
+        "[Performance history · seconds ago · frame ms · FPS · CPU % · GPU % · process MiB · system RAM %]"
+    );
     let now = Instant::now();
     for sample in &snapshot.frames {
         let age = now.duration_since(sample.at).as_secs_f32();
-        let _ = writeln!(report, "-{age:.2}s  {:.2} ms  {:.2} FPS  {}  {}  {}  {}",
+        let _ = writeln!(
+            report,
+            "-{age:.2}s  {:.2} ms  {:.2} FPS  {}  {}  {}  {}",
             sample.frame_interval_ms,
             sample.fps,
-            sample.cpu_percent.map(|value| format!("{value:.1}")).unwrap_or_else(|| "N/A".to_owned()),
-            sample.gpu_percent.map(|value| format!("{value:.1}")).unwrap_or_else(|| "N/A".to_owned()),
-            sample.process_memory_mib.map(|value| format!("{value:.1}")).unwrap_or_else(|| "N/A".to_owned()),
-            sample.system_memory_percent.map(|value| format!("{value:.1}")).unwrap_or_else(|| "N/A".to_owned()));
+            sample
+                .cpu_percent
+                .map(|value| format!("{value:.1}"))
+                .unwrap_or_else(|| "N/A".to_owned()),
+            sample
+                .gpu_percent
+                .map(|value| format!("{value:.1}"))
+                .unwrap_or_else(|| "N/A".to_owned()),
+            sample
+                .process_memory_mib
+                .map(|value| format!("{value:.1}"))
+                .unwrap_or_else(|| "N/A".to_owned()),
+            sample
+                .system_memory_percent
+                .map(|value| format!("{value:.1}"))
+                .unwrap_or_else(|| "N/A".to_owned())
+        );
     }
     let _ = writeln!(report);
 
@@ -3020,7 +3770,11 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
             LogLevel::Info => "INFO",
             LogLevel::Error => "ERROR",
         };
-        let _ = writeln!(report, "[{timestamp}] [{level}] [{}] {}", entry.target, entry.message);
+        let _ = writeln!(
+            report,
+            "[{timestamp}] [{level}] [{}] {}",
+            entry.target, entry.message
+        );
     }
 
     report

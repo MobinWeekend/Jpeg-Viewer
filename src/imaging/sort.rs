@@ -51,7 +51,6 @@ impl AsPath for ArchiveImage {
     fn size_bytes(&self) -> u64 {
         self.size_bytes
     }
-
 }
 
 impl AsPath for RarArchiveImage {
@@ -197,9 +196,7 @@ fn sort_by_cached_modified_time<T: AsPath>(images: &mut [T], newest_first: bool)
             std::cmp::Reverse(image.modified_time().unwrap_or(SystemTime::UNIX_EPOCH))
         });
     } else {
-        images.sort_by_cached_key(|image| {
-            image.modified_time().unwrap_or(SystemTime::UNIX_EPOCH)
-        });
+        images.sort_by_cached_key(|image| image.modified_time().unwrap_or(SystemTime::UNIX_EPOCH));
     }
 }
 
@@ -238,7 +235,6 @@ fn get_modified_time(path: &Path) -> Option<SystemTime> {
     })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{AsPath, SortMethod, sort_images};
@@ -265,9 +261,18 @@ mod tests {
 
     fn entries() -> Vec<SizedEntry> {
         vec![
-            SizedEntry { path: PathBuf::from("medium.jpg"), size_bytes: 20 },
-            SizedEntry { path: PathBuf::from("small.jpg"), size_bytes: 5 },
-            SizedEntry { path: PathBuf::from("large.jpg"), size_bytes: 90 },
+            SizedEntry {
+                path: PathBuf::from("medium.jpg"),
+                size_bytes: 20,
+            },
+            SizedEntry {
+                path: PathBuf::from("small.jpg"),
+                size_bytes: 5,
+            },
+            SizedEntry {
+                path: PathBuf::from("large.jpg"),
+                size_bytes: 90,
+            },
         ]
     }
 
@@ -276,14 +281,20 @@ mod tests {
         let mut largest_first = entries();
         sort_images(&mut largest_first, SortMethod::SizeLargest);
         assert_eq!(
-            largest_first.iter().map(|entry| entry.size_bytes).collect::<Vec<_>>(),
+            largest_first
+                .iter()
+                .map(|entry| entry.size_bytes)
+                .collect::<Vec<_>>(),
             vec![90, 20, 5]
         );
 
         let mut smallest_first = entries();
         sort_images(&mut smallest_first, SortMethod::SizeSmallest);
         assert_eq!(
-            smallest_first.iter().map(|entry| entry.size_bytes).collect::<Vec<_>>(),
+            smallest_first
+                .iter()
+                .map(|entry| entry.size_bytes)
+                .collect::<Vec<_>>(),
             vec![5, 20, 90]
         );
     }

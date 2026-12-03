@@ -41,6 +41,65 @@ pub fn main_view_background_color(value: &str, dark: bool) -> egui::Color32 {
     }
 }
 
+/// Resolve a named Settings accent to an explicit theme-adapter override.
+/// "auto" deliberately returns None so the selected theme controls its accent.
+pub(crate) fn accent_override_from_name(name: &str, dark: bool) -> Option<egui::Color32> {
+    if let Some(hex) = name.strip_prefix("custom:#") {
+        if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&hex[0..2], 16),
+            u8::from_str_radix(&hex[2..4], 16),
+            u8::from_str_radix(&hex[4..6], 16),
+        ) else {
+            return None;
+        };
+        return Some(egui::Color32::from_rgb(r, g, b));
+    }
+
+    let (light, dark_color) = match name {
+        "blue" => (
+            egui::Color32::from_rgb(53, 132, 228),
+            egui::Color32::from_rgb(120, 174, 245),
+        ),
+        "win98blue" => (
+            egui::Color32::from_rgb(0, 0, 128),
+            egui::Color32::from_rgb(46, 107, 189),
+        ),
+        "purple" => (
+            egui::Color32::from_rgb(145, 65, 172),
+            egui::Color32::from_rgb(194, 137, 220),
+        ),
+        "orange" => (
+            egui::Color32::from_rgb(237, 91, 0),
+            egui::Color32::from_rgb(255, 155, 91),
+        ),
+        "rose" => (
+            egui::Color32::from_rgb(213, 97, 153),
+            egui::Color32::from_rgb(241, 151, 194),
+        ),
+        "green" => (
+            egui::Color32::from_rgb(58, 148, 74),
+            egui::Color32::from_rgb(120, 205, 132),
+        ),
+        "yellow" => (
+            egui::Color32::from_rgb(200, 136, 0),
+            egui::Color32::from_rgb(245, 190, 77),
+        ),
+        "red" => (
+            egui::Color32::from_rgb(230, 45, 66),
+            egui::Color32::from_rgb(255, 119, 131),
+        ),
+        "teal" => (
+            egui::Color32::from_rgb(0, 133, 123),
+            egui::Color32::from_rgb(93, 220, 202),
+        ),
+        _ => return None,
+    };
+    Some(if dark { dark_color } else { light })
+}
+
 pub(crate) fn with_alpha(color: egui::Color32, alpha: u8) -> egui::Color32 {
     let [r, g, b, _] = color.to_srgba_unmultiplied();
     egui::Color32::from_rgba_unmultiplied(r, g, b, alpha)

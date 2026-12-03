@@ -40,11 +40,11 @@ impl PopoutManager {
                     }
                     ui.separator();
                     ui.horizontal(|ui| {
-                        if ui.button("Save as…").clicked() {
+                        if crate::app::ui::button(ui, "Save as…").clicked() {
                             save_requested = true;
                             close_dialog = true;
                         }
-                        if ui.button("Cancel").clicked() {
+                        if crate::app::ui::button(ui, "Cancel").clicked() {
                             close_dialog = true;
                         }
                     });
@@ -94,23 +94,23 @@ impl PopoutManager {
                         ui.label("Do you also want to load that image into an Image tab?");
                         ui.separator();
                         ui.horizontal(|ui| {
-                            if ui.button("Load image + options").clicked() {
+                            if crate::app::ui::button(ui, "Load image + options").clicked() {
                                 load_image = true;
                                 close_dialog = true;
                             }
-                            if ui.button("Options only").clicked() {
+                            if crate::app::ui::button(ui, "Options only").clicked() {
                                 options_only = true;
                                 close_dialog = true;
                             }
                         });
                     } else {
                         ui.label("This preset contains options only.");
-                        if ui.button("Apply options").clicked() {
+                        if crate::app::ui::button(ui, "Apply options").clicked() {
                             options_only = true;
                             close_dialog = true;
                         }
                     }
-                    if ui.button("Cancel").clicked() {
+                    if crate::app::ui::button(ui, "Cancel").clicked() {
                         close_dialog = true;
                     }
                 });

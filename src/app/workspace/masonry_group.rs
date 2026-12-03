@@ -421,27 +421,30 @@ impl crate::app::types::ViewerApp {
             let entry_for_menu = (*entry).clone();
             let selected_entries_for_menu = selected_entries;
             let is_selected = selected.contains(&key);
-            response.clone().context_menu(|menu| {
-                if menu.button("Open in Viewer").clicked() {
+            crate::app::ui::AppMenu::context_menu(&response, |menu| {
+                if crate::app::ui::AppMenu::item(menu, "Open in Viewer").clicked() {
                     *action = Some(MasonryAction::Open(entry_for_menu.clone()));
                     menu.close();
                 }
-                if menu.button("Open in New Tab").clicked() {
+                if crate::app::ui::AppMenu::item(menu, "Open in New Tab").clicked() {
                     *action = Some(MasonryAction::OpenNewTab(entry_for_menu.clone()));
                     menu.close();
                 }
-                if menu.button("Share…").clicked() {
+                if crate::app::ui::AppMenu::item(menu, "Share…").clicked() {
                     *action = Some(MasonryAction::Share(entry_for_menu.clone()));
                     menu.close();
                 }
-                menu.separator();
-                if menu
-                    .button(if is_selected {
+                crate::app::ui::AppMenu::separator(menu);
+                if crate::app::ui::AppMenu::item_selected(
+                    menu,
+                    is_selected,
+                    if is_selected {
                         "Deselect entry"
                     } else {
                         "Select entry"
-                    })
-                    .clicked()
+                    },
+                )
+                .clicked()
                 {
                     *action = Some(MasonryAction::ToggleSelection(key.clone()));
                     menu.close();
@@ -458,12 +461,12 @@ impl crate::app::types::ViewerApp {
                     "Compare with selection"
                 };
                 let compare_count = selected_entries_for_menu.len() + usize::from(!is_selected);
-                if menu
-                    .add_enabled(
-                        compare_count >= compare_minimum,
-                        egui::Button::new(compare_label),
-                    )
-                    .clicked()
+                if crate::app::ui::AppMenu::item_enabled(
+                    menu,
+                    compare_count >= compare_minimum,
+                    compare_label,
+                )
+                .clicked()
                 {
                     // Materialize the selected collection only when the command is
                     // actually invoked, not on every frame that a popup is open.
@@ -477,75 +480,78 @@ impl crate::app::types::ViewerApp {
                     *action = Some(MasonryAction::CompareEntries(compare_entries));
                     menu.close();
                 }
-                menu.separator();
-                if menu.button("Copy / Extract…").clicked() {
+                crate::app::ui::AppMenu::separator(menu);
+                if crate::app::ui::AppMenu::item(menu, "Copy / Extract…").clicked() {
                     *action = Some(MasonryAction::CopyEntries(vec![entry_for_menu.clone()]));
                     menu.close();
                 }
                 match &entry_for_menu {
                     ImageEntry::File(path) => {
-                        if menu.button("Move…").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Move…").clicked() {
                             *action =
                                 Some(MasonryAction::MoveEntries(vec![entry_for_menu.clone()]));
                             menu.close();
                         }
-                        if menu.button("Delete…").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Delete…").clicked() {
                             *action =
                                 Some(MasonryAction::DeleteEntries(vec![entry_for_menu.clone()]));
                             menu.close();
                         }
-                        menu.separator();
-                        if menu.button("Open With…").clicked() {
+                        crate::app::ui::AppMenu::separator(menu);
+                        if crate::app::ui::AppMenu::item(menu, "Open With…").clicked() {
                             *action = Some(MasonryAction::OpenWith(path.clone()));
                             menu.close();
                         }
-                        if menu.button("Locate in File Manager").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Locate in File Manager").clicked() {
                             *action = Some(MasonryAction::Reveal(path.clone()));
                             menu.close();
                         }
-                        if menu.button("Rename… (F2)").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Rename… (F2)").clicked() {
                             *action = Some(MasonryAction::Rename(path.clone()));
                             menu.close();
                         }
-                        if menu.button("Add to Queue").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Add to Queue").clicked() {
                             *action = Some(MasonryAction::AddToQueue(path.clone()));
                             menu.close();
                         }
-                        if menu.button("Add to Favorites").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Add to Favorites").clicked() {
                             *action = Some(MasonryAction::AddToFavorites(path.clone()));
                             menu.close();
                         }
-                        if menu.button("Copy File Path").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Copy File Path").clicked() {
                             *action = Some(MasonryAction::CopyText(path.display().to_string()));
                             menu.close();
                         }
                     }
                     ImageEntry::Zip(item) => {
-                        if menu.button("Open Containing Archive").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
+                        {
                             *action = Some(MasonryAction::OpenArchive(item.archive_path.clone()));
                             menu.close();
                         }
-                        if menu.button("Copy Entry Name").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Copy Entry Name").clicked() {
                             *action = Some(MasonryAction::CopyText(item.name.clone()));
                             menu.close();
                         }
                     }
                     ImageEntry::S7z(item) => {
-                        if menu.button("Open Containing Archive").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
+                        {
                             *action = Some(MasonryAction::OpenArchive(item.archive_path.clone()));
                             menu.close();
                         }
-                        if menu.button("Copy Entry Name").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Copy Entry Name").clicked() {
                             *action = Some(MasonryAction::CopyText(item.name.clone()));
                             menu.close();
                         }
                     }
                     ImageEntry::Rar(item) => {
-                        if menu.button("Open Containing Archive").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
+                        {
                             *action = Some(MasonryAction::OpenArchive(item.archive_path.clone()));
                             menu.close();
                         }
-                        if menu.button("Copy Entry Name").clicked() {
+                        if crate::app::ui::AppMenu::item(menu, "Copy Entry Name").clicked() {
                             *action = Some(MasonryAction::CopyText(item.name.clone()));
                             menu.close();
                         }

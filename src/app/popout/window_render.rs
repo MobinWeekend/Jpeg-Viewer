@@ -52,10 +52,22 @@ impl PopoutWindow {
             let color = egui::Color32::from_rgba_unmultiplied(255, 190, 70, 235);
             let rect = viewport_rect.shrink(1.0);
             let painter = ui.painter();
-            painter.line_segment([rect.left_top(), rect.right_top()], egui::Stroke::new(2.0_f32, color));
-            painter.line_segment([rect.right_top(), rect.right_bottom()], egui::Stroke::new(2.0_f32, color));
-            painter.line_segment([rect.right_bottom(), rect.left_bottom()], egui::Stroke::new(2.0_f32, color));
-            painter.line_segment([rect.left_bottom(), rect.left_top()], egui::Stroke::new(2.0_f32, color));
+            painter.line_segment(
+                [rect.left_top(), rect.right_top()],
+                egui::Stroke::new(2.0_f32, color),
+            );
+            painter.line_segment(
+                [rect.right_top(), rect.right_bottom()],
+                egui::Stroke::new(2.0_f32, color),
+            );
+            painter.line_segment(
+                [rect.right_bottom(), rect.left_bottom()],
+                egui::Stroke::new(2.0_f32, color),
+            );
+            painter.line_segment(
+                [rect.left_bottom(), rect.left_top()],
+                egui::Stroke::new(2.0_f32, color),
+            );
         }
 
         if !self.click_through {
@@ -257,9 +269,8 @@ impl PopoutWindow {
                     // last movement sample before the launch velocity is applied.
                     let delta = drag.drag_delta();
                     if delta.length_sq() > 0.01 {
-                        let frame_delta = ctx
-                            .input(|input| input.stable_dt)
-                            .clamp(1.0 / 240.0, 0.05);
+                        let frame_delta =
+                            ctx.input(|input| input.stable_dt).clamp(1.0 / 240.0, 0.05);
                         let sample = clamp_vector_length(delta / frame_delta, 2800.0);
                         // A small low-pass filter avoids one-frame pointer-event
                         // spikes while preserving the user's overall throw.
@@ -269,9 +280,8 @@ impl PopoutWindow {
                     } else {
                         // A pause before release should reduce the throw instead
                         // of reusing an old peak pointer speed indefinitely.
-                        let frame_delta = ctx
-                            .input(|input| input.stable_dt)
-                            .clamp(1.0 / 240.0, 0.05);
+                        let frame_delta =
+                            ctx.input(|input| input.stable_dt).clamp(1.0 / 240.0, 0.05);
                         self.ball_throw_velocity *= (-frame_delta / 0.12).exp();
                     }
                 }
@@ -279,9 +289,8 @@ impl PopoutWindow {
                     self.finish_ball_throw();
                 }
                 if drag.hovered() && self.ball_mode {
-                    drag.clone().on_hover_text(
-                        "Left-drag moves the pop-out · Right-drag throws the ball",
-                    );
+                    drag.clone()
+                        .on_hover_text("Left-drag moves the pop-out · Right-drag throws the ball");
                 }
             }
             if self.ball_throw_dragging
@@ -324,5 +333,4 @@ impl PopoutWindow {
         }
         close_requested
     }
-
 }

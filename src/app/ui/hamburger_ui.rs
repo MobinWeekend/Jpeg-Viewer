@@ -1,4 +1,6 @@
-use crate::app::constants::BTN_GSIZE;
+use crate::app::constants::{
+    BTN_GSIZE, BTN_HAMBURGER_ICON_HEIGHT_MULTIPLIER, BTN_HAMBURGER_ICON_WIDTH_MULTIPLIER,
+};
 use crate::app::types::ViewerApp;
 use crate::app::ui::toolbar_frame;
 use crate::app::ui::{SvgIcon, paint_svg_icon};
@@ -278,9 +280,9 @@ impl ViewerApp {
         response.on_hover_text(tooltip).clicked()
     }
 
-    /// Compact toolbar action buttons use the same explicit hover surface as the
-    /// menu rows. The ordinary navigation buttons are intentionally transparent,
-    /// which otherwise makes these three hamburger actions appear unresponsive.
+    /// Compact toolbar action buttons use the shared button component so
+    /// keyboard focus, disabled state, selected state, and accessibility stay
+    /// consistent with the rest of the application.
     fn hamburger_icon_action_button(
         ui: &mut egui::Ui,
         icon: SvgIcon,
@@ -288,58 +290,14 @@ impl ViewerApp {
         active: bool,
         tooltip: &str,
     ) -> egui::Response {
-        let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(34.0, 30.0),
-            if enabled {
-                egui::Sense::click()
-            } else {
-                egui::Sense::hover()
-            },
-        );
-
-        if active || response.hovered() || response.is_pointer_button_down_on() {
-            let visuals = if response.is_pointer_button_down_on() {
-                &ui.visuals().widgets.active
-            } else if active {
-                &ui.visuals().widgets.open
-            } else {
-                &ui.visuals().widgets.hovered
-            };
-            let fill = if visuals.bg_fill == egui::Color32::TRANSPARENT {
-                crate::ui_theme::with_alpha(
-                    ui.visuals().selection.bg_fill,
-                    if active { 112 } else { 72 },
-                )
-            } else {
-                visuals.bg_fill
-            };
-            ui.painter()
-                .rect_filled(rect, egui::CornerRadius::same(5), fill);
-            let stroke = if visuals.bg_stroke.width > 0.0 {
-                visuals.bg_stroke
-            } else {
-                ui.visuals().selection.stroke
-            };
-            ui.painter().rect_stroke(
-                rect,
-                egui::CornerRadius::same(5),
-                egui::Stroke::new(0.8, stroke.color),
-                egui::StrokeKind::Inside,
-            );
-        }
-
-        let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0));
-        let tint = if enabled {
-            if active {
-                ui.visuals().selection.stroke.color
-            } else {
-                ui.visuals().text_color()
-            }
-        } else {
-            ui.visuals().weak_text_color()
-        };
-        paint_svg_icon(ui, icon_rect, icon, tint);
-        response.on_hover_text(tooltip)
+        ui.add(
+            crate::app::ui::AppButton::icon_only(icon, tooltip)
+                .enabled(enabled)
+                .selected(active)
+                .width_multiplier(BTN_HAMBURGER_ICON_WIDTH_MULTIPLIER)
+                .height_multiplier(BTN_HAMBURGER_ICON_HEIGHT_MULTIPLIER)
+                .tooltip(tooltip),
+        )
     }
 
     fn hamburger_zoom_button(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
@@ -391,42 +349,22 @@ impl ViewerApp {
         }
     }
 
-    /// Share control in the top toolbar row, using the SVG share symbol.
+    /// Share control in the top toolbar row, using the shared icon button.
     fn hamburger_share_button(&mut self, ui: &mut egui::Ui) {
         let enabled =
             !self.is_home_surface_active() && self.image_entries.get(self.current_index).is_some();
-        let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(34.0, 30.0),
-            if enabled {
-                egui::Sense::click()
-            } else {
-                egui::Sense::hover()
-            },
+        let response = ui.add(
+            crate::app::ui::AppButton::icon_only(SvgIcon::ContextShare, "Share current image")
+                .enabled(enabled)
+                .width_multiplier(BTN_HAMBURGER_ICON_WIDTH_MULTIPLIER)
+                .height_multiplier(BTN_HAMBURGER_ICON_HEIGHT_MULTIPLIER)
+                .tooltip(if enabled {
+                    "Share current image"
+                } else {
+                    "No image to share"
+                }),
         );
-        if response.hovered() || response.is_pointer_button_down_on() {
-            let visuals = if response.is_pointer_button_down_on() {
-                &ui.visuals().widgets.active
-            } else {
-                &ui.visuals().widgets.hovered
-            };
-            ui.painter()
-                .rect_filled(rect, egui::CornerRadius::same(5), visuals.bg_fill);
-        }
-        let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0));
-        let tint = if enabled {
-            ui.visuals().text_color()
-        } else {
-            ui.visuals().weak_text_color()
-        };
-        paint_svg_icon(ui, icon_rect, SvgIcon::ContextShare, tint);
-        if response
-            .on_hover_text(if enabled {
-                "Share current image"
-            } else {
-                "No image to share"
-            })
-            .clicked()
-        {
+        if response.clicked() {
             self.share_current_image();
             self.hamburger_menu_open = false;
         }

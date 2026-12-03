@@ -48,10 +48,10 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui.label("Your images, folders, queues, and favorites will not be deleted.");
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if crate::app::ui::button(ui, "Cancel").clicked() {
                         cancelled = true;
                     }
-                    if ui.button("Reset settings").clicked() {
+                    if crate::app::ui::button(ui, "Reset settings").clicked() {
                         confirmed = true;
                     }
                 });
@@ -134,12 +134,22 @@ fn apply_runtime_defaults(
     app.main_view_window_drag_active = false;
     app.window_mouse_operation_active = false;
     app.sidebar_resize_dragging = false;
-    ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::WindowLevel(
-        egui::WindowLevel::Normal,
-    ));
-    ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Fullscreen(false));
-    ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Maximized(false));
-    ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Decorations(defaults.show_titlebar));
+    ctx.send_viewport_cmd_to(
+        egui::ViewportId::ROOT,
+        egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal),
+    );
+    ctx.send_viewport_cmd_to(
+        egui::ViewportId::ROOT,
+        egui::ViewportCommand::Fullscreen(false),
+    );
+    ctx.send_viewport_cmd_to(
+        egui::ViewportId::ROOT,
+        egui::ViewportCommand::Maximized(false),
+    );
+    ctx.send_viewport_cmd_to(
+        egui::ViewportId::ROOT,
+        egui::ViewportCommand::Decorations(defaults.show_titlebar),
+    );
 
     // Rebuild the image LRU at the default capacity and invalidate all running
     // speculative work. Resetting only the settings struct would otherwise leave
@@ -180,7 +190,7 @@ fn apply_runtime_defaults(
     ctx.set_fonts(crate::ui_theme::font_definitions_for_profile(
         &defaults.look_preference,
     ));
-    crate::ui_theme::set_os_background_blur_preference(ctx, defaults.os_background_blur);
+    crate::ui_theme::set_os_background_blur_preference(ctx, &defaults);
     crate::ui_theme::set_disable_os_background_blur_in_fullscreen(
         ctx,
         defaults.disable_os_background_blur_in_fullscreen,
@@ -194,6 +204,7 @@ fn apply_runtime_defaults(
         defaults.ui_scale,
         defaults.ui_text_scale,
     );
+    app.apply_external_theme_from_settings(ctx, &defaults);
 
     app.update_window_title(ctx);
     if !app.image_entries.is_empty() {

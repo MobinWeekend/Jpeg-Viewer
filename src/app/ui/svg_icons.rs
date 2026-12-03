@@ -160,6 +160,94 @@ svg_icons! {
     Startup              => "startup",
 }
 
+impl SvgIcon {
+    /// Stable external-theme semantic key for icons with a schema-v1 mapping.
+    /// The application logo is intentionally excluded so a theme cannot
+    /// replace JPEG Viewer's product identity.
+    pub(crate) const fn theme_key(self) -> Option<&'static str> {
+        match self {
+            Self::Hamburger => Some("menu"),
+            Self::NavigationPrevious => Some("back"),
+            Self::NavigationNext => Some("forward"),
+            Self::ZoomIn => Some("zoom_in"),
+            Self::ZoomOut => Some("zoom_out"),
+            Self::OneToOne => Some("one_to_one"),
+            Self::Fit => Some("fit"),
+            Self::CaptionMinimize => Some("minimize"),
+            Self::CaptionMaximize => Some("maximize"),
+            Self::CaptionRestore => Some("restore"),
+            Self::CaptionClose => Some("close"),
+            Self::Eye => Some("eye"),
+            Self::Undo => Some("undo"),
+            Self::Redo => Some("redo"),
+            Self::RotateLeft => Some("rotate_left"),
+            Self::RotateRight => Some("rotate_right"),
+            Self::FlipHorizontal => Some("flip_horizontal"),
+            Self::FlipVertical => Some("flip_vertical"),
+            Self::Crop => Some("crop"),
+            Self::Resize => Some("resize"),
+            Self::Brightness => Some("brightness"),
+            Self::Contrast => Some("contrast"),
+            Self::Saturation => Some("saturation"),
+            Self::Hue => Some("hue"),
+            Self::Fullscreen => Some("fullscreen"),
+            Self::Pin => Some("pin"),
+            Self::Unpin => Some("unpin"),
+            Self::SidebarShow => Some("sidebar_show"),
+            Self::SidebarHide => Some("sidebar_hide"),
+            Self::Masonry => Some("masonry"),
+            Self::Home | Self::HomeStart => Some("home"),
+            Self::ContextShare => Some("share"),
+            Self::ContextLocate => Some("locate"),
+            Self::ContextQueue => Some("queue"),
+            Self::ContextReorder => Some("reorder"),
+            Self::ContextArchive => Some("archive"),
+            Self::ContextCopyName | Self::ContextCopy | Self::ContextCopyPath => Some("copy"),
+            Self::ContextNewTab => Some("new_tab"),
+            Self::ContextCompare => Some("compare"),
+            Self::ContextMove => Some("move"),
+            Self::ContextDelete => Some("delete"),
+            Self::ContextEdit => Some("edit"),
+            Self::ContextOpenWith => Some("open_with"),
+            Self::ContextRename => Some("rename"),
+            Self::FavoriteStarOutline | Self::FavoriteHeartOutline => Some("favorite_outline"),
+            Self::FavoriteStarFilled | Self::FavoriteHeartFilled => Some("favorite_filled"),
+            Self::OpenFile => Some("open"),
+            Self::OpenFolder | Self::MasonryFolder => Some("folder"),
+            Self::FolderTree => Some("folder_tree"),
+            Self::Wrap => Some("wrap"),
+            Self::Inspect => Some("inspect"),
+            Self::Raw => Some("raw"),
+            Self::Settings => Some("settings"),
+            Self::Help => Some("help"),
+            Self::Exit => Some("exit"),
+            Self::Slideshow => Some("play"),
+            Self::SlideshowPause => Some("pause"),
+            Self::Sleep => Some("sleep"),
+            Self::Interval => Some("interval"),
+            Self::Loop => Some("loop"),
+            Self::Transition => Some("transition"),
+            Self::Motion => Some("motion"),
+            Self::Palette => Some("palette"),
+            Self::Layout => Some("layout"),
+            Self::General => Some("general"),
+            Self::Viewing => Some("viewing"),
+            Self::WindowFrame => Some("window_frame"),
+            Self::Cache => Some("cache"),
+            Self::Performance => Some("performance"),
+            Self::VirtualTexture => Some("virtual_texture"),
+            Self::Reset => Some("reset"),
+            Self::Updates => Some("updates"),
+            Self::SettingsFile => Some("settings_file"),
+            Self::Interface => Some("interface"),
+            Self::Input => Some("input"),
+            Self::Image => Some("image"),
+            Self::Startup => Some("startup"),
+            Self::AppLogo => None,
+        }
+    }
+}
+
 /// Select the configured favorite mark while keeping added/removed states distinct.
 pub(crate) fn favorite_svg_icon(style: &str, filled: bool) -> SvgIcon {
     match (style, filled) {
@@ -179,7 +267,7 @@ pub(crate) fn paint_svg_icon(ui: &egui::Ui, rect: egui::Rect, icon: SvgIcon, tin
     }
 
     let icon_rect = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(side));
-    let Some(texture) = icon_texture(ui.ctx(), icon) else {
+    let Some(texture) = svg_icon_texture(ui.ctx(), icon) else {
         return;
     };
 
@@ -187,6 +275,15 @@ pub(crate) fn paint_svg_icon(ui: &egui::Ui, rect: egui::Rect, icon: SvgIcon, tin
         .fit_to_exact_size(icon_rect.size())
         .tint(tint)
         .paint_at(ui, icon_rect);
+}
+
+pub(crate) fn svg_icon_texture(ctx: &egui::Context, icon: SvgIcon) -> Option<egui::TextureHandle> {
+    if let Some(theme_key) = icon.theme_key() {
+        if let Some(texture) = crate::ui_theme::active_theme_icon_texture(ctx, theme_key) {
+            return Some(texture);
+        }
+    }
+    icon_texture(ctx, icon)
 }
 
 fn icon_texture(ctx: &egui::Context, icon: SvgIcon) -> Option<egui::TextureHandle> {

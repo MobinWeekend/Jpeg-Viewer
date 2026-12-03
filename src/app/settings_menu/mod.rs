@@ -2,10 +2,12 @@
 
 mod advanced;
 mod copy_buttons;
+mod external_themes;
 pub mod general;
 mod look;
 mod settings_file;
 mod slideshow;
+mod theme_editor;
 pub(crate) mod updater;
 pub(crate) mod viewing;
 
@@ -262,9 +264,14 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "appearance theme desktop COSMIC GNOME Adwaita Windows 98 classic style",
     },
     SettingsSearchEntry {
+        label: "External theme selection",
+        page: SettingsPage::Look,
+        keywords: "external theme import export browse light dark separate variant reload installed user theme folder",
+    },
+    SettingsSearchEntry {
         label: "Light or dark theme",
         page: SettingsPage::Look,
-        keywords: "colors brightness dark mode light mode theme",
+        keywords: "colors brightness dark mode light mode theme appearance",
     },
     SettingsSearchEntry {
         label: "Accent color",
@@ -833,6 +840,8 @@ pub fn toggle_settings_menu(app: &mut ViewerApp, ctx: &egui::Context) {
     app.settings_reset_all_previewed = false;
     app.settings_close_prompt = false;
     app.settings_save_error = None;
+    app.theme_selection_error = None;
+    app.theme_management_status = None;
     app.show_settings_menu = true;
     app.show_edit_menu = false;
     app.crop_tool_active = false;
@@ -965,6 +974,8 @@ impl ViewerApp {
         self.settings_reset_all_previewed = false;
         self.settings_close_prompt = false;
         self.settings_save_error = None;
+        self.theme_selection_error = None;
+        self.theme_management_status = None;
     }
 
     pub(crate) fn discard_settings_session(&mut self, ctx: &egui::Context) {
@@ -1039,7 +1050,8 @@ fn restore_preview_runtime(
         settings.ui_scale,
         settings.ui_text_scale,
     );
-    crate::ui_theme::set_os_background_blur_preference(ctx, settings.os_background_blur);
+    app.apply_external_theme_from_settings(ctx, &settings);
+    crate::ui_theme::set_os_background_blur_preference(ctx, &settings);
     crate::ui_theme::set_disable_os_background_blur_in_fullscreen(
         ctx,
         settings.disable_os_background_blur_in_fullscreen,
@@ -1196,7 +1208,7 @@ fn render_settings_window_contents_inner(
                                         .margin(egui::vec2(7.0, 5.0)),
                                 );
                                 search_changed = response.changed();
-                                if search.small_button("×").clicked() {
+                                if crate::app::ui::small_icon_button(search, crate::app::ui::SvgIcon::CaptionClose, "Clear settings search").clicked() {
                                     search_query.clear();
                                     search_changed = true;
                                 }
@@ -1373,8 +1385,9 @@ fn render_settings_window_contents_inner(
     });
 }
 
-/// A compact Settings action button that paints one of the shared SVG assets
-/// beside its label while preserving egui's standard button interaction states.
+/// A compact Settings action button. The shared AppButton owns interaction,
+/// focus, state painting, icon tint, and text/icon layout; this wrapper only
+/// preserves the Settings-specific width and height policy.
 pub(crate) fn settings_icon_button(
     ui: &mut egui::Ui,
     icon: crate::app::ui::SvgIcon,
@@ -1382,36 +1395,34 @@ pub(crate) fn settings_icon_button(
     min_size: egui::Vec2,
     enabled: bool,
 ) -> egui::Response {
-    let font_id = egui::FontId::proportional(13.0);
-    let measured =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), font_id.clone(), ui.visuals().text_color());
-    let content_width = 10.0 + 16.0 + 7.0 + measured.size().x + 10.0;
-    let desired_size = egui::vec2(min_size.x.max(content_width), min_size.y.max(32.0));
-    let response = ui.add_enabled(enabled, egui::Button::new("").min_size(desired_size));
-
-    let foreground = if !enabled {
-        ui.visuals().widgets.noninteractive.fg_stroke.color
-    } else if response.is_pointer_button_down_on() {
-        ui.visuals().widgets.active.fg_stroke.color
-    } else if response.hovered() {
-        ui.visuals().widgets.hovered.fg_stroke.color
-    } else {
-        ui.visuals().widgets.inactive.fg_stroke.color
+    use crate::app::constants::{
+        BTN_GSIZE, BTN_SETTINGS_ACTION_HORIZONTAL_PADDING, BTN_SETTINGS_ACTION_ICON_LABEL_GAP,
+        BTN_SETTINGS_ACTION_ICON_SIZE, BTN_SETTINGS_ACTION_MIN_HEIGHT,
     };
-    let icon_rect = egui::Rect::from_center_size(
-        egui::pos2(response.rect.left() + 10.0 + 8.0, response.rect.center().y),
-        egui::vec2(16.0, 16.0),
+
+    let text_size = crate::ui_theme::scaled_text_size(ui.ctx(), 13.0);
+    let measured = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::FontId::proportional(text_size),
+        ui.visuals().text_color(),
     );
-    crate::app::ui::paint_svg_icon(ui, icon_rect, icon, foreground);
-    ui.painter().text(
-        egui::pos2(icon_rect.right() + 7.0, response.rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        font_id,
-        foreground,
+    let content_width = BTN_SETTINGS_ACTION_HORIZONTAL_PADDING
+        + BTN_SETTINGS_ACTION_ICON_SIZE
+        + BTN_SETTINGS_ACTION_ICON_LABEL_GAP
+        + measured.size().x;
+    let desired_size = egui::vec2(
+        min_size.x.max(content_width),
+        min_size.y.max(BTN_SETTINGS_ACTION_MIN_HEIGHT),
     );
-    response
+
+    ui.add(
+        crate::app::ui::AppButton::new(egui::RichText::new(label).size(text_size))
+            .icon(icon)
+            .icon_size_multiplier(BTN_SETTINGS_ACTION_ICON_SIZE / BTN_GSIZE)
+            .enabled(enabled)
+            .accessible_name(label)
+            .min_size(desired_size),
+    )
 }
 
 fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
@@ -1433,7 +1444,7 @@ fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Save and close").clicked() {
+                if crate::app::ui::button(ui, "Save and close").clicked() {
                     match app.settings_manager.save_if_dirty() {
                         Ok(()) => {
                             app.finish_settings_window();
@@ -1442,11 +1453,11 @@ fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
                         Err(error) => app.settings_save_error = Some(error),
                     }
                 }
-                if ui.button("Discard changes").clicked() {
+                if crate::app::ui::button(ui, "Discard changes").clicked() {
                     app.discard_settings_session(ctx);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
-                if ui.button("Continue editing").clicked() {
+                if crate::app::ui::button(ui, "Continue editing").clicked() {
                     app.settings_close_prompt = false;
                 }
             });

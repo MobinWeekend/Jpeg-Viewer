@@ -43,6 +43,9 @@ package() {
   cd "$srcdir/jpeg-viewer"
 
   install -Dm755 target/release/jpeg_viewer "$pkgdir/usr/bin/jpeg_viewer"
+  install -d "$pkgdir/usr/share/jpeg-viewer"
+  cp -a themes "$pkgdir/usr/share/jpeg-viewer/themes"
+  python scripts/theme_package.py verify-directory "$pkgdir" --themes-path usr/share/jpeg-viewer/themes
   install -Dm644 packaging/linux/com.jpegviewer.JpegViewer.desktop \
     "$pkgdir/usr/share/applications/com.jpegviewer.JpegViewer.desktop"
   install -Dm644 packaging/icons/512x512/com.jpegviewer.JpegViewer.png \

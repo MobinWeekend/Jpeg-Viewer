@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 15;
+const SETTINGS_SCHEMA_VERSION: u32 = 18;
+const PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA: u32 = 15;
 const CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA: u32 = 14;
 const WINDOW_GEOMETRY_NORMALIZED_SCHEMA: u32 = 4;
 
@@ -63,7 +64,7 @@ pub struct AppSettings {
     pub slideshow_motion_strength: f32,
     /// Enables the Windows 98-inspired modem-style image reveal animation.
     pub win98_dialup_enabled: bool,
-    /// Internal migration marker: true after the default or user preference has been migrated.
+    /// True only when the user explicitly overrides the active theme's dial-up default.
     pub win98_dialup_preference_configured: bool,
     /// Simulated modem connection speed in kbps (1-56).
     pub win98_dialup_connection_kbps: u32,
@@ -71,6 +72,16 @@ pub struct AppSettings {
     pub start_fullscreen: bool,
     pub start_centered: bool,
     pub theme_preference: String,
+    /// Theme used for both appearance modes, or "auto" to follow the legacy Look profile.
+    pub external_theme_id: String,
+    /// Light-mode theme ID used when separate appearance themes are enabled.
+    pub external_theme_light_id: String,
+    /// Dark-mode theme ID used when separate appearance themes are enabled.
+    pub external_theme_dark_id: String,
+    /// Select separate theme files for Light and Dark instead of one shared theme.
+    pub external_theme_use_separate_modes: bool,
+    /// Reload selected external theme files after native filesystem change notifications.
+    pub auto_reload_external_themes: bool,
     /// Visual design profile: auto, native, cosmic, or gnome.
     pub look_preference: String,
     /// Placement preset for the main toolbar and image-navigation controls: auto, native, cosmic, or gnome.
@@ -88,6 +99,9 @@ pub struct AppSettings {
     pub navigation_ui_show_image_counter: bool,
     /// Enables native window backdrop effects when supported, plus translucent UI fallbacks.
     pub os_background_blur: bool,
+    /// True only when the user explicitly chose the blur preference. Otherwise the active
+    /// theme may supply a non-binding default without changing this stored value.
+    pub os_background_blur_preference_configured: bool,
     /// Temporarily disable OS/DE blur while fullscreen to reduce visual overhead.
     pub disable_os_background_blur_in_fullscreen: bool,
     /// Global UI zoom factor (0.75–1.50).
@@ -141,7 +155,7 @@ pub struct AppSettings {
     pub custom_titlebar_navigation: bool,
     /// Render workspace tabs inline in the custom title-bar row.
     pub workspace_tabs_in_titlebar: bool,
-    /// Internal marker recording that the title-bar navigation default was selected once.
+    /// True only when the user explicitly overrides the active theme's title-bar navigation default.
     pub custom_titlebar_navigation_preference_configured: bool,
     /// Title-bar color source: system, main_view, or main_color.
     pub title_bar_color_mode: String,
@@ -237,6 +251,11 @@ impl Default for AppSettings {
             start_fullscreen: false,
             start_centered: false,
             theme_preference: "system".to_string(),
+            external_theme_id: "auto".to_string(),
+            external_theme_light_id: "auto".to_string(),
+            external_theme_dark_id: "auto".to_string(),
+            external_theme_use_separate_modes: false,
+            auto_reload_external_themes: false,
             look_preference: "auto".to_string(),
             main_ui_placement_preference: "auto".to_string(),
             desktop_menu_bar_preference: "auto".to_string(),
@@ -245,6 +264,7 @@ impl Default for AppSettings {
             navigation_ui_show_metadata: true,
             navigation_ui_show_image_counter: true,
             os_background_blur: true,
+            os_background_blur_preference_configured: false,
             disable_os_background_blur_in_fullscreen: true,
             ui_scale: 1.0,
             ui_text_scale: 1.0,
@@ -350,18 +370,7 @@ impl SettingsManager {
             .unwrap_or(0);
 
         let mut error: Option<String> = None;
-        let mut settings = Self::load_from_file(&path, &mut error);
-        // Migrate old settings and choose the profile-appropriate default once. This
-        // preserves the integrated layout for the original look while keeping the
-        // Windows 98, COSMIC, and GNOME layouts conventional by default.
-        let mut titlebar_navigation_migrated = false;
-        if !settings.custom_titlebar_navigation_preference_configured {
-            let profile = crate::ui_theme::resolve_look_profile(&settings.look_preference);
-            settings.custom_titlebar_navigation = !matches!(profile, "win98" | "cosmic" | "gnome");
-            settings.custom_titlebar_navigation_preference_configured = true;
-            titlebar_navigation_migrated = true;
-        }
-
+        let settings = Self::load_from_file(&path, &mut error);
         // Create a settings file on first run, and recover from a malformed file
         // without silently destroying the user's original configuration.
         if !path.exists() {
@@ -369,8 +378,7 @@ impl SettingsManager {
                 eprintln!("Warning: Could not save default settings: {}", e);
                 error = Some(format!("Could not save default settings: {}", e));
             }
-        } else if stored_schema_version < SETTINGS_SCHEMA_VERSION || titlebar_navigation_migrated
-        {
+        } else if stored_schema_version < SETTINGS_SCHEMA_VERSION {
             // Persist one-time settings migrations. save_to_file preserves unrelated/unknown INI keys.
             if let Err(e) = Self::save_to_file(&path, &settings) {
                 eprintln!("Warning: Could not persist migrated settings: {}", e);

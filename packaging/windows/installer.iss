@@ -76,6 +76,7 @@ Name: "fileassoc"; Description: "Add JPEG Viewer to Open with for supported imag
 
 [Files]
 Source: "{#BinaryDir}\JPEG-Viewer-Windows-{#TargetArch}.exe"; DestDir: "{app}"; DestName: "jpeg_viewer.exe"; Flags: ignoreversion
+Source: "..\..\themes\*"; DestDir: "{app}\themes"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\QUICK_START.md"; DestDir: "{app}"; DestName: "GETTING_STARTED.md"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion

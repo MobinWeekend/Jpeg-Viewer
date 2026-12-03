@@ -268,10 +268,8 @@ pub(super) fn read_archive_entry(entry: &ImageEntry) -> Result<std::sync::Arc<Ve
             &format!("zip:{}:{}", item.entry_index, item.name),
             None,
             |_| {
-                let file = fs::File::open(&item.archive_path)
-                    .map_err(|error| error.to_string())?;
-                let mut archive = zip::ZipArchive::new(file)
-                    .map_err(|error| error.to_string())?;
+                let file = fs::File::open(&item.archive_path).map_err(|error| error.to_string())?;
+                let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
                 let mut source = archive
                     .by_index(item.entry_index)
                     .map_err(|error| error.to_string())?;

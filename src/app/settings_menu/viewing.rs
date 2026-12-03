@@ -107,7 +107,11 @@ fn render_image_fit_mode(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Con
 }
 
 fn render_zoom_step(app: &mut ViewerApp, ui: &mut egui::Ui) {
-    crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Input, "Zoom sensitivity");
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::Input,
+        "Zoom sensitivity",
+    );
     let mut step_mouse_right_button = app
         .settings_manager
         .get()
@@ -155,7 +159,10 @@ fn render_zoom_step(app: &mut ViewerApp, ui: &mut egui::Ui) {
         .get()
         .zoom_step_keyboard
         .clamp(1.05, 2.0);
-    let step_label = format!("Keyboard · Change per step (+{:.0}%)", (step_keyboard - 1.0) * 100.0);
+    let step_label = format!(
+        "Keyboard · Change per step (+{:.0}%)",
+        (step_keyboard - 1.0) * 100.0
+    );
     crate::ui_theme::labeled_slider(ui, step_label, |ui| {
         ui.add(crate::ui_theme::BorderedSlider::new(
             egui::Slider::new(&mut step_keyboard, 1.05..=2.0).step_by(0.05),
@@ -307,7 +314,8 @@ fn render_window_sizing(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Cont
     );
 
     let monitors = crate::platform::monitors::available_monitors();
-    let current_window_rect = ctx.input_for(egui::ViewportId::ROOT, |input| input.viewport().outer_rect);
+    let current_window_rect =
+        ctx.input_for(egui::ViewportId::ROOT, |input| input.viewport().outer_rect);
     let current_monitor = crate::platform::monitors::resolve_default_monitor_at(
         &monitors,
         crate::platform::monitors::CURRENT_WINDOW_MONITOR,

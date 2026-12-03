@@ -2,8 +2,8 @@
 //!
 //! The mark is an editable SVG asset rather than a font glyph, so it remains
 //! consistent across platforms and font configurations.
+use super::svg_icons::{SvgIcon, paint_svg_icon};
 use eframe::egui;
-use super::svg_icons::{paint_svg_icon, SvgIcon};
 
 pub(crate) fn draw_masonry_icon(ui: &egui::Ui, rect: egui::Rect, color: egui::Color32) {
     paint_svg_icon(ui, rect, SvgIcon::Masonry, color);

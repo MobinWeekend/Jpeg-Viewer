@@ -1,0 +1,32 @@
+# JPEG Viewer theme v1
+# Edit this working copy, validate it, then export it as a new theme folder.
+
+[theme]
+id = "my-theme"
+name = "My Theme"
+author = ""
+version = "1.0.0"
+schema_version = 1
+description = "A custom JPEG Viewer theme"
+license = ""
+
+[common]
+density = "normal"
+corner_style = "rounded"
+window_corner_style = "rounded"
+button_style = "standard"
+context_menu_style = "standard"
+
+[light.colors]
+window = "#F4F4F4"
+panel = "#ECECEC"
+surface = "#FFFFFF"
+text = "#202020"
+accent = "#00857B"
+
+[dark.colors]
+window = "#202124"
+panel = "#292A2D"
+surface = "#303134"
+text = "#F1F3F4"
+accent = "#71CFC3"

@@ -11,6 +11,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from theme_package import THEME_IDS, _scan_directory  # noqa: E402
 
 
 def require(condition: bool, message: str) -> None:
@@ -143,6 +145,98 @@ def main() -> int:
     require(supported_extensions <= registered_extensions,
             "Windows Open With registrations are missing supported image extensions: "
             + ", ".join(sorted(supported_extensions - registered_extensions)))
+
+    # External theme payloads are part of every package layout. Keep the
+    # release checks coupled to the same strict verifier used by CI artifacts.
+    theme_files = _scan_directory(ROOT / "themes")
+    require(bool(theme_files), "Bundled theme definitions/assets are empty")
+    require(set(THEME_IDS) == {"jpeg-viewer", "cosmic", "gnome", "win98"},
+            "Bundled theme ID inventory changed without updating packaging policy")
+    package_helper = ROOT / "scripts/theme_package.py"
+    require(package_helper.is_file(), "Bundled theme package staging/verification helper is missing")
+
+    installer_themes = installer
+    require(r'Source: "..\..\themes\*"; DestDir: "{app}\themes"; Flags: recursesubdirs createallsubdirs ignoreversion' in installer_themes,
+            "Windows installer does not recursively install bundled theme directories")
+
+    portable_installer = (ROOT / "packaging/linux/install-portable.sh").read_text(encoding="utf-8")
+    require('cp -a -- "$SOURCE_DIR/themes" "$THEMES_STAGE"' in portable_installer,
+            "Linux portable installer does not stage bundled themes")
+    require('for theme in jpeg-viewer cosmic gnome win98' in portable_installer,
+            "Linux portable installer does not check all bundled theme definitions")
+    require('mv -- "$THEMES_STAGE" "$APP_DIR/themes"' in portable_installer,
+            "Linux portable installer does not replace bundled themes transactionally")
+
+    arch_pkgbuild = (ROOT / "packaging/arch/PKGBUILD").read_text(encoding="utf-8")
+    require('cp -a themes "$pkgdir/usr/share/jpeg-viewer/themes"' in arch_pkgbuild,
+            "Arch PKGBUILD does not install bundled theme resources")
+    require("theme_package.py verify-directory" in arch_pkgbuild,
+            "Arch PKGBUILD does not verify staged theme resources")
+
+    flatpak_manifest = (ROOT / "packaging/flatpak/com.jpegviewer.JpegViewer.yml").read_text(encoding="utf-8")
+    require("cp -a themes /app/share/jpeg-viewer/" in flatpak_manifest,
+            "Flatpak manifest does not install bundled theme resources")
+
+    release_workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    required_release_fragments = (
+        "theme_package.py stage (Join-Path $portable 'themes')",
+        "verify-archive $portableArchive --themes-prefix themes",
+        'theme_package.py stage "$STAGE/themes"',
+        "--themes-prefix JPEG-Viewer/themes",
+        'theme_package.py stage "$DEB_STAGE/usr/share/jpeg-viewer/themes"',
+        'theme_package.py verify-directory "$DEB_VERIFY" --themes-path usr/share/jpeg-viewer/themes',
+        "--themes-path usr/share/jpeg-viewer/themes",
+        'theme_package.py stage "$APP/Contents/Resources/themes"',
+        '--themes-prefix "JPEG Viewer.app/Contents/Resources/themes"',
+        'theme_package.py stage AppDir/usr/share/jpeg-viewer/themes',
+        'theme_package.py verify-directory squashfs-root --themes-path usr/share/jpeg-viewer/themes',
+        'theme_package.py stage "$STAGE/usr/share/jpeg-viewer/themes"',
+        'theme_package.py verify-directory "$RPM_ROOT" --themes-path usr/share/jpeg-viewer/themes',
+        "theme_package.py verify-directory build-dir/files --themes-path share/jpeg-viewer/themes",
+        'flatpak install --user --noninteractive --bundle "$BUNDLE"',
+        'FLATPAK_REF="app/com.jpegviewer.JpegViewer/${FLATPAK_ARCH}/stable"',
+        'theme_package.py verify-directory "$FLATPAK_LOCATION/files" --themes-path share/jpeg-viewer/themes',
+        'theme_package.py verify-directory $installDir --themes-path themes',
+        'theme_package.py verify-directory "$ARCH_EXTRACT" --themes-path usr/share/jpeg-viewer/themes',
+    )
+    for fragment in required_release_fragments:
+        require(fragment in release_workflow,
+                f"Release workflow is missing bundled-theme staging/verification: {fragment}")
+
+    updater = (ROOT / "src/app/settings_menu/updater/updater_install.rs").read_text(encoding="utf-8")
+    require('Self::WindowsPortable { .. } => format!("JPEG-Viewer-Portable-{architecture}.zip")' in updater,
+            "Windows portable updater must download the portable ZIP, not the standalone executable")
+    require("Expand-Archive -LiteralPath $archive" in updater and "$targetThemes" in updater,
+            "Windows portable updater does not replace bundled themes with the executable")
+    require("foreach ($themeId in @('jpeg-viewer', 'cosmic', 'gnome', 'win98'))" in updater,
+            "Windows portable updater does not preflight all four bundled theme manifests")
+    require("(Get-Item -LiteralPath $manifest).Length -eq 0" in updater,
+            "Windows portable updater accepts an empty bundled theme manifest")
+    require("Remove-Item -LiteralPath $nextThemes -Recurse -Force -ErrorAction SilentlyContinue\\n    throw" in updater,
+            "Windows portable updater does not clean staged theme files after rollback")
+    require("$exeBackedUp = $false" in updater and "$themesBackedUp = $false" in updater,
+            "Windows portable update rollback does not track completed backup moves")
+    require("portable_windows_update_uses_the_complete_zip_asset" in updater
+            and "portable_windows_helper_replaces_and_rolls_back_the_theme_tree" in updater,
+            "Windows portable updater is missing focused Rust regression tests")
+    require('write_linux_portable_replacement_helper' in updater and 'install.sh' in updater,
+            "Linux portable updater no longer uses the package installer that stages themes")
+
+    theme_search = (ROOT / "src/ui_theme/external/cache.rs").read_text(encoding="utf-8")
+    # Match Rust path chains independently of rustfmt's line wrapping.
+    theme_search_compact = re.sub(r"\s+", "", theme_search)
+    for fragment in (
+        'parent.join("themes")',
+        'join("share").join("jpeg-viewer").join("themes")',
+        'join("Resources").join("themes")',
+        'data_dir.join("JPEG Viewer").join("themes")',
+        'config_dir.join("JPEG Viewer").join("themes")',
+    ):
+        compact_fragment = re.sub(r"\s+", "", fragment)
+        require(
+            compact_fragment in theme_search_compact,
+            f"Installed theme discovery path is missing: {fragment}",
+        )
 
     toolchain = (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
     require('channel = "1.99.1"' in toolchain, "Rust release toolchain is not pinned")

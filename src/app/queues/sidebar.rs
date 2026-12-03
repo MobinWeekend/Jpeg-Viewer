@@ -26,15 +26,14 @@ fn browse_sidebar_items(app: &ViewerApp) -> (Vec<BrowseSidebarItem>, usize) {
                 .iter()
                 .find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer)
         });
-    let (browse_entries, browse_current_index) = if app.workspace.active_kind()
-        == crate::app::workspace::WorkspaceTabKind::Viewer
-    {
-        (app.image_entries.clone(), app.current_index)
-    } else if let Some(tab) = viewer_tab {
-        (tab.entries.clone(), tab.current_index)
-    } else {
-        (app.image_entries.clone(), app.current_index)
-    };
+    let (browse_entries, browse_current_index) =
+        if app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Viewer {
+            (app.image_entries.clone(), app.current_index)
+        } else if let Some(tab) = viewer_tab {
+            (tab.entries.clone(), tab.current_index)
+        } else {
+            (app.image_entries.clone(), app.current_index)
+        };
 
     let mut tab_for_entry = HashMap::<String, (u64, bool)>::new();
     let mut tab_only_entries = Vec::new();
@@ -80,10 +79,12 @@ fn browse_sidebar_items(app: &ViewerApp) -> (Vec<BrowseSidebarItem>, usize) {
         Some(tab) if tab.kind == crate::app::workspace::WorkspaceTabKind::Image => {
             tab.entries.first().map(ImageEntry::get_id)
         }
-        Some(tab) if tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer => {
-            browse_entries.get(browse_current_index).map(ImageEntry::get_id)
-        }
-        _ => browse_entries.get(browse_current_index).map(ImageEntry::get_id),
+        Some(tab) if tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer => browse_entries
+            .get(browse_current_index)
+            .map(ImageEntry::get_id),
+        _ => browse_entries
+            .get(browse_current_index)
+            .map(ImageEntry::get_id),
     };
     let current_grid_index = active_entry_id
         .as_deref()
@@ -108,12 +109,36 @@ fn render_browse_sort_control(app: &mut ViewerApp, ui: &mut egui::Ui) {
         egui::ComboBox::from_id_salt("sort_method_combobox")
             .selected_text(selected_label)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::Natural, "Natural");
-                ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::DateNewest, "Newest");
-                ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::DateOldest, "Oldest");
-                ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::SizeLargest, "Largest first");
-                ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::SizeSmallest, "Smallest first");
-                ui.selectable_value(&mut app.sort_method, crate::imaging::sort::SortMethod::Shuffle, "Shuffle");
+                ui.selectable_value(
+                    &mut app.sort_method,
+                    crate::imaging::sort::SortMethod::Natural,
+                    "Natural",
+                );
+                ui.selectable_value(
+                    &mut app.sort_method,
+                    crate::imaging::sort::SortMethod::DateNewest,
+                    "Newest",
+                );
+                ui.selectable_value(
+                    &mut app.sort_method,
+                    crate::imaging::sort::SortMethod::DateOldest,
+                    "Oldest",
+                );
+                ui.selectable_value(
+                    &mut app.sort_method,
+                    crate::imaging::sort::SortMethod::SizeLargest,
+                    "Largest first",
+                );
+                ui.selectable_value(
+                    &mut app.sort_method,
+                    crate::imaging::sort::SortMethod::SizeSmallest,
+                    "Smallest first",
+                );
+                ui.selectable_value(
+                    &mut app.sort_method,
+                    crate::imaging::sort::SortMethod::Shuffle,
+                    "Shuffle",
+                );
             });
     });
     if old_method != app.sort_method {
@@ -164,7 +189,8 @@ fn paint_image_tab_controls(
             badge_rect.right_bottom() - egui::vec2(2.0, 2.0),
             egui::vec2(7.0, 7.0),
         );
-        ui.painter().circle_filled(dot.center(), 3.5, egui::Color32::from_rgb(75, 215, 145));
+        ui.painter()
+            .circle_filled(dot.center(), 3.5, egui::Color32::from_rgb(75, 215, 145));
     }
 
     let close_response = ui
@@ -237,6 +263,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
         .size_range(min_sidebar_width..=max_sidebar_width)
         .frame(sidebar_frame)
         .show_collapsible(ui, &mut sidebar_wanted, |ui| {
+            crate::app::ui::theme_assets::paint_sidebar_texture(ui);
             app.collect_sidebar_thumbnails(ctx);
             app.sidebar_visible_sources.clear();
             app.sidebar_prefetch_sources.clear();
@@ -316,13 +343,33 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                         ("▦", "↕", "ⓘ")
                     };
                     let browse = !app.sidebar_queue_tab && !app.sidebar_favorites_tab && !app.sidebar_info_tab;
-                    if ui.add_sized([tab_width, 30.0], egui::Button::selectable(browse, browse_label))
-                        .on_hover_text("Browse images").clicked() {
-                        app.sidebar_queue_tab = false; app.sidebar_favorites_tab = false; app.sidebar_info_tab = false; app.queue_drop_rect = None;
+                    let browse_response = ui
+                        .add_sized(
+                            [tab_width, 30.0],
+                            crate::app::ui::AppButton::new(browse_label)
+                                .selected(browse)
+                                .accessible_name("Browse images"),
+                        )
+                        .on_hover_text("Browse images");
+                    if browse_response.clicked() {
+                        app.sidebar_queue_tab = false;
+                        app.sidebar_favorites_tab = false;
+                        app.sidebar_info_tab = false;
+                        app.queue_drop_rect = None;
                     }
-                    if ui.add_sized([tab_width, 30.0], egui::Button::selectable(app.sidebar_queue_tab, queue_label))
-                        .on_hover_text(format!("Queue ({})", app.queue_paths.len())).clicked() {
-                        app.sidebar_queue_tab = true; app.sidebar_favorites_tab = false; app.sidebar_info_tab = false;
+
+                    let queue_response = ui
+                        .add_sized(
+                            [tab_width, 30.0],
+                            crate::app::ui::AppButton::new(queue_label)
+                                .selected(app.sidebar_queue_tab)
+                                .accessible_name("Queue"),
+                        )
+                        .on_hover_text(format!("Queue ({})", app.queue_paths.len()));
+                    if queue_response.clicked() {
+                        app.sidebar_queue_tab = true;
+                        app.sidebar_favorites_tab = false;
+                        app.sidebar_info_tab = false;
                     }
                     let favorites_selected = app.sidebar_favorites_tab;
                     let (favorites_rect, favorites_response) = ui.allocate_exact_size(
@@ -369,9 +416,19 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                     if favorites_response.on_hover_text(format!("Favorites ({})", app.favorite_paths.len())).clicked() {
                         app.sidebar_queue_tab = false; app.sidebar_favorites_tab = true; app.sidebar_info_tab = false;
                     }
-                    if ui.add_sized([tab_width, 30.0], egui::Button::selectable(app.sidebar_info_tab, info_label))
-                        .on_hover_text("Image information").clicked() {
-                        app.sidebar_queue_tab = false; app.sidebar_favorites_tab = false; app.sidebar_info_tab = true; app.queue_drop_rect = None;
+                    let info_response = ui
+                        .add_sized(
+                            [tab_width, 30.0],
+                            crate::app::ui::AppButton::new(info_label)
+                                .selected(app.sidebar_info_tab)
+                                .accessible_name("Image information"),
+                        )
+                        .on_hover_text("Image information");
+                    if info_response.clicked() {
+                        app.sidebar_queue_tab = false;
+                        app.sidebar_favorites_tab = false;
+                        app.sidebar_info_tab = true;
+                        app.queue_drop_rect = None;
                     }
                 },
             );
@@ -573,8 +630,8 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                             egui::vec2(card_size, thumb_h),
                                                             egui::Sense::click(),
                                                         );
-                                                    response.context_menu(|ui| {
-                                                        if ui.button("Open image").clicked() {
+                                                    crate::app::ui::AppMenu::context_menu(&response, |ui| {
+                                                        if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                                                             if let Some((tab_id, _)) = tab_meta {
                                                                 app.activate_workspace_tab(tab_id);
                                                             } else if let Some(browse_index) = browse_index {
@@ -583,23 +640,23 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                             }
                                                             ui.close();
                                                         }
-                                                        if ui.button("Open in New Tab").clicked() {
+                                                        if crate::app::ui::AppMenu::item(ui, "Open in New Tab").clicked() {
                                                             app.open_entry_in_image_tab(entry.clone(), true);
                                                             ui.close();
                                                         }
-                                                        if ui.button("Share…").clicked() {
+                                                        if crate::app::ui::AppMenu::item(ui, "Share…").clicked() {
                                                             let entry_for_share = entry.clone();
                                                             app.share_entry(&entry_for_share);
                                                             ui.close();
                                                         }
-                                                        if ui.button("Copy entry name").clicked() {
+                                                        if crate::app::ui::AppMenu::item(ui, "Copy entry name").clicked() {
                                                             match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(name.clone())) {
                                                                 Ok(()) => app.queue_status = Some("Copied archive entry name.".into()),
                                                                 Err(error) => app.queue_status = Some(format!("Could not copy name: {error}")),
                                                             }
                                                             ui.close();
                                                         }
-                                                        if ui.button("Open containing archive").clicked() {
+                                                        if crate::app::ui::AppMenu::item(ui, "Open containing archive").clicked() {
                                                             let archive_path = match entry {
                                                                 ImageEntry::Zip(item) => &item.archive_path,
                                                                 ImageEntry::S7z(item) => &item.archive_path,
@@ -876,10 +933,10 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                     commit = true;
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Move").clicked() {
+                    if crate::app::ui::button(ui, "Move").clicked() {
                         commit = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if crate::app::ui::button(ui, "Cancel").clicked() {
                         cancel = true;
                     }
                 });
@@ -889,9 +946,19 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                 let target = position.saturating_sub(1);
                 match collection {
                     0 => {
-                        let viewer_len = app.workspace.tabs.iter()
-                            .find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer && tab.id == 1)
-                            .or_else(|| app.workspace.tabs.iter().find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer))
+                        let viewer_len = app
+                            .workspace
+                            .tabs
+                            .iter()
+                            .find(|tab| {
+                                tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer
+                                    && tab.id == 1
+                            })
+                            .or_else(|| {
+                                app.workspace.tabs.iter().find(|tab| {
+                                    tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer
+                                })
+                            })
                             .map(|tab| tab.entries.len())
                             .unwrap_or(app.image_entries.len());
                         if index < viewer_len && target < viewer_len {
@@ -1028,10 +1095,10 @@ pub fn render_rename_dialog(app: &mut ViewerApp, ctx: &egui::Context) {
                     commit = true;
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Rename").clicked() {
+                    if crate::app::ui::button(ui, "Rename").clicked() {
                         commit = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if crate::app::ui::button(ui, "Cancel").clicked() {
                         cancel = true;
                     }
                 });

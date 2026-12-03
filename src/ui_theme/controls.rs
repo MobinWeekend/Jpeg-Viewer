@@ -1,6 +1,7 @@
 //! Reusable egui controls that adapt to the selected appearance profile.
 
 use super::colors::with_alpha;
+use super::external::{ThemeSliderStyle, ThemeSwitchStyle, active_theme_paint_tokens};
 use super::profiles::current_look_profile;
 use eframe::egui;
 
@@ -49,13 +50,27 @@ impl egui::Widget for BorderedSlider<'_> {
             response.rect.center().y,
         );
         let rail_rect = egui::Rect::from_center_size(center, egui::vec2(slider_width, rail_height));
-        let border = if visuals.dark_mode {
+        let fallback_border = if visuals.dark_mode {
             egui::Color32::from_rgb(142, 148, 156)
         } else {
             egui::Color32::from_rgb(112, 118, 126)
         };
-        if ui.is_rect_visible(rail_rect) {
-            let radius = if current_look_profile(ui.ctx()) == "win98" {
+        let theme_tokens = active_theme_paint_tokens(ui.ctx());
+        let (draw_border, border, square_rail) = match theme_tokens.as_deref() {
+            Some(tokens) => (
+                tokens.slider_style != ThemeSliderStyle::Standard,
+                tokens.slider_rail_border.unwrap_or(fallback_border),
+                tokens.slider_style == ThemeSliderStyle::Classic
+                    || tokens.widget_corner_radius == egui::CornerRadius::ZERO,
+            ),
+            None => (
+                true,
+                fallback_border,
+                current_look_profile(ui.ctx()) == "win98",
+            ),
+        };
+        if draw_border && ui.is_rect_visible(rail_rect) {
+            let radius = if square_rail {
                 egui::CornerRadius::ZERO
             } else {
                 egui::CornerRadius::same((rail_height * 0.5).round().clamp(0.0, 255.0) as u8)
@@ -87,7 +102,9 @@ pub fn switch(ui: &mut egui::Ui, value: &mut bool, label: impl Into<egui::Widget
             changed = true;
         }
 
-        let win98 = current_look_profile(ui.ctx()) == "win98";
+        let win98 = active_theme_paint_tokens(ui.ctx())
+            .map(|tokens| tokens.switch_style == ThemeSwitchStyle::Classic)
+            .unwrap_or_else(|| current_look_profile(ui.ctx()) == "win98");
         let on = *value;
         let visuals = ui.visuals().clone();
 

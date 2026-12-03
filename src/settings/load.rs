@@ -1,6 +1,6 @@
 use super::{
-    AppSettings, CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA, SETTINGS_SCHEMA_VERSION,
-    SettingsManager, WINDOW_GEOMETRY_NORMALIZED_SCHEMA,
+    AppSettings, CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA, PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA,
+    SETTINGS_SCHEMA_VERSION, SettingsManager, WINDOW_GEOMETRY_NORMALIZED_SCHEMA,
 };
 use ini::Ini;
 use std::fs;
@@ -232,15 +232,18 @@ impl SettingsManager {
                     if let Some(value) = section.get("win98_dialup_enabled") {
                         settings.win98_dialup_enabled = Self::parse_bool(value);
                     }
+                    let dialup_override_marker_present =
+                        section.get("win98_dialup_preference_configured").is_some();
                     if let Some(value) = section.get("win98_dialup_preference_configured") {
                         settings.win98_dialup_preference_configured = Self::parse_bool(value);
                     }
-                    // Earlier releases defaulted Dial-up to off and persisted that
-                    // default. Migrate those legacy values to the new default-on
-                    // behavior once; a preference chosen in this version is retained.
-                    if !settings.win98_dialup_preference_configured {
+                    // Earlier releases defaulted Dial-up to off and persisted that default.
+                    // Migrate only files that predate the marker. The migrated value is a
+                    // fallback, not an explicit user override; a current file with marker=false
+                    // remains theme-controlled.
+                    if !dialup_override_marker_present {
                         settings.win98_dialup_enabled = true;
-                        settings.win98_dialup_preference_configured = true;
+                        settings.win98_dialup_preference_configured = false;
                     }
                     if let Some(value) = section.get("win98_dialup_connection_kbps")
                         && let Ok(speed) = value.parse::<u32>()
@@ -284,6 +287,11 @@ impl SettingsManager {
                     {
                         settings.custom_titlebar_navigation_preference_configured =
                             Self::parse_bool(value);
+                    } else if section.get("custom_titlebar_navigation").is_some() {
+                        // Older releases stored this value before an explicit override marker
+                        // existed. Preserve it as the user's existing choice rather than
+                        // silently replacing it with a new theme default during upgrade.
+                        settings.custom_titlebar_navigation_preference_configured = true;
                     }
                     if let Some(value) = section.get("title_bar_color_mode")
                         && matches!(value, "system" | "main_view" | "main_color")
@@ -674,6 +682,41 @@ impl SettingsManager {
                     {
                         settings.theme_preference = value.to_string();
                     }
+                    // External theme IDs are stable schema IDs, never display names or paths.
+                    // "auto" keeps the legacy profile as the selected theme until the user
+                    // chooses an installed or imported external theme.
+                    let valid_theme_id = |value: &str| {
+                        value == "auto"
+                            || (!value.is_empty()
+                                && value.len() <= 64
+                                && value.bytes().all(|byte| {
+                                    byte.is_ascii_lowercase()
+                                        || byte.is_ascii_digit()
+                                        || byte == b'-'
+                                        || byte == b'_'
+                                }))
+                    };
+                    if let Some(value) = section.get("external_theme_id")
+                        && valid_theme_id(value)
+                    {
+                        settings.external_theme_id = value.to_string();
+                    }
+                    if let Some(value) = section.get("external_theme_light_id")
+                        && valid_theme_id(value)
+                    {
+                        settings.external_theme_light_id = value.to_string();
+                    }
+                    if let Some(value) = section.get("external_theme_dark_id")
+                        && valid_theme_id(value)
+                    {
+                        settings.external_theme_dark_id = value.to_string();
+                    }
+                    if let Some(value) = section.get("external_theme_use_separate_modes") {
+                        settings.external_theme_use_separate_modes = Self::parse_bool(value);
+                    }
+                    if let Some(value) = section.get("auto_reload_external_themes") {
+                        settings.auto_reload_external_themes = Self::parse_bool(value);
+                    }
                     // Look profile. Invalid or absent values safely fall back to automatic detection.
                     if let Some(value) = section.get("look_preference")
                         && ["auto", "native", "cosmic", "gnome", "win98"].contains(&value)
@@ -715,6 +758,14 @@ impl SettingsManager {
                     if let Some(value) = section.get("os_background_blur") {
                         settings.os_background_blur = Self::parse_bool(value);
                     }
+                    if let Some(value) = section.get("os_background_blur_preference_configured") {
+                        settings.os_background_blur_preference_configured = Self::parse_bool(value);
+                    } else if section.get("os_background_blur").is_some() {
+                        // Older releases persisted this value without an override marker.
+                        // Preserve the saved value as authoritative rather than allowing a
+                        // newly introduced theme default to silently change an existing setup.
+                        settings.os_background_blur_preference_configured = true;
+                    }
                     if let Some(value) = section.get("disable_os_background_blur_in_fullscreen") {
                         settings.disable_os_background_blur_in_fullscreen = Self::parse_bool(value);
                     }
@@ -752,6 +803,29 @@ impl SettingsManager {
                     && settings.window_default_monitor == "primary"
                 {
                     settings.window_default_monitor = "current".to_owned();
+                }
+
+                // Stage 6 used the same `*_preference_configured` markers for both
+                // explicit user overrides and values automatically derived from the
+                // active Look profile at startup. Those profile-derived values were
+                // therefore persisted as if the user had chosen them. Release only
+                // values that exactly match the old built-in defaults; values that
+                // differ are retained as explicit choices. The current schema keeps
+                // these sources distinct and does not repeat this migration.
+                if loaded_schema_version == PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA {
+                    let old_profile =
+                        crate::ui_theme::resolve_look_profile(&settings.look_preference);
+                    let legacy_titlebar_default =
+                        !matches!(old_profile, "win98" | "cosmic" | "gnome");
+                    if settings.custom_titlebar_navigation_preference_configured
+                        && settings.custom_titlebar_navigation == legacy_titlebar_default
+                    {
+                        settings.custom_titlebar_navigation_preference_configured = false;
+                    }
+                    if settings.win98_dialup_preference_configured && settings.win98_dialup_enabled
+                    {
+                        settings.win98_dialup_preference_configured = false;
+                    }
                 }
 
                 settings

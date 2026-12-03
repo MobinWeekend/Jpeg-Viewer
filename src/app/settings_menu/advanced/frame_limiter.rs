@@ -2,7 +2,11 @@ use crate::app::types::ViewerApp;
 use eframe::egui;
 
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
-    crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Performance, "Frame limiter");
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::Performance,
+        "Frame limiter",
+    );
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.add_space(8.0);
@@ -157,7 +161,10 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     } else {
         "Active"
     };
-    let focus_text = if ctx.input_for(egui::ViewportId::ROOT, |i| i.viewport().focused).unwrap_or(false) {
+    let focus_text = if ctx
+        .input_for(egui::ViewportId::ROOT, |i| i.viewport().focused)
+        .unwrap_or(false)
+    {
         "✅ Focused"
     } else {
         "❌ Unfocused"

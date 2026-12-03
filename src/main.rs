@@ -114,23 +114,22 @@ fn main() -> eframe::Result<()> {
         // the window manager to maximize it. Moving an already-maximized window
         // is not reliable across all desktop environments.
         let monitors = crate::platform::monitors::available_monitors();
-        let saved_window_rect = app_settings
-            .window_pos
-            .zip(app_settings.window_size)
-            .map(|(position, size)| {
-                egui::Rect::from_min_size(
-                    egui::pos2(position[0], position[1]),
-                    egui::vec2(size[0], size[1]),
-                )
-            });
+        let saved_window_rect =
+            app_settings
+                .window_pos
+                .zip(app_settings.window_size)
+                .map(|(position, size)| {
+                    egui::Rect::from_min_size(
+                        egui::pos2(position[0], position[1]),
+                        egui::vec2(size[0], size[1]),
+                    )
+                });
         if let Some(monitor) = crate::platform::monitors::resolve_default_monitor_at(
             &monitors,
             &app_settings.window_default_monitor,
             saved_window_rect,
         ) {
-            viewport = viewport.with_position(
-                egui::pos2(monitor.x + 24.0, monitor.y + 24.0),
-            );
+            viewport = viewport.with_position(egui::pos2(monitor.x + 24.0, monitor.y + 24.0));
         }
         viewport = viewport.with_maximized(true);
     }
@@ -194,10 +193,7 @@ fn main() -> eframe::Result<()> {
                 crate::ui_theme::set_look_profile(&cc.egui_ctx, &settings.look_preference);
                 // Apply the master setting first to avoid briefly enabling a backdrop
                 // for users who have explicitly disabled it in their saved preferences.
-                crate::ui_theme::set_os_background_blur_preference(
-                    &cc.egui_ctx,
-                    settings.os_background_blur,
-                );
+                crate::ui_theme::set_os_background_blur_preference(&cc.egui_ctx, &settings);
                 crate::ui_theme::set_disable_os_background_blur_in_fullscreen(
                     &cc.egui_ctx,
                     settings.disable_os_background_blur_in_fullscreen,
@@ -212,6 +208,7 @@ fn main() -> eframe::Result<()> {
                     settings.ui_scale,
                     settings.ui_text_scale,
                 );
+                app.apply_external_theme_from_settings(&cc.egui_ctx, &settings);
             }
 
             Ok(Box::new(app))

@@ -1,3 +1,7 @@
+use crate::app::constants::{
+    BTN_EDIT_ACTION_HEIGHT_MULTIPLIER, BTN_EDIT_ACTION_MIN_WIDTH_MULTIPLIER,
+    BTN_EDIT_ICON_ONLY_SIZE, BTN_GSIZE,
+};
 use crate::app::editing::{
     ADJUSTMENT_PREVIEW_PIXELS, EditOutputFormat, EditSession, ImageAdjustments,
     save_image_safely_with_quality,
@@ -26,52 +30,27 @@ enum EditAction {
     Discard,
 }
 
-/// Compact icon-and-label action used throughout the Edit sidebar. The control
-/// keeps fixed dimensions across hover/pressed states, so its neighbors never
-/// shift when egui changes widget visuals.
+/// Compact icon-and-label action used throughout the Edit sidebar.
+/// Interaction and visual states are provided by the shared application button.
 fn edit_icon_button(
     ui: &mut egui::Ui,
     icon: crate::app::ui::SvgIcon,
     label: &str,
     enabled: bool,
 ) -> egui::Response {
-    let tint = if enabled { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
-    let font_id = egui::FontId::proportional(crate::ui_theme::scaled_text_size(ui.ctx(), 12.0));
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font_id, tint);
-    let width = (16.0 + 7.0 + galley.size().x + 14.0)
-        .max(64.0)
+    let text_size = crate::ui_theme::scaled_text_size(ui.ctx(), 12.0);
+    let min_width = (BTN_GSIZE
+        * crate::ui_theme::scaled_text_size(ui.ctx(), 1.0)
+        * BTN_EDIT_ACTION_MIN_WIDTH_MULTIPLIER)
         .min(ui.available_width().max(1.0));
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(width, 28.0),
-        if enabled { egui::Sense::click() } else { egui::Sense::hover() },
-    );
-    let visuals = if response.is_pointer_button_down_on() {
-        &ui.visuals().widgets.active
-    } else if response.hovered() {
-        &ui.visuals().widgets.hovered
-    } else if enabled {
-        &ui.visuals().widgets.inactive
-    } else {
-        &ui.visuals().widgets.noninteractive
-    };
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(5), visuals.bg_fill);
-    ui.painter().rect_stroke(
-        rect,
-        egui::CornerRadius::same(5),
-        egui::Stroke::new(1.0, visuals.bg_stroke.color),
-        egui::StrokeKind::Inside,
-    );
-    let icon_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + 14.0, rect.center().y),
-        egui::vec2(15.0, 15.0),
-    );
-    crate::app::ui::paint_svg_icon(ui, icon_rect, icon, tint);
-    ui.painter().galley(
-        egui::pos2(icon_rect.right() + 6.0, rect.center().y - galley.size().y * 0.5),
-        galley,
-        tint,
-    );
-    response
+
+    ui.add(
+        crate::app::ui::AppButton::new(egui::RichText::new(label).size(text_size))
+            .icon(icon)
+            .enabled(enabled)
+            .min_size(egui::vec2(min_width, 0.0))
+            .height_multiplier(BTN_EDIT_ACTION_HEIGHT_MULTIPLIER),
+    )
 }
 
 fn edit_icon_only_button(
@@ -79,26 +58,12 @@ fn edit_icon_only_button(
     icon: crate::app::ui::SvgIcon,
     tooltip: &str,
 ) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
-    let visuals = if response.is_pointer_button_down_on() {
-        &ui.visuals().widgets.active
-    } else if response.hovered() {
-        &ui.visuals().widgets.hovered
-    } else {
-        &ui.visuals().widgets.inactive
-    };
-    if response.hovered() || response.is_pointer_button_down_on() {
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(5), visuals.bg_fill);
-        ui.painter().rect_stroke(
-            rect,
-            egui::CornerRadius::same(5),
-            egui::Stroke::new(1.0, visuals.bg_stroke.color),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(15.0, 15.0));
-    crate::app::ui::paint_svg_icon(ui, icon_rect, icon, ui.visuals().text_color());
-    response.on_hover_text(tooltip)
+    ui.add(
+        crate::app::ui::AppButton::icon_only(icon, tooltip)
+            .compact()
+            .min_size(egui::vec2(BTN_EDIT_ICON_ONLY_SIZE, BTN_EDIT_ICON_ONLY_SIZE))
+            .tooltip(tooltip),
+    )
 }
 
 fn edit_section_heading(ui: &mut egui::Ui, icon: crate::app::ui::SvgIcon, label: &str) {
@@ -523,6 +488,7 @@ impl ViewerApp {
             .size_range(280.0..=560.0)
             .frame(sidebar_frame)
             .show_collapsible(ui, &mut editing_sidebar_open, |ui| {
+                crate::app::ui::theme_assets::paint_sidebar_texture(ui);
                 if sidebar_settings.tricks_backdrop_enabled {
                     let sidebar_clip = ui.painter().clip_rect();
                     let backdrop_rect = crate::app::ui::tricks_backdrop_window_rect(ctx, sidebar_clip);
@@ -581,7 +547,13 @@ impl ViewerApp {
                             action = Some(EditAction::Reset);
                         }
                     });
-                    if ui.add_enabled(has_structural_edits, egui::Button::new("Restore to original size")).clicked() {
+                    if ui
+                        .add(
+                            crate::app::ui::AppButton::new("Restore to original size")
+                                .enabled(has_structural_edits),
+                        )
+                        .clicked()
+                    {
                         action = Some(EditAction::RestoreOriginalSize);
                     }
 
@@ -635,7 +607,7 @@ impl ViewerApp {
                     self.resize_width = resize_width;
                     self.resize_height = resize_height;
                     self.resize_linked = resize_linked;
-                    if ui.button("Apply resize").clicked() {
+                    if crate::app::ui::button(ui, "Apply resize").clicked() {
                         action = Some(EditAction::Resize);
                     }
                     ui.small("Crop and resize cannot be undone step by step. Use Restore to original size to return to the source dimensions. Very large output dimensions may exceed available memory.");
@@ -655,10 +627,10 @@ impl ViewerApp {
                     if let Some([x, y, width, height]) = crop_selection {
                         ui.label(format!("Selection: {width} × {height} at ({x}, {y})"));
                         ui.horizontal(|ui| {
-                            if ui.button("Apply crop").clicked() {
+                            if crate::app::ui::button(ui, "Apply crop").clicked() {
                                 action = Some(EditAction::Crop);
                             }
-                            if ui.small_button("Clear").clicked() {
+                            if crate::app::ui::small_button(ui, "Clear").clicked() {
                                 crop_selection = None;
                                 crop_x = 0;
                                 crop_y = 0;
@@ -692,7 +664,7 @@ impl ViewerApp {
                                 crop_height.max(1).min(max_height.saturating_sub(crop_y.min(max_height.saturating_sub(1))).max(1)),
                             ]);
                         }
-                        if ui.button("Apply numeric crop").clicked() {
+                        if crate::app::ui::button(ui, "Apply numeric crop").clicked() {
                             action = Some(EditAction::Crop);
                             crop_selection = Some([crop_x, crop_y, crop_width, crop_height]);
                         }
@@ -774,14 +746,14 @@ impl ViewerApp {
 
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Save As…").clicked() {
+                        if crate::app::ui::button(ui, "Save As…").clicked() {
                             action = Some(EditAction::SaveAs);
                         }
-                        if ui.button("Overwrite original…").clicked() {
+                        if crate::app::ui::button(ui, "Overwrite original…").clicked() {
                             action = Some(EditAction::SaveOverwrite);
                         }
                     });
-                    if ui.button("Discard working copy…").clicked() {
+                    if crate::app::ui::button(ui, "Discard working copy…").clicked() {
                         action = Some(EditAction::Discard);
                     }
                     ui.add_space(4.0);
@@ -885,12 +857,7 @@ impl ViewerApp {
                 }
                 EditAction::Crop => {
                     let result = self.edit_session.as_mut().map(|session| {
-                        session.crop(
-                            self.crop_x,
-                            self.crop_y,
-                            self.crop_width,
-                            self.crop_height,
-                        )
+                        session.crop(self.crop_x, self.crop_y, self.crop_width, self.crop_height)
                     });
                     match result {
                         Some(Ok(())) => {
@@ -1007,11 +974,11 @@ impl ViewerApp {
                     ui.label(format!("Replace this existing file?\n{}", target.display()));
                     ui.label("The existing file is backed up temporarily during replacement. Embedded metadata may be lost.");
                     ui.horizontal(|ui| {
-                        if ui.button("Overwrite").clicked() {
+                        if crate::app::ui::button(ui, "Overwrite").clicked() {
                             let is_save_as = self.overwrite_is_save_as;
                             self.save_edit_to(ctx, &target, true, is_save_as);
                         }
-                        if ui.button("Cancel").clicked() {
+                        if crate::app::ui::button(ui, "Cancel").clicked() {
                             self.confirm_overwrite_path = None;
                             self.overwrite_is_save_as = false;
                         }
@@ -1032,10 +999,10 @@ impl ViewerApp {
                 .show(ctx, |ui| {
                     ui.label("Discard the working copy? The source file has not been changed unless you saved over it.");
                     ui.horizontal(|ui| {
-                        if ui.button("Discard").clicked() {
+                        if crate::app::ui::button(ui, "Discard").clicked() {
                             self.restore_original_preview(ctx);
                         }
-                        if ui.button("Keep editing").clicked() {
+                        if crate::app::ui::button(ui, "Keep editing").clicked() {
                             self.confirm_discard_edits = false;
                             self.show_edit_menu = true;
                         }

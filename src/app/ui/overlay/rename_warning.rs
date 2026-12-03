@@ -30,7 +30,8 @@ pub fn rename_warning(app: &mut ViewerApp, ctx: &egui::Context) {
 
                     ui.label(format!("Detected .{} (current: .{})", suggested, current));
 
-                    let rename_btn = ui.button(
+                    let rename_btn = crate::app::ui::button(
+                        ui,
                         egui::RichText::new(" Rename ")
                             .color(ui.visuals().hyperlink_color)
                             .size(14.0),

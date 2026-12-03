@@ -539,7 +539,7 @@ impl crate::app::types::ViewerApp {
                                                             .frame(egui::Frame::NONE)
                                                             .hint_text("Search filename…"),
                                                     );
-                                                    if !tab.search.is_empty() && search_ui.small_button("×").clicked() {
+                                                    if !tab.search.is_empty() && crate::app::ui::small_button(search_ui, "×").clicked() {
                                                         tab.search.clear();
                                                     }
                                                 });
@@ -576,7 +576,7 @@ impl crate::app::types::ViewerApp {
                                             || (size_response.changed() && !size_response.dragged());
                                         if tab.folder_masonry {
                                             controls.checkbox(&mut tab.recursive, "Subfolders");
-                                            if controls.small_button("↻").on_hover_text("Refresh folder contents").clicked() {
+                                            if crate::app::ui::small_button(controls, "↻").on_hover_text("Refresh folder contents").clicked() {
                                                 reload_folder = true;
                                             }
                                         }
@@ -585,7 +585,8 @@ impl crate::app::types::ViewerApp {
                             row.add_space(4.0);
                             if row.add_sized(
                                 [select_width, 26.0],
-                                egui::Button::new(if tab.selection_mode { "Finish selecting" } else { "Select" }),
+                                crate::app::ui::AppButton::new(if tab.selection_mode { "Finish selecting" } else { "Select" })
+                                    .selected(tab.selection_mode),
                             ).clicked() {
                                 tab.selection_mode = !tab.selection_mode;
                                 if !tab.selection_mode {
@@ -621,7 +622,7 @@ impl crate::app::types::ViewerApp {
                                     .max_height(28.0)
                                     .show(row, |actions| {
                                         actions.horizontal(|actions| {
-                                            if actions.button("Select all visible").clicked() {
+                                            if crate::app::ui::button(actions, "Select all visible").clicked() {
                                                 let search = tab.search.to_lowercase();
                                                 let extension_filter = tab.extension_filter.to_lowercase();
                                                 tab.selected = tab.entries.iter().filter(|entry| {
@@ -631,24 +632,24 @@ impl crate::app::types::ViewerApp {
                                                         && (extension_filter.is_empty() || extension == extension_filter)
                                                 }).map(ImageEntry::get_id).collect();
                                             }
-                                            if actions.button("Clear").clicked() { tab.selected.clear(); }
-                                            if actions.button("View selected").clicked() { action = Some(MasonryAction::ViewSelected); }
-                                            if actions.button("Open in new tabs").clicked() { action = Some(MasonryAction::OpenSelected); }
+                                            if crate::app::ui::button(actions, "Clear").clicked() { tab.selected.clear(); }
+                                            if crate::app::ui::button(actions, "View selected").clicked() { action = Some(MasonryAction::ViewSelected); }
+                                            if crate::app::ui::button(actions, "Open in new tabs").clicked() { action = Some(MasonryAction::OpenSelected); }
                                             let compare_minimum = if has_pending_compare_target { 1 } else { 2 };
                                             let compare_label = if has_pending_compare_target { "Add to Compare" } else { "Compare" };
-                                            if actions.add_enabled(tab.selected.len() >= compare_minimum, egui::Button::new(compare_label)).clicked() {
+                                            if actions.add(crate::app::ui::AppButton::new(compare_label).enabled(tab.selected.len() >= compare_minimum)).clicked() {
                                                 action = Some(MasonryAction::Compare);
                                             }
-                                            if actions.add_enabled(!tab.selected.is_empty(), egui::Button::new("Copy / Extract…")).clicked() {
+                                            if actions.add(crate::app::ui::AppButton::new("Copy / Extract…").enabled(!tab.selected.is_empty())).clicked() {
                                                 action = Some(MasonryAction::Copy);
                                             }
                                             let all_files = !tab.selected.is_empty() && tab.entries.iter()
                                                 .filter(|entry| tab.selected.contains(&entry.get_id()))
                                                 .all(|entry| matches!(entry, ImageEntry::File(_)));
-                                            if actions.add_enabled(all_files, egui::Button::new("Move…")).clicked() {
+                                            if actions.add(crate::app::ui::AppButton::new("Move…").enabled(all_files)).clicked() {
                                                 action = Some(MasonryAction::Move);
                                             }
-                                            if actions.add_enabled(!tab.selected.is_empty(), egui::Button::new("Delete…")).clicked() {
+                                            if actions.add(crate::app::ui::AppButton::new("Delete…").enabled(!tab.selected.is_empty())).clicked() {
                                                 action = Some(MasonryAction::Delete);
                                             }
                                         });

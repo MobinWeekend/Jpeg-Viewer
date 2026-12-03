@@ -109,6 +109,7 @@ impl ViewerApp {
                 .size_range(260.0..=640.0)
                 .frame(sidebar_frame)
                 .show(ui, |sidebar_ui| {
+                    crate::app::ui::theme_assets::paint_sidebar_texture(sidebar_ui);
                     if settings.tricks_backdrop_enabled {
                         let sidebar_clip = sidebar_ui.painter().clip_rect();
                         let backdrop_rect =
@@ -197,9 +198,7 @@ impl ViewerApp {
             {
                 self.current_image_path = None;
                 self.file_metadata = None;
-                if self.workspace.active_kind()
-                    == crate::app::workspace::WorkspaceTabKind::Viewer
-                {
+                if self.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Viewer {
                     self.workspace.home_page_visible = true;
                 }
                 self.render_welcome_ui(ctx, ui);
@@ -633,8 +632,7 @@ impl ViewerApp {
             let painter = ui.painter().with_clip_rect(image_clip_rect);
             let tricks_time = ctx.input(|i| i.time);
             let dialup_settings = self.settings_manager.get().clone();
-            let current_profile = crate::ui_theme::current_look_profile(ctx);
-            let dialup_active = current_profile == "win98" && dialup_settings.win98_dialup_enabled;
+            let dialup_active = crate::ui_theme::dialup_reveal_enabled(&dialup_settings, ctx);
             // Dial-up replaces the checkerboard with the progressive-download effect;
             // keep the user's checkerboard preference intact for when Dial-up is disabled.
             if settings.show_alpha_checkerboard && !self.slideshow_enabled && !dialup_active {
@@ -713,7 +711,7 @@ impl ViewerApp {
                 }
             } else {
                 // Turning the effect off cancels any in-progress reveal.
-                if !dialup_settings.win98_dialup_enabled || current_profile != "win98" {
+                if !crate::ui_theme::dialup_reveal_enabled(&dialup_settings, ctx) {
                     self.win98_dialup_reveal_started = None;
                     self.win98_dialup_reveal_pending = false;
                     self.win98_dialup_previous_texture_id = None;

@@ -40,7 +40,7 @@ impl ViewerApp {
         });
 
         ui.horizontal_wrapped(|ui| {
-            if ui.button("+ files").clicked()
+            if crate::app::ui::button(ui, "+ files").clicked()
                 && let Some(paths) = rfd::FileDialog::new().pick_files()
             {
                 let mut added = 0;
@@ -49,11 +49,10 @@ impl ViewerApp {
                 }
                 self.queue_status = Some(format!("Added {added} file(s)."));
             }
-            if ui.button("+ Current").clicked() {
+            if crate::app::ui::button(ui, "+ Current").clicked() {
                 self.add_current_image_to_queue();
             }
-            if ui
-                .button("+ Current view")
+            if crate::app::ui::button(ui, "+ Current view")
                 .on_hover_text("Add filesystem images currently shown in Browse")
                 .clicked()
             {
@@ -61,8 +60,7 @@ impl ViewerApp {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if ui
-                .button("Use Browse list if empty")
+            if crate::app::ui::button(ui, "Use Browse list if empty")
                 .on_hover_text("Only fills the queue when it is empty")
                 .clicked()
             {
@@ -75,8 +73,7 @@ impl ViewerApp {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if ui
-                .button("+ Folder…")
+            if crate::app::ui::button(ui, "+ Folder…")
                 .on_hover_text("Add images from a folder and its subfolders")
                 .clicked()
                 && let Some(path) = rfd::FileDialog::new().pick_folder()
@@ -84,8 +81,7 @@ impl ViewerApp {
                 let added = self.add_folder_recursively(&path);
                 self.queue_status = Some(format!("Added {added} image(s) from folder tree."));
             }
-            if ui
-                .button("+ folder as entry…")
+            if crate::app::ui::button(ui, "+ folder as entry…")
                 .on_hover_text(
                     "Keep the folder as one queue item; its contents are read when opened",
                 )
@@ -101,7 +97,7 @@ impl ViewerApp {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Open queue").clicked() {
+            if crate::app::ui::button(ui, "Open queue").clicked() {
                 self.open_queue_in_viewer(ctx);
             }
             if crate::app::ui::masonry_button(
@@ -117,29 +113,28 @@ impl ViewerApp {
                 let paths = self.queue_paths.clone();
                 self.open_masonry_from_paths(&paths, "Masonry · Queue");
             }
-            if ui
-                .button("Return")
+            if crate::app::ui::button(ui, "Return")
                 .on_hover_text("Return to the previous browsing view")
                 .clicked()
             {
                 self.return_to_previous_view(ctx);
             }
-            if ui.button("Save…").clicked() {
+            if crate::app::ui::button(ui, "Save…").clicked() {
                 self.save_queue_dialog();
             }
-            if ui.button("Load…").clicked() {
+            if crate::app::ui::button(ui, "Load…").clicked() {
                 self.load_queue_dialog();
             }
         });
         ui.collapsing("Queue tools", |ui| {
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Export paths…").clicked() {
+                if crate::app::ui::button(ui, "Export paths…").clicked() {
                     self.export_queue_paths();
                 }
-                if ui.button("Remap missing root…").clicked() {
+                if crate::app::ui::button(ui, "Remap missing root…").clicked() {
                     self.remap_missing_queue_root();
                 }
-                if ui.button("Remove unavailable").clicked() {
+                if crate::app::ui::button(ui, "Remove unavailable").clicked() {
                     let before = self.queue_paths.len();
                     self.queue_paths.retain(|path| path.exists());
                     self.queue_status = Some(format!(
@@ -147,7 +142,7 @@ impl ViewerApp {
                         before - self.queue_paths.len()
                     ));
                 }
-                if ui.button("Clear queue").clicked() {
+                if crate::app::ui::button(ui, "Clear queue").clicked() {
                     // Do not clear queue state if returning to the previous view was
                     // blocked by unsaved edits or no previous view is available.
                     if self.queue_mode && !self.return_to_previous_view(ctx) {
@@ -255,7 +250,8 @@ impl ViewerApp {
                                             if ui
                                                 .put(
                                                     button_rect,
-                                                    egui::Button::new(caption).small(),
+                                                    crate::app::ui::AppButton::new(caption)
+                                                        .compact(),
                                                 )
                                                 .on_hover_text(match action {
                                                     -1 => "Move up",
@@ -318,7 +314,7 @@ impl ViewerApp {
                     ui.label(format!("The .jvq file contains {} item(s).", paths.len()));
                     ui.label("Add appends unique items; Replace discards the current queue.");
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button("Add to queue").clicked() {
+                        if crate::app::ui::button(ui, "Add to queue").clicked() {
                             let mut added = 0;
                             for path in &paths {
                                 added += usize::from(self.add_queue_path(path.clone()));
@@ -330,7 +326,7 @@ impl ViewerApp {
                                 Some(format!("Added {added} item(s) from saved queue."));
                             self.queue_import_prompt = None;
                         }
-                        if ui.button("Replace queue").clicked() {
+                        if crate::app::ui::button(ui, "Replace queue").clicked() {
                             self.queue_paths = paths.clone();
                             self.queue_root = root.clone();
                             self.queue_mode = false;
@@ -340,7 +336,7 @@ impl ViewerApp {
                             ));
                             self.queue_import_prompt = None;
                         }
-                        if ui.button("Cancel").clicked() {
+                        if crate::app::ui::button(ui, "Cancel").clicked() {
                             self.queue_import_prompt = None;
                         }
                     });
@@ -377,10 +373,10 @@ impl ViewerApp {
             });
         });
         ui.horizontal_wrapped(|ui| {
-            if ui.button("+ current image").clicked() {
+            if crate::app::ui::button(ui, "+ current image").clicked() {
                 self.add_current_image_to_favorites();
             }
-            if ui.button("+ files…").clicked()
+            if crate::app::ui::button(ui, "+ files…").clicked()
                 && let Some(paths) = rfd::FileDialog::new().pick_files()
             {
                 for path in paths {
@@ -389,8 +385,7 @@ impl ViewerApp {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if ui
-                .button("+ folder as entry…")
+            if crate::app::ui::button(ui, "+ folder as entry…")
                 .on_hover_text("Save a folder as one favorite entry")
                 .clicked()
                 && let Some(path) = rfd::FileDialog::new().pick_folder()

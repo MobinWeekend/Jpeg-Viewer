@@ -38,7 +38,13 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
     }
 
     let profile = crate::ui_theme::current_look_profile(ctx);
-    let win98 = profile == "win98";
+    let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+    let win98 = theme_tokens
+        .as_ref()
+        .map(|tokens| {
+            tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
+        })
+        .unwrap_or(profile == "win98");
     // In the modern custom-titlebar profile, caption controls are flush with
     // the top edge and the Close control is flush with the right edge, matching
     // Windows 11's integrated caption-button treatment. Keep the classic Win98
@@ -90,11 +96,15 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
 
             let settings = app.settings_manager.get();
             let glass = crate::ui_theme::os_background_blur_enabled(ctx) && !win98;
-            let profile_alpha = match profile {
-                "gnome" => 222,
-                "cosmic" => 218,
-                _ => 198,
-            };
+            let profile_alpha = theme_tokens
+                .as_ref()
+                .and_then(|tokens| tokens.titlebar_opacity)
+                .map(|opacity| (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
+                .unwrap_or_else(|| match profile {
+                    "gnome" => 222,
+                    "cosmic" => 218,
+                    _ => 198,
+                });
             let alpha = if !glass {
                 255
             } else if settings.title_bar_color_mode == "main_view" {
@@ -127,11 +137,17 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             };
             let radius = egui::CornerRadius::ZERO;
             let visuals = ctx.global_style().visuals.clone();
-            let foreground = if crate::ui_theme::contrast_prefers_light_text(background) {
-                egui::Color32::WHITE
-            } else {
-                egui::Color32::BLACK
-            };
+            let foreground = theme_tokens
+                .as_ref()
+                .and_then(|tokens| tokens.titlebar_foreground)
+                .map(|preferred| crate::ui_theme::ensure_theme_text_contrast(preferred, background))
+                .unwrap_or_else(|| {
+                    if crate::ui_theme::contrast_prefers_light_text(background) {
+                        egui::Color32::WHITE
+                    } else {
+                        egui::Color32::BLACK
+                    }
+                });
 
             // Paint the entire reserved panel, not just the inner row frame. This
             // prevents the transparent top-panel remainder from appearing as a
@@ -182,7 +198,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         // the draggable title region never overlaps their hitboxes.
                         let controls_width = button_size.x * 3.0 + 4.0;
                         let integrate_navigation =
-                            app.settings_manager.get().custom_titlebar_navigation;
+                            crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx);
                         let inner_available = ui.available_width().max(0.0);
                         let has_desktop_menu = crate::app::ui::uses_desktop_menu_bar(ctx);
                         let inline_desktop_menu =
@@ -372,29 +388,27 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                                 ctx,
                             );
                         }
-                        title_response.context_menu(|menu| {
+                        crate::app::ui::AppMenu::context_menu(&title_response, |menu| {
                             let maximized =
                                 ctx.input(|input| input.viewport().maximized.unwrap_or(false));
-                            if menu
-                                .add_enabled(maximized, egui::Button::new("Restore"))
+                            if crate::app::ui::AppMenu::item_enabled(menu, maximized, "Restore")
                                 .clicked()
                             {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
                                 menu.close();
                             }
-                            if menu
-                                .add_enabled(!maximized, egui::Button::new("Maximize"))
+                            if crate::app::ui::AppMenu::item_enabled(menu, !maximized, "Maximize")
                                 .clicked()
                             {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
                                 menu.close();
                             }
-                            if menu.button("Minimize").clicked() {
+                            if crate::app::ui::AppMenu::item(menu, "Minimize").clicked() {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                                 menu.close();
                             }
-                            menu.separator();
-                            if menu.button("Close").clicked() {
+                            crate::app::ui::AppMenu::separator(menu);
+                            if crate::app::ui::AppMenu::item(menu, "Close").clicked() {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                                 menu.close();
                             }
@@ -459,7 +473,11 @@ fn render_caption_button(
     profile: &str,
     visuals: &egui::style::Visuals,
 ) -> egui::Response {
-    let win98 = profile == "win98";
+    let win98 = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
+        .map(|tokens| {
+            tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
+        })
+        .unwrap_or(profile == "win98");
     let size = if win98 {
         egui::vec2(BTN_GSIZE * 0.9, BTN_GSIZE * 0.9)
     } else {
@@ -470,8 +488,11 @@ fn render_caption_button(
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let pressed = response.is_pointer_button_down_on();
     let is_close = matches!(control, CaptionControl::Close);
+    let close_hover = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
+        .and_then(|tokens| tokens.caption_close_hover)
+        .unwrap_or_else(|| egui::Color32::from_rgb(196, 43, 28));
     let fill = if is_close && response.hovered() {
-        egui::Color32::from_rgb(196, 43, 28)
+        close_hover
     } else if win98 {
         // Classic caption controls remain gray on hover; only Close turns red.
         visuals.widgets.inactive.bg_fill

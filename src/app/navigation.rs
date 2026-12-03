@@ -86,8 +86,10 @@ impl ViewerApp {
 
         // Windows 98's optional Dial-up effect starts only after the incoming
         // texture is ready, so an asynchronously retained old image is not revealed.
-        let dialup_enabled = crate::ui_theme::current_look_profile(ctx) == "win98"
-            && self.settings_manager.get().win98_dialup_enabled;
+        let dialup_enabled = crate::ui_theme::dialup_reveal_enabled(
+            self.settings_manager.get(),
+            ctx,
+        );
         if dialup_enabled {
             self.win98_dialup_previous_texture_id =
                 self.texture.as_ref().map(egui::TextureHandle::id);

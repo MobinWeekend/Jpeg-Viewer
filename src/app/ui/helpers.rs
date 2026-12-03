@@ -1,15 +1,10 @@
-use crate::app::constants::BTN_GSIZE;
+use crate::app::constants::{BTN_GSIZE, BTN_HOME_SHORTCUT_ICON_SIZE_MULTIPLIER};
 use crate::app::types::ViewerApp;
-use crate::app::ui::{SvgIcon, paint_svg_icon};
+use crate::app::ui::SvgIcon;
 use crate::ui_theme::scaled_text_size;
 use eframe::egui;
 
 impl ViewerApp {
-    ///returns text scale/size in the scaling options
-    fn text_size(&self) -> f32 {
-        self.settings_manager.get().ui_text_scale
-    }
-
     /// Calculate the fit zoom for the image
     pub fn calculate_fit_zoom(&mut self, texture_size: egui::Vec2, available: egui::Vec2) -> bool {
         // Check if we should actually apply fit
@@ -79,7 +74,10 @@ impl ViewerApp {
         egui::Rect::from_center_size(center + self.pan * self.zoom, display_size)
     }
 
-    /// button based on BTN_GSIZE value
+    /// Legacy Home shortcut helper retained as a thin adapter to the shared
+    /// `AppButton` widget. Its dimensions are expressed as multipliers of
+    /// `BTN_GSIZE`, preserving the existing shortcut sizing while gaining
+    /// egui keyboard-focus and accessibility behavior.
     pub fn button_icon(
         &self,
         ui: &mut egui::Ui,
@@ -89,160 +87,23 @@ impl ViewerApp {
         tooltip: &str,
         size: egui::Vec2,
     ) -> bool {
-        let text_dpp = self.text_size();
-        let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(
-                (BTN_GSIZE * size.x * text_dpp).max(BTN_GSIZE),
-                (BTN_GSIZE * size.y * text_dpp).max(BTN_GSIZE),
-            ),
-            if enabled {
-                egui::Sense::click()
-            } else {
-                egui::Sense::hover()
-            },
-        );
-
-        let pressed = response.is_pointer_button_down_on();
-        let hovered = response.hovered() && !pressed;
-
-        // Animate the hover state 0..1 over ~120ms. Use the response id so
-        // multiple buttons don't share animation state.
-        let hover_t = ui.ctx().animate_bool_with_time(
-            response.id.with("button_icon_hover"),
-            hovered && enabled,
-            0.12,
-        );
-
-        let platform_profile = crate::ui_theme::current_look_profile(ui.ctx());
-        let win98 = platform_profile == "win98";
-        let corner_radius = if win98 { 0 } else { 10 };
-
-        // Idle / hover / pressed colors, resolved per state.
-        let idle_fill = egui::Color32::TRANSPARENT;
-        let hover_fill = {
-            let v = &ui.visuals().widgets.hovered;
-            if v.bg_fill == egui::Color32::TRANSPARENT {
-                crate::ui_theme::with_alpha(ui.visuals().selection.bg_fill, 72)
-            } else {
-                v.bg_fill
-            }
-        };
-        let pressed_fill = {
-            let v = &ui.visuals().widgets.active;
-            if v.bg_fill == egui::Color32::TRANSPARENT {
-                crate::ui_theme::with_alpha(ui.visuals().selection.bg_fill, 120)
-            } else {
-                v.bg_fill
-            }
-        };
-
-        let idle_stroke = if enabled {
-            ui.visuals().widgets.noninteractive.bg_stroke.color
-        } else {
-            ui.visuals().widgets.noninteractive.bg_stroke.color
-        };
-        let hover_stroke = {
-            let v = &ui.visuals().widgets.hovered;
-            if v.bg_stroke.width > 0.0 {
-                v.bg_stroke.color
-            } else {
-                ui.visuals().selection.stroke.color
-            }
-        };
-        let pressed_stroke = {
-            let v = &ui.visuals().widgets.active;
-            if v.bg_stroke.width > 0.0 {
-                v.bg_stroke.color
-            } else {
-                ui.visuals().selection.stroke.color
-            }
-        };
-
-        // Pressed snaps; otherwise lerp idle <-> hover by hover_t.
-        let (fill, stroke_color, stroke_width) = if pressed {
-            (pressed_fill, pressed_stroke, 2.0)
-        } else {
-            (
-                lerp_color(idle_fill, hover_fill, hover_t),
-                lerp_color(idle_stroke, hover_stroke, hover_t),
-                1.0,
-            )
-        };
-
-        if fill != egui::Color32::TRANSPARENT {
-            ui.painter()
-                .rect_filled(rect, egui::CornerRadius::same(corner_radius), fill);
-        }
-
-        ui.painter().rect_stroke(
-            rect,
-            egui::CornerRadius::same(corner_radius),
-            egui::Stroke::new(stroke_width, stroke_color),
-            egui::StrokeKind::Inside,
-        );
-
-        // Icon + label, centered as a group.
-        let icon_size = if size.y < BTN_GSIZE - 1.0 {
+        let label_size = if size.y < BTN_GSIZE - 1.0 {
             BTN_GSIZE / 1.5
         } else {
-            BTN_GSIZE * 1.1
+            BTN_GSIZE * 0.9
         };
-        let icon_label_gap = BTN_GSIZE / 3.0;
-        let font = egui::FontId::proportional(scaled_text_size(
-            ui.ctx(),
-            if size.y < BTN_GSIZE - 1.0 {
-                BTN_GSIZE / 1.5
-            } else {
-                BTN_GSIZE * 0.9
-            },
-        ));
-        let tint = if enabled {
-            ui.visuals().text_color()
-        } else {
-            ui.visuals().weak_text_color()
-        };
-        let label_galley = ui
-            .painter()
-            .layout_no_wrap(label.to_owned(), font.clone(), tint);
-        let label_size = label_galley.size();
-
-        // Total width of the icon + gap + label.
-        let group_width = icon_size + icon_label_gap + label_size.x;
-
-        // Center the group horizontally; keep it vertically centered.
-        let group_left = rect.center().x - group_width * 0.5;
-        let icon_rect = egui::Rect::from_center_size(
-            egui::pos2(group_left + icon_size * 0.5, rect.center().y),
-            egui::vec2(icon_size, icon_size),
-        );
-
-        paint_svg_icon(ui, icon_rect, icon, tint);
-
-        ui.painter().galley(
-            egui::pos2(
-                icon_rect.right() + icon_label_gap,
-                rect.center().y - label_size.y * 0.5,
-            ),
-            label_galley,
-            tint,
-        );
-        response.on_hover_text(tooltip).clicked()
+        ui.add(
+            crate::app::ui::AppButton::new(
+                egui::RichText::new(label).size(scaled_text_size(ui.ctx(), label_size)),
+            )
+            .icon(icon)
+            .enabled(enabled)
+            .tooltip(tooltip)
+            .size_multiplier(size.x, size.y)
+            .icon_size_multiplier(BTN_HOME_SHORTCUT_ICON_SIZE_MULTIPLIER),
+        )
+        .clicked()
     }
-}
-
-fn lerp_color(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let a = a.to_srgba_unmultiplied();
-    let b = b.to_srgba_unmultiplied();
-    let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    // Interpolate RGB; take the larger alpha so a transparent idle fill
-    // still fades toward the hover color correctly.
-    egui::Color32::from_rgba_unmultiplied(
-        mix(a[0], b[0]),
-        mix(a[1], b[1]),
-        mix(a[2], b[2]),
-        mix(a[3], b[3]),
-    )
 }
 
 /*

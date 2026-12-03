@@ -30,7 +30,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     );
     let custom_titlebar = !app.settings_manager.get().show_titlebar
         && !fullscreen
-        && app.settings_manager.get().custom_titlebar_navigation;
+        && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx);
     // With native decorations, Home keeps its landing-page navigation available;
     // in other workspaces the floating controls follow the navigation auto-hide state.
     let native_window_titlebar = app.settings_manager.get().show_titlebar;
@@ -85,7 +85,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     if app.settings_manager.get().show_titlebar
         || fullscreen
-        || !app.settings_manager.get().custom_titlebar_navigation
+        || !crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
     {
         render_sidebar_drawer_button(app, ctx);
     }
@@ -211,7 +211,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
                                 .checkbox(&mut app.inspect_colorized, "Show in color")
                                 .changed();
                         }
-                        if ui.small_button("Close").clicked() {
+                        if crate::app::ui::small_button(ui, "Close").clicked() {
                             app.inspect_mode = false;
                             app.inspect_texture = None;
                             app.inspect_source = None;

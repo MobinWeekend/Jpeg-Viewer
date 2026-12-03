@@ -271,6 +271,19 @@ pub struct ViewerApp {
 
     // ====== SETTINGS ======
     pub settings_manager: SettingsManager,
+    /// Discovered and validated external themes. Theme files are read only at
+    /// startup or in response to explicit theme-management actions.
+    pub(crate) theme_registry: crate::ui_theme::external::ThemeRegistry,
+    /// Optional TOML theme editor. Its content is a private working copy and
+    /// is never written to an installed theme unless explicitly exported.
+    pub(crate) theme_editor: crate::app::theme_editor::ThemeEditorState,
+    /// Native filesystem notifications for selected external theme files.
+    pub(crate) theme_auto_reload: crate::app::theme_watcher::ThemeAutoReload,
+    /// Most recent native theme-watcher setup/runtime warning shown in Settings.
+    pub(crate) theme_auto_reload_status: Option<String>,
+    /// Most recent theme selection/reload error shown in Settings.
+    pub(crate) theme_selection_error: Option<String>,
+    pub(crate) theme_management_status: Option<String>,
     /// Background GitHub release checker and its current UI status.
     pub(crate) updater: crate::app::settings_menu::updater::updater::Updater,
     /// Independent Viewer, Image, Masonry, and Compare workspace tabs.
@@ -525,6 +538,14 @@ impl ViewerApp {
         let updater = crate::app::settings_menu::updater::updater::Updater::from_cached_release(
             &settings.update_available_release_json,
         );
+        let (theme_registry, theme_discovery) =
+            crate::ui_theme::external::ThemeRegistry::discover_default();
+        for diagnostic in &theme_discovery.diagnostics {
+            eprintln!(
+                "Theme {:?} from {}: {}",
+                diagnostic.level, diagnostic.source, diagnostic.message
+            );
+        }
 
         // ====== CACHE SIZE ======
 
@@ -654,6 +675,12 @@ impl ViewerApp {
 
             // ====== SETTINGS ======
             settings_manager,
+            theme_registry,
+            theme_editor: crate::app::theme_editor::ThemeEditorState::default(),
+            theme_auto_reload: crate::app::theme_watcher::ThemeAutoReload::default(),
+            theme_auto_reload_status: None,
+            theme_selection_error: None,
+            theme_management_status: None,
             updater,
             workspace: super::workspace::WorkspaceManager::default(),
             popouts: super::popout::PopoutManager::default(),

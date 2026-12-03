@@ -47,9 +47,7 @@ fn share_entry(entry: &ImageEntry) -> Result<(), String> {
             }
             path.clone()
         }
-        ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_) => {
-            stage_archive_entry(entry)?
-        }
+        ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_) => stage_archive_entry(entry)?,
     };
 
     let title = format!("Share {}", entry_name(entry));
@@ -108,7 +106,10 @@ fn safe_file_name(name: &str) -> String {
         .chars()
         .map(|character| {
             if character.is_control()
-                || matches!(character, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+                || matches!(
+                    character,
+                    '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
+                )
             {
                 '_'
             } else {

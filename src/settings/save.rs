@@ -237,7 +237,10 @@ impl SettingsManager {
         section.set("title_bar_color_mode", &settings.title_bar_color_mode);
         section.set(
             "custom_window_frame_thickness",
-            settings.custom_window_frame_thickness.clamp(2.0, 8.0).to_string(),
+            settings
+                .custom_window_frame_thickness
+                .clamp(2.0, 8.0)
+                .to_string(),
         );
         section.set(
             "center_custom_window_title",
@@ -264,6 +267,25 @@ impl SettingsManager {
             },
         );
         section.set("theme_preference", &settings.theme_preference);
+        section.set("external_theme_id", &settings.external_theme_id);
+        section.set("external_theme_light_id", &settings.external_theme_light_id);
+        section.set("external_theme_dark_id", &settings.external_theme_dark_id);
+        section.set(
+            "external_theme_use_separate_modes",
+            if settings.external_theme_use_separate_modes {
+                "true"
+            } else {
+                "false"
+            },
+        );
+        section.set(
+            "auto_reload_external_themes",
+            if settings.auto_reload_external_themes {
+                "true"
+            } else {
+                "false"
+            },
+        );
         section.set("look_preference", &settings.look_preference);
         section.set(
             "main_ui_placement_preference",
@@ -283,15 +305,31 @@ impl SettingsManager {
         );
         section.set(
             "navigation_ui_show_metadata",
-            if settings.navigation_ui_show_metadata { "true" } else { "false" },
+            if settings.navigation_ui_show_metadata {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "navigation_ui_show_image_counter",
-            if settings.navigation_ui_show_image_counter { "true" } else { "false" },
+            if settings.navigation_ui_show_image_counter {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "os_background_blur",
             if settings.os_background_blur {
+                "true"
+            } else {
+                "false"
+            },
+        );
+        section.set(
+            "os_background_blur_preference_configured",
+            if settings.os_background_blur_preference_configured {
                 "true"
             } else {
                 "false"
@@ -499,7 +537,14 @@ impl SettingsManager {
                 settings.view_padding_custom[3]
             ),
         );
-        section.set("image_fit_mode", if settings.image_fit_mode == "all" { "all" } else { "big_only" });
+        section.set(
+            "image_fit_mode",
+            if settings.image_fit_mode == "all" {
+                "all"
+            } else {
+                "big_only"
+            },
+        );
         section.set(
             "fit_window_to_image",
             if settings.fit_window_to_image {
@@ -512,7 +557,10 @@ impl SettingsManager {
         section.set("window_default_monitor", &settings.window_default_monitor);
         section.set(
             "fit_window_monitor_offset",
-            settings.fit_window_monitor_offset.clamp(0.0, 4096.0).to_string(),
+            settings
+                .fit_window_monitor_offset
+                .clamp(0.0, 4096.0)
+                .to_string(),
         );
         section.set(
             "fit_window_min_width",

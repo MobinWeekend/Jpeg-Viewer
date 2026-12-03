@@ -116,7 +116,10 @@ impl PopoutManager {
                     egui::WindowLevel::Normal
                 };
                 if window.applied_window_level != Some(level) {
-                    ctx.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::WindowLevel(level));
+                    ctx.send_viewport_cmd_to(
+                        viewport_id,
+                        egui::ViewportCommand::WindowLevel(level),
+                    );
                     window.applied_window_level = Some(level);
                 }
             }

@@ -26,10 +26,7 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
             );
 
             ui.horizontal(|ui| {
-                let response = ui.add_enabled(
-                    !checking,
-                    egui::Button::new(button_label).min_size(egui::vec2(0.0, 28.0)),
-                );
+                let response = ui.add(crate::app::ui::AppButton::new(button_label).enabled(!checking).min_size(egui::vec2(0.0, 28.0)));
                 if checking {
                     ui.spinner();
                 }
@@ -69,11 +66,9 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                         ))
                         .strong(),
                     );
-                    let install_response = ui.add_enabled(
-                        !installing,
-                        egui::Button::new(format!("Download and install v{}", release.version))
-                            .min_size(egui::vec2(0.0, 30.0)),
-                    );
+                    let install_response = ui.add(crate::app::ui::AppButton::new(format!("Download and install v{}", release.version))
+                        .enabled(!installing)
+                        .min_size(egui::vec2(0.0, 30.0)));
                     if installing {
                         ui.spinner();
                     }
@@ -82,7 +77,7 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                     {
                         app.updater.set_install_failed(error);
                     }
-                    if ui.button("View release and download options").clicked()
+                    if crate::app::ui::button(ui, "View release and download options").clicked()
                         && let Err(error) = open::that(&release.url)
                     {
                         eprintln!("Could not open GitHub release page: {error}");

@@ -1,0 +1,264 @@
+[theme]
+id = "win98"
+name = "Windows 98 Classic"
+author = "JPEG Viewer"
+version = "1.0.0"
+schema_version = 1
+description = "Classic gray surfaces, square controls and raised/sunken bevels with a separate dark palette."
+license = "GPL-3.0-or-later"
+
+[capabilities]
+features = ["custom_titlebar_styling", "desktop_menu_bar_styling", "dialup_reveal"]
+preferences = ["main_ui_placement", "desktop_menu_bar", "navigation_auto_hide", "custom_titlebar_navigation", "dialup_reveal"]
+assets = []
+
+[preferences]
+main_ui_placement = "auto"
+desktop_menu_bar = "auto"
+navigation_auto_hide = "auto"
+custom_titlebar_navigation = false
+dialup_reveal = true
+
+[common]
+density = "compact"
+corner_style = "square"
+window_corner_style = "square"
+button_style = "classic"
+context_menu_style = "classic"
+
+[light]
+
+[light.colors]
+window = "#C0C0C0"
+panel = "#C0C0C0"
+surface = "#C0C0C0"
+surface_alt = "#D4D0C8"
+surface_sunken = "#FFFFFF"
+code_background = "#FFFFFF"
+text = "#000000"
+text_muted = "#444444"
+border = "#808080"
+accent = "#000080"
+link = "#0000EE"
+
+[light.geometry]
+density = "compact"
+corner_style = "square"
+window_corner_style = "square"
+
+[light.windows]
+border_style = "beveled"
+shadow_style = "none"
+
+
+[light.titlebar]
+style = "classic"
+corner_style = "square"
+
+caption_button_style = "classic"
+[light.titlebar.colors]
+caption_close_hover = "#C42B1C"
+
+background = "#000080"
+[light.desktop_menu_bar]
+style = "classic"
+
+[light.desktop_menu_bar.colors]
+foreground = "#000000"
+border = "#000000"
+item_open = "#D4D0C8"
+disabled_foreground = "#777777"
+shortcut_foreground = "#444444"
+
+[light.sidebar]
+background_source = "panel"
+
+[light.toolbar]
+style = "classic"
+corner_style = "square"
+border_style = "beveled"
+shadow_style = "none"
+
+[light.tabs]
+style = "classic"
+shape = "square"
+
+[light.masonry_dock]
+style = "classic"
+corner_style = "square"
+border_style = "inherit"
+
+[light.widgets]
+border_style = "beveled"
+slider_style = "classic"
+switch_style = "classic"
+
+[light.widgets.colors]
+inactive = "#C0C0C0"
+active = "#D4D0C8"
+open = "#D4D0C8"
+
+slider_rail_border = "#70767E"
+[light.widgets.foregrounds]
+inactive = "#000000"
+active = "#000000"
+open = "#000000"
+disabled = "#777777"
+
+[light.buttons]
+style = "classic"
+shape = "square"
+border_style = "beveled"
+
+[light.buttons.colors]
+background = "#C0C0C0"
+foreground = "#000000"
+pressed_background = "#D4D0C8"
+disabled_background = "#C0C0C0"
+disabled_foreground = "#777777"
+
+[light.context_menus]
+style = "classic"
+corner_style = "square"
+border_style = "beveled"
+
+[light.context_menus.colors]
+background = "#C0C0C0"
+foreground = "#000000"
+border = "#808080"
+separator = "#808080"
+item_hover_foreground = "#FFFFFF"
+item_selected_foreground = "#FFFFFF"
+disabled_foreground = "#777777"
+shortcut_foreground = "#444444"
+
+[light.bevel]
+highlight_outer = "#FFFFFF"
+highlight_inner = "#DFDFDF"
+shadow_inner = "#808080"
+shadow_outer = "#000000"
+
+[light.fonts]
+ui_family = "Tahoma"
+monospace_family = "Courier New"
+fallback_families = ["Sans"]
+
+[dark]
+
+[dark.colors]
+window = "#26282B"
+panel = "#26282B"
+surface = "#26282B"
+surface_alt = "#303236"
+surface_sunken = "#191B1E"
+code_background = "#191B1E"
+text = "#EEF0F3"
+text_muted = "#AEB4BC"
+border = "#52555A"
+accent = "#2E6BBD"
+
+[dark.geometry]
+density = "compact"
+corner_style = "square"
+window_corner_style = "square"
+
+[dark.windows]
+border_style = "beveled"
+shadow_style = "none"
+
+
+[dark.titlebar]
+style = "classic"
+corner_style = "square"
+
+caption_button_style = "classic"
+[dark.titlebar.colors]
+caption_close_hover = "#C42B1C"
+
+background = "#000080"
+[dark.desktop_menu_bar]
+style = "classic"
+
+[dark.desktop_menu_bar.colors]
+foreground = "#EEF0F3"
+border = "#0D0E10"
+disabled_foreground = "#777B80"
+shortcut_foreground = "#AEB4BC"
+
+[dark.sidebar]
+background_source = "panel"
+
+[dark.toolbar]
+style = "classic"
+corner_style = "square"
+border_style = "beveled"
+shadow_style = "none"
+
+[dark.tabs]
+style = "classic"
+shape = "square"
+
+[dark.masonry_dock]
+style = "classic"
+corner_style = "square"
+border_style = "inherit"
+
+[dark.widgets]
+border_style = "beveled"
+slider_style = "classic"
+switch_style = "classic"
+
+[dark.widgets.colors]
+inactive = "#26282B"
+
+slider_rail_border = "#8E949C"
+[dark.widgets.foregrounds]
+inactive = "#EEF0F3"
+active = "#EEF0F3"
+open = "#EEF0F3"
+disabled = "#777B80"
+
+[dark.buttons]
+style = "classic"
+shape = "square"
+border_style = "beveled"
+
+[dark.buttons.colors]
+background = "#26282B"
+foreground = "#EEF0F3"
+disabled_background = "#26282B"
+disabled_foreground = "#777B80"
+
+[dark.context_menus]
+style = "classic"
+corner_style = "square"
+border_style = "beveled"
+
+[dark.context_menus.colors]
+background = "#26282B"
+foreground = "#EEF0F3"
+border = "#52555A"
+separator = "#52555A"
+item_hover_foreground = "#FFFFFF"
+item_selected_foreground = "#FFFFFF"
+disabled_foreground = "#777B80"
+shortcut_foreground = "#AEB4BC"
+
+[dark.bevel]
+highlight_outer = "#53565B"
+highlight_inner = "#3E4146"
+shadow_inner = "#191B1E"
+shadow_outer = "#08090A"
+
+[dark.fonts]
+ui_family = "Tahoma"
+monospace_family = "Courier New"
+fallback_families = ["Sans"]
+
+[extensions]
+
+[extensions.source_profile]
+rust_profile = "win98"
+palette_source = "src/ui_theme/style.rs"
+control_source = "src/ui_theme/controls.rs"
+profile_source = "src/ui_theme/profiles.rs"

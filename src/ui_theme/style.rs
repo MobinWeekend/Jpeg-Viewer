@@ -23,11 +23,23 @@ pub fn apply_polished_style_with_options(
         )
     });
 
+    // External themes are the authoritative style source once selected. Rebuild
+    // their egui adapter output from cached semantic data so changing scale or
+    // accent cannot silently revert the interface to a legacy Rust profile.
+    if let Some(theme) = super::external::active_resolved_theme(ctx) {
+        let dark = ctx.global_style().visuals.dark_mode;
+        let options = super::external::ThemeApplyOptions {
+            allow_surface_opacity: os_background_blur_enabled(ctx),
+            accent_override: super::colors::accent_override_from_name(accent_name, dark),
+        };
+        let _ = super::external::apply_resolved_theme(ctx, &theme, options);
+        return;
+    }
+
     let mut style = (*ctx.global_style()).clone();
     let look_profile = current_look_profile(ctx);
-    // Windows 98 was a light, classic-gray interface regardless of modern system theme.
+    // Preserve the application-selected appearance mode for every profile, including Win98.
     let dark = style.visuals.dark_mode;
-    style.visuals.dark_mode = dark;
     let visuals = &mut style.visuals;
 
     // Automatic accent follows the actual desktop where it can be read without

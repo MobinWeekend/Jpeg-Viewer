@@ -37,7 +37,7 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=15"));
+    assert!(saved.contains("schema_version=18"));
     let _ = fs::remove_file(path);
 }
 
@@ -192,6 +192,7 @@ fn main_ui_placement_preference_round_trips() {
     settings.navigation_ui_show_metadata = false;
     settings.navigation_ui_show_image_counter = false;
     settings.os_background_blur = false;
+    settings.os_background_blur_preference_configured = true;
     settings.disable_os_background_blur_in_fullscreen = false;
     SettingsManager::save_to_file(&path, &settings).unwrap();
     let loaded = SettingsManager::load_from_file(&path, &mut error);
@@ -201,6 +202,7 @@ fn main_ui_placement_preference_round_trips() {
     assert!(!loaded.navigation_ui_show_metadata);
     assert!(!loaded.navigation_ui_show_image_counter);
     assert!(!loaded.os_background_blur);
+    assert!(loaded.os_background_blur_preference_configured);
     assert!(!loaded.disable_os_background_blur_in_fullscreen);
 
     let _ = fs::remove_file(path);
@@ -215,15 +217,140 @@ fn save_preserves_unknown_keys_and_future_schema_version() {
     let path = std::env::temp_dir().join(format!("jpeg-viewer-settings-future-{}.ini", unique));
     fs::write(
         &path,
-        "[Settings]\nschema_version=16\nfuture_option=keep-me\n[OtherSection]\ncustom=value\n",
+        "[Settings]\nschema_version=99\nfuture_option=keep-me\n[OtherSection]\ncustom=value\n",
     )
     .unwrap();
 
     SettingsManager::save_to_file(&path, &AppSettings::default()).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=16"));
+    assert!(saved.contains("schema_version=99"));
     assert!(saved.contains("future_option=keep-me"));
     assert!(saved.contains("custom=value"));
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn new_theme_default_markers_round_trip_without_becoming_user_overrides() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-theme-default-markers-{}.ini", unique));
+    let mut settings = AppSettings::default();
+    settings.os_background_blur = true;
+    settings.os_background_blur_preference_configured = false;
+    settings.win98_dialup_enabled = true;
+    settings.win98_dialup_preference_configured = false;
+    settings.custom_titlebar_navigation_preference_configured = false;
+
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.os_background_blur_preference_configured);
+    assert!(!loaded.win98_dialup_preference_configured);
+    assert!(!loaded.custom_titlebar_navigation_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn legacy_blur_value_is_preserved_as_an_override_when_marker_was_absent() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-legacy-blur-override-{}.ini", unique));
+    fs::write(&path, "[Settings]\nos_background_blur=false\n").unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.os_background_blur);
+    assert!(loaded.os_background_blur_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn schema_15_profile_derived_markers_are_released_but_distinct_user_choices_survive() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "jpeg-viewer-theme-preference-migration-{}.ini",
+        unique
+    ));
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=15\nlook_preference=cosmic\ncustom_titlebar_navigation=false\ncustom_titlebar_navigation_preference_configured=true\nwin98_dialup_enabled=true\nwin98_dialup_preference_configured=true\n",
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.custom_titlebar_navigation);
+    assert!(!loaded.custom_titlebar_navigation_preference_configured);
+    assert!(loaded.win98_dialup_enabled);
+    assert!(!loaded.win98_dialup_preference_configured);
+
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=15\nlook_preference=cosmic\ncustom_titlebar_navigation=true\ncustom_titlebar_navigation_preference_configured=true\nwin98_dialup_enabled=false\nwin98_dialup_preference_configured=true\n",
+    )
+    .unwrap();
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(loaded.custom_titlebar_navigation);
+    assert!(loaded.custom_titlebar_navigation_preference_configured);
+    assert!(!loaded.win98_dialup_enabled);
+    assert!(loaded.win98_dialup_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn pre_stage_6_explicit_overrides_are_not_released_by_schema_15_migration() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-pre-stage-6-overrides-{}.ini", unique));
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=14\nlook_preference=cosmic\ncustom_titlebar_navigation=false\ncustom_titlebar_navigation_preference_configured=true\nwin98_dialup_enabled=true\nwin98_dialup_preference_configured=true\n",
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.custom_titlebar_navigation);
+    assert!(loaded.custom_titlebar_navigation_preference_configured);
+    assert!(loaded.win98_dialup_enabled);
+    assert!(loaded.win98_dialup_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn legacy_titlebar_navigation_value_without_marker_is_preserved_as_override() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "jpeg-viewer-legacy-titlebar-navigation-{}.ini",
+        unique
+    ));
+    fs::write(&path, "[Settings]\ncustom_titlebar_navigation=false\n").unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.custom_titlebar_navigation);
+    assert!(loaded.custom_titlebar_navigation_preference_configured);
     let _ = fs::remove_file(path);
 }
 
@@ -277,7 +404,7 @@ fn legacy_navigation_auto_hide_setting_is_migrated() {
 }
 
 #[test]
-fn legacy_dialup_default_migrates_to_enabled() {
+fn legacy_dialup_default_migrates_to_enabled_without_becoming_override() {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -296,10 +423,51 @@ fn legacy_dialup_default_migrates_to_enabled() {
     let loaded = SettingsManager::load_from_file(&path, &mut error);
     assert!(error.is_none());
     assert!(loaded.win98_dialup_enabled);
-    assert!(loaded.win98_dialup_preference_configured);
+    assert!(!loaded.win98_dialup_preference_configured);
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("win98_dialup_preference_configured=true"));
+    assert!(saved.contains("win98_dialup_preference_configured=false"));
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn external_theme_selection_settings_round_trip_and_reject_invalid_ids() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-theme-settings-{}.ini", unique));
+    fs::write(
+        &path,
+        "[Settings]\nexternal_theme_id=cosmic\nexternal_theme_light_id=gnome\nexternal_theme_dark_id=win98\nexternal_theme_use_separate_modes=true\nauto_reload_external_themes=true\n",
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.external_theme_id, "cosmic");
+    assert_eq!(loaded.external_theme_light_id, "gnome");
+    assert_eq!(loaded.external_theme_dark_id, "win98");
+    assert!(loaded.external_theme_use_separate_modes);
+    assert!(loaded.auto_reload_external_themes);
+
+    SettingsManager::save_to_file(&path, &loaded).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("external_theme_id=cosmic"));
+    assert!(saved.contains("external_theme_use_separate_modes=true"));
+    assert!(saved.contains("auto_reload_external_themes=true"));
+
+    fs::write(
+        &path,
+        "[Settings]\nexternal_theme_id=../unsafe\nexternal_theme_light_id=UpperCase\nexternal_theme_dark_id=dark\n",
+    )
+    .unwrap();
+    let mut error = None;
+    let invalid = SettingsManager::load_from_file(&path, &mut error);
+    assert_eq!(invalid.external_theme_id, "auto");
+    assert_eq!(invalid.external_theme_light_id, "auto");
+    assert_eq!(invalid.external_theme_dark_id, "dark");
     let _ = fs::remove_file(path);
 }
 
@@ -324,6 +492,11 @@ fn test_default_settings() {
     assert_eq!(settings.unfocused_idle_timeout_ms, 500);
     assert_eq!(settings.unfocused_idle_fps_limit, 0.0);
     assert!(settings.prevent_sleep_during_slideshow);
+    assert_eq!(settings.external_theme_id, "auto");
+    assert_eq!(settings.external_theme_light_id, "auto");
+    assert_eq!(settings.external_theme_dark_id, "auto");
+    assert!(!settings.external_theme_use_separate_modes);
+    assert!(!settings.auto_reload_external_themes);
     assert_eq!(settings.look_preference, "auto");
     assert_eq!(settings.main_ui_placement_preference, "auto");
     assert_eq!(settings.desktop_menu_bar_preference, "auto");
@@ -331,6 +504,7 @@ fn test_default_settings() {
     assert_eq!(settings.navigation_ui_auto_hide_ms, 1400);
     assert_eq!(settings.main_view_background_opacity, 0.35);
     assert!(settings.os_background_blur);
+    assert!(!settings.os_background_blur_preference_configured);
     assert!(settings.win98_dialup_enabled);
     assert!(!settings.win98_dialup_preference_configured);
     assert_eq!(settings.win98_dialup_connection_kbps, 28);

@@ -36,7 +36,11 @@ impl PopoutWindow {
         self.size_for_width(self.base_size.x * scale)
     }
 
-    pub(super) fn viewport_builder(&mut self, tab_id: u64, parent_focused: bool) -> egui::ViewportBuilder {
+    pub(super) fn viewport_builder(
+        &mut self,
+        tab_id: u64,
+        parent_focused: bool,
+    ) -> egui::ViewportBuilder {
         let level = if self.stay_on_top && !parent_focused {
             egui::WindowLevel::AlwaysOnTop
         } else if self.stay_on_bottom {
@@ -90,7 +94,12 @@ impl PopoutWindow {
         }
     }
 
-    pub(super) fn request_geometry(&mut self, ctx: &egui::Context, size: egui::Vec2, position: egui::Pos2) {
+    pub(super) fn request_geometry(
+        &mut self,
+        ctx: &egui::Context,
+        size: egui::Vec2,
+        position: egui::Pos2,
+    ) {
         let size = self.size_for_width(size.x);
         let size_changed = (self.size - size).length_sq() > 0.25;
         let position_changed = (self.position - position).length_sq() > 0.25;

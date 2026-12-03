@@ -53,8 +53,8 @@ impl crate::app::types::ViewerApp {
                 ui.label("A previous JPEG Viewer workspace session is available.");
                 ui.label("Restore its tabs, Masonry collections, comparison workspaces, and viewing positions?");
                 ui.horizontal(|ui| {
-                    if ui.button("Don't restore").clicked() { discard = true; }
-                    if ui.button("Restore session").clicked() { restore = true; }
+                    if crate::app::ui::button(ui, "Don't restore").clicked() { discard = true; }
+                    if crate::app::ui::button(ui, "Restore session").clicked() { restore = true; }
                 });
             });
         if restore {

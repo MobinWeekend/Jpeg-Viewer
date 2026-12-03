@@ -49,8 +49,7 @@ impl ViewerApp {
         } else {
             0.0
         };
-        let selected_bounds =
-            selected_monitor.map(|monitor| monitor.inset_bounds(monitor_padding));
+        let selected_bounds = selected_monitor.map(|monitor| monitor.inset_bounds(monitor_padding));
         let reported_usable_size = reported_monitor_size.map(|size| {
             egui::vec2(
                 (size.x - monitor_padding * 2.0).max(1.0),
@@ -77,12 +76,7 @@ impl ViewerApp {
                     settings.fit_window_max_height,
                 )
             } else {
-                (
-                    512.0,
-                    constrained_monitor.x,
-                    512.0,
-                    constrained_monitor.y,
-                )
+                (512.0, constrained_monitor.x, 512.0, constrained_monitor.y)
             };
 
         let left_panel = if settings.show_file_sidebar {
@@ -161,8 +155,8 @@ impl ViewerApp {
         let target_outer = target_inner + frame_delta;
         if settings.fit_window_center {
             if let Some(bounds) = selected_bounds {
-                let centered = bounds.min
-                    + ((constrained_monitor - target_outer) * 0.5).max(egui::Vec2::ZERO);
+                let centered =
+                    bounds.min + ((constrained_monitor - target_outer) * 0.5).max(egui::Vec2::ZERO);
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(centered));
             }
         } else if let (Some(outer), Some(bounds)) = (outer_rect, selected_bounds) {

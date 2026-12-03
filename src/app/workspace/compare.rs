@@ -286,20 +286,20 @@ impl crate::app::types::ViewerApp {
                 ui.separator();
                 ui.selectable_value(&mut tab.compare_rows, false, "Columns");
                 ui.selectable_value(&mut tab.compare_rows, true, "Rows");
-                if ui.button("Add Images…").on_hover_text("Choose one or more images to fill empty panes or add comparison panes.").clicked() {
+                if crate::app::ui::button(ui, "Add Images…").on_hover_text("Choose one or more images to fill empty panes or add comparison panes.").clicked() {
                     add_images_requested = true;
                 }
-                if ui.button("Align anchors").on_hover_text(
+                if crate::app::ui::button(ui, "Align anchors").on_hover_text(
                     "Use the two corresponding points in each pane to calculate matching zoom and pan.",
                 ).clicked() {
                     align_anchors_requested = true;
                 }
-                if ui.button("Rotate to align anchors").on_hover_text(
+                if crate::app::ui::button(ui, "Rotate to align anchors").on_hover_text(
                     "Rotate each image so the line between its two anchors has the same angle as the reference image.",
                 ).clicked() {
                     rotate_anchors_requested = true;
                 }
-                if ui.button("Clear all anchors").clicked() {
+                if crate::app::ui::button(ui, "Clear all anchors").clicked() {
                     tab.anchors.fill(None);
                     tab.anchors_second.fill(None);
                     tab.offsets.fill([0.0, 0.0]);
@@ -307,7 +307,7 @@ impl crate::app::types::ViewerApp {
                     tab.anchor_editing_point = 0;
                     tab.pane_rotation.fill(0.0);
                 }
-                if ui.button("Reset view").clicked() {
+                if crate::app::ui::button(ui, "Reset view").clicked() {
                     tab.offsets.fill([0.0, 0.0]);
                     tab.pane_zoom.fill(1.0);
                     tab.pane_rotation.fill(0.0);
@@ -316,7 +316,7 @@ impl crate::app::types::ViewerApp {
                     tab.anchor_context_position = None;
                     tab.anchor_editing_point = 0;
                 }
-                if ui.button("Close comparison").clicked() {
+                if crate::app::ui::button(ui, "Close comparison").clicked() {
                     close = true;
                 }
             });
@@ -458,7 +458,7 @@ impl crate::app::types::ViewerApp {
                                     let key = entry.get_id();
                                     let image_loaded = self.workspace.compare_images.contains_key(&key);
                                     ui.horizontal_wrapped(|ui| {
-                                        if ui.small_button("×").on_hover_text("Remove this image from the comparison").clicked() {
+                                        if crate::app::ui::small_button(ui, "×").on_hover_text("Remove this image from the comparison").clicked() {
                                             remove_pane = Some(index);
                                         }
                                         let anchor_editing = self.workspace.tabs[tab_index].anchor_editing;
@@ -467,18 +467,14 @@ impl crate::app::types::ViewerApp {
                                         let editing_second = anchor_editing == Some(index)
                                             && self.workspace.tabs[tab_index].anchor_editing_point == 1;
                                         let can_place_anchor = image_loaded;
-                                        if ui.add_enabled(
-                                            can_place_anchor,
-                                            egui::Button::new(if editing_first { "Click for anchor 1…" } else { "Set anchor 1" }),
-                                        ).on_hover_text("Place the first corresponding point on this image.").clicked() {
+                                        if ui.add(crate::app::ui::AppButton::new(if editing_first { "Click for anchor 1…" } else { "Set anchor 1" })
+                                            .enabled(can_place_anchor)).on_hover_text("Place the first corresponding point on this image.").clicked() {
                                             let tab = &mut self.workspace.tabs[tab_index];
                                             tab.anchor_editing = Some(index);
                                             tab.anchor_editing_point = 0;
                                         }
-                                        if ui.add_enabled(
-                                            can_place_anchor,
-                                            egui::Button::new(if editing_second { "Click for anchor 2…" } else { "Set anchor 2" }),
-                                        ).on_hover_text("Place the second corresponding point to calculate relative zoom as well as pan.").clicked() {
+                                        if ui.add(crate::app::ui::AppButton::new(if editing_second { "Click for anchor 2…" } else { "Set anchor 2" })
+                                            .enabled(can_place_anchor)).on_hover_text("Place the second corresponding point to calculate relative zoom as well as pan.").clicked() {
                                             let tab = &mut self.workspace.tabs[tab_index];
                                             tab.anchor_editing = Some(index);
                                             tab.anchor_editing_point = 1;
@@ -491,7 +487,7 @@ impl crate::app::types::ViewerApp {
                                             if first_anchor_set { "●" } else { "○" },
                                             if second_anchor_set { "●" } else { "○" },
                                         )).small().weak()).on_hover_text("Anchor 1 / Anchor 2 status");
-                                        if ui.add_enabled(has_anchors, egui::Button::new("Clear")).clicked() {
+                                        if ui.add(crate::app::ui::AppButton::new("Clear").enabled(has_anchors)).clicked() {
                                             let tab = &mut self.workspace.tabs[tab_index];
                                             tab.anchors[index] = None;
                                             tab.anchors_second[index] = None;
@@ -532,75 +528,69 @@ impl crate::app::types::ViewerApp {
                                         .get(index)
                                         .copied()
                                         .unwrap_or(true);
-                                    response.clone().context_menu(|menu| {
-                                        menu.label(format!("Split {}", index + 1));
-                                        menu.separator();
-                                        if menu.button("Set anchor 1").clicked() {
+                                    crate::app::ui::AppMenu::context_menu(&response, |menu| {
+                                        crate::app::ui::AppMenu::label(menu, format!("Split {}", index + 1));
+                                        crate::app::ui::AppMenu::separator(menu);
+                                        if crate::app::ui::AppMenu::item(menu, "Set anchor 1").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::SetAnchor(0)));
                                             menu.close();
                                         }
-                                        if menu.button("Set anchor 2").clicked() {
+                                        if crate::app::ui::AppMenu::item(menu, "Set anchor 2").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::SetAnchor(1)));
                                             menu.close();
                                         }
-                                        if menu.add_enabled(
-                                            can_align_anchors,
-                                            egui::Button::new("Align pan + zoom"),
-                                        ).clicked() {
+                                        if crate::app::ui::AppMenu::item_enabled(menu, can_align_anchors, "Align pan + zoom").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::AlignPanZoom));
                                             menu.close();
                                         }
-                                        if menu.add_enabled(
-                                            can_align_anchors,
-                                            egui::Button::new("Align rotation"),
-                                        ).clicked() {
+                                        if crate::app::ui::AppMenu::item_enabled(menu, can_align_anchors, "Align rotation").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::AlignRotation));
                                             menu.close();
                                         }
-                                        menu.separator();
-                                        if menu.button("Reset view").clicked() {
+                                        crate::app::ui::AppMenu::separator(menu);
+                                        if crate::app::ui::AppMenu::item(menu, "Reset view").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::ResetView));
                                             menu.close();
                                         }
-                                        if menu.button("Clear anchors").clicked() {
+                                        if crate::app::ui::AppMenu::item(menu, "Clear anchors").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::ClearAnchors));
                                             menu.close();
                                         }
-                                        if menu.button(if tab_state.show_anchors { "Hide anchors" } else { "Show anchors" }).clicked() {
+                                        if crate::app::ui::AppMenu::item(menu, if tab_state.show_anchors { "Hide anchors" } else { "Show anchors" }).clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::ToggleAnchors));
                                             menu.close();
                                         }
-                                        if menu.button(if pane_participates { "Desync this split" } else { "Sync this split" }).clicked() {
+                                        if crate::app::ui::AppMenu::item(menu, if pane_participates { "Desync this split" } else { "Sync this split" }).clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::ToggleSync));
                                             menu.close();
                                         }
-                                        menu.separator();
-                                        if menu.button("Replace image…").clicked() {
+                                        crate::app::ui::AppMenu::separator(menu);
+                                        if crate::app::ui::AppMenu::item(menu, "Replace image…").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::ReplaceImage));
                                             menu.close();
                                         }
-                                        menu.separator();
-                                        if menu.add_enabled(index > 0, egui::Button::new("Move split earlier")).clicked() {
+                                        crate::app::ui::AppMenu::separator(menu);
+                                        if crate::app::ui::AppMenu::item_enabled(menu, index > 0, "Move split earlier").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::MoveLeft));
                                             menu.close();
                                         }
-                                        if menu.add_enabled(index + 1 < tab_state.entries.len(), egui::Button::new("Move split later")).clicked() {
+                                        if crate::app::ui::AppMenu::item_enabled(menu, index + 1 < tab_state.entries.len(), "Move split later").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::MoveRight));
                                             menu.close();
                                         }
-                                        if menu.button("Move split to first").clicked() {
+                                        if crate::app::ui::AppMenu::item(menu, "Move split to first").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::MoveFirst));
                                             menu.close();
                                         }
-                                        if menu.button("Move split to last").clicked() {
+                                        if crate::app::ui::AppMenu::item(menu, "Move split to last").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::MoveLast));
                                             menu.close();
                                         }
-                                        if menu.button("Open new split").clicked() {
+                                        if crate::app::ui::AppMenu::item(menu, "Open new split").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::OpenNewSplit));
                                             menu.close();
                                         }
-                                        if menu.button("Close split").clicked() {
+                                        if crate::app::ui::AppMenu::item(menu, "Close split").clicked() {
                                             pane_context_action = Some((index, ComparePaneContextAction::CloseSplit));
                                             menu.close();
                                         }
@@ -907,7 +897,7 @@ impl crate::app::types::ViewerApp {
                                                     rect.center() + egui::vec2(0.0, 16.0),
                                                     egui::vec2(110.0, 26.0),
                                                 ),
-                                                egui::Button::new("Retry"),
+                                                crate::app::ui::AppButton::new("Retry"),
                                             ).clicked() {
                                                 self.workspace.compare_failed.remove(&key);
                                                 self.request_compare_image(entry.clone(), key.clone(), ctx);
@@ -1008,17 +998,17 @@ impl crate::app::types::ViewerApp {
                                         let first_extra_pane = actual_entry_count.max(2);
                                         let can_close_empty = index >= first_extra_pane
                                             && self.workspace.tabs[tab_index].compare_empty_panes > 0;
-                                        empty_response.context_menu(|menu| {
-                                            menu.label(format!("Empty split {}", index + 1));
-                                            if menu.button("Add image to comparison…").clicked() {
+                                        crate::app::ui::AppMenu::context_menu(&empty_response, |menu| {
+                                            crate::app::ui::AppMenu::label(menu, format!("Empty split {}", index + 1));
+                                            if crate::app::ui::AppMenu::item(menu, "Add image to comparison…").clicked() {
                                                 pane_context_action = Some((index, ComparePaneContextAction::ReplaceImage));
                                                 menu.close();
                                             }
-                                            if menu.button("Open new split").clicked() {
+                                            if crate::app::ui::AppMenu::item(menu, "Open new split").clicked() {
                                                 pane_context_action = Some((index, ComparePaneContextAction::OpenNewSplit));
                                                 menu.close();
                                             }
-                                            if menu.add_enabled(can_close_empty, egui::Button::new("Close split")).clicked() {
+                                            if crate::app::ui::AppMenu::item_enabled(menu, can_close_empty, "Close split").clicked() {
                                                 pane_context_action = Some((index, ComparePaneContextAction::CloseSplit));
                                                 menu.close();
                                             }
@@ -1051,7 +1041,7 @@ impl crate::app::types::ViewerApp {
                                             |button_ui| {
                                                 if button_ui.add_sized(
                                                     [142.0, 30.0],
-                                                    egui::Button::new("Add Image(s)…"),
+                                                    crate::app::ui::AppButton::new("Add Image(s)…"),
                                                 ).clicked() {
                                                     add_images_requested = true;
                                                 }

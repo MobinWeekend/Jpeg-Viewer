@@ -1,10 +1,13 @@
 //! Native backdrop effects and title-bar surface integration.
 
 use super::colors::{main_accent_color, main_view_background_color, with_alpha};
+use super::external::active_theme_paint_tokens;
 use super::profiles::current_look_profile;
 use eframe::egui;
 
 const OS_BACKGROUND_BLUR_ID: &str = "jpeg_viewer_os_background_blur_preference";
+const OS_BACKGROUND_BLUR_CONFIGURED_ID: &str =
+    "jpeg_viewer_os_background_blur_preference_configured";
 const OS_BACKGROUND_BLUR_FULLSCREEN_DISABLE_ID: &str =
     "jpeg_viewer_os_background_blur_fullscreen_disable";
 const OS_BACKGROUND_BLUR_APPLIED_ID: &str = "jpeg_viewer_os_background_blur_applied";
@@ -16,7 +19,8 @@ pub fn main_view_surface_color(
     main_view_background: &str,
     opacity: f32,
 ) -> egui::Color32 {
-    let color = main_view_background_color(main_view_background, ctx.global_style().visuals.dark_mode);
+    let color =
+        main_view_background_color(main_view_background, ctx.global_style().visuals.dark_mode);
     if os_background_blur_enabled(ctx) {
         with_alpha(color, (opacity.clamp(0.15, 1.0) * 255.0).round() as u8)
     } else {
@@ -37,8 +41,15 @@ pub fn title_bar_surface_color(
     let color = match color_mode {
         "main_view" => main_view_background_color(main_view_background, visuals.dark_mode),
         "main_color" => main_accent_color(ctx),
-        _ if current_look_profile(ctx) == "win98" => egui::Color32::from_rgb(0, 0, 128),
-        _ => visuals.panel_fill,
+        _ => active_theme_paint_tokens(ctx)
+            .and_then(|tokens| tokens.titlebar_background)
+            .unwrap_or_else(|| {
+                if current_look_profile(ctx) == "win98" {
+                    egui::Color32::from_rgb(0, 0, 128)
+                } else {
+                    visuals.panel_fill
+                }
+            }),
     };
     with_alpha(color, opacity)
 }
@@ -60,12 +71,37 @@ pub fn native_title_bar_color(
     Some([r, g, b])
 }
 
-/// Store the user's OS/DE backdrop preference and immediately reconcile the native backdrop.
-pub fn set_os_background_blur_preference(ctx: &egui::Context, enabled: bool) {
+/// Store the saved OS/DE backdrop value and its explicit-override marker, then
+/// reconcile the effective preference against the active theme's default.
+pub fn set_os_background_blur_preference(
+    ctx: &egui::Context,
+    settings: &crate::settings::AppSettings,
+) {
     ctx.data_mut(|data| {
-        data.insert_temp(egui::Id::unique(OS_BACKGROUND_BLUR_ID), enabled);
+        data.insert_temp(
+            egui::Id::unique(OS_BACKGROUND_BLUR_ID),
+            settings.os_background_blur,
+        );
+        data.insert_temp(
+            egui::Id::unique(OS_BACKGROUND_BLUR_CONFIGURED_ID),
+            settings.os_background_blur_preference_configured,
+        );
     });
     sync_os_background_blur(ctx);
+}
+
+/// Avoid rewriting context state each frame when the persisted setting snapshot
+/// has not changed.
+pub fn os_background_blur_settings_match(
+    ctx: &egui::Context,
+    settings: &crate::settings::AppSettings,
+) -> bool {
+    ctx.data(|data| {
+        data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_ID))
+            == Some(settings.os_background_blur)
+            && data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_CONFIGURED_ID))
+                == Some(settings.os_background_blur_preference_configured)
+    })
 }
 
 /// Control whether the backdrop effect is disabled only while fullscreen.
@@ -80,10 +116,22 @@ pub fn set_disable_os_background_blur_in_fullscreen(ctx: &egui::Context, disable
 }
 
 pub fn os_background_blur_preference(ctx: &egui::Context) -> bool {
-    ctx.data(|data| {
-        data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_ID))
-            .unwrap_or(true)
-    })
+    let (saved_value, explicitly_configured) = ctx.data(|data| {
+        (
+            data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_ID)),
+            data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_CONFIGURED_ID))
+                .unwrap_or(false),
+        )
+    });
+    let theme_preference =
+        super::preferences::active_theme_feature_preferences(ctx).os_background_blur;
+    super::preferences::resolve_preference(
+        None,
+        explicitly_configured.then_some(saved_value.unwrap_or(true)),
+        theme_preference,
+        crate::settings::AppSettings::default().os_background_blur,
+    )
+    .value
 }
 
 pub fn disable_os_background_blur_in_fullscreen_preference(ctx: &egui::Context) -> bool {
@@ -103,18 +151,20 @@ pub fn os_background_blur_enabled(ctx: &egui::Context) -> bool {
         fullscreen && disable_os_background_blur_in_fullscreen_preference(ctx);
     let cosmic_allows_frosted =
         current_look_profile(ctx) != "cosmic" || super::profiles::cosmic_frosted_preference(ctx);
-    requested
-        && cosmic_allows_frosted
-        && current_look_profile(ctx) != "win98"
-        && !suppressed_in_fullscreen
+    // Resolve capability from the active theme definition, not the paint adapter.
+    // This makes the constraint switch atomically with the theme preference cache
+    // and avoids consulting stale painter tokens during a profile transition.
+    let theme_allows_transparency =
+        super::preferences::active_theme_feature_preferences(ctx).supports_window_transparency;
+    requested && cosmic_allows_frosted && theme_allows_transparency && !suppressed_in_fullscreen
 }
 
 /// Synchronize the native backdrop with the effective UI preference. Returns true if
 /// the effective style changed, so the caller can rebuild opacity-sensitive widget visuals.
 pub fn sync_os_background_blur(ctx: &egui::Context) -> bool {
     let effective = os_background_blur_enabled(ctx);
-    let previous_effective =
-        ctx.data(|data| data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_LAST_EFFECTIVE_ID)));
+    let previous_effective = ctx
+        .data(|data| data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_LAST_EFFECTIVE_ID)));
     let changed = previous_effective != Some(effective);
     if changed {
         ctx.data_mut(|data| {
@@ -141,25 +191,37 @@ pub fn sync_os_background_blur(ctx: &egui::Context) -> bool {
 pub(crate) fn paint_win98_bevel(ui: &egui::Ui, rect: egui::Rect, pressed: bool) {
     let painter = ui.painter();
     let dark_mode = ui.visuals().dark_mode;
-    let white = if dark_mode {
-        egui::Color32::from_rgb(83, 86, 91)
+    let theme_bevel = active_theme_paint_tokens(ui.ctx()).and_then(|tokens| tokens.bevel);
+    let (white, light, gray, black) = if let Some(bevel) = theme_bevel {
+        (
+            bevel.highlight_outer,
+            bevel.highlight_inner,
+            bevel.shadow_inner,
+            bevel.shadow_outer,
+        )
     } else {
-        egui::Color32::WHITE
-    };
-    let light = if dark_mode {
-        egui::Color32::from_rgb(62, 65, 70)
-    } else {
-        egui::Color32::from_rgb(223, 223, 223)
-    };
-    let gray = if dark_mode {
-        egui::Color32::from_rgb(25, 27, 30)
-    } else {
-        egui::Color32::from_rgb(128, 128, 128)
-    };
-    let black = if dark_mode {
-        egui::Color32::from_rgb(8, 9, 10)
-    } else {
-        egui::Color32::BLACK
+        (
+            if dark_mode {
+                egui::Color32::from_rgb(83, 86, 91)
+            } else {
+                egui::Color32::WHITE
+            },
+            if dark_mode {
+                egui::Color32::from_rgb(62, 65, 70)
+            } else {
+                egui::Color32::from_rgb(223, 223, 223)
+            },
+            if dark_mode {
+                egui::Color32::from_rgb(25, 27, 30)
+            } else {
+                egui::Color32::from_rgb(128, 128, 128)
+            },
+            if dark_mode {
+                egui::Color32::from_rgb(8, 9, 10)
+            } else {
+                egui::Color32::BLACK
+            },
+        )
     };
     let (tl_outer, tl_inner, br_inner, br_outer) = if pressed {
         (black, gray, light, white)

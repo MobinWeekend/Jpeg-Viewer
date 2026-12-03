@@ -199,7 +199,7 @@ pub fn render_bottom_toolbar(
     let compact = app.compactui;
 
     let custom_titlebar_navigation = !app.settings_manager.get().show_titlebar
-        && app.settings_manager.get().custom_titlebar_navigation
+        && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
         && !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
 
     // In custom-titlebar mode, the lower strip only hosts optional GIF controls
@@ -500,7 +500,7 @@ fn render_win98_primary_row(
             let consumed = (ui.next_widget_position().x - row_start).max(0.0);
             app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
         }
-    } else if ui.button("Open Image…").clicked() {
+    } else if crate::app::ui::button(ui, "Open Image…").clicked() {
         app.handle_command(ctx, crate::input::shortcuts::ViewerCommand::OpenFile);
     }
 }
@@ -618,7 +618,7 @@ fn render_platform_primary_row(
                 let consumed = (ui.next_widget_position().x - row_start).max(0.0);
                 app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
             }
-        } else if placement == "win98" && ui.button("Open Image…").clicked() {
+        } else if placement == "win98" && crate::app::ui::button(ui, "Open Image…").clicked() {
             app.handle_command(ctx, crate::input::shortcuts::ViewerCommand::OpenFile);
         }
     });

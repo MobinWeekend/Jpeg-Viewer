@@ -31,9 +31,14 @@ fn render_tab_popout_badge(
     } else {
         egui::Stroke::new(0.7_f32, visuals.widgets.inactive.bg_stroke.color)
     };
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(5), fill);
     ui.painter()
-        .rect_stroke(rect, egui::CornerRadius::same(5), stroke, egui::StrokeKind::Inside);
+        .rect_filled(rect, egui::CornerRadius::same(5), fill);
+    ui.painter().rect_stroke(
+        rect,
+        egui::CornerRadius::same(5),
+        stroke,
+        egui::StrokeKind::Inside,
+    );
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -79,7 +84,11 @@ impl crate::app::types::ViewerApp {
                 .as_ref()
                 .filter(|(source_id, _, _, _)| source_id == &entry_id)
                 .map(|(_, width, height, pixels)| {
-                    (*width as usize, *height as usize, std::sync::Arc::clone(pixels))
+                    (
+                        *width as usize,
+                        *height as usize,
+                        std::sync::Arc::clone(pixels),
+                    )
                 })
         } else {
             None
@@ -174,11 +183,7 @@ impl crate::app::types::ViewerApp {
     /// Reorder the primary Browse collection by its stable entry index. The
     /// current image is retained by identity, even when a different Image tab
     /// is active while the Browse sidebar remains visible.
-    pub(crate) fn reorder_primary_viewer_entries(
-        &mut self,
-        from: usize,
-        to: usize,
-    ) -> bool {
+    pub(crate) fn reorder_primary_viewer_entries(&mut self, from: usize, to: usize) -> bool {
         let Some(viewer_index) = self
             .workspace
             .tabs
@@ -262,11 +267,7 @@ impl crate::app::types::ViewerApp {
             self.queue_status = Some("There are no Browse images to show in Masonry.".into());
             return;
         }
-        self.open_masonry_collection(
-            entries,
-            "Masonry · Browse".to_owned(),
-            directory,
-        );
+        self.open_masonry_collection(entries, "Masonry · Browse".to_owned(), directory);
     }
 
     pub(crate) fn activate_workspace_tab(&mut self, id: u64) {
@@ -648,8 +649,12 @@ impl crate::app::types::ViewerApp {
                 let label = format!("{icon}  {short_title}");
                 (label.chars().count() as f32 * 7.0
                     + 42.0
-                    + if *kind == WorkspaceTabKind::Image { 56.0 } else { 0.0 })
-                    .clamp(88.0, 220.0)
+                    + if *kind == WorkspaceTabKind::Image {
+                        56.0
+                    } else {
+                        0.0
+                    })
+                .clamp(88.0, 220.0)
             })
             .sum::<f32>()
             + tab_gap * tabs.len().saturating_sub(1) as f32;
@@ -754,7 +759,9 @@ impl crate::app::types::ViewerApp {
                                         egui::Rect::from_center_size(
                                             egui::pos2(
                                                 if can_close {
-                                                    close_rect.left() - POPOUT_BADGE_WIDTH * 0.5 - 5.0
+                                                    close_rect.left()
+                                                        - POPOUT_BADGE_WIDTH * 0.5
+                                                        - 5.0
                                                 } else {
                                                     rect.right() - POPOUT_BADGE_WIDTH * 0.5 - 5.0
                                                 },

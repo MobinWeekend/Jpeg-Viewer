@@ -1,4 +1,7 @@
 //! Firefox-style Home surface.
+use crate::app::constants::{
+    BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER, BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+};
 use crate::app::types::ViewerApp;
 use crate::app::ui::SvgIcon;
 use crate::imaging::entry::ImageEntry;
@@ -29,9 +32,6 @@ enum WelcomeAction {
     AddQueues,
 }
 
-///Button ratio to the global button size fixed value
-const BUTTON_SIZE: egui::Vec2 = egui::Vec2::new(6.0, 1.5);
-
 impl ViewerApp {
     // Pure UI: draws the button, returns whether clicked.
     fn open_file_button(&self, ui: &mut egui::Ui) -> bool {
@@ -41,7 +41,10 @@ impl ViewerApp {
             "File",
             true,
             "Load an image or archive",
-            BUTTON_SIZE,
+            egui::vec2(
+                BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+                BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER,
+            ),
         )
     }
     fn open_folder_button(&self, ui: &mut egui::Ui) -> bool {
@@ -51,7 +54,10 @@ impl ViewerApp {
             "Folder",
             true,
             "Open a folder of images",
-            BUTTON_SIZE,
+            egui::vec2(
+                BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+                BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER,
+            ),
         )
     }
     fn open_folder_recursive_button(&mut self, ui: &mut egui::Ui) -> bool {
@@ -61,7 +67,10 @@ impl ViewerApp {
             "Folder + Sub",
             true,
             "Include supported images from nested folders",
-            BUTTON_SIZE,
+            egui::vec2(
+                BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+                BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER,
+            ),
         )
     }
     fn favorites_button(&mut self, ui: &mut egui::Ui) -> bool {
@@ -72,7 +81,10 @@ impl ViewerApp {
             "Favorites",
             true,
             "Show Favorites",
-            BUTTON_SIZE,
+            egui::vec2(
+                BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+                BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER,
+            ),
         )
     }
 
@@ -787,13 +799,13 @@ fn render_shortcuts_section(
     let mut action = None;
     ui.horizontal_wrapped(|header| {
         header.heading("Your shortcuts");
-        if header.button("+ Queues").clicked() {
+        if crate::app::ui::button(header, "+ Queues").clicked() {
             action = Some(WelcomeAction::AddQueues);
         }
-        if header.button("+ Folder").clicked() {
+        if crate::app::ui::button(header, "+ Folder").clicked() {
             action = Some(WelcomeAction::AddFolder);
         }
-        if header.button("+ Images").clicked() {
+        if crate::app::ui::button(header, "+ Images").clicked() {
             action = Some(WelcomeAction::AddImages);
         }
     });
@@ -1035,21 +1047,23 @@ fn render_new_tab_card(
     }
 
     let response = response.on_hover_text(card.path.display().to_string());
-    response.clone().context_menu(|menu| {
-        if menu.button("Open in Viewer").clicked() {
+    crate::app::ui::AppMenu::context_menu(&response, |menu| {
+        if crate::app::ui::AppMenu::item(menu, "Open in Viewer").clicked() {
             menu_action = Some(WelcomeAction::OpenPath(card.path.clone()));
             menu.close();
         }
-        if menu.button("Open in Masonry").clicked() {
+        if crate::app::ui::AppMenu::item(menu, "Open in Masonry").clicked() {
             menu_action = Some(WelcomeAction::OpenMasonryPath(card.path.clone()));
             menu.close();
         }
-        if card.thumbnail.is_some() && menu.button("Refresh thumbnail").clicked() {
+        if card.thumbnail.is_some()
+            && crate::app::ui::AppMenu::item(menu, "Refresh thumbnail").clicked()
+        {
             menu_action = Some(WelcomeAction::RefreshThumbnail(card.path.clone()));
             menu.close();
         }
-        menu.separator();
-        if menu.button("Remove from list").clicked() {
+        crate::app::ui::AppMenu::separator(menu);
+        if crate::app::ui::AppMenu::item(menu, "Remove from list").clicked() {
             menu_action = Some(if removable {
                 WelcomeAction::RemovePin(card.path.clone())
             } else {

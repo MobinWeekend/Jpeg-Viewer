@@ -70,9 +70,10 @@ impl CacheState {
     }
 
     fn cached(&mut self, identity: &SourceIdentity) -> Option<Arc<Vec<u8>>> {
-        let cached = self.entries().get(&identity.key).map(|entry| {
-            (entry.source_size, entry.modified, Arc::clone(&entry.bytes))
-        })?;
+        let cached = self
+            .entries()
+            .get(&identity.key)
+            .map(|entry| (entry.source_size, entry.modified, Arc::clone(&entry.bytes)))?;
         if cached.0 == identity.size && cached.1 == identity.modified {
             Some(cached.2)
         } else {
@@ -116,10 +117,7 @@ fn state() -> &'static Mutex<CacheState> {
     STATE.get_or_init(|| Mutex::new(CacheState::default()))
 }
 
-fn identity_for(
-    path: &Path,
-    key: CacheKey,
-) -> Result<SourceIdentity, String> {
+fn identity_for(path: &Path, key: CacheKey) -> Result<SourceIdentity, String> {
     #[cfg(debug_assertions)]
     crate::io_metrics::metadata_query();
     let metadata = std::fs::metadata(path)
@@ -196,7 +194,9 @@ fn get_or_load(
     }
 
     let (slot, is_loader) = {
-        let mut state = state().lock().map_err(|_| "Source byte cache poisoned".to_owned())?;
+        let mut state = state()
+            .lock()
+            .map_err(|_| "Source byte cache poisoned".to_owned())?;
         if let Some(bytes) = state.cached(&identity) {
             #[cfg(debug_assertions)]
             crate::io_metrics::source_cache_hit();
@@ -313,9 +313,11 @@ pub fn read_archive_member_bytes(
     )?;
     get_or_load(identity, cancellation, |active_users| {
         use std::sync::atomic::Ordering;
-        let cancelled = || cancellation.is_some_and(|token| {
-            token.load(Ordering::Acquire) && active_users.load(Ordering::Acquire) <= 1
-        });
+        let cancelled = || {
+            cancellation.is_some_and(|token| {
+                token.load(Ordering::Acquire) && active_users.load(Ordering::Acquire) <= 1
+            })
+        };
         if cancelled() {
             return Err("Preload cancelled".to_owned());
         }
@@ -369,8 +371,8 @@ mod tests {
     fn archive_member_loader_is_reused() {
         let path = std::env::current_exe().unwrap();
         let member = format!("test-member-{}", std::process::id());
-        let first = read_archive_member_bytes(&path, &member, None, |_| Ok(b"payload".to_vec()))
-            .unwrap();
+        let first =
+            read_archive_member_bytes(&path, &member, None, |_| Ok(b"payload".to_vec())).unwrap();
         let second = read_archive_member_bytes(&path, &member, None, |_| {
             panic!("cached archive member should not be extracted again")
         })

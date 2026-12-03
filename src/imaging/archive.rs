@@ -135,7 +135,6 @@ pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
     images
 }
 
-
 /// Resolve an archive member's uncompressed size without extracting its contents.
 pub fn archive_member_size_bytes(
     archive_path: &Path,

@@ -22,18 +22,29 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
         ui.add_space(6.0);
 
         ui.horizontal(|ui| {
-            let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-            crate::app::ui::paint_svg_icon(ui, icon_rect, crate::app::ui::SvgIcon::OpenFolder, ui.visuals().text_color());
+            let (icon_rect, _) =
+                ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+            crate::app::ui::paint_svg_icon(
+                ui,
+                icon_rect,
+                crate::app::ui::SvgIcon::OpenFolder,
+                ui.visuals().text_color(),
+            );
             if ui
                 .add(
-                    egui::Button::new(egui::RichText::new("Open Settings Folder").size(13.0))
-                        .min_size(egui::vec2(190.0, 28.0)),
+                    crate::app::ui::AppButton::new(
+                        egui::RichText::new("Open Settings Folder").size(13.0),
+                    )
+                    .min_size(egui::vec2(190.0, 28.0)),
                 )
                 .on_hover_text("Open the folder containing settings.ini in your file manager")
                 .clicked()
                 && let Err(error) = open::that(folder)
             {
-                eprintln!("Could not open settings folder {}: {error}", folder.display());
+                eprintln!(
+                    "Could not open settings folder {}: {error}",
+                    folder.display()
+                );
             }
         });
         ui.add_space(6.0);
@@ -41,15 +52,11 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
         if let Some(err) = app.settings_manager.last_error() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    egui::RichText::new(format!("⚠ {err}"))
-                        .color(ui.visuals().error_fg_color),
+                    egui::RichText::new(format!("⚠ {err}")).color(ui.visuals().error_fg_color),
                 );
             });
         } else {
-            ui.label(
-                egui::RichText::new("✓ Settings loaded successfully").weak(),
-            );
+            ui.label(egui::RichText::new("✓ Settings loaded successfully").weak());
         }
-
     });
 }

@@ -16,6 +16,7 @@ mod zenavif;
 
 pub use heic::HeicDecoder;
 pub use image_rs::ImageRsDecoder;
+pub(crate) use image_rs::decode_theme_raster;
 pub use jpeg_xl::JpegXlDecoder;
 pub use raw::{CameraRawDecoder, extract_raw_preview_diagnostic, extract_raw_thumbnail};
 pub use registry::DecoderRegistry;

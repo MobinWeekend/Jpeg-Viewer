@@ -273,14 +273,16 @@ impl ViewerApp {
         }
 
         if context_mode == 1 || context_mode == 2 {
-            response.clone().context_menu(|ui| {
+            crate::app::ui::AppMenu::context_menu(&response, |ui| {
                 if path.is_dir() {
-                    if ui.button("Show folder contents in Browse").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Show folder contents in Browse").clicked()
+                    {
                         self.show_folder_contents(path, ctx);
                         ui.close();
                     }
                     if context_index.is_some()
-                        && ui.button("Replace folder entry with its images").clicked()
+                        && crate::app::ui::AppMenu::item(ui, "Replace folder entry with its images")
+                            .clicked()
                     {
                         let expanded = crate::app::queues::actions::collect_folder_images(path);
                         let index = context_index.unwrap();
@@ -304,47 +306,50 @@ impl ViewerApp {
                         }
                         ui.close();
                     }
-                    ui.separator();
+                    crate::app::ui::AppMenu::separator(ui);
                 }
-                if path.is_file() && ui.button("Open in New Tab").clicked() {
+                if path.is_file() && crate::app::ui::AppMenu::item(ui, "Open in New Tab").clicked()
+                {
                     self.open_entry_in_image_tab(
                         crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
                         true,
                     );
                     ui.close();
                 }
-                if path.is_file() && ui.button("Share…").clicked() {
+                if path.is_file() && crate::app::ui::AppMenu::item(ui, "Share…").clicked() {
                     let entry_for_share =
                         crate::imaging::entry::ImageEntry::File(path.to_path_buf());
                     self.share_entry(&entry_for_share);
                     ui.close();
                 }
-                if path.is_file() && ui.button("Compare…").clicked() {
-                    self.compare_entry_from_context(
-                        crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
-                    );
+                if path.is_file() && crate::app::ui::AppMenu::item(ui, "Compare…").clicked() {
+                    self.compare_entry_from_context(crate::imaging::entry::ImageEntry::File(
+                        path.to_path_buf(),
+                    ));
                     ui.close();
                 }
-                if ui.button("Open With…").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Open With…").clicked() {
                     if let Err(error) = crate::app::external_open::open_with(path) {
                         self.queue_status =
                             Some(format!("Could not open external application: {error}"));
                     }
                     ui.close();
                 }
-                if ui.button("Locate in File Manager").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Locate in File Manager").clicked() {
                     if let Err(error) = crate::app::external_open::reveal_in_file_manager(path) {
                         self.queue_status = Some(format!("Could not locate file: {error}"));
                     }
                     ui.close();
                 }
-                if ui
-                    .button(if path.is_dir() {
+                if crate::app::ui::AppMenu::item(
+                    ui,
+                    if path.is_dir() {
                         "Show folder contents"
                     } else {
                         "Open image"
-                    })
-                    .clicked()
+                    },
+                )
+                .clicked()
                 {
                     if path.is_dir() {
                         self.show_folder_contents(path, ctx);
@@ -403,31 +408,37 @@ impl ViewerApp {
                     }
                     ui.close();
                 }
-                if path.is_file() && ui.button("Rename… (F2)").clicked() {
+                if path.is_file() && crate::app::ui::AppMenu::item(ui, "Rename… (F2)").clicked() {
                     self.begin_rename(path);
                     ui.close();
                 }
                 if let Some(index) = context_index
-                    && ui.button("Move to position…").clicked()
+                    && crate::app::ui::AppMenu::item(ui, "Move to position…").clicked()
                 {
                     self.sidebar_number_edit = Some((context_mode, index, (index + 1).to_string()));
                     ui.close();
                 }
-                if context_mode == 1 && ui.button("Add to favorites").clicked() {
+                if context_mode == 1
+                    && crate::app::ui::AppMenu::item(ui, "Add to favorites").clicked()
+                {
                     self.add_favorite_path(path.to_path_buf());
                     ui.close();
                 }
-                if context_mode == 2 && ui.button("Remove from favorites").clicked() {
+                if context_mode == 2
+                    && crate::app::ui::AppMenu::item(ui, "Remove from favorites").clicked()
+                {
                     self.remove_favorite_path(path);
                     ui.close();
                 }
-                if context_mode == 1 && ui.button("Remove from queue").clicked() {
+                if context_mode == 1
+                    && crate::app::ui::AppMenu::item(ui, "Remove from queue").clicked()
+                {
                     self.queue_paths
                         .retain(|p| !crate::app::queues::storage::paths_equal(p, path));
                     self.queue_status = Some("Removed item from queue.".into());
                     ui.close();
                 }
-                if ui.button("Copy file path").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Copy file path").clicked() {
                     match arboard::Clipboard::new()
                         .and_then(|mut clipboard| clipboard.set_text(path.display().to_string()))
                     {
@@ -445,40 +456,41 @@ impl ViewerApp {
         // as ordinary Browse tiles at the end of the same grid. They have no
         // primary Viewer index, but still need the ordinary single-entry menu.
         if context_mode == 0 && context_index.is_none() && browse_tab_id.is_some() {
-            response.clone().context_menu(|ui| {
-                if ui.button("Open image").clicked() {
+            crate::app::ui::AppMenu::context_menu(&response, |ui| {
+                if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                     if let Some(tab_id) = browse_tab_id {
                         self.activate_workspace_tab(tab_id);
                     }
                     ui.close();
                 }
-                if ui.button("Share…").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Share…").clicked() {
                     self.share_entry(&crate::imaging::entry::ImageEntry::File(path.to_path_buf()));
                     ui.close();
                 }
-                if ui.button("Compare…").clicked() {
-                    self.compare_entry_from_context(
-                        crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
-                    );
+                if crate::app::ui::AppMenu::item(ui, "Compare…").clicked() {
+                    self.compare_entry_from_context(crate::imaging::entry::ImageEntry::File(
+                        path.to_path_buf(),
+                    ));
                     ui.close();
                 }
-                if ui.button("Open With…").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Open With…").clicked() {
                     if let Err(error) = crate::app::external_open::open_with(path) {
-                        self.queue_status = Some(format!("Could not open the Open With dialog: {error}"));
+                        self.queue_status =
+                            Some(format!("Could not open the Open With dialog: {error}"));
                     }
                     ui.close();
                 }
-                if ui.button("Locate in File Manager").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Locate in File Manager").clicked() {
                     if let Err(error) = crate::app::external_open::reveal_in_file_manager(path) {
                         self.queue_status = Some(format!("Could not locate file: {error}"));
                     }
                     ui.close();
                 }
-                if ui.button("Add to favorites").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Add to favorites").clicked() {
                     self.add_favorite_path(path.to_path_buf());
                     ui.close();
                 }
-                if ui.button("Add to queue").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Add to queue").clicked() {
                     let added = self.add_queue_path(path.to_path_buf());
                     self.queue_status = Some(if added {
                         "Added image to queue.".to_owned()
@@ -487,12 +499,14 @@ impl ViewerApp {
                     });
                     ui.close();
                 }
-                if ui.button("Copy file path").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Copy file path").clicked() {
                     match arboard::Clipboard::new()
                         .and_then(|mut clipboard| clipboard.set_text(path.display().to_string()))
                     {
                         Ok(()) => self.queue_status = Some("Copied file path to clipboard.".into()),
-                        Err(error) => self.queue_status = Some(format!("Could not copy path: {error}")),
+                        Err(error) => {
+                            self.queue_status = Some(format!("Could not copy path: {error}"))
+                        }
                     }
                     ui.close();
                 }
@@ -526,8 +540,15 @@ impl ViewerApp {
                         .workspace
                         .tabs
                         .iter()
-                        .find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer && tab.id == 1)
-                        .or_else(|| self.workspace.tabs.iter().find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer))
+                        .find(|tab| {
+                            tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer
+                                && tab.id == 1
+                        })
+                        .or_else(|| {
+                            self.workspace.tabs.iter().find(|tab| {
+                                tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer
+                            })
+                        })
                         .map(|tab| tab.entries.len())
                         .unwrap_or(0),
                     1 => self.queue_paths.len(),
@@ -584,34 +605,34 @@ impl ViewerApp {
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
             }
             if context_mode == 0 {
-                response.context_menu(|ui| {
-                    if path.is_file() && ui.button("Share…").clicked() {
+                crate::app::ui::AppMenu::context_menu(&response, |ui| {
+                    if path.is_file() && crate::app::ui::AppMenu::item(ui, "Share…").clicked() {
                         let entry_for_share =
                             crate::imaging::entry::ImageEntry::File(path.to_path_buf());
                         self.share_entry(&entry_for_share);
                         ui.close();
                     }
-                    if path.is_file() && ui.button("Compare…").clicked() {
-                        self.compare_entry_from_context(
-                            crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
-                        );
+                    if path.is_file() && crate::app::ui::AppMenu::item(ui, "Compare…").clicked() {
+                        self.compare_entry_from_context(crate::imaging::entry::ImageEntry::File(
+                            path.to_path_buf(),
+                        ));
                         ui.close();
                     }
-                    if ui.button("Open With…").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Open With…").clicked() {
                         if let Err(error) = crate::app::external_open::open_with(path) {
                             self.queue_status =
                                 Some(format!("Could not open the Open With dialog: {error}"));
                         }
                         ui.close();
                     }
-                    if ui.button("Locate in File Manager").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Locate in File Manager").clicked() {
                         if let Err(error) = crate::app::external_open::reveal_in_file_manager(path)
                         {
                             self.queue_status = Some(format!("Could not locate file: {error}"));
                         }
                         ui.close();
                     }
-                    if ui.button("Open image").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                         if let Some(tab_id) = browse_tab_id {
                             self.activate_workspace_tab(tab_id);
                         } else {
@@ -620,26 +641,29 @@ impl ViewerApp {
                         }
                         ui.close();
                     }
-                    if path.is_file() && ui.button("Open in New Tab").clicked() {
+                    if path.is_file()
+                        && crate::app::ui::AppMenu::item(ui, "Open in New Tab").clicked()
+                    {
                         self.open_entry_in_image_tab(
                             crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
                             true,
                         );
                         ui.close();
                     }
-                    if path.is_file() && ui.button("Rename… (F2)").clicked() {
+                    if path.is_file() && crate::app::ui::AppMenu::item(ui, "Rename… (F2)").clicked()
+                    {
                         self.begin_rename(path);
                         ui.close();
                     }
-                    if ui.button("Move to position…").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Move to position…").clicked() {
                         self.sidebar_number_edit = Some((0, index, (index + 1).to_string()));
                         ui.close();
                     }
-                    if ui.button("Add to favorites").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Add to favorites").clicked() {
                         self.add_favorite_path(path.to_path_buf());
                         ui.close();
                     }
-                    if ui.button("Add to queue").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Add to queue").clicked() {
                         let added = self.add_queue_path(path.to_path_buf());
                         self.queue_status = Some(if added {
                             "Added image to queue.".to_owned()
@@ -648,7 +672,7 @@ impl ViewerApp {
                         });
                         ui.close();
                     }
-                    if ui.button("Copy file path").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Copy file path").clicked() {
                         match arboard::Clipboard::new().and_then(|mut clipboard| {
                             clipboard.set_text(path.display().to_string())
                         }) {
@@ -669,8 +693,7 @@ impl ViewerApp {
             // A sidebar drag that ends outside Compare must not leave a stale
             // path payload that a later click in Compare could consume.
             if response.drag_stopped()
-                && self.workspace.active_kind()
-                    != crate::app::workspace::WorkspaceTabKind::Compare
+                && self.workspace.active_kind() != crate::app::workspace::WorkspaceTabKind::Compare
             {
                 ctx.data_mut(|data| {
                     data.remove_temp::<std::path::PathBuf>(egui::Id::unique(

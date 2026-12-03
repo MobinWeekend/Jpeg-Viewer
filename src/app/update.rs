@@ -7,6 +7,13 @@ use std::time::Instant;
 
 impl eframe::App for ViewerApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        // System appearance can change without opening Settings. This switch
+        // uses the already-resolved Light/Dark variants and does not read files.
+        self.sync_external_theme_mode(ctx);
+        // Auto reload only performs file IO after a native watcher event has
+        // queued a message; there is no per-frame filesystem polling.
+        self.poll_theme_auto_reload(ctx);
+
         // Check for a stable GitHub release at most once every seven days. The
         // request runs on a dedicated thread and never blocks the UI frame.
         if let Some(status) = self.updater.poll() {
@@ -53,9 +60,13 @@ impl eframe::App for ViewerApp {
                 || self.show_help_menu
                 || {
                     #[cfg(debug_assertions)]
-                    { self.show_debug_window }
+                    {
+                        self.show_debug_window
+                    }
                     #[cfg(not(debug_assertions))]
-                    { false }
+                    {
+                        false
+                    }
                 })
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
@@ -104,13 +115,8 @@ impl eframe::App for ViewerApp {
             ),
         );
         let mut backdrop_preference_changed = false;
-        if crate::ui_theme::os_background_blur_preference(ctx)
-            != appearance_settings.os_background_blur
-        {
-            crate::ui_theme::set_os_background_blur_preference(
-                ctx,
-                appearance_settings.os_background_blur,
-            );
+        if !crate::ui_theme::os_background_blur_settings_match(ctx, &appearance_settings) {
+            crate::ui_theme::set_os_background_blur_preference(ctx, &appearance_settings);
             backdrop_preference_changed = true;
         }
         if crate::ui_theme::disable_os_background_blur_in_fullscreen_preference(ctx)
@@ -880,11 +886,11 @@ impl eframe::App for ViewerApp {
                     ui.label("Move this file to the Trash/Recycle Bin?");
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Yes").clicked() {
+                        if crate::app::ui::button(ui, "Yes").clicked() {
                             self.show_delete_confirmation = false;
                             self.delete_current_image();
                         }
-                        if ui.button("No").clicked() {
+                        if crate::app::ui::button(ui, "No").clicked() {
                             self.show_delete_confirmation = false;
                         }
                     });
@@ -897,10 +903,7 @@ impl eframe::App for ViewerApp {
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         // Pop-out viewports are transparent overlays. The main UI paints its
         // own panel surfaces over the clear buffer.
-        if self.popouts.has_active_popouts()
-            || (self.settings_manager.get().os_background_blur
-                && crate::ui_theme::platform_backdrop::is_active())
-        {
+        if self.popouts.has_active_popouts() || crate::ui_theme::platform_backdrop::is_active() {
             egui::Color32::TRANSPARENT.to_normalized_gamma_f32()
         } else {
             // If the OS cannot provide a backdrop, keep the native window opaque.

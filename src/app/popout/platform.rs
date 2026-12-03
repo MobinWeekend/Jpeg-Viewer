@@ -36,7 +36,6 @@ pub(super) fn enable_popout_dwm_transparency(tab_id: u64, generation: u64) -> bo
     }
 }
 
-
 #[cfg(target_os = "windows")]
 pub(super) fn apply_popout_native_window_effects(
     tab_id: u64,
@@ -46,10 +45,9 @@ pub(super) fn apply_popout_native_window_effects(
     use std::ffi::c_void;
     use std::mem::{size_of, size_of_val};
     use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE,
+        DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE, DWMSBT_AUTO, DWMSBT_NONE,
         DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMSBT_AUTO, DWMSBT_NONE, DWMWCP_DEFAULT,
-        DWMWCP_DONOTROUND,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
     };
     use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
     use windows::core::PCWSTR;

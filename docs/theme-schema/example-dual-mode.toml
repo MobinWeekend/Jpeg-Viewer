@@ -1,0 +1,402 @@
+[theme]
+id = "example-dual"
+name = "Example Dual Theme"
+author = "JPEG Viewer"
+version = "1.0.0"
+schema_version = 1
+description = "A complete dual-variant example for the JPEG Viewer v1 theme schema."
+license = "MIT"
+
+[capabilities]
+features = [
+    "custom_titlebar_styling",
+    "desktop_menu_bar_styling",
+    "window_transparency",
+    "button_animations",
+]
+preferences = [
+    "main_ui_placement",
+    "desktop_menu_bar",
+    "navigation_auto_hide",
+    "custom_titlebar_navigation",
+    "os_background_blur",
+    "button_animations",
+]
+
+[preferences]
+main_ui_placement = "auto"
+desktop_menu_bar = "auto"
+navigation_auto_hide = "auto"
+custom_titlebar_navigation = true
+os_background_blur = true
+button_animations = true
+
+[common]
+density = "normal"
+corner_style = "rounded"
+window_corner_style = "rounded"
+button_style = "standard"
+context_menu_style = "standard"
+
+[light.colors]
+window = "#F4F4F4"
+panel = "#ECECEC"
+surface = "#FFFFFF"
+surface_alt = "#F6F6F6"
+surface_sunken = "#E5E5E5"
+code_background = "#F0F0F0"
+text = "#202020"
+text_muted = "#686868"
+text_disabled = "#858585"
+border = "#C8C8C8"
+border_subtle = "#DEDEDE"
+border_strong = "#909090"
+accent = "#00857B"
+accent_text = "#FFFFFF"
+selection = "#CFE5E2"
+selection_text = "#17312E"
+focus = "#007A70"
+link = "#006B63"
+danger = "#B3261E"
+warning = "#8A5A00"
+success = "#237A3B"
+
+[light.geometry]
+density = "normal"
+corner_style = "rounded"
+window_corner_style = "rounded"
+
+[light.windows]
+border_style = "solid"
+shadow_style = "soft"
+
+[light.windows.colors]
+
+[light.titlebar]
+style = "standard"
+corner_style = "inherit"
+caption_button_style = "integrated"
+
+[light.titlebar.colors]
+background = "#ECECEC"
+foreground = "#202020"
+border = "#C8C8C8"
+caption_hover = "#E7EFEE"
+caption_pressed = "#DCE7E5"
+active_tab = "#FFFFFF"
+inactive_tab = "#DEDEDE"
+caption_close_hover = "#C42B1C"
+
+[light.desktop_menu_bar]
+style = "standard"
+
+[light.desktop_menu_bar.colors]
+background = "#ECECEC"
+foreground = "#202020"
+border = "#C8C8C8"
+item_hover = "#E7EFEE"
+item_open = "#DCE7E5"
+disabled_foreground = "#777777"
+shortcut_foreground = "#686868"
+
+[light.toolbar]
+style = "floating"
+corner_style = "rounded"
+border_style = "none"
+shadow_style = "soft"
+
+[light.toolbar.colors]
+background = "#ECECEC"
+foreground = "#202020"
+border = "#C8C8C8"
+
+[light.tabs]
+style = "standard"
+shape = "rounded"
+
+[light.masonry_dock]
+style = "floating"
+corner_style = "rounded"
+border_style = "inherit"
+
+[light.sidebar]
+background_source = "main_view"
+
+[light.tabs.colors]
+strip_background = "#ECECEC"
+active_background = "#FFFFFF"
+active_foreground = "#202020"
+inactive_background = "#DEDEDE"
+inactive_foreground = "#686868"
+hover_background = "#E7EFEE"
+border = "#C8C8C8"
+
+[light.bevel]
+highlight_outer = "#FFFFFF"
+highlight_inner = "#DFDFDF"
+shadow_inner = "#808080"
+shadow_outer = "#000000"
+
+[light.widgets]
+border_style = "solid"
+slider_style = "bordered"
+switch_style = "standard"
+
+[light.widgets.colors]
+inactive = "#FFFFFF"
+slider_rail_border = "#70767E"
+hovered = "#E7EFEE"
+active = "#DCE7E5"
+open = "#E1EFED"
+disabled = "#E5E5E5"
+
+[light.widgets.foregrounds]
+inactive = "#202020"
+hovered = "#202020"
+active = "#202020"
+open = "#202020"
+disabled = "#777777"
+
+[light.buttons]
+style = "standard"
+shape = "rounded"
+border_style = "solid"
+
+[light.buttons.colors]
+background = "#FFFFFF"
+foreground = "#202020"
+hovered_background = "#E7EFEE"
+pressed_background = "#DCE7E5"
+selected_background = "#CFE5E2"
+disabled_background = "#E5E5E5"
+disabled_foreground = "#777777"
+
+[light.context_menus]
+style = "standard"
+corner_style = "rounded"
+border_style = "solid"
+
+[light.context_menus.colors]
+background = "#FFFFFF"
+foreground = "#202020"
+border = "#C8C8C8"
+separator = "#DEDEDE"
+item_hover = "#E7EFEE"
+item_hover_foreground = "#202020"
+item_selected = "#CFE5E2"
+item_selected_foreground = "#17312E"
+disabled_foreground = "#777777"
+shortcut_foreground = "#686868"
+
+[light.shadows.window]
+offset_x = 0.0
+offset_y = 5.0
+blur = 18.0
+spread = 0.0
+color = "#0000001A"
+
+[light.shadows.popup]
+offset_x = 0.0
+offset_y = 4.0
+blur = 14.0
+spread = 0.0
+color = "#00000016"
+
+[light.fonts]
+ui_family = "Inter"
+monospace_family = "JetBrains Mono"
+fallback_families = ["Noto Sans", "Sans"]
+# Optional theme-relative font files. Uncomment and provide the files to use them.
+# ui_regular = "assets/fonts/Inter-Regular.ttf"
+# ui_bold = "assets/fonts/Inter-Bold.ttf"
+# monospace = "assets/fonts/JetBrainsMono-Regular.ttf"
+# emoji = "assets/fonts/NotoEmoji-Regular.ttf"
+
+[light.effects]
+panel_opacity = 1.0
+window_opacity = 1.0
+popup_opacity = 1.0
+toolbar_opacity = 1.0
+toolbar_opacity_compact = 0.80
+titlebar_opacity = 1.0
+button_animation = "subtle"
+button_transition_ms = 120
+
+[dark.colors]
+window = "#202124"
+panel = "#292A2D"
+surface = "#303134"
+surface_alt = "#35363A"
+surface_sunken = "#17181A"
+code_background = "#202124"
+text = "#F1F3F4"
+text_muted = "#B4B8BC"
+text_disabled = "#777B80"
+border = "#55585C"
+border_subtle = "#414347"
+border_strong = "#74787D"
+accent = "#71CFC3"
+accent_text = "#102A27"
+selection = "#244D48"
+selection_text = "#E9FFFB"
+focus = "#71CFC3"
+link = "#8BDDD3"
+danger = "#F2A19B"
+warning = "#E9C16B"
+success = "#83C995"
+
+[dark.geometry]
+density = "normal"
+corner_style = "rounded"
+window_corner_style = "rounded"
+
+[dark.windows]
+border_style = "solid"
+shadow_style = "soft"
+
+[dark.titlebar]
+style = "standard"
+corner_style = "inherit"
+caption_button_style = "integrated"
+
+[dark.titlebar.colors]
+caption_close_hover = "#C42B1C"
+background = "#292A2D"
+foreground = "#F1F3F4"
+border = "#55585C"
+caption_hover = "#3B4443"
+caption_pressed = "#244D48"
+active_tab = "#303134"
+inactive_tab = "#292A2D"
+
+[dark.desktop_menu_bar]
+style = "standard"
+
+[dark.desktop_menu_bar.colors]
+background = "#292A2D"
+foreground = "#F1F3F4"
+border = "#55585C"
+item_hover = "#3B4443"
+item_open = "#244D48"
+disabled_foreground = "#85898E"
+shortcut_foreground = "#B4B8BC"
+
+[dark.toolbar]
+style = "floating"
+corner_style = "rounded"
+border_style = "none"
+shadow_style = "soft"
+
+[dark.toolbar.colors]
+background = "#292A2D"
+foreground = "#F1F3F4"
+border = "#55585C"
+
+[dark.tabs]
+style = "standard"
+shape = "rounded"
+
+[dark.masonry_dock]
+style = "floating"
+corner_style = "rounded"
+border_style = "inherit"
+
+[dark.sidebar]
+background_source = "main_view"
+
+[dark.tabs.colors]
+strip_background = "#292A2D"
+active_background = "#303134"
+active_foreground = "#F1F3F4"
+inactive_background = "#292A2D"
+inactive_foreground = "#B4B8BC"
+hover_background = "#3B4443"
+border = "#55585C"
+
+[dark.bevel]
+highlight_outer = "#53565B"
+highlight_inner = "#3E4146"
+shadow_inner = "#191B1E"
+shadow_outer = "#08090A"
+
+[dark.widgets]
+border_style = "solid"
+slider_style = "bordered"
+switch_style = "standard"
+
+[dark.widgets.colors]
+inactive = "#303134"
+slider_rail_border = "#8E949C"
+hovered = "#3B4443"
+active = "#244D48"
+open = "#244D48"
+disabled = "#292A2D"
+
+[dark.widgets.foregrounds]
+inactive = "#F1F3F4"
+hovered = "#F1F3F4"
+active = "#E9FFFB"
+open = "#E9FFFB"
+disabled = "#85898E"
+
+[dark.buttons]
+style = "standard"
+shape = "rounded"
+border_style = "solid"
+
+[dark.buttons.colors]
+background = "#303134"
+foreground = "#F1F3F4"
+hovered_background = "#3B4443"
+pressed_background = "#244D48"
+selected_background = "#244D48"
+disabled_background = "#292A2D"
+disabled_foreground = "#85898E"
+
+[dark.context_menus]
+style = "standard"
+corner_style = "rounded"
+border_style = "solid"
+
+[dark.context_menus.colors]
+background = "#292A2D"
+foreground = "#F1F3F4"
+border = "#55585C"
+separator = "#414347"
+item_hover = "#3B4443"
+item_hover_foreground = "#F1F3F4"
+item_selected = "#244D48"
+item_selected_foreground = "#E9FFFB"
+disabled_foreground = "#85898E"
+shortcut_foreground = "#B4B8BC"
+
+[dark.shadows.window]
+offset_x = 0.0
+offset_y = 5.0
+blur = 18.0
+spread = 0.0
+color = "#00000080"
+
+[dark.shadows.popup]
+offset_x = 0.0
+offset_y = 4.0
+blur = 14.0
+spread = 0.0
+color = "#00000070"
+
+[dark.fonts]
+ui_family = "Inter"
+monospace_family = "JetBrains Mono"
+fallback_families = ["Noto Sans", "Sans"]
+
+[dark.effects]
+panel_opacity = 1.0
+window_opacity = 1.0
+popup_opacity = 1.0
+toolbar_opacity = 1.0
+titlebar_opacity = 1.0
+button_animation = "subtle"
+button_transition_ms = 120
+
+[extensions.example]
+comment = "Reserved user/vendor metadata; never interpreted as executable content."

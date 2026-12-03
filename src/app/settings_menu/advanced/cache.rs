@@ -2,7 +2,11 @@ use crate::app::types::ViewerApp;
 use eframe::egui;
 
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui) {
-    crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Cache, "Cache settings");
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::Cache,
+        "Cache settings",
+    );
     ui.add_space(4.0);
 
     // Cache Radius
@@ -161,7 +165,12 @@ fn render_cache_progress(app: &mut ViewerApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.add_space(8.0);
         let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-        crate::app::ui::paint_svg_icon(ui, icon_rect, crate::app::ui::SvgIcon::Cache, ui.visuals().text_color());
+        crate::app::ui::paint_svg_icon(
+            ui,
+            icon_rect,
+            crate::app::ui::SvgIcon::Cache,
+            ui.visuals().text_color(),
+        );
         if skipped_count > 0 {
             ui.label(format!(
                 "Cache: {}/{} images ({} skipped)",
@@ -194,7 +203,7 @@ fn render_cache_progress(app: &mut ViewerApp, ui: &mut egui::Ui) {
         );
         if ui
             .add(
-                egui::Button::new(egui::RichText::new("Clear Cache").size(13.0))
+                crate::app::ui::AppButton::new(egui::RichText::new("Clear Cache").size(13.0))
                     .min_size(egui::vec2(100.0, 28.0)),
             )
             .clicked()

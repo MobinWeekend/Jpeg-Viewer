@@ -728,7 +728,12 @@ impl ViewerApp {
             .tabs
             .iter()
             .find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer && tab.id == 1)
-            .or_else(|| self.workspace.tabs.iter().find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer))
+            .or_else(|| {
+                self.workspace
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer)
+            })
             .map(|tab| {
                 let len = tab.entries.len();
                 if len == 0 {

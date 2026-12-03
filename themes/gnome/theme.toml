@@ -1,0 +1,247 @@
+[theme]
+id = "gnome"
+name = "GNOME / Adwaita Design"
+author = "JPEG Viewer"
+version = "1.0.0"
+schema_version = 1
+description = "Adwaita-inspired neutral surfaces, control states and desktop presentation."
+license = "GPL-3.0-or-later"
+
+[capabilities]
+features = ["custom_titlebar_styling", "desktop_menu_bar_styling", "window_transparency"]
+preferences = ["main_ui_placement", "desktop_menu_bar", "navigation_auto_hide", "custom_titlebar_navigation", "os_background_blur"]
+assets = []
+
+[preferences]
+main_ui_placement = "auto"
+desktop_menu_bar = "auto"
+navigation_auto_hide = "auto"
+custom_titlebar_navigation = false
+os_background_blur = true
+
+[common]
+density = "normal"
+corner_style = "subtle"
+window_corner_style = "subtle"
+button_style = "standard"
+context_menu_style = "standard"
+
+[light]
+
+[light.colors]
+window = "#FFFFFF"
+panel = "#F6F5F4"
+surface = "#FAF9F8"
+surface_alt = "#F1F0EF"
+surface_sunken = "#FFFFFF"
+code_background = "#EEEFF0"
+text = "#202225"
+text_muted = "#52565C"
+border = "#D3D1CF"
+accent = "#3584E4"
+
+[light.geometry]
+density = "normal"
+corner_style = "subtle"
+window_corner_style = "subtle"
+
+[light.windows]
+border_style = "solid"
+shadow_style = "soft"
+
+[light.titlebar]
+style = "standard"
+corner_style = "square"
+
+caption_button_style = "integrated"
+[light.titlebar.colors]
+caption_close_hover = "#C42B1C"
+
+[light.desktop_menu_bar]
+style = "standard"
+
+[light.sidebar]
+background_source = "main_view"
+
+[light.toolbar]
+style = "floating"
+corner_style = "subtle"
+border_style = "solid"
+shadow_style = "soft"
+
+[light.toolbar.colors]
+background = "#F6F5F4"
+foreground = "#202225"
+border = "#D3D1CF"
+
+[light.tabs]
+style = "standard"
+shape = "rounded"
+
+[light.masonry_dock]
+style = "floating"
+corner_style = "subtle"
+border_style = "inherit"
+
+[light.widgets]
+border_style = "solid"
+slider_style = "bordered"
+switch_style = "standard"
+
+[light.widgets.colors]
+inactive = "#FAF9F8"
+hovered = "#EBEAE9"
+
+slider_rail_border = "#70767E"
+[light.buttons]
+style = "standard"
+shape = "subtle"
+border_style = "solid"
+
+[light.context_menus]
+style = "standard"
+corner_style = "subtle"
+border_style = "solid"
+
+[light.shadows]
+
+[light.shadows.window]
+offset_x = 0.0
+offset_y = 5.0
+blur = 18.0
+spread = 0.0
+color = "#0000001A"
+
+[light.shadows.popup]
+offset_x = 0.0
+offset_y = 4.0
+blur = 14.0
+spread = 0.0
+color = "#00000016"
+
+[light.effects]
+panel_opacity = 0.7529411764705882
+window_opacity = 0.9803921568627451
+popup_opacity = 0.9803921568627451
+toolbar_opacity = 0.792156862745098
+toolbar_opacity_compact = 0.792156862745098
+titlebar_opacity = 0.8705882352941177
+
+[light.fonts]
+ui_family = "Adwaita Sans"
+monospace_family = "Adwaita Mono"
+fallback_families = ["Sans"]
+
+[dark]
+
+[dark.colors]
+window = "#242424"
+panel = "#303030"
+surface = "#3D3D3D"
+surface_alt = "#383838"
+surface_sunken = "#1E1E1E"
+code_background = "#17191B"
+text = "#EDEFF2"
+text_muted = "#6E747C"
+border = "#4B4B4B"
+accent = "#78AEF5"
+
+[dark.geometry]
+density = "normal"
+corner_style = "subtle"
+window_corner_style = "subtle"
+
+[dark.windows]
+border_style = "solid"
+shadow_style = "soft"
+
+[dark.titlebar]
+style = "standard"
+corner_style = "square"
+
+caption_button_style = "integrated"
+[dark.titlebar.colors]
+caption_close_hover = "#C42B1C"
+
+[dark.desktop_menu_bar]
+style = "standard"
+
+[dark.sidebar]
+background_source = "main_view"
+
+[dark.toolbar]
+style = "floating"
+corner_style = "subtle"
+border_style = "solid"
+shadow_style = "soft"
+
+[dark.toolbar.colors]
+background = "#303030"
+foreground = "#EDEFF2"
+border = "#4B4B4B"
+
+[dark.tabs]
+style = "standard"
+shape = "rounded"
+
+[dark.masonry_dock]
+style = "floating"
+corner_style = "subtle"
+border_style = "inherit"
+
+[dark.widgets]
+border_style = "solid"
+slider_style = "bordered"
+switch_style = "standard"
+
+[dark.widgets.colors]
+inactive = "#3D3D3D"
+hovered = "#494949"
+
+slider_rail_border = "#8E949C"
+[dark.buttons]
+style = "standard"
+shape = "subtle"
+border_style = "solid"
+
+[dark.context_menus]
+style = "standard"
+corner_style = "subtle"
+border_style = "solid"
+
+[dark.shadows]
+
+[dark.shadows.window]
+offset_x = 0.0
+offset_y = 5.0
+blur = 18.0
+spread = 0.0
+color = "#0000006E"
+
+[dark.shadows.popup]
+offset_x = 0.0
+offset_y = 4.0
+blur = 14.0
+spread = 0.0
+color = "#00000064"
+
+[dark.effects]
+panel_opacity = 0.7529411764705882
+window_opacity = 0.9803921568627451
+popup_opacity = 0.9803921568627451
+toolbar_opacity = 0.792156862745098
+titlebar_opacity = 0.8705882352941177
+
+toolbar_opacity_compact = 0.792156862745098
+[dark.fonts]
+ui_family = "Adwaita Sans"
+monospace_family = "Adwaita Mono"
+fallback_families = ["Sans"]
+
+[extensions]
+
+[extensions.source_profile]
+rust_profile = "gnome"
+palette_source = "src/ui_theme/style.rs"
+control_source = "src/ui_theme/controls.rs"
+profile_source = "src/ui_theme/profiles.rs"
