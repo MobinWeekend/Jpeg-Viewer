@@ -423,6 +423,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           $output = 'dist\windows-installers'
+          if (Test-Path -LiteralPath $output) { Remove-Item -Recurse -Force $output }
           New-Item -ItemType Directory -Force -Path $output | Out-Null
 
           $built = 0
@@ -439,54 +440,15 @@ jobs:
             & $iscc '/Qp' 'packaging\windows\installer.iss'
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for $arch (exit $LASTEXITCODE)" }
 
-            # Resolve and verify the exact installer produced by ISCC before running it.
             $installer = Join-Path $output "JPEG-Viewer-Setup-$arch.exe"
             if (-not (Test-Path -LiteralPath $installer)) {
               throw "Inno Setup reported success but did not create: $installer"
-            }
-            $installer = (Resolve-Path -LiteralPath $installer).Path
-
-            # Verify that a real per-user installation contains every theme and
-            # its uninstaller. Keep the setup log to make CI failures diagnosable.
-            $installDir = Join-Path $env:RUNNER_TEMP "jpeg-viewer-theme-install-$arch"
-            $installLog = Join-Path $env:RUNNER_TEMP "jpeg-viewer-theme-install-$arch.log"
-            if (Test-Path -LiteralPath $installDir) { Remove-Item -Recurse -Force $installDir }
-            if (Test-Path -LiteralPath $installLog) { Remove-Item -Force $installLog }
-            $installArgs = @(
-              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
-              "/DIR=$installDir", '/NOICONS', "/LOG=$installLog"
-            )
-            $installProcess = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
-            if ($installProcess.ExitCode -ne 0) {
-              throw "Silent install verification failed for $arch (exit $($installProcess.ExitCode)); log: $installLog"
-            }
-
-            python scripts/theme_package.py verify-directory $installDir --themes-path themes
-            if ($LASTEXITCODE -ne 0) {
-              throw "Installed theme verification failed for $arch (exit $LASTEXITCODE); log: $installLog"
-            }
-
-            $uninstaller = Join-Path $installDir 'unins000.exe'
-            if (-not (Test-Path -LiteralPath $uninstaller)) {
-              $installedFiles = if (Test-Path -LiteralPath $installDir) {
-                (Get-ChildItem -LiteralPath $installDir -Force -Recurse | Select-Object -ExpandProperty FullName) -join "`n"
-              } else {
-                '<install directory was not created>'
-              }
-              throw "Uninstaller was not created for $arch. Installer log: $installLog`nInstalled files:`n$installedFiles"
-            }
-
-            $uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList @(
-              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-            ) -Wait -PassThru
-            if ($uninstallProcess.ExitCode -ne 0) {
-              throw "Silent uninstall verification failed for $arch (exit $($uninstallProcess.ExitCode))."
             }
             $built++
           }
 
           if ($built -eq 0) { throw 'No selected Windows binary was available to package.' }
-          Get-ChildItem $output | Format-Table Name, Length
+          Get-ChildItem -LiteralPath $output | Format-Table Name, Length
 
       - name: Upload selected Windows installers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -496,6 +458,89 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+  # Test each architecture-specific installer on a native Windows runner.
+  # In particular, an ARM64-only installer correctly refuses to run on x64.
+  verify-windows-installers:
+    name: Verify Windows ${{ matrix.arch }} installer
+    needs: [package-windows-installers, select-builds]
+    if: ${{ always() && needs.select-builds.result == 'success' && needs.select-builds.outputs.windows_enabled == 'true' && needs.package-windows-installers.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select-builds.outputs.windows_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Download selected Windows installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-installers
+          path: dist/windows-installers
+
+      - name: Install and verify native per-user installer
+        shell: pwsh
+        env:
+          INSTALLER_ARCH: ${{ matrix.arch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $arch = $env:INSTALLER_ARCH
+          $runnerArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+          $expectedRunnerArch = if ($arch -eq 'ARM64') { 'Arm64' } else { 'X64' }
+          if ($runnerArch -ne $expectedRunnerArch) {
+            throw "Refusing cross-architecture installer test: $arch installer on $runnerArch runner."
+          }
+
+          $installer = Join-Path 'dist\windows-installers' "JPEG-Viewer-Setup-$arch.exe"
+          if (-not (Test-Path -LiteralPath $installer)) {
+            throw "Selected $arch installer artifact is missing: $installer"
+          }
+          $installer = (Resolve-Path -LiteralPath $installer).Path
+
+          $installDir = Join-Path $env:RUNNER_TEMP "jpeg-viewer-theme-install-$arch"
+          $installLog = Join-Path $env:RUNNER_TEMP "jpeg-viewer-theme-install-$arch.log"
+          if (Test-Path -LiteralPath $installDir) { Remove-Item -Recurse -Force $installDir }
+          if (Test-Path -LiteralPath $installLog) { Remove-Item -Force $installLog }
+
+          $installArgs = @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+            "/DIR=$installDir", '/NOICONS', "/LOG=$installLog"
+          )
+          $installProcess = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
+          if ($installProcess.ExitCode -ne 0) {
+            throw "Silent install verification failed for $arch on $runnerArch (exit $($installProcess.ExitCode)); log: $installLog"
+          }
+
+          & python scripts/theme_package.py verify-directory $installDir --themes-path themes
+          if ($LASTEXITCODE -ne 0) {
+            throw "Installed theme verification failed for $arch (exit $LASTEXITCODE); log: $installLog"
+          }
+
+          $uninstaller = Join-Path $installDir 'unins000.exe'
+          if (-not (Test-Path -LiteralPath $uninstaller)) {
+            $installedFiles = if (Test-Path -LiteralPath $installDir) {
+              (Get-ChildItem -LiteralPath $installDir -Force -Recurse | Select-Object -ExpandProperty FullName) -join "`n"
+            } else {
+              '<install directory was not created>'
+            }
+            throw "Uninstaller was not created for $arch. Installer log: $installLog`nInstalled files:`n$installedFiles"
+          }
+
+          $uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          ) -Wait -PassThru
+          if ($uninstallProcess.ExitCode -ne 0) {
+            throw "Silent uninstall verification failed for $arch on $runnerArch (exit $($uninstallProcess.ExitCode))."
+          }
 
   # ---------------------------------------------------------------------------
   # 3. Linux portable archives, built natively against the Ubuntu 22.04 baseline.
@@ -1238,6 +1283,7 @@ jobs:
       - validate
       - build-windows
       - package-windows-installers
+      - verify-windows-installers
       - build-linux-portable
       - build-debian
       - build-macos
