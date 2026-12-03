@@ -4,3 +4,16 @@ packaging/flatpak/cargo-sources.json
 dist/
 release/
 rpm-build/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Type checking
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Testing
+.pytest_cache/
