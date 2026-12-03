@@ -120,7 +120,9 @@ pub enum ThemeSliderStyle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeSwitchStyle {
     Standard,
-    Classic,
+    Square,
+    Japanese,
+    Checkbox,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -947,7 +949,9 @@ fn build_paint_tokens(
         _ => ThemeSliderStyle::Standard,
     };
     let switch_style = match widgets.and_then(|table| string_value(table, "switch_style")) {
-        Some("classic") => ThemeSwitchStyle::Classic,
+        Some("square" | "classic") => ThemeSwitchStyle::Square,
+        Some("japanese") => ThemeSwitchStyle::Japanese,
+        Some("checkbox") => ThemeSwitchStyle::Checkbox,
         _ => ThemeSwitchStyle::Standard,
     };
     let button_style = match theme.string("buttons", "style").unwrap_or("standard") {
@@ -1802,7 +1806,7 @@ mod tests {
             egui::Color32::from_rgb(0x10, 0x11, 0x12)
         );
         assert_eq!(tokens.density, ThemeDensity::Compact);
-        assert_eq!(tokens.switch_style, ThemeSwitchStyle::Classic);
+        assert_eq!(tokens.switch_style, ThemeSwitchStyle::Square);
         assert_eq!(tokens.slider_style, ThemeSliderStyle::Bordered);
         assert_eq!(tokens.widget_border_style, ThemeBorderStyle::Beveled);
         assert_eq!(tokens.button_border_style, ThemeBorderStyle::Beveled);

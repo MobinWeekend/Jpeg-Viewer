@@ -62,6 +62,15 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(4.0);
     render_image_fit_mode(app, ui, ctx);
     ui.separator();
+    crate::app::settings_menu::section(
+        ui,
+        "viewing_transparency",
+        crate::app::ui::SvgIcon::Image,
+        "Transparency",
+        true,
+        |ui| render_transparency(app, ui),
+    );
+    ui.separator();
     crate::app::settings_menu::settings_search_anchor(ui, "viewing_zoom_sensitivity", |ui| {
         render_zoom_step(app, ui);
     });
@@ -82,6 +91,44 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         "Window sizing",
         true,
         |ui| render_window_sizing(app, ui, ctx),
+    );
+}
+
+
+fn render_transparency(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    let settings = app.settings_manager.get().clone();
+    let mut checker = settings.show_alpha_checkerboard;
+    if crate::ui_theme::switch(ui, &mut checker, "Show transparency checkerboard") {
+        let _ = app
+            .settings_manager
+            .update(|value| value.show_alpha_checkerboard = checker);
+    }
+
+    let settings = app.settings_manager.get().clone();
+    let mut checker_size = settings.alpha_checkerboard_size;
+    crate::ui_theme::labeled_slider(ui, "Checker size", |ui| {
+        ui.add(crate::ui_theme::BorderedSlider::new(
+            egui::Slider::new(&mut checker_size, 12.0..=64.0).step_by(2.0),
+        ))
+    });
+    let mut checker_brightness = settings.alpha_checkerboard_brightness;
+    crate::ui_theme::labeled_slider(ui, "Checker brightness", |ui| {
+        ui.add(crate::ui_theme::BorderedSlider::new(
+            egui::Slider::new(&mut checker_brightness, 0.25..=1.5).step_by(0.05),
+        ))
+    });
+    if checker_size != settings.alpha_checkerboard_size
+        || checker_brightness != settings.alpha_checkerboard_brightness
+    {
+        let _ = app.settings_manager.update(|value| {
+            value.alpha_checkerboard_size = checker_size;
+            value.alpha_checkerboard_brightness = checker_brightness;
+        });
+    }
+    ui.label(
+        egui::RichText::new("The checkerboard is drawn behind images with transparent pixels. Size controls the square dimensions; brightness adjusts the contrast between the two shades.")
+            .small()
+            .weak(),
     );
 }
 

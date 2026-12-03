@@ -562,7 +562,7 @@ impl crate::app::types::ViewerApp {
         });
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
         let inline_titlebar_tabs = !self.settings_manager.get().show_titlebar
-            && self.settings_manager.get().workspace_tabs_in_titlebar
+            && crate::ui_theme::workspace_tabs_in_titlebar_enabled(self.settings_manager.get(), ctx)
             && !fullscreen;
         has_secondary_tabs && !inline_titlebar_tabs && (!fullscreen || self.overlay_visible)
     }
@@ -591,7 +591,7 @@ impl crate::app::types::ViewerApp {
         ctx: &egui::Context,
     ) -> f32 {
         if self.settings_manager.get().show_titlebar
-            || !self.settings_manager.get().workspace_tabs_in_titlebar
+            || !crate::ui_theme::workspace_tabs_in_titlebar_enabled(self.settings_manager.get(), ctx)
             || ctx.input(|input| input.viewport().fullscreen.unwrap_or(false))
             || self.workspace.tabs.len() <= 1
         {

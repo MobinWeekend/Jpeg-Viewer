@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use super::loader::load_embedded_theme;
 use super::model::ThemeDefinition;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ThemeFeaturePreferences {
     pub main_ui_placement: Option<String>,
     pub desktop_menu_bar: Option<String>,
@@ -17,6 +17,13 @@ pub struct ThemeFeaturePreferences {
     pub custom_titlebar_navigation: Option<bool>,
     pub dialup_reveal: Option<bool>,
     pub os_background_blur: Option<bool>,
+    pub navigation_ui_show_metadata: Option<bool>,
+    pub navigation_ui_show_image_counter: Option<bool>,
+    pub main_view_background_opacity: Option<f32>,
+    pub workspace_tabs_in_titlebar: Option<bool>,
+    pub center_custom_window_title: Option<bool>,
+    pub native_window_rounding: Option<bool>,
+    pub title_bar_color_mode: Option<String>,
     /// Retained for the future button-animation implementation. The current
     /// reusable button system does not yet expose an animation enable/disable API.
     pub button_animations: Option<bool>,
@@ -49,6 +56,24 @@ impl ThemeDefinition {
             custom_titlebar_navigation: boolean("custom_titlebar_navigation"),
             dialup_reveal: boolean("dialup_reveal"),
             os_background_blur: boolean("os_background_blur"),
+            navigation_ui_show_metadata: boolean("navigation_ui_show_metadata"),
+            navigation_ui_show_image_counter: boolean("navigation_ui_show_image_counter"),
+            main_view_background_opacity: declared("main_view_background_opacity")
+                .then(|| {
+                    self.preferences
+                        .get("main_view_background_opacity")
+                        .and_then(|value| {
+                            value.as_float().or_else(|| {
+                                value.as_integer().map(|number| number as f64)
+                            })
+                        })
+                })
+                .flatten()
+                .map(|value| value as f32),
+            workspace_tabs_in_titlebar: boolean("workspace_tabs_in_titlebar"),
+            center_custom_window_title: boolean("center_custom_window_title"),
+            native_window_rounding: boolean("native_window_rounding"),
+            title_bar_color_mode: string("title_bar_color_mode"),
             button_animations: boolean("button_animations"),
             supports_dialup_reveal: self.capabilities.features.contains("dialup_reveal"),
             supports_window_transparency: self
@@ -103,15 +128,31 @@ mod tests {
         let native = builtin_theme_feature_preferences("native");
         assert_eq!(native.custom_titlebar_navigation, Some(true));
         assert_eq!(native.os_background_blur, Some(true));
+        assert_eq!(native.navigation_ui_show_metadata, Some(true));
+        assert_eq!(native.navigation_ui_show_image_counter, Some(true));
+        assert_eq!(native.workspace_tabs_in_titlebar, Some(true));
+        assert_eq!(native.center_custom_window_title, Some(true));
+        assert_eq!(native.native_window_rounding, Some(true));
+        assert_eq!(native.title_bar_color_mode.as_deref(), Some("main_view"));
+        assert_eq!(native.main_view_background_opacity, Some(0.35));
 
         let cosmic = builtin_theme_feature_preferences("cosmic");
         assert_eq!(cosmic.custom_titlebar_navigation, Some(false));
+        assert_eq!(cosmic.workspace_tabs_in_titlebar, Some(false));
+        assert_eq!(cosmic.main_view_background_opacity, Some(0.42));
+        assert_eq!(cosmic.title_bar_color_mode.as_deref(), Some("system"));
 
         let gnome = builtin_theme_feature_preferences("gnome");
         assert_eq!(gnome.custom_titlebar_navigation, Some(false));
+        assert_eq!(gnome.workspace_tabs_in_titlebar, Some(false));
+        assert_eq!(gnome.main_view_background_opacity, Some(0.40));
 
         let win98 = builtin_theme_feature_preferences("win98");
         assert_eq!(win98.custom_titlebar_navigation, Some(false));
+        assert_eq!(win98.workspace_tabs_in_titlebar, Some(false));
+        assert_eq!(win98.native_window_rounding, Some(false));
+        assert_eq!(win98.os_background_blur, Some(false));
+        assert_eq!(win98.main_view_background_opacity, None);
         assert_eq!(win98.dialup_reveal, Some(true));
         assert!(win98.supports_dialup_reveal);
         assert!(!win98.supports_window_transparency);

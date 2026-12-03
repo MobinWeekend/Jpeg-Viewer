@@ -45,32 +45,56 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             });
             ui.label(egui::RichText::new("The invisible custom frame spans the full window edge and provides the resize hit area when native window decorations are disabled. Thickness: 2–8 px.").small().weak());
 
-            let mut tabs_in_titlebar = app.settings_manager.get().workspace_tabs_in_titlebar;
-            ui.add_enabled_ui(!app.settings_manager.get().show_titlebar, |ui| {
-                if crate::ui_theme::switch(
-                    ui,
-                    &mut tabs_in_titlebar,
-                    "Show workspace tabs in custom title bar",
-                ) {
-                    let _ = app
-                        .settings_manager
-                        .update(|settings| settings.workspace_tabs_in_titlebar = tabs_in_titlebar);
+            let settings = app.settings_manager.get().clone();
+            let mut tabs_in_titlebar = crate::ui_theme::workspace_tabs_in_titlebar_enabled(&settings, ctx);
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!settings.show_titlebar, |ui| {
+                    if crate::ui_theme::switch(
+                        ui,
+                        &mut tabs_in_titlebar,
+                        "Show workspace tabs in custom title bar",
+                    ) {
+                        let _ = app.settings_manager.update(|settings| {
+                            settings.workspace_tabs_in_titlebar = tabs_in_titlebar;
+                            settings.workspace_tabs_in_titlebar_preference_configured = true;
+                        });
+                        ctx.request_repaint();
+                    }
+                });
+                if settings.workspace_tabs_in_titlebar_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.workspace_tabs_in_titlebar_preference_configured = false;
+                    });
                     ctx.request_repaint();
                 }
             });
-            ui.label(egui::RichText::new("When enabled, workspace tabs share the custom title bar row. Native window decorations keep tabs in the main content area.").small().weak());
+            ui.label(egui::RichText::new("When enabled, workspace tabs share the custom title bar row. Native window decorations keep tabs in the main content area. The active theme supplies the default.").small().weak());
 
-            let mut center_title = app.settings_manager.get().center_custom_window_title;
-            if crate::ui_theme::switch(
-                ui,
-                &mut center_title,
-                "Center window title in available space",
-            ) {
-                let _ = app
-                    .settings_manager
-                    .update(|settings| settings.center_custom_window_title = center_title);
-                ctx.request_repaint();
-            }
+            let settings = app.settings_manager.get().clone();
+            let mut center_title = crate::ui_theme::center_custom_window_title_enabled(&settings, ctx);
+            ui.horizontal(|ui| {
+                if crate::ui_theme::switch(
+                    ui,
+                    &mut center_title,
+                    "Center window title in available space",
+                ) {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.center_custom_window_title = center_title;
+                        settings.center_custom_window_title_preference_configured = true;
+                    });
+                    ctx.request_repaint();
+                }
+                if settings.center_custom_window_title_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.center_custom_window_title_preference_configured = false;
+                    });
+                    ctx.request_repaint();
+                }
+            });
             let mut rename_from_title = app.settings_manager.get().rename_file_from_titlebar;
             if crate::ui_theme::switch(
                 ui,
@@ -88,20 +112,39 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 input.viewport().maximized.unwrap_or(false)
                     || input.viewport().fullscreen.unwrap_or(false)
             });
-            let mut native_rounding = app.settings_manager.get().native_window_rounding;
-            if crate::ui_theme::switch(
-                ui,
-                &mut native_rounding,
-                "OS-managed rounded window corners",
-            ) {
-                let _ = app
-                    .settings_manager
-                    .update(|settings| settings.native_window_rounding = native_rounding);
-                crate::ui_theme::platform_backdrop::set_native_window_shape(
-                    native_rounding && !maximized_or_fullscreen,
-                );
-                ctx.request_repaint();
-            }
+            let settings = app.settings_manager.get().clone();
+            let mut native_rounding = crate::ui_theme::native_window_rounding_enabled(&settings, ctx);
+            ui.horizontal(|ui| {
+                if crate::ui_theme::switch(
+                    ui,
+                    &mut native_rounding,
+                    "OS-managed rounded window corners",
+                ) {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.native_window_rounding = native_rounding;
+                        settings.native_window_rounding_preference_configured = true;
+                    });
+                    crate::ui_theme::platform_backdrop::set_native_window_shape(
+                        native_rounding && !maximized_or_fullscreen,
+                    );
+                    ctx.request_repaint();
+                }
+                if settings.native_window_rounding_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.native_window_rounding_preference_configured = false;
+                    });
+                    let enabled = crate::ui_theme::native_window_rounding_enabled(
+                        app.settings_manager.get(),
+                        ctx,
+                    );
+                    crate::ui_theme::platform_backdrop::set_native_window_shape(
+                        enabled && !maximized_or_fullscreen,
+                    );
+                    ctx.request_repaint();
+                }
+            });
             ui.label(egui::RichText::new("Requests native corner rounding where the OS exposes it. The OS shadow is retained where supported. Linux compositors, especially under Wayland, own window shape and shadow policy and may ignore application requests.").small().weak());
 
             let titlebar_settings = app.settings_manager.get().clone();
@@ -143,8 +186,10 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             };
             ui.label(egui::RichText::new(format!("When enabled, the sidebar, menu, image navigation, slideshow start, and zoom controls move into the custom title bar. {preference_note}")).small().weak());
 
-            let current_mode = app.settings_manager.get().title_bar_color_mode.clone();
+            let settings = app.settings_manager.get().clone();
+            let current_mode = crate::ui_theme::title_bar_color_mode(&settings, ctx);
             let mut title_bar_color_mode = current_mode.clone();
+            let mut restored_title_bar_theme_default = false;
             ui.horizontal(|ui| {
                 ui.label("Title bar color");
                 egui::ComboBox::from_id_salt("title_bar_color_mode")
@@ -170,11 +215,25 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                             "Main color",
                         );
                     });
+                if settings.title_bar_color_mode_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.title_bar_color_mode_preference_configured = false;
+                    });
+                    let updated = app.settings_manager.get().clone();
+                    crate::ui_theme::set_os_background_blur_preference(ctx, &updated);
+                    restored_title_bar_theme_default = true;
+                    ctx.request_repaint();
+                }
             });
-            if title_bar_color_mode != current_mode {
+            if !restored_title_bar_theme_default && title_bar_color_mode != current_mode {
                 let _ = app.settings_manager.update(|settings| {
                     settings.title_bar_color_mode = title_bar_color_mode;
+                    settings.title_bar_color_mode_preference_configured = true;
                 });
+                let updated = app.settings_manager.get().clone();
+                crate::ui_theme::set_os_background_blur_preference(ctx, &updated);
                 ctx.request_repaint();
             }
             ui.label(

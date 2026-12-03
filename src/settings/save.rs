@@ -220,11 +220,11 @@ impl SettingsManager {
         );
         section.set(
             "workspace_tabs_in_titlebar",
-            if settings.workspace_tabs_in_titlebar {
-                "true"
-            } else {
-                "false"
-            },
+            if settings.workspace_tabs_in_titlebar { "true" } else { "false" },
+        );
+        section.set(
+            "workspace_tabs_in_titlebar_preference_configured",
+            if settings.workspace_tabs_in_titlebar_preference_configured { "true" } else { "false" },
         );
         section.set(
             "custom_titlebar_navigation_preference_configured",
@@ -236,6 +236,10 @@ impl SettingsManager {
         );
         section.set("title_bar_color_mode", &settings.title_bar_color_mode);
         section.set(
+            "title_bar_color_mode_preference_configured",
+            if settings.title_bar_color_mode_preference_configured { "true" } else { "false" },
+        );
+        section.set(
             "custom_window_frame_thickness",
             settings
                 .custom_window_frame_thickness
@@ -244,11 +248,11 @@ impl SettingsManager {
         );
         section.set(
             "center_custom_window_title",
-            if settings.center_custom_window_title {
-                "true"
-            } else {
-                "false"
-            },
+            if settings.center_custom_window_title { "true" } else { "false" },
+        );
+        section.set(
+            "center_custom_window_title_preference_configured",
+            if settings.center_custom_window_title_preference_configured { "true" } else { "false" },
         );
         section.set(
             "rename_file_from_titlebar",
@@ -260,11 +264,11 @@ impl SettingsManager {
         );
         section.set(
             "native_window_rounding",
-            if settings.native_window_rounding {
-                "true"
-            } else {
-                "false"
-            },
+            if settings.native_window_rounding { "true" } else { "false" },
+        );
+        section.set(
+            "native_window_rounding_preference_configured",
+            if settings.native_window_rounding_preference_configured { "true" } else { "false" },
         );
         section.set("theme_preference", &settings.theme_preference);
         section.set("external_theme_id", &settings.external_theme_id);
@@ -305,19 +309,19 @@ impl SettingsManager {
         );
         section.set(
             "navigation_ui_show_metadata",
-            if settings.navigation_ui_show_metadata {
-                "true"
-            } else {
-                "false"
-            },
+            if settings.navigation_ui_show_metadata { "true" } else { "false" },
+        );
+        section.set(
+            "navigation_ui_show_metadata_preference_configured",
+            if settings.navigation_ui_show_metadata_preference_configured { "true" } else { "false" },
         );
         section.set(
             "navigation_ui_show_image_counter",
-            if settings.navigation_ui_show_image_counter {
-                "true"
-            } else {
-                "false"
-            },
+            if settings.navigation_ui_show_image_counter { "true" } else { "false" },
+        );
+        section.set(
+            "navigation_ui_show_image_counter_preference_configured",
+            if settings.navigation_ui_show_image_counter_preference_configured { "true" } else { "false" },
         );
         section.set(
             "os_background_blur",
@@ -360,6 +364,11 @@ impl SettingsManager {
             "main_view_background_opacity",
             settings.main_view_background_opacity.to_string(),
         );
+        section.set(
+            "main_view_background_opacity_preference_configured",
+            if settings.main_view_background_opacity_preference_configured { "true" } else { "false" },
+        );
+        section.set("switch_style_preference", &settings.switch_style_preference);
         section.set(
             "show_alpha_checkerboard",
             if settings.show_alpha_checkerboard {

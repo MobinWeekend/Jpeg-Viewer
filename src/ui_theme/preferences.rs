@@ -13,6 +13,7 @@ use crate::settings::AppSettings;
 use super::external::{ThemeFeaturePreferences, builtin_theme_feature_preferences};
 
 const THEME_FEATURE_PREFERENCES_ID: &str = "jpeg_viewer_theme_feature_preferences";
+const SWITCH_STYLE_OVERRIDE_ID: &str = "jpeg_viewer_switch_style_override";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreferenceSource {
@@ -103,6 +104,160 @@ pub fn resolve_custom_titlebar_navigation(
 
 pub fn custom_titlebar_navigation_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
     resolve_custom_titlebar_navigation(settings, ctx).value
+}
+
+fn resolve_theme_bool(
+    configured: bool,
+    saved_value: bool,
+    theme_value: Option<bool>,
+    application_default: bool,
+) -> ResolvedPreference<bool> {
+    resolve_preference(
+        None,
+        configured.then_some(saved_value),
+        theme_value,
+        application_default,
+    )
+}
+
+pub fn resolve_navigation_metadata(
+    settings: &AppSettings,
+    ctx: &egui::Context,
+) -> ResolvedPreference<bool> {
+    resolve_theme_bool(
+        settings.navigation_ui_show_metadata_preference_configured,
+        settings.navigation_ui_show_metadata,
+        active_theme_feature_preferences(ctx).navigation_ui_show_metadata,
+        AppSettings::default().navigation_ui_show_metadata,
+    )
+}
+
+pub fn navigation_metadata_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
+    resolve_navigation_metadata(settings, ctx).value
+}
+
+pub fn resolve_navigation_image_counter(
+    settings: &AppSettings,
+    ctx: &egui::Context,
+) -> ResolvedPreference<bool> {
+    resolve_theme_bool(
+        settings.navigation_ui_show_image_counter_preference_configured,
+        settings.navigation_ui_show_image_counter,
+        active_theme_feature_preferences(ctx).navigation_ui_show_image_counter,
+        AppSettings::default().navigation_ui_show_image_counter,
+    )
+}
+
+pub fn navigation_image_counter_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
+    resolve_navigation_image_counter(settings, ctx).value
+}
+
+pub fn resolve_workspace_tabs_in_titlebar(
+    settings: &AppSettings,
+    ctx: &egui::Context,
+) -> ResolvedPreference<bool> {
+    resolve_theme_bool(
+        settings.workspace_tabs_in_titlebar_preference_configured,
+        settings.workspace_tabs_in_titlebar,
+        active_theme_feature_preferences(ctx).workspace_tabs_in_titlebar,
+        AppSettings::default().workspace_tabs_in_titlebar,
+    )
+}
+
+pub fn workspace_tabs_in_titlebar_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
+    resolve_workspace_tabs_in_titlebar(settings, ctx).value
+}
+
+pub fn resolve_center_custom_window_title(
+    settings: &AppSettings,
+    ctx: &egui::Context,
+) -> ResolvedPreference<bool> {
+    resolve_theme_bool(
+        settings.center_custom_window_title_preference_configured,
+        settings.center_custom_window_title,
+        active_theme_feature_preferences(ctx).center_custom_window_title,
+        AppSettings::default().center_custom_window_title,
+    )
+}
+
+pub fn center_custom_window_title_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
+    resolve_center_custom_window_title(settings, ctx).value
+}
+
+pub fn resolve_native_window_rounding(
+    settings: &AppSettings,
+    ctx: &egui::Context,
+) -> ResolvedPreference<bool> {
+    resolve_theme_bool(
+        settings.native_window_rounding_preference_configured,
+        settings.native_window_rounding,
+        active_theme_feature_preferences(ctx).native_window_rounding,
+        AppSettings::default().native_window_rounding,
+    )
+}
+
+pub fn native_window_rounding_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
+    resolve_native_window_rounding(settings, ctx).value
+}
+
+pub fn resolve_title_bar_color_mode(
+    settings: &AppSettings,
+    ctx: &egui::Context,
+) -> ResolvedPreference<String> {
+    resolve_preference(
+        None,
+        settings
+            .title_bar_color_mode_preference_configured
+            .then(|| settings.title_bar_color_mode.clone()),
+        active_theme_feature_preferences(ctx).title_bar_color_mode.clone(),
+        AppSettings::default().title_bar_color_mode,
+    )
+}
+
+pub fn title_bar_color_mode(settings: &AppSettings, ctx: &egui::Context) -> String {
+    resolve_title_bar_color_mode(settings, ctx).value
+}
+
+pub fn resolve_main_view_background_opacity(
+    settings: &AppSettings,
+    ctx: &egui::Context,
+) -> ResolvedPreference<f32> {
+    resolve_preference(
+        None,
+        settings
+            .main_view_background_opacity_preference_configured
+            .then_some(settings.main_view_background_opacity),
+        active_theme_feature_preferences(ctx).main_view_background_opacity,
+        AppSettings::default().main_view_background_opacity,
+    )
+}
+
+pub fn main_view_background_opacity(settings: &AppSettings, ctx: &egui::Context) -> f32 {
+    resolve_main_view_background_opacity(settings, ctx)
+        .value
+        .clamp(0.15, 1.0)
+}
+
+/// Store the user's switch style override. `auto` restores the active theme's
+/// Light/Dark `widgets.switch_style`; no theme data is modified.
+pub fn set_switch_style_preference(ctx: &egui::Context, preference: &str) {
+    let normalized = match preference {
+        "standard" | "square" | "japanese" | "checkbox" => preference,
+        _ => "auto",
+    };
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            egui::Id::unique(SWITCH_STYLE_OVERRIDE_ID),
+            normalized.to_owned(),
+        );
+    });
+}
+
+pub fn switch_style_override(ctx: &egui::Context) -> Option<String> {
+    ctx.data(|data| {
+        data.get_temp::<String>(egui::Id::unique(SWITCH_STYLE_OVERRIDE_ID))
+            .filter(|value| value != "auto")
+    })
 }
 
 /// Whether the active theme actually advertises the existing dial-up reveal
@@ -259,6 +414,83 @@ mod tests {
         settings.os_background_blur_preference_configured = true;
         super::super::backdrop::set_os_background_blur_preference(&ctx, &settings);
         assert!(!super::super::backdrop::os_background_blur_preference(&ctx));
+    }
+
+    #[test]
+    fn navigation_and_window_theme_defaults_allow_independent_user_overrides() {
+        let ctx = egui::Context::default();
+        set_theme_feature_preferences(
+            &ctx,
+            ThemeFeaturePreferences {
+                navigation_ui_show_metadata: Some(false),
+                navigation_ui_show_image_counter: Some(false),
+                workspace_tabs_in_titlebar: Some(false),
+                center_custom_window_title: Some(false),
+                native_window_rounding: Some(false),
+                ..Default::default()
+            },
+        );
+        let mut settings = AppSettings::default();
+        assert!(!navigation_metadata_enabled(&settings, &ctx));
+        assert!(!navigation_image_counter_enabled(&settings, &ctx));
+        assert!(!workspace_tabs_in_titlebar_enabled(&settings, &ctx));
+        assert!(!center_custom_window_title_enabled(&settings, &ctx));
+        assert!(!native_window_rounding_enabled(&settings, &ctx));
+
+        settings.navigation_ui_show_metadata = true;
+        settings.navigation_ui_show_metadata_preference_configured = true;
+        settings.navigation_ui_show_image_counter = true;
+        settings.navigation_ui_show_image_counter_preference_configured = true;
+        settings.workspace_tabs_in_titlebar = true;
+        settings.workspace_tabs_in_titlebar_preference_configured = true;
+        settings.center_custom_window_title = true;
+        settings.center_custom_window_title_preference_configured = true;
+        settings.native_window_rounding = true;
+        settings.native_window_rounding_preference_configured = true;
+        assert!(navigation_metadata_enabled(&settings, &ctx));
+        assert!(navigation_image_counter_enabled(&settings, &ctx));
+        assert!(workspace_tabs_in_titlebar_enabled(&settings, &ctx));
+        assert!(center_custom_window_title_enabled(&settings, &ctx));
+        assert!(native_window_rounding_enabled(&settings, &ctx));
+
+        settings.navigation_ui_show_metadata_preference_configured = false;
+        settings.navigation_ui_show_image_counter_preference_configured = false;
+        settings.workspace_tabs_in_titlebar_preference_configured = false;
+        settings.center_custom_window_title_preference_configured = false;
+        settings.native_window_rounding_preference_configured = false;
+        assert!(!navigation_metadata_enabled(&settings, &ctx));
+        assert!(!navigation_image_counter_enabled(&settings, &ctx));
+        assert!(!workspace_tabs_in_titlebar_enabled(&settings, &ctx));
+        assert!(!center_custom_window_title_enabled(&settings, &ctx));
+        assert!(!native_window_rounding_enabled(&settings, &ctx));
+    }
+
+    #[test]
+    fn opacity_and_titlebar_color_use_theme_defaults_until_overridden() {
+        let ctx = egui::Context::default();
+        set_theme_feature_preferences(
+            &ctx,
+            ThemeFeaturePreferences {
+                main_view_background_opacity: Some(0.6),
+                title_bar_color_mode: Some("main_color".to_owned()),
+                ..Default::default()
+            },
+        );
+        let mut settings = AppSettings::default();
+        assert!((main_view_background_opacity(&settings, &ctx) - 0.6).abs() < f32::EPSILON);
+        assert_eq!(title_bar_color_mode(&settings, &ctx), "main_color");
+
+        settings.main_view_background_opacity = 0.8;
+        settings.main_view_background_opacity_preference_configured = true;
+        settings.title_bar_color_mode = "system".to_owned();
+        settings.title_bar_color_mode_preference_configured = true;
+        assert!((main_view_background_opacity(&settings, &ctx) - 0.8).abs() < f32::EPSILON);
+        assert_eq!(title_bar_color_mode(&settings, &ctx), "system");
+
+        settings.main_view_background_opacity_preference_configured = false;
+        settings.title_bar_color_mode_preference_configured = false;
+        assert!((main_view_background_opacity(&settings, &ctx) - 0.6).abs() < f32::EPSILON);
+        assert_eq!(title_bar_color_mode(&settings, &ctx), "main_color");
     }
 
     #[test]

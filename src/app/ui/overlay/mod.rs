@@ -26,7 +26,9 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     // OS-managed corner rounding is disabled in maximized and fullscreen modes.
     // Restore the user's preference automatically when the window is restored.
     crate::ui_theme::platform_backdrop::set_native_window_shape(
-        app.settings_manager.get().native_window_rounding && !maximized && !fullscreen,
+        crate::ui_theme::native_window_rounding_enabled(app.settings_manager.get(), ctx)
+            && !maximized
+            && !fullscreen,
     );
     let custom_titlebar = !app.settings_manager.get().show_titlebar
         && !fullscreen

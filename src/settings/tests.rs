@@ -37,7 +37,7 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=19"));
+    assert!(saved.contains("schema_version=20"));
     let _ = fs::remove_file(path);
 }
 
@@ -243,6 +243,14 @@ fn new_theme_default_markers_round_trip_without_becoming_user_overrides() {
     settings.win98_dialup_enabled = true;
     settings.win98_dialup_preference_configured = false;
     settings.custom_titlebar_navigation_preference_configured = false;
+    settings.navigation_ui_show_metadata_preference_configured = false;
+    settings.navigation_ui_show_image_counter_preference_configured = false;
+    settings.workspace_tabs_in_titlebar_preference_configured = false;
+    settings.title_bar_color_mode_preference_configured = false;
+    settings.center_custom_window_title_preference_configured = false;
+    settings.native_window_rounding_preference_configured = false;
+    settings.main_view_background_opacity_preference_configured = false;
+    settings.switch_style_preference = "japanese".to_owned();
 
     SettingsManager::save_to_file(&path, &settings).unwrap();
     let mut error = None;
@@ -251,6 +259,14 @@ fn new_theme_default_markers_round_trip_without_becoming_user_overrides() {
     assert!(!loaded.os_background_blur_preference_configured);
     assert!(!loaded.win98_dialup_preference_configured);
     assert!(!loaded.custom_titlebar_navigation_preference_configured);
+    assert!(!loaded.navigation_ui_show_metadata_preference_configured);
+    assert!(!loaded.navigation_ui_show_image_counter_preference_configured);
+    assert!(!loaded.workspace_tabs_in_titlebar_preference_configured);
+    assert!(!loaded.title_bar_color_mode_preference_configured);
+    assert!(!loaded.center_custom_window_title_preference_configured);
+    assert!(!loaded.native_window_rounding_preference_configured);
+    assert!(!loaded.main_view_background_opacity_preference_configured);
+    assert_eq!(loaded.switch_style_preference, "japanese");
     let _ = fs::remove_file(path);
 }
 
@@ -331,6 +347,52 @@ fn pre_stage_6_explicit_overrides_are_not_released_by_schema_15_migration() {
     assert!(loaded.custom_titlebar_navigation_preference_configured);
     assert!(loaded.win98_dialup_enabled);
     assert!(loaded.win98_dialup_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn schema_19_values_migrate_to_explicit_overrides_without_changing_user_choices() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "jpeg-viewer-theme-preference-schema-19-migration-{}.ini",
+        unique
+    ));
+    fs::write(
+        &path,
+        concat!(
+            "[Settings]\n",
+            "schema_version=19\n",
+            "navigation_ui_show_metadata=false\n",
+            "navigation_ui_show_image_counter=false\n",
+            "workspace_tabs_in_titlebar=false\n",
+            "center_custom_window_title=false\n",
+            "native_window_rounding=false\n",
+            "title_bar_color_mode=main_color\n",
+            "main_view_background_opacity=0.75\n",
+        ),
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.navigation_ui_show_metadata);
+    assert!(loaded.navigation_ui_show_metadata_preference_configured);
+    assert!(!loaded.navigation_ui_show_image_counter);
+    assert!(loaded.navigation_ui_show_image_counter_preference_configured);
+    assert!(!loaded.workspace_tabs_in_titlebar);
+    assert!(loaded.workspace_tabs_in_titlebar_preference_configured);
+    assert!(!loaded.center_custom_window_title);
+    assert!(loaded.center_custom_window_title_preference_configured);
+    assert!(!loaded.native_window_rounding);
+    assert!(loaded.native_window_rounding_preference_configured);
+    assert_eq!(loaded.title_bar_color_mode, "main_color");
+    assert!(loaded.title_bar_color_mode_preference_configured);
+    assert!((loaded.main_view_background_opacity - 0.75).abs() < f32::EPSILON);
+    assert!(loaded.main_view_background_opacity_preference_configured);
     let _ = fs::remove_file(path);
 }
 

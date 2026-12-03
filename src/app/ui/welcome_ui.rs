@@ -184,7 +184,7 @@ impl ViewerApp {
                                     );
                                     if glass {
                                         let [r, g, b, _] = color.to_srgba_unmultiplied();
-                                        let opacity = (settings.main_view_background_opacity.clamp(0.15, 1.0) * 255.0)
+                                        let opacity = (crate::ui_theme::effective_main_view_opacity(ctx, settings.main_view_background_opacity) * 255.0)
                                             .round() as u8;
                                         color = egui::Color32::from_rgba_unmultiplied(r, g, b, opacity);
                                     }
@@ -194,15 +194,15 @@ impl ViewerApp {
                                         ctx,
                                         if !glass {
                                             255
-                                        } else if settings.title_bar_color_mode == "main_view" {
-                                            (settings.main_view_background_opacity.clamp(0.15, 1.0) * 255.0).round() as u8
+                                        } else if crate::ui_theme::effective_title_bar_color_mode(ctx, &settings.title_bar_color_mode) == "main_view" {
+                                            (crate::ui_theme::effective_main_view_opacity(ctx, settings.main_view_background_opacity) * 255.0).round() as u8
                                         } else {
                                             crate::ui_theme::active_theme_paint_tokens(ctx)
                                                 .and_then(|tokens| tokens.titlebar_opacity)
                                                 .map(|opacity| (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
                                                 .unwrap_or(198)
                                         },
-                                        &settings.title_bar_color_mode,
+                                        &crate::ui_theme::effective_title_bar_color_mode(ctx, &settings.title_bar_color_mode),
                                         &settings.main_view_background,
                                     )
                                 };

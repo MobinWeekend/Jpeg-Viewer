@@ -9,7 +9,7 @@ license = "GPL-3.0-or-later"
 
 [capabilities]
 features = ["custom_titlebar_styling", "desktop_menu_bar_styling", "window_transparency"]
-preferences = ["main_ui_placement", "desktop_menu_bar", "navigation_auto_hide", "custom_titlebar_navigation", "os_background_blur"]
+preferences = ["main_ui_placement", "desktop_menu_bar", "navigation_auto_hide", "custom_titlebar_navigation", "os_background_blur", "navigation_ui_show_metadata", "navigation_ui_show_image_counter", "main_view_background_opacity", "workspace_tabs_in_titlebar", "center_custom_window_title", "native_window_rounding", "title_bar_color_mode"]
 assets = []
 
 [preferences]
@@ -18,6 +18,13 @@ desktop_menu_bar = "on"
 navigation_auto_hide = "auto"
 custom_titlebar_navigation = false
 os_background_blur = true
+navigation_ui_show_metadata = true
+navigation_ui_show_image_counter = true
+main_view_background_opacity = 0.40
+workspace_tabs_in_titlebar = false
+center_custom_window_title = true
+native_window_rounding = true
+title_bar_color_mode = "system"
 
 [common]
 density = "normal"

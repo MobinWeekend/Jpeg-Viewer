@@ -7,6 +7,9 @@
 ## Unreleased
 
 ### Added
+- Added theme-controlled defaults for navigation metadata/counter visibility, OS/DE glass and main-view opacity, custom-titlebar tabs/navigation/title alignment, native corner rounding, and title-bar color. Each preference can be overridden independently and reset to the active theme default.
+- Added four switch appearances: standard round, blocky square, Japanese green O/red X, and the old checkbox. Themes can declare Light/Dark switch styles and users can override them globally.
+- Added user-theme management in the theme editor: overwrite an existing user theme, save a working copy as a new user theme, and delete any installed theme in the user theme folder.
 - Added a stronger theme-configurable pressed accent blend for navigation, toolbar and custom-titlebar action buttons; bundled themes use `0.38` on hover and `0.72` while pressed.
 - Added per-user Subtle and Rounded corner-radius overrides in Settings → Appearance, with a Use theme reset; Square remains fixed at zero.
 - Added a theme-configurable accent blend for toolbar and titlebar action hover states, changing only foreground text/icons while preserving caption-button behavior.
@@ -15,6 +18,8 @@
 - Added Instagram and X profile links to Help → About, a Help header close button, and the application icon in the Help header and About card.
 
 ### Improved
+- Moved switch appearance selection into Look → Appearance and moved the transparency checkerboard, size, and brightness controls into Viewing → Transparency.
+- The active user-theme name now shows “(modified)” when theme-controlled settings differ from its saved defaults; those changes can be overwritten into the theme or saved as a separate user theme.
 - Hamburger Share, zoom, fullscreen and pin commands now use the same full-row style as other menu entries.
 - Navigation and custom-titlebar action buttons use a transparent, borderless theme treatment with accent-only hover and a stronger pressed tint; themes selecting the generic Classic button style retain ordinary themed buttons.
 - Sidebar filenames stay on one line and use measured middle ellipsis when they do not fit, preserving the filename beginning and extension.

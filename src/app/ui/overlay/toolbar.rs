@@ -239,7 +239,7 @@ pub fn render_bottom_toolbar(
     // and metadata. Do not construct its frame when both are absent and no
     // slideshow row is active; otherwise a blank floating background remains.
     if custom_titlebar_navigation
-        && !app.settings_manager.get().navigation_ui_show_metadata
+        && !crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
         && !app.is_gif
         && !app.slideshow_enabled
     {
@@ -534,7 +534,9 @@ fn render_full_width_primary_row(
         // Metadata is optional and may be wider than the remaining viewport in
         // ultra-compact mode. Hide it rather than letting the toolbar escape the
         // main-view rectangle between the docked sidebars.
-        if width_budget >= 340.0 && app.settings_manager.get().navigation_ui_show_metadata {
+        if width_budget >= 340.0
+            && crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
+        {
             separator(ui, 1.0);
             let consumed = (ui.next_widget_position().x - row_start).max(0.0);
             app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
@@ -646,7 +648,9 @@ fn render_positioned_primary_row(
                 app.gif_controls_ui(ui);
             }
 
-            if width_budget >= 340.0 && app.settings_manager.get().navigation_ui_show_metadata {
+            if width_budget >= 340.0
+            && crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
+        {
                 separator(ui, 1.0);
                 let consumed = (ui.next_widget_position().x - row_start).max(0.0);
                 app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
@@ -662,7 +666,8 @@ fn auto_compact_for_toolbar(compact: bool, ultra_compact: bool) -> bool {
 }
 
 pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, right_offset: f32) {
-    if app.image_entries.is_empty() || !app.settings_manager.get().navigation_ui_show_image_counter
+    if app.image_entries.is_empty()
+        || !crate::ui_theme::navigation_image_counter_enabled(app.settings_manager.get(), ctx)
     {
         return;
     }

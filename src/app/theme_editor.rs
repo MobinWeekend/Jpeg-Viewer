@@ -16,6 +16,9 @@ pub(crate) struct ThemeEditorState {
     pub(crate) source: String,
     pub(crate) asset_root: Option<PathBuf>,
     pub(crate) source_label: Option<String>,
+    /// Original source file when this working copy came from a file theme.
+    /// Saving in place is separately restricted to the per-user theme folder.
+    pub(crate) target_file: Option<PathBuf>,
     pub(crate) validated: Option<Arc<ThemeDefinition>>,
     pub(crate) preview_light: Option<Arc<ResolvedThemeVariant>>,
     pub(crate) preview_dark: Option<Arc<ResolvedThemeVariant>>,
@@ -38,6 +41,7 @@ impl ThemeEditorState {
         self.source = source;
         self.asset_root = asset_root;
         self.source_label = Some(source_label.into());
+        self.target_file = None;
         self.validated = None;
         self.preview_light = None;
         self.preview_dark = None;

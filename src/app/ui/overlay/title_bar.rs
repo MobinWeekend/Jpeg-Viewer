@@ -103,8 +103,8 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                 .unwrap_or(198);
             let alpha = if !glass {
                 255
-            } else if settings.title_bar_color_mode == "main_view" {
-                (settings.main_view_background_opacity.clamp(0.15, 1.0) * 255.0).round() as u8
+            } else if crate::ui_theme::effective_title_bar_color_mode(ctx, &settings.title_bar_color_mode) == "main_view" {
+                (crate::ui_theme::effective_main_view_opacity(ctx, settings.main_view_background_opacity) * 255.0).round() as u8
             } else {
                 titlebar_alpha
             };
@@ -118,7 +118,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                 );
                 if crate::ui_theme::os_background_blur_enabled(ctx) {
                     let [r, g, b, _] = color.to_srgba_unmultiplied();
-                    let opacity = (settings.main_view_background_opacity.clamp(0.15, 1.0) * 255.0)
+                    let opacity = (crate::ui_theme::effective_main_view_opacity(ctx, settings.main_view_background_opacity) * 255.0)
                         .round() as u8;
                     color = egui::Color32::from_rgba_unmultiplied(r, g, b, opacity);
                 }
@@ -127,7 +127,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                 crate::ui_theme::title_bar_surface_color(
                     ctx,
                     alpha,
-                    &settings.title_bar_color_mode,
+                    &crate::ui_theme::effective_title_bar_color_mode(ctx, &settings.title_bar_color_mode),
                     &settings.main_view_background,
                 )
             };
@@ -356,8 +356,10 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         );
                         if show_window_title {
                             let title = title_text.clone();
-                            let center_title =
-                                app.settings_manager.get().center_custom_window_title;
+                            let center_title = crate::ui_theme::center_custom_window_title_enabled(
+                                app.settings_manager.get(),
+                                ctx,
+                            );
                             // Prefer the exact window midpoint. If the title would
                             // overlap the left-side actions or caption controls, center
                             // it in the remaining title area instead.

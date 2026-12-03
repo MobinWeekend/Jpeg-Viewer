@@ -100,7 +100,7 @@ Open **Settings → Look** to choose how the app is presented:
 - **GNOME / Adwaita design:** Adwaita-style surfaces and spacing.
 - **Windows 98 classic:** gray classic controls, a full-width menu bar, and a toolbar between the sidebars. The optional **Dial-up!** effect reveals images in strips; its 1–56 kbps setting changes the reveal speed and timing jitter.
 
-You can also adjust toolbar placement, desktop menu bar, navigation auto-hide, OS/desktop blur or glass, fullscreen blur behavior, and main-view opacity where supported. Actual native blur depends on the OS and compositor. In **Advanced → Window**, disable native decorations to use the custom frame and its resize edges/corners.
+You can also adjust toolbar placement, desktop menu bar, navigation auto-hide, OS/desktop blur or glass, fullscreen blur behavior, and main-view opacity where supported. Themes can provide defaults for these options and for navigation metadata/counters, custom-titlebar layout, native corner rounding, and title-bar color; each can be overridden independently and reset with **Use theme default**. Switch appearance can be set to Standard, Square, Japanese O/X, or Checkbox. Actual native blur and corner rounding depend on the OS and compositor. In **Advanced → Window**, disable native decorations to use the custom frame and its resize edges/corners. In **External themes**, the theme editor can save over a user theme, save a new one, and delete user themes.
 
 Other useful settings:
 

@@ -19,7 +19,7 @@ impl ViewerApp {
     /// every UI frame. Keep this method focused on formatting, measuring and
     /// rendering that already-cached snapshot.
     pub fn file_metadata_button_with_width(&mut self, ui: &mut egui::Ui, width_budget: f32) {
-        if !self.settings_manager.get().navigation_ui_show_metadata {
+        if !crate::ui_theme::navigation_metadata_enabled(self.settings_manager.get(), ui.ctx()) {
             self.file_metadata_open = false;
             return;
         }

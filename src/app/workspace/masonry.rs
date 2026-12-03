@@ -5,6 +5,24 @@ use super::*;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+fn collect_masonry_extensions(entries: &[ImageEntry]) -> Vec<String> {
+    let mut extensions = entries
+        .iter()
+        .filter_map(|entry| {
+            let name = entry_display_name(entry);
+            Path::new(&name)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .filter(|extension| !extension.is_empty())
+                .map(str::to_ascii_lowercase)
+        })
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    extensions.sort_unstable();
+    extensions
+}
+
 impl crate::app::types::ViewerApp {
     /// Returns true when a non-viewer workspace rendered the central surface.
     pub(crate) fn render_active_workspace(
@@ -91,6 +109,30 @@ impl crate::app::types::ViewerApp {
         // unfinished batch is active, and each completed prefix can be shown
         // immediately while the next batch is being scanned.
         let masonry_dimensions_ready = self.prepare_masonry_dimensions_for_layout(tab_index, ctx);
+        let available_extensions = {
+            let tab = &mut self.workspace.tabs[tab_index];
+            if tab.masonry_available_extensions.is_none() {
+                tab.masonry_available_extensions =
+                    Some(collect_masonry_extensions(&tab.entries));
+            }
+            let extensions = tab
+                .masonry_available_extensions
+                .as_ref()
+                .cloned()
+                .unwrap_or_default();
+
+            // A collection change can make a previously selected extension
+            // unavailable. Reset it rather than keeping a filter that cannot
+            // be selected from the current view's format list.
+            if !tab.extension_filter.is_empty()
+                && !extensions
+                    .iter()
+                    .any(|extension| extension.eq_ignore_ascii_case(&tab.extension_filter))
+            {
+                tab.extension_filter.clear();
+            }
+            extensions
+        };
         let (masonry_dimensions_ready_count, masonry_dimensions_complete) = {
             let tab = &self.workspace.tabs[tab_index];
             (
@@ -562,8 +604,12 @@ impl crate::app::types::ViewerApp {
                                             .selected_text(if tab.extension_filter.is_empty() { "All formats" } else { &tab.extension_filter })
                                             .show_ui(controls, |menu| {
                                                 menu.selectable_value(&mut tab.extension_filter, String::new(), "All formats");
-                                                for ext in crate::imaging::core::ImageFormat::all_extensions() {
-                                                    menu.selectable_value(&mut tab.extension_filter, ext.clone(), ext.to_uppercase());
+                                                for ext in &available_extensions {
+                                                    menu.selectable_value(
+                                                        &mut tab.extension_filter,
+                                                        ext.clone(),
+                                                        ext.to_uppercase(),
+                                                    );
                                                 }
                                             });
                                         controls.separator();
@@ -739,5 +785,33 @@ impl crate::app::types::ViewerApp {
         if let Some(action) = action {
             self.handle_masonry_action(tab_index, action, ctx);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod extension_filter_tests {
+    use super::collect_masonry_extensions;
+    use crate::imaging::entry::ImageEntry;
+    use std::path::PathBuf;
+
+    #[test]
+    fn extension_options_are_unique_normalized_and_limited_to_current_entries() {
+        let entries = vec![
+            ImageEntry::File(PathBuf::from("first.JPG")),
+            ImageEntry::File(PathBuf::from("second.png")),
+            ImageEntry::File(PathBuf::from("third.jpg")),
+            ImageEntry::File(PathBuf::from("extensionless")),
+        ];
+
+        assert_eq!(
+            collect_masonry_extensions(&entries),
+            vec!["jpg".to_owned(), "png".to_owned()]
+        );
+    }
+
+    #[test]
+    fn extension_options_are_empty_for_an_empty_collection() {
+        assert!(collect_masonry_extensions(&[]).is_empty());
     }
 }

@@ -542,13 +542,18 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "light dark follow theme custom canvas behind image",
     },
     SettingsSearchEntry {
-        label: "Transparency checkerboard",
+        label: "Switch appearance",
         page: SettingsPage::Look,
+        keywords: "switch toggle control style round standard square blocky Japanese O X checkbox",
+    },
+    SettingsSearchEntry {
+        label: "Transparency checkerboard",
+        page: SettingsPage::Viewing,
         keywords: "alpha transparent PNG background squares pattern",
     },
     SettingsSearchEntry {
         label: "Checkerboard size and brightness",
-        page: SettingsPage::Look,
+        page: SettingsPage::Viewing,
         keywords: "transparency alpha pattern grid size shade",
     },
     SettingsSearchEntry {
@@ -734,6 +739,7 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
         | "Single-instance mode" => "general_startup",
 
         // Viewing.
+        "Transparency checkerboard" | "Checkerboard size and brightness" => "viewing_transparency",
         "Fit images to Window" | "Fit only big images to Window" => "viewing_fit_mode",
         "Zoom sensitivity"
         | "Mouse wheel zoom sensitivity"
@@ -1057,7 +1063,9 @@ fn restore_preview_runtime(
         ctx,
         settings.disable_os_background_blur_in_fullscreen,
     );
-    crate::ui_theme::platform_backdrop::set_native_window_shape(settings.native_window_rounding);
+    crate::ui_theme::platform_backdrop::set_native_window_shape(
+        crate::ui_theme::native_window_rounding_enabled(&settings, ctx),
+    );
     crate::app::ui::set_desktop_menu_bar_preference(ctx, &settings.desktop_menu_bar_preference);
     ctx.send_viewport_cmd_to(
         egui::ViewportId::ROOT,

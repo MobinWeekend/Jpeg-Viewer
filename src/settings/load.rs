@@ -282,6 +282,13 @@ impl SettingsManager {
                     if let Some(value) = section.get("workspace_tabs_in_titlebar") {
                         settings.workspace_tabs_in_titlebar = Self::parse_bool(value);
                     }
+                    if let Some(value) = section.get("workspace_tabs_in_titlebar_preference_configured") {
+                        settings.workspace_tabs_in_titlebar_preference_configured = Self::parse_bool(value);
+                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                        && section.get("workspace_tabs_in_titlebar").is_some()
+                    {
+                        settings.workspace_tabs_in_titlebar_preference_configured = true;
+                    }
                     if let Some(value) =
                         section.get("custom_titlebar_navigation_preference_configured")
                     {
@@ -298,6 +305,13 @@ impl SettingsManager {
                     {
                         settings.title_bar_color_mode = value.to_string();
                     }
+                    if let Some(value) = section.get("title_bar_color_mode_preference_configured") {
+                        settings.title_bar_color_mode_preference_configured = Self::parse_bool(value);
+                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                        && section.get("title_bar_color_mode").is_some()
+                    {
+                        settings.title_bar_color_mode_preference_configured = true;
+                    }
                     if let Some(value) = section.get("custom_window_frame_thickness")
                         && let Ok(thickness) = value.parse::<f32>()
                         && thickness.is_finite()
@@ -308,11 +322,25 @@ impl SettingsManager {
                     if let Some(value) = section.get("center_custom_window_title") {
                         settings.center_custom_window_title = Self::parse_bool(value);
                     }
+                    if let Some(value) = section.get("center_custom_window_title_preference_configured") {
+                        settings.center_custom_window_title_preference_configured = Self::parse_bool(value);
+                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                        && section.get("center_custom_window_title").is_some()
+                    {
+                        settings.center_custom_window_title_preference_configured = true;
+                    }
                     if let Some(value) = section.get("rename_file_from_titlebar") {
                         settings.rename_file_from_titlebar = Self::parse_bool(value);
                     }
                     if let Some(value) = section.get("native_window_rounding") {
                         settings.native_window_rounding = Self::parse_bool(value);
+                    }
+                    if let Some(value) = section.get("native_window_rounding_preference_configured") {
+                        settings.native_window_rounding_preference_configured = Self::parse_bool(value);
+                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                        && section.get("native_window_rounding").is_some()
+                    {
+                        settings.native_window_rounding_preference_configured = true;
                     }
                     if let Some(value) = section.get("show_file_sidebar") {
                         settings.show_file_sidebar = Self::parse_bool(value);
@@ -588,6 +616,18 @@ impl SettingsManager {
                     {
                         settings.main_view_background_opacity = v.clamp(0.15, 1.0);
                     }
+                    if let Some(value) = section.get("main_view_background_opacity_preference_configured") {
+                        settings.main_view_background_opacity_preference_configured = Self::parse_bool(value);
+                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                        && section.get("main_view_background_opacity").is_some()
+                    {
+                        settings.main_view_background_opacity_preference_configured = true;
+                    }
+                    if let Some(value) = section.get("switch_style_preference")
+                        && ["auto", "standard", "square", "japanese", "checkbox"].contains(&value)
+                    {
+                        settings.switch_style_preference = value.to_string();
+                    }
                     if let Some(value) = section.get("show_alpha_checkerboard") {
                         settings.show_alpha_checkerboard = Self::parse_bool(value);
                     }
@@ -792,8 +832,22 @@ impl SettingsManager {
                     if let Some(value) = section.get("navigation_ui_show_metadata") {
                         settings.navigation_ui_show_metadata = Self::parse_bool(value);
                     }
+                    if let Some(value) = section.get("navigation_ui_show_metadata_preference_configured") {
+                        settings.navigation_ui_show_metadata_preference_configured = Self::parse_bool(value);
+                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                        && section.get("navigation_ui_show_metadata").is_some()
+                    {
+                        settings.navigation_ui_show_metadata_preference_configured = true;
+                    }
                     if let Some(value) = section.get("navigation_ui_show_image_counter") {
                         settings.navigation_ui_show_image_counter = Self::parse_bool(value);
+                    }
+                    if let Some(value) = section.get("navigation_ui_show_image_counter_preference_configured") {
+                        settings.navigation_ui_show_image_counter_preference_configured = Self::parse_bool(value);
+                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                        && section.get("navigation_ui_show_image_counter").is_some()
+                    {
+                        settings.navigation_ui_show_image_counter_preference_configured = true;
                     }
                     if let Some(value) = section.get("os_background_blur") {
                         settings.os_background_blur = Self::parse_bool(value);

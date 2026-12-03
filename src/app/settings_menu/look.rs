@@ -152,6 +152,8 @@ fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
             crate::app::settings_menu::general::render_theme(app, ui, ctx);
             crate::app::settings_menu::general::render_ui_appearance(app, ui, ctx);
 
+            render_switch_appearance(app, ui, ctx);
+
             ui.add_space(6.0);
             ui.separator();
             ui.horizontal(|ui| {
@@ -430,25 +432,107 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             ui.add_space(6.0);
             ui.separator();
             ui.label(egui::RichText::new("Navigation UI elements").strong());
-            let mut show_metadata = app.settings_manager.get().navigation_ui_show_metadata;
-            if crate::ui_theme::switch(ui, &mut show_metadata, "Show image metadata") {
-                let _ = app.settings_manager.update(|settings| {
-                    settings.navigation_ui_show_metadata = show_metadata;
-                });
-                if !show_metadata {
-                    app.file_metadata_open = false;
+            let settings = app.settings_manager.get().clone();
+            let mut show_metadata = crate::ui_theme::navigation_metadata_enabled(&settings, ctx);
+            ui.horizontal(|ui| {
+                if crate::ui_theme::switch(ui, &mut show_metadata, "Show image metadata") {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.navigation_ui_show_metadata = show_metadata;
+                        settings.navigation_ui_show_metadata_preference_configured = true;
+                    });
+                    if !show_metadata {
+                        app.file_metadata_open = false;
+                    }
+                    ctx.request_repaint();
                 }
-                ctx.request_repaint();
-            }
-            let mut show_counter = app.settings_manager.get().navigation_ui_show_image_counter;
-            if crate::ui_theme::switch(ui, &mut show_counter, "Show image counter") {
-                let _ = app.settings_manager.update(|settings| {
-                    settings.navigation_ui_show_image_counter = show_counter;
-                });
-                ctx.request_repaint();
-            }
-            ui.label(egui::RichText::new("These options independently control the metadata button and the current/total image counter in the navigation UI.").small().weak());
+                if settings.navigation_ui_show_metadata_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.navigation_ui_show_metadata_preference_configured = false;
+                    });
+                    if !crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx) {
+                        app.file_metadata_open = false;
+                    }
+                    ctx.request_repaint();
+                }
+            });
+
+            let settings = app.settings_manager.get().clone();
+            let mut show_counter = crate::ui_theme::navigation_image_counter_enabled(&settings, ctx);
+            ui.horizontal(|ui| {
+                if crate::ui_theme::switch(ui, &mut show_counter, "Show image counter") {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.navigation_ui_show_image_counter = show_counter;
+                        settings.navigation_ui_show_image_counter_preference_configured = true;
+                    });
+                    ctx.request_repaint();
+                }
+                if settings.navigation_ui_show_image_counter_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.navigation_ui_show_image_counter_preference_configured = false;
+                    });
+                    ctx.request_repaint();
+                }
+            });
+            ui.label(egui::RichText::new("These options independently control the metadata button and the current/total image counter in the navigation UI. The active theme supplies their defaults until you change them.").small().weak());
+
         },
+    );
+}
+
+
+fn render_switch_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.add_space(6.0);
+    ui.separator();
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::Interface,
+        "Switch appearance",
+    );
+    let current_switch_style = app.settings_manager.get().switch_style_preference.clone();
+    let theme_switch_style = crate::ui_theme::active_theme_paint_tokens(ctx)
+        .map(|tokens| match tokens.switch_style {
+            crate::ui_theme::external::ThemeSwitchStyle::Standard => "Standard round",
+            crate::ui_theme::external::ThemeSwitchStyle::Square => "Blocky square",
+            crate::ui_theme::external::ThemeSwitchStyle::Japanese => "Japanese O / X",
+            crate::ui_theme::external::ThemeSwitchStyle::Checkbox => "Old checkbox",
+        })
+        .unwrap_or("Standard round");
+    let mut switch_style = current_switch_style.clone();
+    ui.horizontal(|ui| {
+        ui.label("Style");
+        egui::ComboBox::from_id_salt("switch_style_preference")
+            .selected_text(match switch_style.as_str() {
+                "standard" => "Standard round",
+                "square" => "Blocky square",
+                "japanese" => "Japanese O / X",
+                "checkbox" => "Old checkbox",
+                _ => "Theme default",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut switch_style, "auto".to_owned(), "Theme default");
+                ui.selectable_value(&mut switch_style, "standard".to_owned(), "Standard round");
+                ui.selectable_value(&mut switch_style, "square".to_owned(), "Blocky square");
+                ui.selectable_value(&mut switch_style, "japanese".to_owned(), "Japanese O / X");
+                ui.selectable_value(&mut switch_style, "checkbox".to_owned(), "Old checkbox");
+            });
+    });
+    if switch_style != current_switch_style {
+        let _ = app.settings_manager.update(|settings| {
+            settings.switch_style_preference = switch_style.clone();
+        });
+        crate::ui_theme::set_switch_style_preference(ctx, &switch_style);
+        ctx.request_repaint();
+    }
+    ui.label(
+        egui::RichText::new(format!(
+            "Theme default: {theme_switch_style}. The Japanese style uses green O / red X status colors; other styles use the theme accent where appropriate."
+        ))
+        .small()
+        .weak(),
     );
 }
 
@@ -537,25 +621,52 @@ fn render_window(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             ui.label(egui::RichText::new("Fullscreen uses the opaque fallback when enabled; the normal backdrop preference is restored on exit.").small().weak());
 
             let settings = app.settings_manager.get().clone();
-            let mut opacity_percent =
-                (settings.main_view_background_opacity.clamp(0.15, 1.0) * 100.0).round() as i32;
-            ui.add_enabled_ui(crate::ui_theme::os_background_blur_enabled(ctx), |ui| {
-                let response = crate::ui_theme::labeled_slider(ui, "Main view opacity", |ui| {
-                    ui.add(crate::ui_theme::BorderedSlider::new(
-                        egui::Slider::new(&mut opacity_percent, 15..=100)
-                            .step_by(5.0)
-                            .suffix("%"),
-                    ))
+            let effective_opacity = crate::ui_theme::main_view_background_opacity(&settings, ctx);
+            let mut opacity_percent = (effective_opacity * 100.0).round() as i32;
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(crate::ui_theme::os_background_blur_enabled(ctx), |ui| {
+                    let response = crate::ui_theme::labeled_slider(ui, "Main view opacity", |ui| {
+                        ui.add(crate::ui_theme::BorderedSlider::new(
+                            egui::Slider::new(&mut opacity_percent, 15..=100)
+                                .step_by(5.0)
+                                .suffix("%"),
+                        ))
+                    });
+                    if response.changed() {
+                        let opacity = (opacity_percent as f32 / 100.0).clamp(0.15, 1.0);
+                        let _ = app.settings_manager.update(|settings| {
+                            settings.main_view_background_opacity = opacity;
+                            settings.main_view_background_opacity_preference_configured = true;
+                        });
+                        let updated = app.settings_manager.get().clone();
+                        crate::ui_theme::set_os_background_blur_preference(ctx, &updated);
+                        crate::ui_theme::apply_polished_style_with_options(
+                            ctx,
+                            &updated.ui_accent_color,
+                            updated.ui_scale,
+                            updated.ui_text_scale,
+                        );
+                        ctx.request_repaint();
+                    }
                 });
-                if response.changed() {
-                    let opacity = (opacity_percent as f32 / 100.0).clamp(0.15, 1.0);
-                    let _ = app
-                        .settings_manager
-                        .update(|settings| settings.main_view_background_opacity = opacity);
+                if settings.main_view_background_opacity_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.main_view_background_opacity_preference_configured = false;
+                    });
+                    let updated = app.settings_manager.get().clone();
+                    crate::ui_theme::set_os_background_blur_preference(ctx, &updated);
+                    crate::ui_theme::apply_polished_style_with_options(
+                        ctx,
+                        &updated.ui_accent_color,
+                        updated.ui_scale,
+                        updated.ui_text_scale,
+                    );
                     ctx.request_repaint();
                 }
             });
-            ui.label(egui::RichText::new("Lower values reveal more of the available OS/DE backdrop behind the main-view background.").small().weak());
+            ui.label(egui::RichText::new("Lower values reveal more of the available OS/DE backdrop behind the main-view background. The active theme supplies the opacity until you override it.").small().weak());
 
             ui.add_space(6.0);
             ui.separator();

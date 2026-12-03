@@ -266,6 +266,39 @@ impl ThemeRegistry {
         Ok(definition)
     }
 
+    /// Remove a registered file theme after the caller has verified that its
+    /// source belongs to the application's user theme directory. Embedded
+    /// fallback themes cannot be removed. Any active selection referencing the
+    /// removed ID is cleared and must be prepared again from saved settings.
+    pub fn remove_file_theme(&mut self, id: &str) -> Result<Arc<ThemeDefinition>, ThemeError> {
+        let existing = self
+            .themes
+            .get(id)
+            .ok_or_else(|| ThemeError::NotFound(id.to_owned()))?;
+        if matches!(&existing.origin, super::model::ThemeOrigin::Embedded(_)) {
+            return Err(ThemeError::validation(
+                format!("theme:{id}"),
+                "delete",
+                "bundled themes cannot be removed",
+            ));
+        }
+        let removed = self
+            .themes
+            .remove(id)
+            .ok_or_else(|| ThemeError::NotFound(id.to_owned()))?;
+        if self.active_selection.as_ref().is_some_and(|selection| {
+            selection.light_theme_id == id || selection.dark_theme_id == id
+        }) {
+            self.active_selection = None;
+        }
+        self.diagnostics.retain(|diagnostic| {
+            !diagnostic.source.ends_with(&format!("/{id}/theme.toml"))
+                && !diagnostic.source.ends_with(&format!("\\{id}\\theme.toml"))
+        });
+        self.generation = self.generation.wrapping_add(1);
+        Ok(removed)
+    }
+
     /// Parse and resolve an existing theme file without changing the registry.
     /// The caller can apply the candidate to egui before committing it.
     pub fn prepare_reload_file(&self, path: &Path) -> Result<PreparedThemeReload, ThemeError> {

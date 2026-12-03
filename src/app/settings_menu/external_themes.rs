@@ -12,6 +12,8 @@ use crate::ui_theme::external::{ThemeDefinition, ThemeMode, ThemeOrigin};
 
 const MAX_THEME_BUNDLE_FILES: usize = 1024;
 const MAX_THEME_BUNDLE_BYTES: u64 = 64 * 1024 * 1024;
+const DELETE_THEME_CONFIRMATION_ID: &str = "jpeg_viewer_delete_user_theme_confirmation";
+const DELETE_THEME_SELECTION_ID: &str = "jpeg_viewer_delete_user_theme_selection";
 
 pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     crate::app::settings_menu::section(
@@ -117,6 +119,8 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
             ui.add_space(6.0);
             ui.separator();
             render_active_theme_information(app, ui, ctx);
+            super::theme_editor::render_user_theme_changes(app, ui, ctx);
+            render_delete_user_theme_control(app, ui, ctx);
 
             ui.add_space(6.0);
             ui.separator();
@@ -149,6 +153,8 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                     export_selected_themes(app);
                 }
             });
+
+            render_delete_theme_confirmation(app, ctx);
 
             let mut auto_reload = settings.auto_reload_external_themes;
             if ui
@@ -217,7 +223,7 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
 
             ui.add_space(5.0);
             ui.separator();
-            super::theme_editor::render(app, ui);
+            super::theme_editor::render(app, ui, ctx);
 
             let diagnostics = app.theme_registry.diagnostics();
             if !diagnostics.is_empty() {
@@ -330,11 +336,13 @@ fn render_active_theme_information(app: &ViewerApp, ui: &mut egui::Ui, ctx: &egu
 
     ui.label(egui::RichText::new(format!("Active {mode_label} theme")).strong());
     if let Some(definition) = app.theme_registry.get(active) {
-        ui.label(
-            egui::RichText::new(&definition.metadata.name)
-                .size(16.0)
-                .strong(),
-        );
+        let modified = super::theme_editor::active_user_theme_is_modified(app);
+        let active_name = if modified {
+            format!("{} (modified)", definition.metadata.name)
+        } else {
+            definition.metadata.name.clone()
+        };
+        ui.label(egui::RichText::new(active_name).size(16.0).strong());
         ui.label(
             egui::RichText::new(format!(
                 "{} · v{}",
@@ -630,12 +638,195 @@ fn open_user_theme_folder(app: &mut ViewerApp) {
     }
 }
 
-fn user_theme_directory() -> PathBuf {
+pub(super) fn user_theme_directory() -> PathBuf {
     let root = dirs::data_local_dir()
         .or_else(dirs::config_dir)
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     root.join("JPEG Viewer").join("themes")
+}
+
+pub(super) fn is_user_theme_file(path: &Path) -> bool {
+    let Ok(root) = fs::canonicalize(user_theme_directory()) else {
+        return false;
+    };
+    let Ok(file) = fs::canonicalize(path) else {
+        return false;
+    };
+    file.file_name().and_then(|name| name.to_str()) == Some("theme.toml")
+        && file
+            .parent()
+            .and_then(Path::parent)
+            .is_some_and(|parent| parent == root.as_path())
+}
+
+fn active_theme_id(app: &ViewerApp) -> Option<String> {
+    app.theme_registry
+        .active_selection()
+        .map(|selection| selection.active.theme_id.clone())
+}
+
+fn render_delete_user_theme_control(
+    app: &mut ViewerApp,
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+) {
+    let user_themes: Vec<(String, String, PathBuf)> = app
+        .theme_registry
+        .iter()
+        .filter_map(|(id, definition)| match &definition.origin {
+            ThemeOrigin::File(path) if is_user_theme_file(path) => Some((
+                id.to_owned(),
+                definition.metadata.name.clone(),
+                path.clone(),
+            )),
+            _ => None,
+        })
+        .collect();
+    if user_themes.is_empty() {
+        return;
+    }
+
+    let selection_id = egui::Id::unique(DELETE_THEME_SELECTION_ID);
+    let stored_selection = ctx.data(|data| data.get_temp::<String>(selection_id));
+    let active_id = active_theme_id(app);
+    let mut selected_id = stored_selection
+        .filter(|id| user_themes.iter().any(|(candidate, _, _)| candidate == id))
+        .or_else(|| {
+            active_id.filter(|id| {
+                user_themes
+                    .iter()
+                    .any(|(candidate, _, _)| candidate == id)
+            })
+        })
+        .unwrap_or_else(|| user_themes[0].0.clone());
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new("User theme").strong());
+        egui::ComboBox::from_id_salt("delete_user_theme_selection")
+            .selected_text(
+                user_themes
+                    .iter()
+                    .find(|(id, _, _)| id == &selected_id)
+                    .map(|(_, name, _)| name.as_str())
+                    .unwrap_or("Select theme"),
+            )
+            .show_ui(ui, |ui| {
+                for (id, name, _) in &user_themes {
+                    ui.selectable_value(&mut selected_id, id.clone(), format!("{name} ({id})"));
+                }
+            });
+        if ui
+            .add(crate::app::ui::AppButton::new("Delete user theme…"))
+            .on_hover_text("Remove the selected user-created theme folder and its assets. Bundled and system themes cannot be deleted here.")
+            .clicked()
+        {
+            ctx.data_mut(|data| {
+                data.insert_temp(
+                    egui::Id::unique(DELETE_THEME_CONFIRMATION_ID),
+                    selected_id.clone(),
+                );
+            });
+        }
+    });
+    ctx.data_mut(|data| data.insert_temp(selection_id, selected_id));
+
+    ui.label(
+        egui::RichText::new(format!(
+            "Only themes stored in your per-user theme folder are listed here ({} installed).",
+            user_themes.len()
+        ))
+        .small()
+        .weak(),
+    );
+}
+
+fn render_delete_theme_confirmation(app: &mut ViewerApp, ctx: &egui::Context) {
+    let confirmation_id = egui::Id::unique(DELETE_THEME_CONFIRMATION_ID);
+    let Some(id) = ctx.data(|data| data.get_temp::<String>(confirmation_id)) else {
+        return;
+    };
+    let name = app
+        .theme_registry
+        .get(&id)
+        .map(|definition| definition.metadata.name.clone())
+        .unwrap_or_else(|| id.clone());
+    let mut confirm = false;
+    let mut cancel = false;
+    egui::Window::new("Delete user theme?")
+        .id(egui::Id::unique("jpeg_viewer_delete_user_theme_dialog"))
+        .collapsible(false)
+        .resizable(false)
+        .show(ctx, |ui| {
+            ui.label(format!("Delete '{name}' and its theme assets from the user theme folder?"));
+            ui.label(
+                egui::RichText::new("This cannot be undone. Any Light/Dark selection using this theme will fall back to the Look profile.")
+                    .small()
+                    .weak(),
+            );
+            ui.horizontal(|ui| {
+                if ui.button("Delete theme").clicked() {
+                    confirm = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+
+    if confirm {
+        ctx.data_mut(|data| data.remove_temp::<String>(confirmation_id));
+        delete_user_theme(app, ctx, &id);
+    } else if cancel {
+        ctx.data_mut(|data| data.remove_temp::<String>(confirmation_id));
+    }
+}
+
+fn delete_user_theme(app: &mut ViewerApp, ctx: &egui::Context, id: &str) {
+    let Some(path) = app.theme_registry.get(id).and_then(|definition| {
+        match &definition.origin {
+            ThemeOrigin::File(path) if is_user_theme_file(path) => Some(path.clone()),
+            _ => None,
+        }
+    }) else {
+        app.theme_selection_error = Some("Only themes in the user theme directory can be deleted here.".to_owned());
+        return;
+    };
+    let Some(theme_directory) = path.parent() else {
+        app.theme_selection_error = Some("The theme file has no parent directory.".to_owned());
+        return;
+    };
+    if let Err(error) = fs::remove_dir_all(theme_directory) {
+        app.theme_selection_error = Some(format!("Could not delete user theme '{id}': {error}"));
+        return;
+    }
+    if let Err(error) = app.theme_registry.remove_file_theme(id) {
+        app.theme_selection_error = Some(format!("The theme files were deleted, but the cached theme could not be removed: {error}"));
+        return;
+    }
+
+    if app.theme_editor.target_file.as_deref() == Some(path.as_path()) {
+        app.theme_editor.clear();
+    }
+    let _ = app.settings_manager.update(|settings| {
+        if settings.external_theme_use_separate_modes {
+            if settings.external_theme_light_id == id {
+                settings.external_theme_light_id = "auto".to_owned();
+            }
+            if settings.external_theme_dark_id == id {
+                settings.external_theme_dark_id = "auto".to_owned();
+            }
+        } else if settings.external_theme_id == id {
+            settings.external_theme_id = "auto".to_owned();
+        }
+    });
+    let settings = app.settings_manager.get().clone();
+    app.apply_external_theme_from_settings(ctx, &settings);
+    app.theme_selection_error = None;
+    app.theme_management_status = Some(format!(
+        "Deleted user theme '{id}'. Any appearance mode that used it now follows the Look profile."
+    ));
+    ctx.request_repaint();
 }
 
 fn path_entry_exists(path: &Path) -> Result<bool, String> {

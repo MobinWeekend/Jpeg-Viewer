@@ -17,15 +17,26 @@ pub(crate) struct AppMenu;
 
 impl AppMenu {
     /// Show a pointer-anchored context menu with the shared theme and sizing
-    /// policy. `Popup::context_menu` retains egui's open/close and keyboard
-    /// behavior; the wrapper only supplies its frame and scoped menu style.
+    /// policy. egui retains popup positioning, keyboard traversal, and normal
+    /// dismissal; the wrapper prevents a secondary click that repositions an
+    /// open context menu from also dismissing it on that same frame.
     pub(crate) fn context_menu(
         response: &egui::Response,
         add_contents: impl FnOnce(&mut egui::Ui),
     ) -> Option<egui::InnerResponse<()>> {
         let style = menu_style_modifier(&response.ctx);
         let frame = context_menu_frame(&response.ctx);
+        // A secondary click on the anchor reopens the context menu at the new
+        // pointer position. Ignore that same click for popup dismissal; without
+        // this, egui can treat the repositioning click as an outside click and
+        // close the menu immediately after moving it.
+        let close_behavior = if response.secondary_clicked() {
+            egui::PopupCloseBehavior::IgnoreClicks
+        } else {
+            egui::PopupCloseBehavior::CloseOnClick
+        };
         let shown = egui::Popup::context_menu(response)
+            .close_behavior(close_behavior)
             .style(style)
             .frame(frame)
             .show(add_contents);

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 19;
+const SETTINGS_SCHEMA_VERSION: u32 = 20;
 const PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA: u32 = 15;
 const CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA: u32 = 14;
 const WINDOW_GEOMETRY_NORMALIZED_SCHEMA: u32 = 4;
@@ -96,8 +96,12 @@ pub struct AppSettings {
     pub navigation_ui_auto_hide_ms: u64,
     /// Show file metadata in the navigation toolbar.
     pub navigation_ui_show_metadata: bool,
+    /// Whether the metadata visibility value explicitly overrides the active theme.
+    pub navigation_ui_show_metadata_preference_configured: bool,
     /// Show the current image index/total counter in the navigation UI.
     pub navigation_ui_show_image_counter: bool,
+    /// Whether the image-counter visibility value explicitly overrides the active theme.
+    pub navigation_ui_show_image_counter_preference_configured: bool,
     /// Enables native window backdrop effects when supported, plus translucent UI fallbacks.
     pub os_background_blur: bool,
     /// True only when the user explicitly chose the blur preference. Otherwise the active
@@ -117,10 +121,14 @@ pub struct AppSettings {
     /// Square is always zero; None uses the active Light/Dark theme value.
     pub theme_corner_radius_subtle_override: Option<u8>,
     pub theme_corner_radius_rounded_override: Option<u8>,
+    /// Switch renderer override: auto, standard, square, japanese, or checkbox.
+    pub switch_style_preference: String,
     /// Main image-view background: dark, light, or custom:#RRGGBB.
     pub main_view_background: String,
     /// Main image-view background opacity when OS/DE glass is enabled (0.15-1.0).
     pub main_view_background_opacity: f32,
+    /// Whether the main-view opacity explicitly overrides the active theme.
+    pub main_view_background_opacity_preference_configured: bool,
     /// Show a checkerboard behind images to reveal transparent pixels.
     pub show_alpha_checkerboard: bool,
     /// Checkerboard tile size in logical points (8-64).
@@ -160,18 +168,26 @@ pub struct AppSettings {
     pub custom_titlebar_navigation: bool,
     /// Render workspace tabs inline in the custom title-bar row.
     pub workspace_tabs_in_titlebar: bool,
+    /// Whether workspace-tab visibility explicitly overrides the active theme.
+    pub workspace_tabs_in_titlebar_preference_configured: bool,
     /// True only when the user explicitly overrides the active theme's title-bar navigation default.
     pub custom_titlebar_navigation_preference_configured: bool,
     /// Title-bar color source: system, main_view, or main_color.
     pub title_bar_color_mode: String,
+    /// Whether title-bar color explicitly overrides the active theme.
+    pub title_bar_color_mode_preference_configured: bool,
     /// Thickness in logical points of the transparent custom window frame and resize hit areas (2-8).
     pub custom_window_frame_thickness: f32, // Transparent resize frame thickness (2–8 px)
     /// Center the custom title-bar caption in the remaining space between controls.
     pub center_custom_window_title: bool,
+    /// Whether title centering explicitly overrides the active theme.
+    pub center_custom_window_title_preference_configured: bool,
     /// Allow clicking the custom title to open the existing file rename dialog.
     pub rename_file_from_titlebar: bool,
     /// Request OS-managed rounded corners and native shadow where supported.
     pub native_window_rounding: bool,
+    /// Whether native window rounding explicitly overrides the active theme.
+    pub native_window_rounding_preference_configured: bool,
     // Sidebar and compact-view preferences
     pub show_file_sidebar: bool,
     pub file_sidebar_width: f32,
@@ -267,7 +283,9 @@ impl Default for AppSettings {
             navigation_ui_auto_hide_preference: "auto".to_string(),
             navigation_ui_auto_hide_ms: 1400,
             navigation_ui_show_metadata: true,
+            navigation_ui_show_metadata_preference_configured: false,
             navigation_ui_show_image_counter: true,
+            navigation_ui_show_image_counter_preference_configured: false,
             os_background_blur: true,
             os_background_blur_preference_configured: false,
             disable_os_background_blur_in_fullscreen: true,
@@ -277,8 +295,10 @@ impl Default for AppSettings {
             favorite_icon_style: "star".to_string(),
             theme_corner_radius_subtle_override: None,
             theme_corner_radius_rounded_override: None,
+            switch_style_preference: "auto".to_string(),
             main_view_background: "dark".to_string(),
             main_view_background_opacity: 0.35,
+            main_view_background_opacity_preference_configured: false,
             show_alpha_checkerboard: false,
             alpha_checkerboard_size: 18.0,
             alpha_checkerboard_brightness: 1.0,
@@ -308,12 +328,16 @@ impl Default for AppSettings {
             show_titlebar: false,
             custom_titlebar_navigation: true,
             workspace_tabs_in_titlebar: true,
+            workspace_tabs_in_titlebar_preference_configured: false,
             custom_titlebar_navigation_preference_configured: false,
             title_bar_color_mode: "main_view".to_string(),
+            title_bar_color_mode_preference_configured: false,
             custom_window_frame_thickness: 2.0,
             center_custom_window_title: true,
+            center_custom_window_title_preference_configured: false,
             rename_file_from_titlebar: false,
             native_window_rounding: true,
+            native_window_rounding_preference_configured: false,
             show_file_sidebar: true,
             file_sidebar_width: 250.0,
             settings_sidebar_width: 360.0,

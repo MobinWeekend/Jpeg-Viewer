@@ -107,6 +107,10 @@ pub(crate) struct WorkspaceTab {
     /// Filtered/grouped entries retained between frames so scrolling does not
     /// lowercase names, walk folder paths, or rebuild group vectors each frame.
     pub masonry_groups_cache: Option<MasonryGroupsCache>,
+    /// Unique extensions present in the current Masonry collection. Cached
+    /// separately from text filtering so typing in the filename search does not
+    /// rescan every entry just to rebuild the format dropdown.
+    pub masonry_available_extensions: Option<Vec<String>>,
     /// Incremented whenever the Masonry source order or aspect ratios change.
     pub masonry_layout_revision: u64,
     /// Incremented only when the filtered/grouped source-index list can change.
@@ -149,6 +153,7 @@ impl WorkspaceTab {
         self.masonry_groups_revision = self.masonry_groups_revision.wrapping_add(1);
         self.masonry_layout_cache.clear();
         self.masonry_groups_cache = None;
+        self.masonry_available_extensions = None;
     }
 
     /// Invalidate only tile geometry when a visible source's dimensions change.
@@ -192,6 +197,7 @@ impl WorkspaceTab {
             masonry_dimensions_scan_receiver: None,
             masonry_layout_cache: HashMap::new(),
             masonry_groups_cache: None,
+            masonry_available_extensions: None,
             masonry_layout_revision: 0,
             masonry_groups_revision: 0,
             anchors: Vec::new(),

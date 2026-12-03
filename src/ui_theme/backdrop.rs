@@ -11,6 +11,10 @@ const OS_BACKGROUND_BLUR_FULLSCREEN_DISABLE_ID: &str =
     "jpeg_viewer_os_background_blur_fullscreen_disable";
 const OS_BACKGROUND_BLUR_APPLIED_ID: &str = "jpeg_viewer_os_background_blur_applied";
 const OS_BACKGROUND_BLUR_LAST_EFFECTIVE_ID: &str = "jpeg_viewer_os_background_blur_last_effective";
+const MAIN_VIEW_OPACITY_ID: &str = "jpeg_viewer_main_view_opacity";
+const MAIN_VIEW_OPACITY_CONFIGURED_ID: &str = "jpeg_viewer_main_view_opacity_configured";
+const TITLE_BAR_COLOR_MODE_ID: &str = "jpeg_viewer_title_bar_color_mode";
+const TITLE_BAR_COLOR_MODE_CONFIGURED_ID: &str = "jpeg_viewer_title_bar_color_mode_configured";
 /// Resolve the solid/transparent surface used by the main view and docked sidebars.
 /// Glass opacity is deliberately identical across these regions.
 pub fn main_view_surface_color(
@@ -21,7 +25,8 @@ pub fn main_view_surface_color(
     let color =
         main_view_background_color(main_view_background, ctx.global_style().visuals.dark_mode);
     if os_background_blur_enabled(ctx) {
-        with_alpha(color, (opacity.clamp(0.15, 1.0) * 255.0).round() as u8)
+        let effective_opacity = effective_main_view_opacity(ctx, opacity);
+        with_alpha(color, (effective_opacity * 255.0).round() as u8)
     } else {
         color
     }
@@ -37,7 +42,8 @@ pub fn title_bar_surface_color(
     main_view_background: &str,
 ) -> egui::Color32 {
     let visuals = &ctx.global_style().visuals;
-    let color = match color_mode {
+    let effective_mode = effective_title_bar_color_mode(ctx, color_mode);
+    let color = match effective_mode.as_str() {
         "main_view" => main_view_background_color(main_view_background, visuals.dark_mode),
         "main_color" => main_accent_color(ctx),
         _ => active_theme_paint_tokens(ctx)
@@ -46,7 +52,12 @@ pub fn title_bar_surface_color(
                 visuals.panel_fill
             }),
     };
-    with_alpha(color, opacity)
+    let effective_opacity = if effective_mode == "main_view" && os_background_blur_enabled(ctx) {
+        effective_main_view_opacity(ctx, f32::from(opacity) / 255.0)
+    } else {
+        f32::from(opacity) / 255.0
+    };
+    with_alpha(color, (effective_opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
 /// Return a solid RGB caption override for native window decorations. `None`
@@ -57,7 +68,8 @@ pub fn native_title_bar_color(
     main_view_background: &str,
 ) -> Option<[u8; 3]> {
     let visuals = &ctx.global_style().visuals;
-    let color = match color_mode {
+    let effective_mode = effective_title_bar_color_mode(ctx, color_mode);
+    let color = match effective_mode.as_str() {
         "main_view" => main_view_background_color(main_view_background, visuals.dark_mode),
         "main_color" => main_accent_color(ctx),
         _ => return None,
@@ -81,7 +93,24 @@ pub fn set_os_background_blur_preference(
             egui::Id::unique(OS_BACKGROUND_BLUR_CONFIGURED_ID),
             settings.os_background_blur_preference_configured,
         );
+        data.insert_temp(
+            egui::Id::unique(MAIN_VIEW_OPACITY_ID),
+            settings.main_view_background_opacity,
+        );
+        data.insert_temp(
+            egui::Id::unique(MAIN_VIEW_OPACITY_CONFIGURED_ID),
+            settings.main_view_background_opacity_preference_configured,
+        );
+        data.insert_temp(
+            egui::Id::unique(TITLE_BAR_COLOR_MODE_ID),
+            settings.title_bar_color_mode.clone(),
+        );
+        data.insert_temp(
+            egui::Id::unique(TITLE_BAR_COLOR_MODE_CONFIGURED_ID),
+            settings.title_bar_color_mode_preference_configured,
+        );
     });
+    super::preferences::set_switch_style_preference(ctx, &settings.switch_style_preference);
     sync_os_background_blur(ctx);
 }
 
@@ -108,6 +137,41 @@ pub fn set_disable_os_background_blur_in_fullscreen(ctx: &egui::Context, disable
         );
     });
     sync_os_background_blur(ctx);
+}
+
+pub fn effective_main_view_opacity(ctx: &egui::Context, fallback: f32) -> f32 {
+    let (saved_value, explicitly_configured) = ctx.data(|data| {
+        (
+            data.get_temp::<f32>(egui::Id::unique(MAIN_VIEW_OPACITY_ID)),
+            data.get_temp::<bool>(egui::Id::unique(MAIN_VIEW_OPACITY_CONFIGURED_ID))
+                .unwrap_or(false),
+        )
+    });
+    super::preferences::resolve_preference(
+        None,
+        explicitly_configured.then_some(saved_value.unwrap_or(fallback)),
+        super::preferences::active_theme_feature_preferences(ctx).main_view_background_opacity,
+        fallback,
+    )
+    .value
+    .clamp(0.15, 1.0)
+}
+
+pub fn effective_title_bar_color_mode(ctx: &egui::Context, fallback: &str) -> String {
+    let (saved_value, explicitly_configured) = ctx.data(|data| {
+        (
+            data.get_temp::<String>(egui::Id::unique(TITLE_BAR_COLOR_MODE_ID)),
+            data.get_temp::<bool>(egui::Id::unique(TITLE_BAR_COLOR_MODE_CONFIGURED_ID))
+                .unwrap_or(false),
+        )
+    });
+    super::preferences::resolve_preference(
+        None,
+        explicitly_configured.then(|| saved_value.unwrap_or_else(|| fallback.to_owned())),
+        super::preferences::active_theme_feature_preferences(ctx).title_bar_color_mode.clone(),
+        fallback.to_owned(),
+    )
+    .value
 }
 
 pub fn os_background_blur_preference(ctx: &egui::Context) -> bool {

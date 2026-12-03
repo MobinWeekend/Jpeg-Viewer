@@ -31,6 +31,13 @@ pub(crate) const KNOWN_PREFERENCES: &[&str] = &[
     "custom_titlebar_navigation",
     "dialup_reveal",
     "os_background_blur",
+    "navigation_ui_show_metadata",
+    "navigation_ui_show_image_counter",
+    "main_view_background_opacity",
+    "workspace_tabs_in_titlebar",
+    "center_custom_window_title",
+    "native_window_rounding",
+    "title_bar_color_mode",
     "button_animations",
 ];
 
@@ -518,6 +525,7 @@ fn validate_preferences(
         ),
         ("desktop_menu_bar", &["auto", "on", "off"][..]),
         ("navigation_auto_hide", &["auto", "on", "off"][..]),
+        ("title_bar_color_mode", &["system", "main_view", "main_color"][..]),
     ] {
         if let Some(value) = table.get(key) {
             let value = value.as_str().ok_or_else(|| {
@@ -536,6 +544,11 @@ fn validate_preferences(
         "custom_titlebar_navigation",
         "dialup_reveal",
         "os_background_blur",
+        "navigation_ui_show_metadata",
+        "navigation_ui_show_image_counter",
+        "workspace_tabs_in_titlebar",
+        "center_custom_window_title",
+        "native_window_rounding",
         "button_animations",
     ] {
         if let Some(value) = table.get(key) {
@@ -546,6 +559,23 @@ fn validate_preferences(
                     "must be a boolean",
                 ));
             }
+        }
+    }
+    if let Some(value) = table.get("main_view_background_opacity") {
+        let number = value.as_float().or_else(|| value.as_integer().map(|number| number as f64));
+        if !number.is_some_and(|number| number.is_finite() && (0.15..=1.0).contains(&number)) {
+            return Err(ThemeError::validation(
+                origin,
+                "preferences.main_view_background_opacity",
+                "must be a finite number between 0.15 and 1.0",
+            ));
+        }
+        if !capabilities.features.contains("window_transparency") {
+            return Err(ThemeError::validation(
+                origin,
+                "preferences.main_view_background_opacity",
+                "requires capability 'window_transparency'",
+            ));
         }
     }
     Ok(())
@@ -1270,7 +1300,7 @@ fn validate_component(
             validate_enum_if_present(
                 component,
                 "switch_style",
-                &["standard", "classic"],
+                &["standard", "square", "classic", "japanese", "checkbox"],
                 origin,
                 &location,
             )?;

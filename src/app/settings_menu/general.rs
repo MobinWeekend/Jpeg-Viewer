@@ -502,33 +502,6 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
     if bg != settings.main_view_background {
         let _ = app.settings_manager.update(|s| s.main_view_background = bg);
     }
-    let mut checker = settings.show_alpha_checkerboard;
-    if crate::ui_theme::switch(ui, &mut checker, "Show transparency checkerboard") {
-        let _ = app
-            .settings_manager
-            .update(|s| s.show_alpha_checkerboard = checker);
-    }
-    let settings = app.settings_manager.get().clone();
-    let mut checker_size = settings.alpha_checkerboard_size;
-    crate::ui_theme::labeled_slider(ui, "Checker size", |ui| {
-        ui.add(crate::ui_theme::BorderedSlider::new(
-            egui::Slider::new(&mut checker_size, 12.0..=64.0).step_by(2.0),
-        ))
-    });
-    let mut checker_brightness = settings.alpha_checkerboard_brightness;
-    crate::ui_theme::labeled_slider(ui, "Checker brightness", |ui| {
-        ui.add(crate::ui_theme::BorderedSlider::new(
-            egui::Slider::new(&mut checker_brightness, 0.25..=1.5).step_by(0.05),
-        ))
-    });
-    if checker_size != settings.alpha_checkerboard_size
-        || checker_brightness != settings.alpha_checkerboard_brightness
-    {
-        let _ = app.settings_manager.update(|s| {
-            s.alpha_checkerboard_size = checker_size;
-            s.alpha_checkerboard_brightness = checker_brightness;
-        });
-    }
 }
 
 fn parse_setting_color(value: &str) -> egui::Color32 {
