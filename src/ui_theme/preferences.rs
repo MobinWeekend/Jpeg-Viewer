@@ -260,13 +260,11 @@ pub fn switch_style_override(ctx: &egui::Context) -> Option<String> {
     })
 }
 
-/// Whether the active theme actually advertises the existing dial-up reveal
-/// feature. A theme cannot activate an application feature it does not support.
-pub fn dialup_reveal_supported(ctx: &egui::Context) -> bool {
-    active_theme_feature_preferences(ctx).supports_dialup_reveal
-}
-
-pub fn resolve_dialup_reveal(
+// Kept as test-only compatibility coverage for legacy theme dial-up
+// preferences. Dial-up is now a navigation transition effect, so production
+// rendering no longer resolves it through the old standalone reveal toggle.
+#[cfg(test)]
+fn resolve_dialup_reveal(
     settings: &AppSettings,
     ctx: &egui::Context,
 ) -> ResolvedPreference<bool> {
@@ -288,7 +286,8 @@ pub fn resolve_dialup_reveal(
     )
 }
 
-pub fn dialup_reveal_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
+#[cfg(test)]
+fn dialup_reveal_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
     resolve_dialup_reveal(settings, ctx).value
 }
 

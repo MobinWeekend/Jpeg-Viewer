@@ -47,7 +47,7 @@ impl ViewerApp {
             (self.current_index as i32 + direction).rem_euclid(len as i32) as usize
         };
 
-        self.navigate_to_index(ctx, new_index);
+        self.navigate_to_index_with_source(ctx, new_index, false, direction > 0);
     }
 
     /// Refresh navigation-facing state after a caller replaces `image_entries`
@@ -57,6 +57,14 @@ impl ViewerApp {
         self.update_window_title(ctx);
         self.update_current_image_path();
         self.detect_current_file_type();
+        self.navigation_transition_from_slideshow = false;
+        self.main_view_previous_texture = None;
+        self.main_view_previous_rect = None;
+        self.main_view_previous_texture_id = None;
+        self.main_view_transition_started = None;
+        self.slideshow_previous_texture = None;
+        self.slideshow_previous_rect = None;
+        self.slideshow_transition_started = None;
         self.sidebar_last_current_index = None;
         self.file_metadata = None;
         self.load_frame_limiter_settings();
@@ -68,6 +76,17 @@ impl ViewerApp {
     /// This contains all of the common image-navigation/reset/loading logic
     /// used by next/previous/first/last navigation.
     pub fn navigate_to_index(&mut self, ctx: &egui::Context, new_index: usize) {
+        let forward = new_index >= self.current_index;
+        self.navigate_to_index_with_source(ctx, new_index, false, forward);
+    }
+
+    fn navigate_to_index_with_source(
+        &mut self,
+        ctx: &egui::Context,
+        new_index: usize,
+        from_slideshow: bool,
+        forward: bool,
+    ) {
         if self.image_entries.is_empty() {
             return;
         }
@@ -84,23 +103,37 @@ impl ViewerApp {
             return;
         }
 
-        // Windows 98's optional Dial-up effect starts only after the incoming
-        // texture is ready, so an asynchronously retained old image is not revealed.
-        let dialup_enabled = crate::ui_theme::dialup_reveal_enabled(
-            self.settings_manager.get(),
-            ctx,
-        );
-        if dialup_enabled {
-            self.win98_dialup_previous_texture_id =
-                self.texture.as_ref().map(egui::TextureHandle::id);
-            self.win98_dialup_reveal_pending = true;
-            self.win98_dialup_reveal_started = None;
+        // Manual navigation uses its own transition profile. Slideshow advances
+        // capture their outgoing frame in `advance_slideshow` and keep that profile
+        // independent from the main-view choice.
+        self.navigation_transition_from_slideshow = from_slideshow;
+        // Slideshow advances are always forward; manual next/previous retains
+        // the signed navigation request, including wrap-around at collection ends.
+        self.navigation_transition_forward = from_slideshow || forward;
+        if !from_slideshow {
+            self.slideshow_previous_texture = None;
+            self.slideshow_previous_rect = None;
+            self.slideshow_transition_started = None;
+            let transition = self.settings_manager.get().main_view_transition.as_str();
+            let previous = self.texture.clone();
+            if transition != "none" && previous.is_some() {
+                self.main_view_previous_texture_id =
+                    previous.as_ref().map(egui::TextureHandle::id);
+                self.main_view_previous_texture = previous;
+                self.main_view_previous_rect = self.image_rect;
+                self.main_view_transition_started = None;
+            } else {
+                self.main_view_previous_texture = None;
+                self.main_view_previous_rect = None;
+                self.main_view_previous_texture_id = None;
+                self.main_view_transition_started = None;
+            }
         } else {
-            self.win98_dialup_previous_texture_id = None;
-            self.win98_dialup_reveal_pending = false;
-            self.win98_dialup_reveal_started = None;
+            self.main_view_previous_texture = None;
+            self.main_view_previous_rect = None;
+            self.main_view_previous_texture_id = None;
+            self.main_view_transition_started = None;
         }
-
         // Change image
         self.current_index = new_index;
 
@@ -146,6 +179,10 @@ impl ViewerApp {
         // Load the new image while keeping the old texture visible.
         // This prevents flashing when navigating quickly.
         self.load_current_image_with_cache_keep_texture();
+        // Cache hits announce their new texture from `load_from_cache`; uncached
+        // loads announce it when the background loader installs the texture. Do
+        // not inspect the placeholder texture here, because it is intentionally
+        // still the outgoing image while the new image is decoding.
 
         // Invalidate all previous async results (including detection)
         //self.preload_generation = self.preload_generation.wrapping_add(1);
@@ -218,7 +255,7 @@ impl ViewerApp {
         };
         self.slideshow_transition_started = None;
 
-        self.navigate_to_index(ctx, new_index);
+        self.navigate_to_index_with_source(ctx, new_index, true, true);
 
         // Cache hits replace the texture synchronously. For uncached images the
         // start time is set when the loader installs the incoming texture.
@@ -228,6 +265,13 @@ impl ViewerApp {
             if self.slideshow_previous_texture.is_some() && old_id != new_id {
                 self.slideshow_transition_started = Some(std::time::Instant::now());
             }
+        } else {
+            // Navigation can be rejected (for example, an unsaved edit session).
+            // Do not leave an outgoing texture queued for a transition that never ran.
+            self.slideshow_previous_texture = None;
+            self.slideshow_previous_rect = None;
+            self.slideshow_transition_started = None;
+            self.navigation_transition_from_slideshow = false;
         }
     }
 }

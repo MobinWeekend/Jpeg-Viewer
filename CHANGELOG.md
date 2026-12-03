@@ -6,6 +6,33 @@
 
 ## Unreleased
 
+### Improved
+- Slide transitions now offer Horizontal and Vertical axes. The entry side follows navigation: Next enters from the right/bottom and Previous enters from the left/top, including wrapped next/previous navigation.
+- Cyberpunk glitch intensity now scales row displacement, chromatic ghost fragments, scanline accents, and glitch animation speed so the slider has a clear visual effect.
+- Dissolve block size and dithering cell size now scale the image-adaptive baseline proportionally; their full slider ranges change the visible pattern instead of being hidden by the old adaptive minimum. Renamed the controls to remove the misleading “minimum” wording.
+- Migrated legacy fixed Slide directions (left/right/up/down) to the new horizontal/vertical axis setting and advanced the settings schema to 22.
+
+- Fixed mutable-borrow arguments when loading main-view and slideshow navigation-transition parameters.
+- Removed unused Dial-up reveal preference re-exports from the `ui_theme` module.
+
+### Added
+- Added a dedicated Settings → Navigation transitions category with independent transition selectors for manual main-view navigation and automatic slideshow playback.
+- Added Fade, Slide, the existing jittered Windows 98 Dial-up reveal, Cyberpunk glitch, Dissolve to blocks, and Dithering gradient fade effects, plus Instant and Random choices.
+- Added effect-specific controls for transition duration, slide direction, dial-up connection speed, glitch intensity, dissolve block size, and dither cell size/gradient direction. Main-view and slideshow parameters are saved independently, including separate Slide and Dithering directions.
+- Added deterministic effect selection for Random mode and regression coverage for transition setting persistence and effect resolution.
+
+### Improved
+- Manual next/previous navigation now uses its own selected transition profile, while automatic slideshow advances use the separate slideshow profile. The source of an in-flight transition is retained even if slideshow playback is toggled during its animation.
+- Moved the former theme-gated Dial-up reveal into the Navigation transitions category. Its row timing retains the original Windows 98 high-variance scanline jitter, and legacy connection-speed settings migrate into the two new profiles.
+- Large virtual-texture images use an immediate transition fallback because their tile renderer does not expose a single outgoing texture for the shared compositor.
+
+### Fixed
+- Fixed main-view context menus disappearing after a second right-click: the repositioning click is ignored by popup dismissal, while ordinary clicks and Escape retain their existing close behavior.
+- Fixed the Masonry format dropdown showing globally supported extensions that are absent from the current collection. It now lists only unique extensions found in the current Masonry entries, with the result cached until that collection changes.
+- Fixed saving modified settings into legacy schema-v1 user themes: the save workflow now upgrades the theme to schema v2 before writing numeric corner-radius values, preventing `light.geometry.corner_radii` validation failures. Added a regression test for the legacy-theme overwrite path.
+- Fixed navigation transition startup for uncached images and GIFs: the outgoing texture remains available while decoding, and slideshow timing begins when the first incoming GIF frame is installed. Failed loads release pending transitions so slideshow playback cannot stall.
+- Kept the schema-20 theme-preference marker migration boundary stable after advancing the settings schema to 21, preventing older settings from being migrated twice.
+
 ### Added
 - Added theme-controlled defaults for navigation metadata/counter visibility, OS/DE glass and main-view opacity, custom-titlebar tabs/navigation/title alignment, native corner rounding, and title-bar color. Each preference can be overridden independently and reset to the active theme default.
 - Added four switch appearances: standard round, blocky square, Japanese green O/red X, and the old checkbox. Themes can declare Light/Dark switch styles and users can override them globally.
@@ -88,3 +115,11 @@
 - Masonry hover highlighting is now available on the current image, and its eye marker is centered without suppressing the selected-entry indicator.
 
 - Fixed Pop-out resizing: non-overlapping move and eight edge/corner resize hit regions prevent egui pointer capture conflicts; OS-native resizing is disabled so custom aspect-ratio resizing owns window geometry. Initial viewport geometry is supplied once, and later size/position changes use one command path. The size slider now applies native window resizing continuously while dragging.
+
+
+
+## Navigation transition refinements
+
+- Dithering gradient now follows Next/Previous navigation direction, revealing with circular cells instead of square tiles.
+- Dissolve to blocks now uses nested large, medium and small square blocks; its size control expands the maximum outer-block range while retaining smaller details.
+- Fixed the `f64`/`f32` mismatch in the Cyberpunk glitch animation phase calculation.

@@ -37,9 +37,123 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=20"));
+    assert!(saved.contains("schema_version=22"));
     let _ = fs::remove_file(path);
 }
+
+
+#[test]
+fn navigation_transition_settings_round_trip_independently() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-transition-settings-{unique}.ini"));
+    let mut settings = AppSettings::default();
+    settings.main_view_transition = "cyberpunk-glitch".to_owned();
+    settings.main_view_transition_duration_ms = 900;
+    settings.main_view_transition_glitch_strength = 82.0;
+    settings.main_view_transition_block_size = 56;
+    settings.main_view_transition_dither_size = 12;
+    settings.main_view_transition_direction = "horizontal".to_owned();
+    settings.main_view_transition_dither_direction = "left".to_owned();
+    settings.main_view_transition_dialup_kbps = 14;
+    settings.slideshow_transition = "dither-gradient".to_owned();
+    settings.slideshow_transition_duration_ms = 1250;
+    settings.slideshow_transition_direction = "vertical".to_owned();
+    settings.slideshow_transition_dither_direction = "right".to_owned();
+    settings.slideshow_transition_glitch_strength = 33.0;
+    settings.slideshow_transition_block_size = 72;
+    settings.slideshow_transition_dither_size = 18;
+    settings.slideshow_transition_dialup_kbps = 42;
+
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.main_view_transition, "cyberpunk-glitch");
+    assert_eq!(loaded.main_view_transition_duration_ms, 900);
+    assert!((loaded.main_view_transition_glitch_strength - 82.0).abs() < f32::EPSILON);
+    assert_eq!(loaded.main_view_transition_block_size, 56);
+    assert_eq!(loaded.main_view_transition_dither_size, 12);
+    assert_eq!(loaded.main_view_transition_direction, "horizontal");
+    assert_eq!(loaded.main_view_transition_dither_direction, "left");
+    assert_eq!(loaded.main_view_transition_dialup_kbps, 14);
+    assert_eq!(loaded.slideshow_transition, "dither-gradient");
+    assert_eq!(loaded.slideshow_transition_duration_ms, 1250);
+    assert_eq!(loaded.slideshow_transition_direction, "vertical");
+    assert_eq!(loaded.slideshow_transition_dither_direction, "right");
+    assert!((loaded.slideshow_transition_glitch_strength - 33.0).abs() < f32::EPSILON);
+    assert_eq!(loaded.slideshow_transition_block_size, 72);
+    assert_eq!(loaded.slideshow_transition_dither_size, 18);
+    assert_eq!(loaded.slideshow_transition_dialup_kbps, 42);
+    let _ = fs::remove_file(path);
+}
+
+
+#[test]
+fn legacy_slide_directions_migrate_to_horizontal_or_vertical_axes() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-slide-axis-migration-{unique}.ini"));
+    fs::write(
+        &path,
+        concat!(
+            "[Settings]\n",
+            "schema_version=21\n",
+            "main_view_transition_direction=right\n",
+            "slideshow_transition_direction=up\n",
+        ),
+    )
+    .unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.main_view_transition_direction, "horizontal");
+    assert_eq!(loaded.slideshow_transition_direction, "vertical");
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn schema_20_theme_preference_markers_are_not_re_migrated_by_schema_22() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "jpeg-viewer-schema-20-theme-markers-{unique}.ini"
+    ));
+    fs::write(
+        &path,
+        concat!(
+            "[Settings]\n",
+            "schema_version=20\n",
+            "workspace_tabs_in_titlebar=true\n",
+            "title_bar_color_mode=main_color\n",
+            "center_custom_window_title=true\n",
+            "native_window_rounding=false\n",
+            "main_view_background_opacity=0.75\n",
+            "navigation_ui_show_metadata=false\n",
+            "navigation_ui_show_image_counter=false\n",
+        ),
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.workspace_tabs_in_titlebar_preference_configured);
+    assert!(!loaded.title_bar_color_mode_preference_configured);
+    assert!(!loaded.center_custom_window_title_preference_configured);
+    assert!(!loaded.native_window_rounding_preference_configured);
+    assert!(!loaded.main_view_background_opacity_preference_configured);
+    assert!(!loaded.navigation_ui_show_metadata_preference_configured);
+    assert!(!loaded.navigation_ui_show_image_counter_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
 
 #[test]
 fn migrates_old_primary_monitor_default_to_current_window_position() {

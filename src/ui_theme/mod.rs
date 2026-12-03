@@ -119,7 +119,7 @@ pub use controls::{BorderedSlider, scaled_text_size, switch};
 pub use platform::{font_definitions_for_platform, font_definitions_for_theme};
 pub use preferences::{
     PreferenceSource, active_theme_feature_preferences, center_custom_window_title_enabled,
-    custom_titlebar_navigation_enabled, dialup_reveal_enabled, dialup_reveal_supported,
+    custom_titlebar_navigation_enabled,
     main_view_background_opacity, navigation_image_counter_enabled, navigation_metadata_enabled,
     native_window_rounding_enabled, resolve_choice_preference,
     resolve_custom_titlebar_navigation, set_look_preference, set_switch_style_preference,

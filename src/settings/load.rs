@@ -1,11 +1,81 @@
 use super::{
     AppSettings, CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA, PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA,
-    SETTINGS_SCHEMA_VERSION, SettingsManager, WINDOW_GEOMETRY_NORMALIZED_SCHEMA,
+    SETTINGS_SCHEMA_VERSION, SettingsManager, THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA,
+    WINDOW_GEOMETRY_NORMALIZED_SCHEMA,
 };
 use ini::Ini;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+fn valid_navigation_transition(value: &str) -> bool {
+    matches!(
+        value,
+        "none" | "fade" | "slide" | "dial-up" | "cyberpunk-glitch"
+            | "dissolve-blocks" | "dither-gradient" | "random"
+    )
+}
+
+fn load_transition_parameters(
+    section: &ini::Properties,
+    prefix: &str,
+    settings: &mut super::AppSettings,
+) {
+    let read_u64 = |suffix: &str, default: u64, min: u64, max: u64| {
+        section
+            .get(&format!("{prefix}_{suffix}"))
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| (min..=max).contains(value))
+            .unwrap_or(default)
+    };
+    let read_u32 = |suffix: &str, default: u32, min: u32, max: u32| {
+        section
+            .get(&format!("{prefix}_{suffix}"))
+            .and_then(|value| value.parse::<u32>().ok())
+            .filter(|value| (min..=max).contains(value))
+            .unwrap_or(default)
+    };
+    let read_f32 = |suffix: &str, default: f32, min: f32, max: f32| {
+        section
+            .get(&format!("{prefix}_{suffix}"))
+            .and_then(|value| value.parse::<f32>().ok())
+            .filter(|value| value.is_finite() && (min..=max).contains(value))
+            .unwrap_or(default)
+    };
+    // Schema 21 stored a fixed entry direction. Schema 22 stores only the
+    // movement axis; the actual entry side is derived from next/previous.
+    let direction = match section.get(&format!("{prefix}_direction")) {
+        Some("vertical" | "up" | "down") => "vertical",
+        Some("horizontal" | "left" | "right") | None => "horizontal",
+        Some(_) => "horizontal",
+    }
+    .to_owned();
+    let dither_direction = section
+        .get(&format!("{prefix}_dither_direction"))
+        .filter(|value| matches!(*value, "left" | "right"))
+        .unwrap_or("left")
+        .to_string();
+
+    if prefix == "main_view_transition" {
+        settings.main_view_transition_duration_ms = read_u64("duration_ms", 450, 100, 3000);
+        settings.main_view_transition_direction = direction;
+        settings.main_view_transition_dither_direction = dither_direction;
+        settings.main_view_transition_glitch_strength =
+            read_f32("glitch_strength", 55.0, 10.0, 100.0);
+        settings.main_view_transition_block_size = read_u32("block_size", 40, 8, 160);
+        settings.main_view_transition_dither_size = read_u32("dither_size", 10, 4, 32);
+        settings.main_view_transition_dialup_kbps = read_u32("dialup_kbps", 28, 1, 56);
+    } else {
+        settings.slideshow_transition_duration_ms = read_u64("duration_ms", 450, 100, 3000);
+        settings.slideshow_transition_direction = direction;
+        settings.slideshow_transition_dither_direction = dither_direction;
+        settings.slideshow_transition_glitch_strength =
+            read_f32("glitch_strength", 55.0, 10.0, 100.0);
+        settings.slideshow_transition_block_size = read_u32("block_size", 40, 8, 160);
+        settings.slideshow_transition_dither_size = read_u32("dither_size", 10, 4, 32);
+        settings.slideshow_transition_dialup_kbps = read_u32("dialup_kbps", 28, 1, 56);
+    }
+}
 
 impl SettingsManager {
     /// Load settings from an INI file. Any read error is recorded in `error_out`.
@@ -205,11 +275,18 @@ impl SettingsManager {
                     if let Some(value) = section.get("slideshow_random") {
                         settings.slideshow_random = Self::parse_bool(value);
                     }
+                    if let Some(value) = section.get("main_view_transition")
+                        && valid_navigation_transition(value)
+                    {
+                        settings.main_view_transition = value.to_string();
+                    }
                     if let Some(value) = section.get("slideshow_transition")
-                        && matches!(value, "none" | "fade" | "slide" | "random")
+                        && valid_navigation_transition(value)
                     {
                         settings.slideshow_transition = value.to_string();
                     }
+                    load_transition_parameters(section, "main_view_transition", &mut settings);
+                    load_transition_parameters(section, "slideshow_transition", &mut settings);
                     if let Some(value) = section.get("slideshow_motion")
                         && matches!(
                             value,
@@ -251,6 +328,16 @@ impl SettingsManager {
                     {
                         settings.win98_dialup_connection_kbps = speed;
                     }
+                    // Migrate the former shared Dial-up speed into both of the
+                    // new independent transition profiles when no new speed exists.
+                    if section.get("main_view_transition_dialup_kbps").is_none() {
+                        settings.main_view_transition_dialup_kbps =
+                            settings.win98_dialup_connection_kbps;
+                    }
+                    if section.get("slideshow_transition_dialup_kbps").is_none() {
+                        settings.slideshow_transition_dialup_kbps =
+                            settings.win98_dialup_connection_kbps;
+                    }
                     // Read startup settings
                     if let Some(value) = section.get("start_fullscreen") {
                         settings.start_fullscreen = Self::parse_bool(value);
@@ -284,7 +371,7 @@ impl SettingsManager {
                     }
                     if let Some(value) = section.get("workspace_tabs_in_titlebar_preference_configured") {
                         settings.workspace_tabs_in_titlebar_preference_configured = Self::parse_bool(value);
-                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                    } else if loaded_schema_version < THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA
                         && section.get("workspace_tabs_in_titlebar").is_some()
                     {
                         settings.workspace_tabs_in_titlebar_preference_configured = true;
@@ -307,7 +394,7 @@ impl SettingsManager {
                     }
                     if let Some(value) = section.get("title_bar_color_mode_preference_configured") {
                         settings.title_bar_color_mode_preference_configured = Self::parse_bool(value);
-                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                    } else if loaded_schema_version < THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA
                         && section.get("title_bar_color_mode").is_some()
                     {
                         settings.title_bar_color_mode_preference_configured = true;
@@ -324,7 +411,7 @@ impl SettingsManager {
                     }
                     if let Some(value) = section.get("center_custom_window_title_preference_configured") {
                         settings.center_custom_window_title_preference_configured = Self::parse_bool(value);
-                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                    } else if loaded_schema_version < THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA
                         && section.get("center_custom_window_title").is_some()
                     {
                         settings.center_custom_window_title_preference_configured = true;
@@ -337,7 +424,7 @@ impl SettingsManager {
                     }
                     if let Some(value) = section.get("native_window_rounding_preference_configured") {
                         settings.native_window_rounding_preference_configured = Self::parse_bool(value);
-                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                    } else if loaded_schema_version < THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA
                         && section.get("native_window_rounding").is_some()
                     {
                         settings.native_window_rounding_preference_configured = true;
@@ -618,7 +705,7 @@ impl SettingsManager {
                     }
                     if let Some(value) = section.get("main_view_background_opacity_preference_configured") {
                         settings.main_view_background_opacity_preference_configured = Self::parse_bool(value);
-                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                    } else if loaded_schema_version < THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA
                         && section.get("main_view_background_opacity").is_some()
                     {
                         settings.main_view_background_opacity_preference_configured = true;
@@ -834,7 +921,7 @@ impl SettingsManager {
                     }
                     if let Some(value) = section.get("navigation_ui_show_metadata_preference_configured") {
                         settings.navigation_ui_show_metadata_preference_configured = Self::parse_bool(value);
-                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                    } else if loaded_schema_version < THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA
                         && section.get("navigation_ui_show_metadata").is_some()
                     {
                         settings.navigation_ui_show_metadata_preference_configured = true;
@@ -844,7 +931,7 @@ impl SettingsManager {
                     }
                     if let Some(value) = section.get("navigation_ui_show_image_counter_preference_configured") {
                         settings.navigation_ui_show_image_counter_preference_configured = Self::parse_bool(value);
-                    } else if loaded_schema_version < SETTINGS_SCHEMA_VERSION
+                    } else if loaded_schema_version < THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA
                         && section.get("navigation_ui_show_image_counter").is_some()
                     {
                         settings.navigation_ui_show_image_counter_preference_configured = true;

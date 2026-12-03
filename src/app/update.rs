@@ -331,7 +331,16 @@ impl eframe::App for ViewerApp {
         self.set_animating(is_animating);
 
         // ========== SLIDESHOW LOGIC ==========
-        if self.slideshow_enabled && !self.image_entries.is_empty() && !self.is_loading() {
+        // A transition can be configured longer than the slideshow interval.
+        // Finish the current outgoing/incoming pair before replacing it with a
+        // second navigation, otherwise long effects (especially Dial-up) get cut off.
+        let slideshow_transition_pending = self.navigation_transition_from_slideshow
+            && self.slideshow_previous_texture.is_some();
+        if self.slideshow_enabled
+            && !self.image_entries.is_empty()
+            && !self.is_loading()
+            && !slideshow_transition_pending
+        {
             let elapsed = self.slideshow_last_advance.elapsed();
             if elapsed >= self.slideshow_interval {
                 if self.slideshow_loop || self.current_index < self.image_entries.len() - 1 {
@@ -408,7 +417,7 @@ impl eframe::App for ViewerApp {
                                 prepared.height,
                                 prepared.rgba,
                             );
-                            self.mark_win98_dialup_texture_ready(false);
+                            self.mark_navigation_transition_texture_ready(false);
                             if self.slideshow_previous_texture.is_some()
                                 && self.slideshow_transition_started.is_none()
                                 && self
@@ -475,6 +484,17 @@ impl eframe::App for ViewerApp {
                         }
                         super::types::LoadedImage::VirtualPending(bytes, width, height) => {
                             self.current_mipmap_state = None;
+                            // Virtual textures use the tile renderer rather than
+                            // the TextureHandle transition compositor. Fall back
+                            // to an immediate switch and release retained frames.
+                            self.main_view_previous_texture = None;
+                            self.main_view_previous_rect = None;
+                            self.main_view_previous_texture_id = None;
+                            self.main_view_transition_started = None;
+                            self.slideshow_previous_texture = None;
+                            self.slideshow_previous_rect = None;
+                            self.slideshow_transition_started = None;
+                            self.navigation_transition_from_slideshow = false;
                             // Large image – start virtual texture loading
                             println!(
                                 "VirtualPending: {}x{} ({} MP)",
@@ -540,6 +560,14 @@ impl eframe::App for ViewerApp {
                     self.is_gif = false;
                     self.is_preview = false;
                     self.virtual_texture = None;
+                    self.main_view_previous_texture = None;
+                    self.main_view_previous_rect = None;
+                    self.main_view_previous_texture_id = None;
+                    self.main_view_transition_started = None;
+                    self.slideshow_previous_texture = None;
+                    self.slideshow_previous_rect = None;
+                    self.slideshow_transition_started = None;
+                    self.navigation_transition_from_slideshow = false;
                     self.set_loading_state(LoadingState::Idle);
 
                     eprintln!(
@@ -975,7 +1003,22 @@ impl ViewerApp {
         }
 
         if texture_updated {
-            self.mark_win98_dialup_texture_ready(false);
+            self.mark_navigation_transition_texture_ready(false);
+            // Animated entries do not pass through the static-image loader's
+            // transition-start path. Start slideshow transitions on the first
+            // newly installed GIF frame, then leave the timestamp untouched as
+            // subsequent animation frames replace the incoming texture.
+            if self.navigation_transition_from_slideshow
+                && self.slideshow_previous_texture.is_some()
+                && self.slideshow_transition_started.is_none()
+                && self
+                    .slideshow_previous_texture
+                    .as_ref()
+                    .map(egui::TextureHandle::id)
+                    != self.texture.as_ref().map(egui::TextureHandle::id)
+            {
+                self.slideshow_transition_started = Some(Instant::now());
+            }
         }
     }
 }

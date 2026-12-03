@@ -99,55 +99,6 @@ fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
 
             super::external_themes::render(app, ui, ctx);
 
-            if crate::ui_theme::dialup_reveal_supported(ctx) {
-                ui.add_space(6.0);
-                ui.separator();
-                crate::app::settings_menu::subsection_heading(
-                    ui,
-                    crate::app::ui::SvgIcon::General,
-                    "Windows 98 dial-up effect",
-                );
-                let settings = app.settings_manager.get().clone();
-                let mut enabled = crate::ui_theme::dialup_reveal_enabled(&settings, ctx);
-                if crate::ui_theme::switch(
-                    ui,
-                    &mut enabled,
-                    "Reveal images like a dial-up download",
-                ) {
-                    let _ = app.settings_manager.update(|s| {
-                        s.win98_dialup_enabled = enabled;
-                        s.win98_dialup_preference_configured = true;
-                    });
-                    if !enabled {
-                        app.win98_dialup_reveal_started = None;
-                        app.win98_dialup_reveal_pending = false;
-                    }
-                    ctx.request_repaint();
-                }
-                if settings.win98_dialup_preference_configured
-                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
-                {
-                    let _ = app.settings_manager.update(|s| {
-                        s.win98_dialup_preference_configured = false;
-                    });
-                    ctx.request_repaint();
-                }
-                let mut connection = settings.win98_dialup_connection_kbps;
-                ui.add_enabled_ui(enabled, |ui| {
-                    let response = crate::ui_theme::labeled_slider(ui, "Connection", |ui| {
-                        ui.add(crate::ui_theme::BorderedSlider::new(
-                            egui::Slider::new(&mut connection, 1..=56).suffix(" kbps"),
-                        ))
-                    });
-                    if response.changed() {
-                        let _ = app.settings_manager.update(|s| {
-                            s.win98_dialup_connection_kbps = connection.clamp(1, 56);
-                        });
-                    }
-                });
-                ui.label(egui::RichText::new("Slow connections reveal horizontal image strips with small timing jitters. Higher kbps is faster.").small().weak());
-            }
-
             ui.separator();
             crate::app::settings_menu::general::render_theme(app, ui, ctx);
             crate::app::settings_menu::general::render_ui_appearance(app, ui, ctx);

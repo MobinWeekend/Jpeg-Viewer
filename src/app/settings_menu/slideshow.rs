@@ -95,38 +95,6 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 crate::app::ui::paint_svg_icon(
                     ui,
                     icon_rect,
-                    crate::app::ui::SvgIcon::Transition,
-                    ui.visuals().text_color(),
-                );
-                ui.label("Transition:");
-                let mut transition = app.slideshow_transition.clone();
-                egui::ComboBox::from_id_salt("slideshow_transition")
-                    .selected_text(match transition.as_str() {
-                        "none" => "Instant",
-                        "slide" => "Slide",
-                        "random" => "Random",
-                        _ => "Fade",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut transition, "none".to_string(), "Instant");
-                        ui.selectable_value(&mut transition, "fade".to_string(), "Fade");
-                        ui.selectable_value(&mut transition, "slide".to_string(), "Slide");
-                        ui.selectable_value(&mut transition, "random".to_string(), "Random");
-                    });
-                if transition != app.slideshow_transition {
-                    app.slideshow_transition = transition.clone();
-                    let _ = app
-                        .settings_manager
-                        .update(|s| s.slideshow_transition = transition);
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                let (icon_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                crate::app::ui::paint_svg_icon(
-                    ui,
-                    icon_rect,
                     crate::app::ui::SvgIcon::Motion,
                     ui.visuals().text_color(),
                 );

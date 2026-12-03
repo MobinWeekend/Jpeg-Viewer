@@ -377,6 +377,19 @@ impl ViewerApp {
                     return;
                 }
 
+                // Virtual textures are painted tile-by-tile rather than through a
+                // single TextureHandle. The current transition compositor needs an
+                // outgoing TextureHandle, so large-image navigation uses an instant
+                // fallback and releases any previous ordinary-image texture here.
+                self.main_view_previous_texture = None;
+                self.main_view_previous_rect = None;
+                self.main_view_previous_texture_id = None;
+                self.main_view_transition_started = None;
+                self.slideshow_previous_texture = None;
+                self.slideshow_previous_rect = None;
+                self.slideshow_transition_started = None;
+                self.navigation_transition_from_slideshow = false;
+
                 // Get dimensions from virtual texture
                 let (vt_width, vt_height) = dimensions;
                 let texture_size = egui::vec2(vt_width as f32, vt_height as f32);
@@ -468,14 +481,14 @@ impl ViewerApp {
 
             // ---------- NORMAL TEXTURE RENDERING ----------
             // Use a block to limit the borrow of texture
-            let (texture_size, texture_id) = {
+            let (texture_size, texture_id, current_texture) = {
                 if let Some(texture) = self
                     .inspect_texture
                     .as_ref()
                     .filter(|_| self.inspect_mode)
                     .or(self.texture.as_ref())
                 {
-                    (texture.size_vec2(), texture.id())
+                    (texture.size_vec2(), texture.id(), texture.clone())
                 } else {
                     // No texture available
                     ui.centered_and_justified(|ui| {
@@ -500,13 +513,23 @@ impl ViewerApp {
 
             let base_image_rect = self.get_image_rect(texture_size, image_viewport_rect.center());
             let mut image_rect = base_image_rect;
-            let mut image_tint = egui::Color32::WHITE;
-            let mut outgoing_frame: Option<(egui::TextureHandle, egui::Rect, egui::Color32)> = None;
+            let mut transition_frame: Option<(
+                egui::TextureHandle,
+                egui::Rect,
+                &'static str,
+                f32,
+                String,
+                String,
+                f32,
+                u32,
+                u32,
+                u64,
+                bool,
+            )> = None;
 
             if self.slideshow_enabled {
-                // Image motion is a per-image presentation effect. It is not
-                // used as the transition itself; transitions happen only after
-                // the next image has actually become available.
+                // Slideshow motion applies to the incoming image only. Its
+                // transition profile is selected separately below.
                 let interval = self.slideshow_interval.as_secs_f32().max(0.5);
                 let motion_progress = (self.slideshow_last_advance.elapsed().as_secs_f32()
                     / interval)
@@ -531,85 +554,119 @@ impl ViewerApp {
                     false,
                 );
                 image_rect = frame.rect;
-
                 if motion_progress < 1.0 {
                     ctx.request_repaint_after(std::time::Duration::from_millis(16));
                 }
+            }
 
-                // Cross-image transition lasts a short, fixed period after the
-                // incoming image is ready, rather than over its whole display interval.
-                const TRANSITION_DURATION: std::time::Duration =
-                    std::time::Duration::from_millis(450);
+            // The source is captured by the navigation action rather than inferred
+            // from whether slideshow playback happens to be enabled right now.
+            if self.navigation_transition_from_slideshow {
                 if let (Some(previous), Some(started)) = (
                     self.slideshow_previous_texture.clone(),
                     self.slideshow_transition_started,
                 ) && previous.id() != texture_id
                 {
+                    let transition = crate::app::slideshow::resolved_transition(
+                        &self.slideshow_transition,
+                        self.current_index,
+                    );
+                    let duration = if transition == "dial-up" {
+                        let kbps = settings.slideshow_transition_dialup_kbps.clamp(1, 56) as f32;
+                        std::time::Duration::from_secs_f32((2.5 * 28.8 / kbps).clamp(1.25, 18.0))
+                    } else {
+                        std::time::Duration::from_millis(
+                            settings.slideshow_transition_duration_ms.clamp(100, 3000),
+                        )
+                    };
                     let elapsed = started.elapsed();
-                    if elapsed < TRANSITION_DURATION {
-                        let t = (elapsed.as_secs_f32() / TRANSITION_DURATION.as_secs_f32())
-                            .clamp(0.0, 1.0);
-                        let transition = match self.slideshow_transition.as_str() {
-                            "slide" => "slide",
-                            "random" if self.current_index % 2 == 1 => "slide",
-                            "none" => "none",
-                            _ => "fade",
-                        };
-                        if transition == "slide" {
-                            let offset = image_viewport_rect.width() * t;
-                            let old_size = previous.size_vec2();
-                            let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
-                                .min(image_viewport_rect.height() / old_size.y.max(1.0));
-                            // Prefer the outgoing image's exact last-rendered
-                            // rectangle so its zoom and pan don't snap to the
-                            // incoming image's view settings.
-                            let old_rect = self
-                                .slideshow_previous_rect
-                                .unwrap_or_else(|| {
-                                    egui::Rect::from_center_size(
-                                        image_viewport_rect.center(),
-                                        old_size * old_scale,
-                                    )
-                                })
-                                .translate(egui::vec2(-offset, 0.0));
-                            image_rect = frame.rect.translate(egui::vec2(
-                                image_viewport_rect.width() * (1.0 - t),
-                                0.0,
-                            ));
-                            outgoing_frame = Some((previous, old_rect, egui::Color32::WHITE));
-                        } else if transition == "fade" {
-                            let old_size = previous.size_vec2();
-                            let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
-                                .min(image_viewport_rect.height() / old_size.y.max(1.0));
-                            let old_rect = self.slideshow_previous_rect.unwrap_or_else(|| {
-                                egui::Rect::from_center_size(
-                                    image_viewport_rect.center(),
-                                    old_size * old_scale,
-                                )
-                            });
-                            outgoing_frame = Some((
-                                previous,
-                                old_rect,
-                                egui::Color32::from_white_alpha(((1.0 - t) * 255.0).round() as u8),
-                            ));
-                            image_tint = egui::Color32::from_white_alpha((t * 255.0).round() as u8);
-                        }
+                    if elapsed < duration {
+                        let t = (elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
+                        let old_size = previous.size_vec2();
+                        let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
+                            .min(image_viewport_rect.height() / old_size.y.max(1.0));
+                        let old_rect = self.slideshow_previous_rect.unwrap_or_else(|| {
+                            egui::Rect::from_center_size(
+                                image_viewport_rect.center(),
+                                old_size * old_scale,
+                            )
+                        });
+                        transition_frame = Some((
+                            previous,
+                            old_rect,
+                            transition,
+                            t,
+                            settings.slideshow_transition_direction.clone(),
+                            settings.slideshow_transition_dither_direction.clone(),
+                            settings.slideshow_transition_glitch_strength,
+                            settings.slideshow_transition_block_size,
+                            settings.slideshow_transition_dither_size,
+                            self.current_index as u64,
+                            self.navigation_transition_forward,
+                        ));
                         ctx.request_repaint_after(std::time::Duration::from_millis(16));
                     } else {
                         self.slideshow_previous_texture = None;
                         self.slideshow_previous_rect = None;
                         self.slideshow_transition_started = None;
+                        self.navigation_transition_from_slideshow = false;
                     }
+                } else if self.slideshow_previous_texture.is_none() {
+                    self.navigation_transition_from_slideshow = false;
                 }
-            } else {
-                self.slideshow_previous_texture = None;
-                self.slideshow_previous_rect = None;
-                self.slideshow_transition_started = None;
+            } else if let (Some(previous), Some(started)) = (
+                self.main_view_previous_texture.clone(),
+                self.main_view_transition_started,
+            ) && previous.id() != texture_id
+            {
+                let transition = crate::app::slideshow::resolved_transition(
+                    &self.main_view_transition,
+                    self.current_index,
+                );
+                let duration = if transition == "dial-up" {
+                    let kbps = settings.main_view_transition_dialup_kbps.clamp(1, 56) as f32;
+                    std::time::Duration::from_secs_f32((2.5 * 28.8 / kbps).clamp(1.25, 18.0))
+                } else {
+                    std::time::Duration::from_millis(
+                        settings.main_view_transition_duration_ms.clamp(100, 3000),
+                    )
+                };
+                let elapsed = started.elapsed();
+                if elapsed < duration {
+                    let t = (elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
+                    let old_size = previous.size_vec2();
+                    let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
+                        .min(image_viewport_rect.height() / old_size.y.max(1.0));
+                    let old_rect = self.main_view_previous_rect.unwrap_or_else(|| {
+                        egui::Rect::from_center_size(
+                            image_viewport_rect.center(),
+                            old_size * old_scale,
+                        )
+                    });
+                    transition_frame = Some((
+                        previous,
+                        old_rect,
+                        transition,
+                        t,
+                        settings.main_view_transition_direction.clone(),
+                        settings.main_view_transition_dither_direction.clone(),
+                        settings.main_view_transition_glitch_strength,
+                        settings.main_view_transition_block_size,
+                        settings.main_view_transition_dither_size,
+                        self.current_index as u64,
+                        self.navigation_transition_forward,
+                    ));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                } else {
+                    self.main_view_previous_texture = None;
+                    self.main_view_previous_rect = None;
+                    self.main_view_previous_texture_id = None;
+                    self.main_view_transition_started = None;
+                }
             }
-            // Remember the incoming image's actual rendered rectangle for the
-            // next navigation event. During a slide this may include the
-            // temporary offset; once the transition completes, the normal
-            // motion rectangle is stored again.
+            // Remember the incoming image's unshifted destination rectangle for
+            // the next navigation event; the transition painter applies offsets
+            // without changing the image's interaction geometry.
             self.image_rect = Some(image_rect);
             let response = ui.allocate_rect(available_rect, egui::Sense::click_and_drag());
 
@@ -618,11 +675,12 @@ impl ViewerApp {
             // the workspace tabs or surrounding application controls.
             let painter = ui.painter().with_clip_rect(image_clip_rect);
             let tricks_time = ctx.input(|i| i.time);
-            let dialup_settings = self.settings_manager.get().clone();
-            let dialup_active = crate::ui_theme::dialup_reveal_enabled(&dialup_settings, ctx);
-            // Dial-up replaces the checkerboard with the progressive-download effect;
-            // keep the user's checkerboard preference intact for when Dial-up is disabled.
-            if settings.show_alpha_checkerboard && !self.slideshow_enabled && !dialup_active {
+            let dialup_transition_active = transition_frame
+                .as_ref()
+                .is_some_and(|(_, _, effect, _, _, _, _, _, _, _, _)| *effect == "dial-up");
+            // Dial-up is now an explicit navigation transition choice. Keep the
+            // checkerboard visible for all other effects and preserve its setting.
+            if settings.show_alpha_checkerboard && !self.slideshow_enabled && !dialup_transition_active {
                 paint_checkerboard(
                     &painter,
                     image_rect,
@@ -631,83 +689,45 @@ impl ViewerApp {
                     style.visuals.dark_mode,
                 );
             }
-            // The behind-image layer sits above the checkerboard base so particles
-            // remain visible through transparent pixels, but below the actual photo.
             if !settings.tricks_snow_above_image {
                 self.paint_tricks_snow(&painter, available_rect, &settings, tricks_time);
             }
-            if let Some((previous_texture, previous_rect, previous_tint)) = outgoing_frame {
-                painter.image(
-                    previous_texture.id(),
+            if let Some((
+                previous,
+                previous_rect,
+                effect,
+                progress,
+                direction,
+                dither_direction,
+                glitch,
+                block,
+                dither,
+                seed,
+                forward,
+            )) = transition_frame {
+                crate::app::slideshow::paint_navigation_transition(
+                    &painter,
+                    &previous,
                     previous_rect,
-                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE),
-                    previous_tint,
+                    &current_texture,
+                    image_rect,
+                    progress,
+                    effect,
+                    &direction,
+                    forward,
+                    &dither_direction,
+                    glitch,
+                    block,
+                    dither,
+                    seed,
+                    tricks_time,
                 );
-            }
-            if dialup_active && self.win98_dialup_reveal_started.is_some() {
-                let elapsed = self
-                    .win98_dialup_reveal_started
-                    .unwrap()
-                    .elapsed()
-                    .as_secs_f32();
-                let kbps = dialup_settings.win98_dialup_connection_kbps.clamp(1, 56) as f32;
-                // 28.8 kbps takes about 2.5 seconds. Every strip starts only after
-                // the prior strip's scheduled start, with bounded per-row timing jitter.
-                let duration = (2.5 * 28.8 / kbps).clamp(1.25, 18.0);
-                // Bound the scanline count so each complete strip is visible before
-                // the next begins, even at 60 Hz. Very thin rows would otherwise be
-                // scheduled only a few milliseconds apart and appear in batches.
-                let band_height = (image_rect.height() / 100.0).max(6.0_f32);
-                let full_uv = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE);
-                let visible_rect = image_rect.intersect(painter.clip_rect());
-                if !visible_rect.is_negative() {
-                    let row_count = (image_rect.height() / band_height).ceil().max(1.0) as usize;
-                    let first_row = (((visible_rect.top() - image_rect.top()) / band_height)
-                        .floor()
-                        .max(0.0) as usize)
-                        .min(row_count);
-                    let last_row = (((visible_rect.bottom() - image_rect.top()) / band_height)
-                        .ceil()
-                        .max(0.0) as usize)
-                        .min(row_count);
-                    let total_weight = (0..row_count).map(dialup_row_weight).sum::<f32>().max(1.0);
-                    let mut elapsed_weight = 0.0_f32;
-                    // Iterate from the first row even when the image is scrolled: earlier
-                    // rows still contribute to the schedule, so reveal order never reverses.
-                    for row in 0..last_row {
-                        let reveal_at = duration * (elapsed_weight / total_weight);
-                        if row >= first_row && elapsed >= reveal_at {
-                            let y0 = image_rect.top() + row as f32 * band_height;
-                            let y1 = (y0 + band_height).min(image_rect.bottom());
-                            let strip = egui::Rect::from_min_max(
-                                egui::pos2(image_rect.left(), y0),
-                                egui::pos2(image_rect.right(), y1),
-                            );
-                            painter
-                                .with_clip_rect(strip)
-                                .image(texture_id, image_rect, full_uv, image_tint);
-                        }
-                        elapsed_weight += dialup_row_weight(row);
-                    }
-                }
-                if elapsed < duration + 0.07 {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(16));
-                } else {
-                    self.win98_dialup_reveal_started = None;
-                    self.win98_dialup_previous_texture_id = None;
-                }
             } else {
-                // Turning the effect off cancels any in-progress reveal.
-                if !crate::ui_theme::dialup_reveal_enabled(&dialup_settings, ctx) {
-                    self.win98_dialup_reveal_started = None;
-                    self.win98_dialup_reveal_pending = false;
-                    self.win98_dialup_previous_texture_id = None;
-                }
                 painter.image(
                     texture_id,
                     image_rect,
                     egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE),
-                    image_tint,
+                    egui::Color32::WHITE,
                 );
             }
 
@@ -1012,20 +1032,6 @@ impl ViewerApp {
         );
         egui::Rect::from_center_size(pos, egui::vec2(CONTENT_WIDTH, CONTENT_HEIGHT))
     }
-}
-
-/// Deterministic high-variance reveal timing for a single Dial-up scanline.
-/// Every weight remains positive, so later rows never start before prior rows;
-/// the broad 0.25x–2.0x range makes simulated modem fluctuations much more visible.
-fn dialup_row_weight(row: usize) -> f32 {
-    let mut noise = (row as u32)
-        .wrapping_mul(1_664_525)
-        .wrapping_add(1_013_904_223);
-    noise ^= noise >> 13;
-    noise = noise.wrapping_mul(1_274_126_177);
-    noise ^= noise >> 16;
-    let jitter_unit = (noise & 0xFFFF) as f32 / 65_535.0;
-    0.25 + jitter_unit * 1.75
 }
 
 fn paint_checkerboard(

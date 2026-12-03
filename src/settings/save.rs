@@ -4,6 +4,46 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+fn transition_parameter_values(
+    prefix: &str,
+    settings: &AppSettings,
+) -> [(String, String); 7] {
+    let (duration, direction, dither_direction, glitch, block, dither, dialup) =
+        if prefix == "main_view_transition" {
+            (
+                settings.main_view_transition_duration_ms,
+                &settings.main_view_transition_direction,
+                &settings.main_view_transition_dither_direction,
+                settings.main_view_transition_glitch_strength,
+                settings.main_view_transition_block_size,
+                settings.main_view_transition_dither_size,
+                settings.main_view_transition_dialup_kbps,
+            )
+        } else {
+            (
+                settings.slideshow_transition_duration_ms,
+                &settings.slideshow_transition_direction,
+                &settings.slideshow_transition_dither_direction,
+                settings.slideshow_transition_glitch_strength,
+                settings.slideshow_transition_block_size,
+                settings.slideshow_transition_dither_size,
+                settings.slideshow_transition_dialup_kbps,
+            )
+        };
+    [
+        (format!("{prefix}_duration_ms"), duration.to_string()),
+        (format!("{prefix}_direction"), direction.to_owned()),
+        (
+            format!("{prefix}_dither_direction"),
+            dither_direction.to_owned(),
+        ),
+        (format!("{prefix}_glitch_strength"), glitch.to_string()),
+        (format!("{prefix}_block_size"), block.to_string()),
+        (format!("{prefix}_dither_size"), dither.to_string()),
+        (format!("{prefix}_dialup_kbps"), dialup.to_string()),
+    ]
+}
+
 impl SettingsManager {
     /// Save settings to an INI file
     pub(super) fn save_to_file(path: &PathBuf, settings: &AppSettings) -> Result<(), String> {
@@ -152,10 +192,14 @@ impl SettingsManager {
                 "false"
             },
         );
-        section.set(
-            "slideshow_transition",
-            settings.slideshow_transition.clone(),
-        );
+        section.set("main_view_transition", settings.main_view_transition.clone());
+        section.set("slideshow_transition", settings.slideshow_transition.clone());
+        for (key, value) in transition_parameter_values("main_view_transition", settings)
+            .into_iter()
+            .chain(transition_parameter_values("slideshow_transition", settings))
+        {
+            section.set(key, value);
+        }
         section.set("slideshow_motion", settings.slideshow_motion.clone());
         section.set(
             "slideshow_motion_strength",

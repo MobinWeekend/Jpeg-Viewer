@@ -3,7 +3,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 20;
+const SETTINGS_SCHEMA_VERSION: u32 = 22;
+// These preference markers were introduced in schema 20. Keep their one-time
+// migration boundary stable when later settings schemas are added.
+const THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA: u32 = 20;
 const PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA: u32 = 15;
 const CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA: u32 = 14;
 const WINDOW_GEOMETRY_NORMALIZED_SCHEMA: u32 = 4;
@@ -59,7 +62,27 @@ pub struct AppSettings {
     pub slideshow_interval_ms: u64,
     pub slideshow_loop: bool,
     pub slideshow_random: bool,
+    /// Transition used when navigating manually in the main image viewer.
+    pub main_view_transition: String,
+    /// Transition used by automatic slideshow advancement.
     pub slideshow_transition: String,
+    /// Shared per-mode transition timing and effect parameters.
+    pub main_view_transition_duration_ms: u64,
+    /// Slide movement axis: horizontal or vertical; the entry side follows next/previous.
+    pub main_view_transition_direction: String,
+    pub main_view_transition_dither_direction: String,
+    pub main_view_transition_glitch_strength: f32,
+    pub main_view_transition_block_size: u32,
+    pub main_view_transition_dither_size: u32,
+    pub main_view_transition_dialup_kbps: u32,
+    pub slideshow_transition_duration_ms: u64,
+    /// Slide movement axis: horizontal or vertical; slideshow advances are forward.
+    pub slideshow_transition_direction: String,
+    pub slideshow_transition_dither_direction: String,
+    pub slideshow_transition_glitch_strength: f32,
+    pub slideshow_transition_block_size: u32,
+    pub slideshow_transition_dither_size: u32,
+    pub slideshow_transition_dialup_kbps: u32,
     pub slideshow_motion: String,
     pub slideshow_motion_strength: f32,
     /// Enables the Windows 98-inspired modem-style image reveal animation.
@@ -263,7 +286,22 @@ impl Default for AppSettings {
             slideshow_interval_ms: 3000,
             slideshow_loop: true,
             slideshow_random: false,
+            main_view_transition: "none".to_string(),
             slideshow_transition: "fade".to_string(),
+            main_view_transition_duration_ms: 450,
+            main_view_transition_direction: "horizontal".to_string(),
+            main_view_transition_dither_direction: "left".to_string(),
+            main_view_transition_glitch_strength: 55.0,
+            main_view_transition_block_size: 40,
+            main_view_transition_dither_size: 10,
+            main_view_transition_dialup_kbps: 28,
+            slideshow_transition_duration_ms: 450,
+            slideshow_transition_direction: "horizontal".to_string(),
+            slideshow_transition_dither_direction: "left".to_string(),
+            slideshow_transition_glitch_strength: 55.0,
+            slideshow_transition_block_size: 40,
+            slideshow_transition_dither_size: 10,
+            slideshow_transition_dialup_kbps: 28,
             slideshow_motion: "smart".to_string(),
             slideshow_motion_strength: 20.0,
             win98_dialup_enabled: true,

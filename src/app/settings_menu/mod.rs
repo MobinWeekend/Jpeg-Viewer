@@ -7,6 +7,7 @@ pub mod general;
 mod look;
 mod settings_file;
 mod slideshow;
+mod transitions;
 mod theme_editor;
 pub(crate) mod updater;
 pub(crate) mod viewing;
@@ -184,18 +185,20 @@ enum SettingsPage {
     General = 1,
     Viewing = 2,
     Slideshow = 3,
-    Tricks = 4,
-    Advanced = 5,
-    Updates = 6,
-    SettingsFile = 7,
+    Transitions = 4,
+    Tricks = 5,
+    Advanced = 6,
+    Updates = 7,
+    SettingsFile = 8,
 }
 
 impl SettingsPage {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Look,
         Self::General,
         Self::Viewing,
         Self::Slideshow,
+        Self::Transitions,
         Self::Tricks,
         Self::Advanced,
         Self::Updates,
@@ -216,6 +219,7 @@ impl SettingsPage {
             Self::General => "General",
             Self::Viewing => "Viewing",
             Self::Slideshow => "Slideshow",
+            Self::Transitions => "Navigation transitions",
             Self::Tricks => "Tricks",
             Self::Advanced => "Advanced",
             Self::Updates => "Updates",
@@ -228,7 +232,8 @@ impl SettingsPage {
             Self::Look => "Appearance, layout, navigation, and window presentation.",
             Self::General => "Everyday behavior, input, browsing, and startup preferences.",
             Self::Viewing => "Image fit, zoom, padding, and window sizing.",
-            Self::Slideshow => "Playback, timing, transitions, and system sleep behavior.",
+            Self::Slideshow => "Playback, timing, motion, and system sleep behavior.",
+            Self::Transitions => "Choose separate image transition effects for the main viewer and slideshow.",
             Self::Tricks => "Optional visual effects and decorative features.",
             Self::Advanced => "Performance, caching, frame limits, and low-level options.",
             Self::Updates => "Release checks and application updates.",
@@ -242,6 +247,7 @@ impl SettingsPage {
             Self::General => crate::app::ui::SvgIcon::General,
             Self::Viewing => crate::app::ui::SvgIcon::Viewing,
             Self::Slideshow => crate::app::ui::SvgIcon::Slideshow,
+            Self::Transitions => crate::app::ui::SvgIcon::Transition,
             Self::Tricks => crate::app::ui::SvgIcon::Image,
             Self::Advanced => crate::app::ui::SvgIcon::Performance,
             Self::Updates => crate::app::ui::SvgIcon::Updates,
@@ -447,9 +453,14 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "repeat cycle end",
     },
     SettingsSearchEntry {
-        label: "Slideshow transition",
-        page: SettingsPage::Slideshow,
-        keywords: "fade animation crossfade",
+        label: "Main view transition effect",
+        page: SettingsPage::Transitions,
+        keywords: "navigation transition main viewer fade crossfade slide dial-up modem cyberpunk glitch dissolve blocks dithering gradient instant duration direction intensity",
+    },
+    SettingsSearchEntry {
+        label: "Slideshow transition effect",
+        page: SettingsPage::Transitions,
+        keywords: "slideshow transition fade crossfade slide dial-up modem cyberpunk glitch dissolve blocks dithering gradient instant duration direction intensity",
     },
     SettingsSearchEntry {
         label: "Slideshow motion",
@@ -757,9 +768,12 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
         "Enable slideshow"
         | "Slideshow interval"
         | "Loop slideshow"
-        | "Slideshow transition"
         | "Slideshow motion"
         | "Motion strength" => "slideshow_playback",
+
+        // Navigation transitions.
+        "Main view transition effect" => "navigation_main_view_transition",
+        "Slideshow transition effect" => "navigation_slideshow_transition",
 
         // Tricks.
         "Falling particles" | "Falling particle color, size, speed, and density" => "tricks_snow",
@@ -1041,7 +1055,13 @@ fn restore_preview_runtime(
     app.slideshow_interval = std::time::Duration::from_millis(settings.slideshow_interval_ms);
     app.slideshow_loop = settings.slideshow_loop;
     app.slideshow_random = settings.slideshow_random;
+    app.main_view_transition = settings.main_view_transition.clone();
     app.slideshow_transition = settings.slideshow_transition.clone();
+    app.main_view_previous_texture = None;
+    app.main_view_previous_rect = None;
+    app.main_view_previous_texture_id = None;
+    app.main_view_transition_started = None;
+    app.navigation_transition_from_slideshow = false;
     app.slideshow_motion = settings.slideshow_motion.clone();
     app.slideshow_motion_strength = settings.slideshow_motion_strength;
 
@@ -1340,6 +1360,7 @@ fn render_settings_window_contents_inner(
                                 }
                                 SettingsPage::Viewing => viewing::render(app, content, ctx),
                                 SettingsPage::Slideshow => slideshow::render(app, content, ctx),
+                                SettingsPage::Transitions => transitions::render(app, content, ctx),
                                 SettingsPage::Tricks => tricks::render(app, content, ctx),
                                 SettingsPage::Advanced => advanced::render(app, content, ctx),
                                 SettingsPage::Updates => settings_search_anchor(content, "page_updates", |content| updater::ui::render(app, content, ctx)),

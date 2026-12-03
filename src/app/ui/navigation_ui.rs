@@ -300,29 +300,6 @@ impl ViewerApp {
         }
 
         ui.separator();
-        let mut transition = self.slideshow_transition.clone();
-        ui.label("Transition:");
-        egui::ComboBox::from_id_salt("slideshow_toolbar_transition")
-            .selected_text(match transition.as_str() {
-                "none" => "Instant",
-                "slide" => "Slide",
-                "random" => "Random",
-                _ => "Fade",
-            })
-            .width(78.0)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut transition, "none".to_owned(), "Instant");
-                ui.selectable_value(&mut transition, "fade".to_owned(), "Fade");
-                ui.selectable_value(&mut transition, "slide".to_owned(), "Slide");
-                ui.selectable_value(&mut transition, "random".to_owned(), "Random");
-            });
-        if transition != self.slideshow_transition {
-            self.slideshow_transition = transition.clone();
-            let _ = self
-                .settings_manager
-                .update(|settings| settings.slideshow_transition = transition);
-        }
-
         let mut motion = self.slideshow_motion.clone();
         ui.label("Motion:");
         egui::ComboBox::from_id_salt("slideshow_toolbar_motion")

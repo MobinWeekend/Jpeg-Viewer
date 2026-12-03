@@ -112,10 +112,12 @@ fn apply_runtime_defaults(
     app.slideshow_previous_texture = None;
     app.slideshow_previous_rect = None;
     app.slideshow_transition_started = None;
+    app.main_view_previous_texture = None;
+    app.main_view_previous_rect = None;
+    app.main_view_previous_texture_id = None;
+    app.main_view_transition_started = None;
+    app.navigation_transition_from_slideshow = false;
     app.slideshow_last_advance = Instant::now();
-    app.win98_dialup_reveal_pending = false;
-    app.win98_dialup_previous_texture_id = None;
-    app.win98_dialup_reveal_started = None;
 
     app.b_ctrl_invert = defaults.b_ctrl_invert;
     app.compactui = defaults.compact_mode;
