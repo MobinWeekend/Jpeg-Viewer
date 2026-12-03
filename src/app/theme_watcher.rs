@@ -299,7 +299,7 @@ where
 #[cfg(target_os = "linux")]
 mod platform {
     use super::*;
-    use std::ffi::CString;
+    use std::ffi::{c_char, CString};
     use std::os::unix::ffi::OsStrExt;
 
     const IN_NONBLOCK: i32 = 0o4000;
@@ -327,7 +327,7 @@ mod platform {
 
     unsafe extern "C" {
         fn inotify_init1(flags: i32) -> i32;
-        fn inotify_add_watch(fd: i32, path: *const i8, mask: u32) -> i32;
+        fn inotify_add_watch(fd: i32, path: *const c_char, mask: u32) -> i32;
         fn poll(fds: *mut PollFd, count: usize, timeout_ms: i32) -> i32;
         fn read(fd: i32, buffer: *mut u8, count: usize) -> isize;
         fn close(fd: i32) -> i32;

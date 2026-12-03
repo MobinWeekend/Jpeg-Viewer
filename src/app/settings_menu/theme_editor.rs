@@ -1863,6 +1863,7 @@ fn replace_theme_source_atomic(path: &Path, source: &str) -> Result<(), String> 
         .unwrap_or_default()
         .as_nanos();
     let temporary = parent.join(format!(".theme.toml.tmp-{}-{unique}", std::process::id()));
+    #[cfg(windows)]
     let backup = parent.join(format!(".theme.toml.bak-{}-{unique}", std::process::id()));
 
     let write_result = (|| -> Result<(), String> {

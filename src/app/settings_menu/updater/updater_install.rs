@@ -23,6 +23,7 @@ pub(crate) enum InstallOutcome {
     /// executable/application bundle, and launch the updated version.
     CloseAndRestart,
     /// A native package installer has been started and can finish independently.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     InstallerLaunched,
 }
 

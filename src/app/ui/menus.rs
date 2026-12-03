@@ -137,6 +137,7 @@ impl AppMenu {
 
     /// A menu command with a visually subdued shortcut suffix. The full label
     /// remains a single native Button, preserving focus and activation behavior.
+    #[cfg(debug_assertions)]
     pub(crate) fn item_with_shortcut(
         ui: &mut egui::Ui,
         label: &str,
