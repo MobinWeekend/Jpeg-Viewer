@@ -3,9 +3,38 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 15;
+const SETTINGS_SCHEMA_VERSION: u32 = 23;
+// These preference markers were introduced in schema 20. Keep their one-time
+// migration boundary stable when later settings schemas are added.
+const THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA: u32 = 20;
+const PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA: u32 = 15;
 const CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA: u32 = 14;
 const WINDOW_GEOMETRY_NORMALIZED_SCHEMA: u32 = 4;
+
+/// Effects available to the Random navigation-transition profile, in selection order.
+pub(crate) const RANDOM_TRANSITION_EFFECTS: [&str; 8] = [
+    "fade",
+    "slide",
+    "dial-up",
+    "cyberpunk-glitch",
+    "dissolve-blocks",
+    "dither-gradient",
+    "book-page-flip",
+    "glass-shatter",
+];
+
+/// Keep persisted exclusion lists limited to known effect IDs and remove duplicates.
+pub(crate) fn normalize_transition_exclusions(value: &str) -> String {
+    let mut excluded = Vec::new();
+    for candidate in value.split(',').map(str::trim) {
+        if RANDOM_TRANSITION_EFFECTS.contains(&candidate)
+            && !excluded.contains(&candidate)
+        {
+            excluded.push(candidate);
+        }
+    }
+    excluded.join(",")
+}
 
 mod load;
 mod save;
@@ -58,12 +87,36 @@ pub struct AppSettings {
     pub slideshow_interval_ms: u64,
     pub slideshow_loop: bool,
     pub slideshow_random: bool,
+    /// Transition used when navigating manually in the main image viewer.
+    pub main_view_transition: String,
+    /// Comma-separated effect IDs excluded from the main-view Random pool.
+    pub main_view_transition_exclusions: String,
+    /// Transition used by automatic slideshow advancement.
     pub slideshow_transition: String,
+    /// Comma-separated effect IDs excluded from the slideshow Random pool.
+    pub slideshow_transition_exclusions: String,
+    /// Shared per-mode transition timing and effect parameters.
+    pub main_view_transition_duration_ms: u64,
+    /// Slide movement axis: horizontal or vertical; the entry side follows next/previous.
+    pub main_view_transition_direction: String,
+    pub main_view_transition_dither_direction: String,
+    pub main_view_transition_glitch_strength: f32,
+    pub main_view_transition_block_size: u32,
+    pub main_view_transition_dither_size: u32,
+    pub main_view_transition_dialup_kbps: u32,
+    pub slideshow_transition_duration_ms: u64,
+    /// Slide movement axis: horizontal or vertical; slideshow advances are forward.
+    pub slideshow_transition_direction: String,
+    pub slideshow_transition_dither_direction: String,
+    pub slideshow_transition_glitch_strength: f32,
+    pub slideshow_transition_block_size: u32,
+    pub slideshow_transition_dither_size: u32,
+    pub slideshow_transition_dialup_kbps: u32,
     pub slideshow_motion: String,
     pub slideshow_motion_strength: f32,
     /// Enables the Windows 98-inspired modem-style image reveal animation.
     pub win98_dialup_enabled: bool,
-    /// Internal migration marker: true after the default or user preference has been migrated.
+    /// True only when the user explicitly overrides the active theme's dial-up default.
     pub win98_dialup_preference_configured: bool,
     /// Simulated modem connection speed in kbps (1-56).
     pub win98_dialup_connection_kbps: u32,
@@ -71,23 +124,41 @@ pub struct AppSettings {
     pub start_fullscreen: bool,
     pub start_centered: bool,
     pub theme_preference: String,
+    /// Theme used for both appearance modes, or "auto" to follow the legacy Look profile.
+    pub external_theme_id: String,
+    /// Light-mode theme ID used when separate appearance themes are enabled.
+    pub external_theme_light_id: String,
+    /// Dark-mode theme ID used when separate appearance themes are enabled.
+    pub external_theme_dark_id: String,
+    /// Select separate theme files for Light and Dark instead of one shared theme.
+    pub external_theme_use_separate_modes: bool,
+    /// Reload selected external theme files after native filesystem change notifications.
+    pub auto_reload_external_themes: bool,
     /// Visual design profile: auto, native, cosmic, or gnome.
     pub look_preference: String,
-    /// Placement preset for the main toolbar and image-navigation controls: auto, native, cosmic, or gnome.
+    /// Main toolbar layout: auto, native, floating_bottom, floating_top, or full_width_top.
+    /// Legacy cosmic/gnome/win98 values remain readable as compatibility aliases.
     pub main_ui_placement_preference: String,
     /// Desktop-style application menu bar preference: auto, on, or off.
     pub desktop_menu_bar_preference: String,
     /// Auto-hide mode for navigation overlays: auto, on, or off.
-    /// Automatic only hides controls when the main UI uses the original JPEG Viewer placement.
+    /// Automatic hides controls only when the main toolbar uses native/original placement.
     pub navigation_ui_auto_hide_preference: String,
     /// Inactivity delay before navigation/overlay controls are hidden (500–5000 ms).
     pub navigation_ui_auto_hide_ms: u64,
     /// Show file metadata in the navigation toolbar.
     pub navigation_ui_show_metadata: bool,
+    /// Whether the metadata visibility value explicitly overrides the active theme.
+    pub navigation_ui_show_metadata_preference_configured: bool,
     /// Show the current image index/total counter in the navigation UI.
     pub navigation_ui_show_image_counter: bool,
+    /// Whether the image-counter visibility value explicitly overrides the active theme.
+    pub navigation_ui_show_image_counter_preference_configured: bool,
     /// Enables native window backdrop effects when supported, plus translucent UI fallbacks.
     pub os_background_blur: bool,
+    /// True only when the user explicitly chose the blur preference. Otherwise the active
+    /// theme may supply a non-binding default without changing this stored value.
+    pub os_background_blur_preference_configured: bool,
     /// Temporarily disable OS/DE blur while fullscreen to reduce visual overhead.
     pub disable_os_background_blur_in_fullscreen: bool,
     /// Global UI zoom factor (0.75–1.50).
@@ -98,10 +169,18 @@ pub struct AppSettings {
     pub ui_accent_color: String,
     /// Favorite marker: colored star or colored heart.
     pub favorite_icon_style: String,
+    /// Optional per-user overrides for the active theme's Subtle and Rounded radii.
+    /// Square is always zero; None uses the active Light/Dark theme value.
+    pub theme_corner_radius_subtle_override: Option<u8>,
+    pub theme_corner_radius_rounded_override: Option<u8>,
+    /// Switch renderer override: auto, standard, square, japanese, or checkbox.
+    pub switch_style_preference: String,
     /// Main image-view background: dark, light, or custom:#RRGGBB.
     pub main_view_background: String,
     /// Main image-view background opacity when OS/DE glass is enabled (0.15-1.0).
     pub main_view_background_opacity: f32,
+    /// Whether the main-view opacity explicitly overrides the active theme.
+    pub main_view_background_opacity_preference_configured: bool,
     /// Show a checkerboard behind images to reveal transparent pixels.
     pub show_alpha_checkerboard: bool,
     /// Checkerboard tile size in logical points (8-64).
@@ -141,18 +220,26 @@ pub struct AppSettings {
     pub custom_titlebar_navigation: bool,
     /// Render workspace tabs inline in the custom title-bar row.
     pub workspace_tabs_in_titlebar: bool,
-    /// Internal marker recording that the title-bar navigation default was selected once.
+    /// Whether workspace-tab visibility explicitly overrides the active theme.
+    pub workspace_tabs_in_titlebar_preference_configured: bool,
+    /// True only when the user explicitly overrides the active theme's title-bar navigation default.
     pub custom_titlebar_navigation_preference_configured: bool,
     /// Title-bar color source: system, main_view, or main_color.
     pub title_bar_color_mode: String,
+    /// Whether title-bar color explicitly overrides the active theme.
+    pub title_bar_color_mode_preference_configured: bool,
     /// Thickness in logical points of the transparent custom window frame and resize hit areas (2-8).
     pub custom_window_frame_thickness: f32, // Transparent resize frame thickness (2–8 px)
     /// Center the custom title-bar caption in the remaining space between controls.
     pub center_custom_window_title: bool,
+    /// Whether title centering explicitly overrides the active theme.
+    pub center_custom_window_title_preference_configured: bool,
     /// Allow clicking the custom title to open the existing file rename dialog.
     pub rename_file_from_titlebar: bool,
     /// Request OS-managed rounded corners and native shadow where supported.
     pub native_window_rounding: bool,
+    /// Whether native window rounding explicitly overrides the active theme.
+    pub native_window_rounding_preference_configured: bool,
     // Sidebar and compact-view preferences
     pub show_file_sidebar: bool,
     pub file_sidebar_width: f32,
@@ -174,9 +261,9 @@ pub struct AppSettings {
     pub masonry_show_folder_headers: bool,
     /// Number of Recently opened rows on the Home page (0 = disabled, 1-2 rows).
     pub new_tab_recent_rows: usize,
-    // Viewing padding mode: look, fine_tune, or custom.
+    // Viewing padding mode: theme defaults (`look` is retained for INI compatibility), fine_tune, or custom.
     pub view_padding_mode: String,
-    /// Per-look adjustments in [top, right, bottom, left] order.
+    /// Per-theme adjustments in [top, right, bottom, left] order, keyed by theme ID.
     pub view_padding_fine_tune: HashMap<String, [f32; 4]>,
     /// Explicit custom padding in [top, right, bottom, left] order.
     pub view_padding_custom: [f32; 4],
@@ -228,7 +315,24 @@ impl Default for AppSettings {
             slideshow_interval_ms: 3000,
             slideshow_loop: true,
             slideshow_random: false,
+            main_view_transition: "none".to_string(),
+            main_view_transition_exclusions: String::new(),
             slideshow_transition: "fade".to_string(),
+            slideshow_transition_exclusions: String::new(),
+            main_view_transition_duration_ms: 450,
+            main_view_transition_direction: "horizontal".to_string(),
+            main_view_transition_dither_direction: "left".to_string(),
+            main_view_transition_glitch_strength: 55.0,
+            main_view_transition_block_size: 12,
+            main_view_transition_dither_size: 10,
+            main_view_transition_dialup_kbps: 28,
+            slideshow_transition_duration_ms: 450,
+            slideshow_transition_direction: "horizontal".to_string(),
+            slideshow_transition_dither_direction: "left".to_string(),
+            slideshow_transition_glitch_strength: 55.0,
+            slideshow_transition_block_size: 12,
+            slideshow_transition_dither_size: 10,
+            slideshow_transition_dialup_kbps: 28,
             slideshow_motion: "smart".to_string(),
             slideshow_motion_strength: 20.0,
             win98_dialup_enabled: true,
@@ -237,21 +341,33 @@ impl Default for AppSettings {
             start_fullscreen: false,
             start_centered: false,
             theme_preference: "system".to_string(),
+            external_theme_id: "auto".to_string(),
+            external_theme_light_id: "auto".to_string(),
+            external_theme_dark_id: "auto".to_string(),
+            external_theme_use_separate_modes: false,
+            auto_reload_external_themes: false,
             look_preference: "auto".to_string(),
             main_ui_placement_preference: "auto".to_string(),
             desktop_menu_bar_preference: "auto".to_string(),
             navigation_ui_auto_hide_preference: "auto".to_string(),
             navigation_ui_auto_hide_ms: 1400,
             navigation_ui_show_metadata: true,
+            navigation_ui_show_metadata_preference_configured: false,
             navigation_ui_show_image_counter: true,
+            navigation_ui_show_image_counter_preference_configured: false,
             os_background_blur: true,
+            os_background_blur_preference_configured: false,
             disable_os_background_blur_in_fullscreen: true,
             ui_scale: 1.0,
             ui_text_scale: 1.0,
             ui_accent_color: "auto".to_string(),
             favorite_icon_style: "star".to_string(),
+            theme_corner_radius_subtle_override: None,
+            theme_corner_radius_rounded_override: None,
+            switch_style_preference: "auto".to_string(),
             main_view_background: "dark".to_string(),
             main_view_background_opacity: 0.35,
+            main_view_background_opacity_preference_configured: false,
             show_alpha_checkerboard: false,
             alpha_checkerboard_size: 18.0,
             alpha_checkerboard_brightness: 1.0,
@@ -281,12 +397,16 @@ impl Default for AppSettings {
             show_titlebar: false,
             custom_titlebar_navigation: true,
             workspace_tabs_in_titlebar: true,
+            workspace_tabs_in_titlebar_preference_configured: false,
             custom_titlebar_navigation_preference_configured: false,
             title_bar_color_mode: "main_view".to_string(),
-            custom_window_frame_thickness: 2.0,
+            title_bar_color_mode_preference_configured: false,
+            custom_window_frame_thickness: 6.0,
             center_custom_window_title: true,
+            center_custom_window_title_preference_configured: false,
             rename_file_from_titlebar: false,
             native_window_rounding: true,
+            native_window_rounding_preference_configured: false,
             show_file_sidebar: true,
             file_sidebar_width: 250.0,
             settings_sidebar_width: 360.0,
@@ -302,7 +422,7 @@ impl Default for AppSettings {
             new_tab_recent_rows: 2,
             view_padding_mode: "look".to_string(),
             view_padding_fine_tune: HashMap::from([
-                ("native".to_string(), [0.0; 4]),
+                ("jpeg-viewer".to_string(), [0.0; 4]),
                 ("cosmic".to_string(), [0.0; 4]),
                 ("gnome".to_string(), [0.0; 4]),
                 ("win98".to_string(), [0.0; 4]),
@@ -350,18 +470,7 @@ impl SettingsManager {
             .unwrap_or(0);
 
         let mut error: Option<String> = None;
-        let mut settings = Self::load_from_file(&path, &mut error);
-        // Migrate old settings and choose the profile-appropriate default once. This
-        // preserves the integrated layout for the original look while keeping the
-        // Windows 98, COSMIC, and GNOME layouts conventional by default.
-        let mut titlebar_navigation_migrated = false;
-        if !settings.custom_titlebar_navigation_preference_configured {
-            let profile = crate::ui_theme::resolve_look_profile(&settings.look_preference);
-            settings.custom_titlebar_navigation = !matches!(profile, "win98" | "cosmic" | "gnome");
-            settings.custom_titlebar_navigation_preference_configured = true;
-            titlebar_navigation_migrated = true;
-        }
-
+        let settings = Self::load_from_file(&path, &mut error);
         // Create a settings file on first run, and recover from a malformed file
         // without silently destroying the user's original configuration.
         if !path.exists() {
@@ -369,8 +478,7 @@ impl SettingsManager {
                 eprintln!("Warning: Could not save default settings: {}", e);
                 error = Some(format!("Could not save default settings: {}", e));
             }
-        } else if stored_schema_version < SETTINGS_SCHEMA_VERSION || titlebar_navigation_migrated
-        {
+        } else if stored_schema_version < SETTINGS_SCHEMA_VERSION {
             // Persist one-time settings migrations. save_to_file preserves unrelated/unknown INI keys.
             if let Err(e) = Self::save_to_file(&path, &settings) {
                 eprintln!("Warning: Could not persist migrated settings: {}", e);

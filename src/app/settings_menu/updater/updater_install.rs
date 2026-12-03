@@ -5,12 +5,12 @@
 //! never from the egui frame.
 
 use super::updater::{ReleaseInfo, UpdateInstallStatus};
+use eframe::egui;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
-use eframe::egui;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const OFFICIAL_DOWNLOAD_PREFIX: &str =
@@ -53,7 +53,7 @@ impl InstallPlan {
             #[cfg(windows)]
             Self::WindowsSetup => format!("JPEG-Viewer-Setup-{architecture}.exe"),
             #[cfg(windows)]
-            Self::WindowsPortable { .. } => format!("JPEG-Viewer-Windows-{architecture}.exe"),
+            Self::WindowsPortable { .. } => format!("JPEG-Viewer-Portable-{architecture}.zip"),
             #[cfg(target_os = "macos")]
             Self::MacApplicationBundle { .. } => {
                 let platform = if architecture == "ARM64" {
@@ -105,10 +105,8 @@ pub(crate) fn run_update(
     let host_visible_update_dir = matches!(&plan, InstallPlan::LinuxFlatpak { .. });
     #[cfg(not(target_os = "linux"))]
     let host_visible_update_dir = false;
-    let update_dir = create_update_directory(
-        &release.version.to_string(),
-        host_visible_update_dir,
-    )?;
+    let update_dir =
+        create_update_directory(&release.version.to_string(), host_visible_update_dir)?;
     let downloaded_asset = update_dir.join(&asset_name);
     download_asset(download_url, &downloaded_asset)?;
     let _ = progress.send(UpdateInstallStatus::Installing {
@@ -116,11 +114,7 @@ pub(crate) fn run_update(
     });
     ctx.request_repaint();
 
-    install_downloaded_asset(
-        plan,
-        &downloaded_asset,
-        &update_dir,
-    )
+    install_downloaded_asset(plan, &downloaded_asset, &update_dir)
 }
 
 fn release_architecture() -> Result<String, String> {
@@ -146,7 +140,11 @@ fn detect_install_plan() -> Result<InstallPlan, String> {
             .is_some_and(|directory| directory.join("unins000.exe").is_file());
         let default_install = env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .map(|path| path.join("Programs").join("JPEG Viewer").join("jpeg_viewer.exe"))
+            .map(|path| {
+                path.join("Programs")
+                    .join("JPEG Viewer")
+                    .join("jpeg_viewer.exe")
+            })
             .is_some_and(|installed| same_path(&executable, &installed));
         if installed_by_setup || default_install {
             Ok(InstallPlan::WindowsSetup)
@@ -183,14 +181,13 @@ fn detect_install_plan() -> Result<InstallPlan, String> {
             // host stores user-installed Flatpak deployments.
             let user_data_home = host_command_output(
                 "sh",
-                &["-c", "printf '%s' \"${XDG_DATA_HOME:-$HOME/.local/share}\""]
+                &["-c", "printf '%s' \"${XDG_DATA_HOME:-$HOME/.local/share}\""],
             )
             .map(PathBuf::from)
-            .or_else(|| {
-                env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
+            let user_install = user_data_home.is_some_and(|data_home| {
+                Path::new(&location).starts_with(data_home.join("flatpak"))
             });
-            let user_install = user_data_home
-                .is_some_and(|data_home| Path::new(&location).starts_with(data_home.join("flatpak")));
             return Ok(InstallPlan::LinuxFlatpak {
                 system_install: !user_install,
             });
@@ -317,13 +314,20 @@ fn download_asset(url: &str, destination: &Path) -> Result<(), String> {
             if !output.status.success() {
                 let details = String::from_utf8_lossy(&output.stderr).trim().to_owned();
                 return Err(if details.is_empty() {
-                    format!("The update download through wget failed ({})", output.status)
+                    format!(
+                        "The update download through wget failed ({})",
+                        output.status
+                    )
                 } else {
                     format!("The update download through wget failed: {details}")
                 });
             }
         }
-        Err(error) => return Err(format!("Could not start curl for the update download: {error}")),
+        Err(error) => {
+            return Err(format!(
+                "Could not start curl for the update download: {error}"
+            ));
+        }
     }
 
     let size = fs::metadata(destination)
@@ -350,7 +354,8 @@ fn install_downloaded_asset(
         }
         InstallPlan::WindowsPortable { executable } => {
             ensure_parent_writable(&executable)?;
-            let replacement = write_windows_replacement_helper(downloaded_asset, &executable, update_dir)?;
+            let replacement =
+                write_windows_replacement_helper(downloaded_asset, &executable, update_dir)?;
             let mut helper = powershell_command();
             helper.args([
                 "-NoProfile",
@@ -388,9 +393,8 @@ fn install_downloaded_asset(
             };
             // The host cannot access the sandbox's private /tmp, so the bundle
             // lives in the shared cache directory. Remove it after flatpak exits.
-            let script = format!(
-                "{install_command}; status=$?; rm -rf -- \"$2\"; exit \"$status\""
-            );
+            let script =
+                format!("{install_command}; status=$?; rm -rf -- \"$2\"; exit \"$status\"");
             let mut command = Command::new("flatpak-spawn");
             command
                 .args(["--host", "sh", "-c", &script, "jpeg-viewer-flatpak-update"])
@@ -414,13 +418,17 @@ fn install_downloaded_asset(
         }
         InstallPlan::LinuxRpm => {
             let mut command = Command::new("pkexec");
-            command.args(["rpm", "-Uvh", "--replacepkgs"]).arg(downloaded_asset);
+            command
+                .args(["rpm", "-Uvh", "--replacepkgs"])
+                .arg(downloaded_asset);
             spawn_installer(command, "RPM package installer")?;
             Ok(InstallOutcome::InstallerLaunched)
         }
         InstallPlan::LinuxArch => {
             let mut command = Command::new("pkexec");
-            command.args(["pacman", "-U", "--noconfirm"]).arg(downloaded_asset);
+            command
+                .args(["pacman", "-U", "--noconfirm"])
+                .arg(downloaded_asset);
             spawn_installer(command, "Arch package installer")?;
             Ok(InstallOutcome::InstallerLaunched)
         }
@@ -436,16 +444,17 @@ fn install_downloaded_asset(
                 .status()
                 .map_err(|error| format!("Could not extract the Linux portable update: {error}"))?;
             if !status.success() {
-                return Err(format!("Extracting the Linux portable update failed ({status})."));
+                return Err(format!(
+                    "Extracting the Linux portable update failed ({status})."
+                ));
             }
             let install_script = extract_dir.join("JPEG-Viewer").join("install.sh");
             if !install_script.is_file() {
-                return Err("The Linux portable release did not contain its install script.".to_owned());
+                return Err(
+                    "The Linux portable release did not contain its install script.".to_owned(),
+                );
             }
-            let helper = write_linux_portable_replacement_helper(
-                &install_script,
-                update_dir,
-            )?;
+            let helper = write_linux_portable_replacement_helper(&install_script, update_dir)?;
             let mut command = Command::new("sh");
             command.arg(helper);
             spawn_installer(command, "Linux portable update helper")?;
@@ -500,14 +509,15 @@ fn write_windows_replacement_helper(
 ) -> Result<PathBuf, String> {
     let helper = update_dir.join("install-update.ps1");
     let contents = format!(
-        "$ErrorActionPreference = 'Stop'\n$processId = {}\n$source = {}\n$target = {}\nwhile (Get-Process -Id $processId -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}\nCopy-Item -LiteralPath $source -Destination $target -Force\nStart-Process -FilePath $target\nRemove-Item -LiteralPath {} -Recurse -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\n",
+        "$ErrorActionPreference = 'Stop'\n$processId = {}\n$archive = {}\n$target = {}\n$updateDir = {}\n$targetDir = Split-Path -Parent $target\n$extractDir = Join-Path $updateDir 'portable'\n$sourceExe = Join-Path $extractDir 'jpeg_viewer.exe'\n$sourceThemes = Join-Path $extractDir 'themes'\n$nextExe = Join-Path $targetDir '.jpeg-viewer-update-new.exe'\n$nextThemes = Join-Path $targetDir '.jpeg-viewer-update-new-themes'\n$targetThemes = Join-Path $targetDir 'themes'\n$backupExe = Join-Path $targetDir '.jpeg-viewer-update-old.exe'\n$backupThemes = Join-Path $targetDir '.jpeg-viewer-update-old-themes'\nwhile (Get-Process -Id $processId -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}\nRemove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $nextExe -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $nextThemes -Recurse -Force -ErrorAction SilentlyContinue\nNew-Item -ItemType Directory -Force -Path $extractDir | Out-Null\nExpand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force\nif (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {{ throw 'The portable update archive does not contain jpeg_viewer.exe.' }}\nforeach ($themeId in @('jpeg-viewer', 'cosmic', 'gnome', 'win98')) {{\n    $manifest = Join-Path (Join-Path $sourceThemes $themeId) 'theme.toml'\n    if (-not (Test-Path -LiteralPath $manifest -PathType Leaf) -or (Get-Item -LiteralPath $manifest).Length -eq 0) {{ throw \"The portable update archive is missing a valid bundled theme manifest: $themeId\" }}\n}}\nCopy-Item -LiteralPath $sourceExe -Destination $nextExe -Force\nCopy-Item -LiteralPath $sourceThemes -Destination $nextThemes -Recurse -Force\nRemove-Item -LiteralPath $backupExe -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $backupThemes -Recurse -Force -ErrorAction SilentlyContinue\n$hadThemes = Test-Path -LiteralPath $targetThemes -PathType Container\n$exeBackedUp = $false\n$themesBackedUp = $false\ntry {{\n    Move-Item -LiteralPath $target -Destination $backupExe -Force\n    $exeBackedUp = $true\n    if ($hadThemes) {{\n        Move-Item -LiteralPath $targetThemes -Destination $backupThemes -Force\n        $themesBackedUp = $true\n    }}\n    Move-Item -LiteralPath $nextThemes -Destination $targetThemes -Force\n    Move-Item -LiteralPath $nextExe -Destination $target -Force\n}} catch {{\n    if ($themesBackedUp) {{\n        Remove-Item -LiteralPath $targetThemes -Recurse -Force -ErrorAction SilentlyContinue\n        if (Test-Path -LiteralPath $backupThemes) {{ Move-Item -LiteralPath $backupThemes -Destination $targetThemes -Force }}\n    }} elseif (-not $hadThemes) {{\n        Remove-Item -LiteralPath $targetThemes -Recurse -Force -ErrorAction SilentlyContinue\n    }}\n    if ($exeBackedUp) {{\n        Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue\n        if (Test-Path -LiteralPath $backupExe) {{ Move-Item -LiteralPath $backupExe -Destination $target -Force }}\n    }}\n    Remove-Item -LiteralPath $nextExe -Force -ErrorAction SilentlyContinue\n    Remove-Item -LiteralPath $nextThemes -Recurse -Force -ErrorAction SilentlyContinue\n    throw\n}}\nStart-Process -FilePath $target\nRemove-Item -LiteralPath $backupExe -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $backupThemes -Recurse -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $updateDir -Recurse -Force -ErrorAction SilentlyContinue\n",
         std::process::id(),
         powershell_literal(downloaded_asset),
         powershell_literal(executable),
         powershell_literal(update_dir),
     );
-    fs::write(&helper, contents)
-        .map_err(|error| format!("Could not prepare the portable update helper: {error}"))?;
+    fs::write(&helper, contents).map_err(|error| {
+        format!("Could not prepare the portable Windows update helper: {error}")
+    })?;
     Ok(helper)
 }
 
@@ -552,10 +562,12 @@ fn write_macos_replacement_helper(
         shell_literal(app_bundle),
         shell_literal(&new_app),
     );
-    fs::write(&privileged_helper, privileged_contents)
-        .map_err(|error| format!("Could not prepare the macOS bundle replacement script: {error}"))?;
-    fs::set_permissions(&privileged_helper, fs::Permissions::from_mode(0o700))
-        .map_err(|error| format!("Could not mark the macOS bundle replacement script executable: {error}"))?;
+    fs::write(&privileged_helper, privileged_contents).map_err(|error| {
+        format!("Could not prepare the macOS bundle replacement script: {error}")
+    })?;
+    fs::set_permissions(&privileged_helper, fs::Permissions::from_mode(0o700)).map_err(
+        |error| format!("Could not mark the macOS bundle replacement script executable: {error}"),
+    )?;
 
     let replacement_command = if can_write {
         format!("/bin/sh {}", shell_literal(&privileged_helper))
@@ -601,13 +613,16 @@ fn write_linux_appimage_helper(
 ) -> Result<PathBuf, String> {
     use std::os::unix::fs::PermissionsExt;
 
-    let parent = executable.parent().ok_or_else(|| {
-        "Could not determine the AppImage's installation folder.".to_owned()
-    })?;
+    let parent = executable
+        .parent()
+        .ok_or_else(|| "Could not determine the AppImage's installation folder.".to_owned())?;
     let staged_update = parent.join(format!(
         ".jpeg-viewer-update-{}-{}",
         std::process::id(),
-        executable.file_name().and_then(|name| name.to_str()).unwrap_or("appimage")
+        executable
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("appimage")
     ));
     fs::copy(downloaded_asset, &staged_update).map_err(|error| {
         format!(
@@ -628,11 +643,11 @@ fn write_linux_appimage_helper(
     );
     fs::write(&helper, contents)
         .map_err(|error| format!("Could not prepare the AppImage update helper: {error}"))?;
-    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700))
-        .map_err(|error| format!("Could not mark the AppImage update helper executable: {error}"))?;
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).map_err(|error| {
+        format!("Could not mark the AppImage update helper executable: {error}")
+    })?;
     Ok(helper)
 }
-
 
 #[cfg(target_os = "linux")]
 fn write_linux_portable_replacement_helper(
@@ -658,8 +673,9 @@ fn write_linux_portable_replacement_helper(
     );
     fs::write(&helper, contents)
         .map_err(|error| format!("Could not prepare the Linux portable update helper: {error}"))?;
-    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700))
-        .map_err(|error| format!("Could not mark the Linux portable update helper executable: {error}"))?;
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).map_err(|error| {
+        format!("Could not mark the Linux portable update helper executable: {error}")
+    })?;
     Ok(helper)
 }
 
@@ -677,9 +693,7 @@ fn shell_literal(path: &Path) -> String {
 fn package_owns_file(command: &str, prefix_args: &[&str], path: &Path) -> bool {
     let mut process = Command::new(command);
     process.args(prefix_args).arg(path);
-    process
-        .output()
-        .is_ok_and(|output| output.status.success())
+    process.output().is_ok_and(|output| output.status.success())
 }
 
 #[cfg(target_os = "linux")]
@@ -714,7 +728,9 @@ fn same_path(first: &Path, second: &Path) -> bool {
     let second = fs::canonicalize(second).unwrap_or_else(|_| second.to_path_buf());
     #[cfg(windows)]
     {
-        first.to_string_lossy().eq_ignore_ascii_case(&second.to_string_lossy())
+        first
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&second.to_string_lossy())
     }
     #[cfg(not(windows))]
     {
@@ -762,5 +778,49 @@ mod tests {
             _ => return,
         };
         assert_eq!(release_architecture().unwrap(), expected);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn portable_windows_update_uses_the_complete_zip_asset() {
+        use super::InstallPlan;
+        use std::path::PathBuf;
+
+        let plan = InstallPlan::WindowsPortable {
+            executable: PathBuf::from(r"C:\JPEG Viewer\jpeg_viewer.exe"),
+        };
+        assert_eq!(plan.asset_name("x64"), "JPEG-Viewer-Portable-x64.zip");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn portable_windows_helper_replaces_and_rolls_back_the_theme_tree() {
+        use super::write_windows_replacement_helper;
+        use std::fs;
+        use std::path::PathBuf;
+
+        let update_dir = std::env::temp_dir().join(format!(
+            "jpeg-viewer-update-helper-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&update_dir).unwrap();
+        let helper = write_windows_replacement_helper(
+            &PathBuf::from(r"C:\Downloads\JPEG-Viewer-Portable-x64.zip"),
+            &PathBuf::from(r"C:\JPEG Viewer\jpeg_viewer.exe"),
+            &update_dir,
+        )
+        .unwrap();
+        let script = fs::read_to_string(helper).unwrap();
+        assert!(script.contains("Expand-Archive -LiteralPath $archive"));
+        assert!(script.contains("$sourceThemes = Join-Path $extractDir 'themes'"));
+        assert!(
+            script.contains("foreach ($themeId in @('jpeg-viewer', 'cosmic', 'gnome', 'win98'))")
+        );
+        assert!(script.contains("$themesBackedUp = $false"));
+        assert!(script.contains(
+            "Remove-Item -LiteralPath $nextThemes -Recurse -Force -ErrorAction SilentlyContinue"
+        ));
+        assert!(script.contains("Move-Item -LiteralPath $nextThemes -Destination $targetThemes"));
+        let _ = fs::remove_dir_all(update_dir);
     }
 }

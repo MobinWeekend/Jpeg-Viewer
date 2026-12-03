@@ -31,9 +31,14 @@ fn render_tab_popout_badge(
     } else {
         egui::Stroke::new(0.7_f32, visuals.widgets.inactive.bg_stroke.color)
     };
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(5), fill);
-    ui.painter()
-        .rect_stroke(rect, egui::CornerRadius::same(5), stroke, egui::StrokeKind::Inside);
+    let badge_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+    ui.painter().rect_filled(rect, badge_radius, fill);
+    ui.painter().rect_stroke(
+        rect,
+        badge_radius,
+        stroke,
+        egui::StrokeKind::Inside,
+    );
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -79,7 +84,11 @@ impl crate::app::types::ViewerApp {
                 .as_ref()
                 .filter(|(source_id, _, _, _)| source_id == &entry_id)
                 .map(|(_, width, height, pixels)| {
-                    (*width as usize, *height as usize, std::sync::Arc::clone(pixels))
+                    (
+                        *width as usize,
+                        *height as usize,
+                        std::sync::Arc::clone(pixels),
+                    )
                 })
         } else {
             None
@@ -174,11 +183,7 @@ impl crate::app::types::ViewerApp {
     /// Reorder the primary Browse collection by its stable entry index. The
     /// current image is retained by identity, even when a different Image tab
     /// is active while the Browse sidebar remains visible.
-    pub(crate) fn reorder_primary_viewer_entries(
-        &mut self,
-        from: usize,
-        to: usize,
-    ) -> bool {
+    pub(crate) fn reorder_primary_viewer_entries(&mut self, from: usize, to: usize) -> bool {
         let Some(viewer_index) = self
             .workspace
             .tabs
@@ -262,21 +267,19 @@ impl crate::app::types::ViewerApp {
             self.queue_status = Some("There are no Browse images to show in Masonry.".into());
             return;
         }
-        self.open_masonry_collection(
-            entries,
-            "Masonry · Browse".to_owned(),
-            directory,
-        );
+        self.open_masonry_collection(entries, "Masonry · Browse".to_owned(), directory);
     }
 
     pub(crate) fn activate_workspace_tab(&mut self, id: u64) {
-        self.zoom_animation = None;
         let Some(target_index) = self.workspace.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
         if target_index == self.workspace.active_index {
             return;
         }
+        self.zoom_animation = None;
+        self.view_transform_animation = None;
+        self.pending_fit_animation = false;
         self.sidebar_last_current_index = None;
         if self.workspace.active_kind() == WorkspaceTabKind::Image {
             self.workspace.last_image_tab_id = self.workspace.active_tab().map(|tab| tab.id);
@@ -561,7 +564,7 @@ impl crate::app::types::ViewerApp {
         });
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
         let inline_titlebar_tabs = !self.settings_manager.get().show_titlebar
-            && self.settings_manager.get().workspace_tabs_in_titlebar
+            && crate::ui_theme::workspace_tabs_in_titlebar_enabled(self.settings_manager.get(), ctx)
             && !fullscreen;
         has_secondary_tabs && !inline_titlebar_tabs && (!fullscreen || self.overlay_visible)
     }
@@ -590,7 +593,7 @@ impl crate::app::types::ViewerApp {
         ctx: &egui::Context,
     ) -> f32 {
         if self.settings_manager.get().show_titlebar
-            || !self.settings_manager.get().workspace_tabs_in_titlebar
+            || !crate::ui_theme::workspace_tabs_in_titlebar_enabled(self.settings_manager.get(), ctx)
             || ctx.input(|input| input.viewport().fullscreen.unwrap_or(false))
             || self.workspace.tabs.len() <= 1
         {
@@ -626,8 +629,11 @@ impl crate::app::types::ViewerApp {
 
         // Reserve only the actual tab widths, leaving remaining space for the
         // centered window title and a usable draggable title-bar region.
-        let win98 = crate::ui_theme::current_look_profile(ctx) == "win98";
-        let caption_button_width = if win98 { 22.0 } else { 46.0 };
+        let classic_titlebar = crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(|tokens| {
+            tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Classic
+                || tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
+        });
+        let caption_button_width = if classic_titlebar { 22.0 } else { 46.0 };
         let controls_width = caption_button_width * 3.0 + 4.0;
         let tab_gap = 3.0;
         let desired_tabs_width = tabs
@@ -648,8 +654,12 @@ impl crate::app::types::ViewerApp {
                 let label = format!("{icon}  {short_title}");
                 (label.chars().count() as f32 * 7.0
                     + 42.0
-                    + if *kind == WorkspaceTabKind::Image { 56.0 } else { 0.0 })
-                    .clamp(88.0, 220.0)
+                    + if *kind == WorkspaceTabKind::Image {
+                        56.0
+                    } else {
+                        0.0
+                    })
+                .clamp(88.0, 220.0)
             })
             .sum::<f32>()
             + tab_gap * tabs.len().saturating_sub(1) as f32;
@@ -666,8 +676,8 @@ impl crate::app::types::ViewerApp {
         let mut activate = None;
         let mut close = None;
         let mut toggle_popout_sidebar = None;
-        let row_height = if win98 { 24.0 } else { 36.0 };
-        let chip_height = if win98 { 22.0 } else { 28.0 };
+        let row_height = if classic_titlebar { 24.0 } else { 36.0 };
+        let chip_height = if classic_titlebar { 22.0 } else { 28.0 };
         ui.allocate_ui_with_layout(
             egui::vec2(tab_width, row_height),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -715,12 +725,7 @@ impl crate::app::types::ViewerApp {
                                         egui::Sense::hover(),
                                     );
                                     let visuals = row.visuals().clone();
-                                    let rounding =
-                                        if crate::ui_theme::current_look_profile(ctx) == "win98" {
-                                            egui::CornerRadius::ZERO
-                                        } else {
-                                            egui::CornerRadius::same(7)
-                                        };
+                                    let rounding = crate::ui_theme::tab_corner_radius(ctx);
                                     let hovered = ctx
                                         .pointer_hover_pos()
                                         .is_some_and(|pos| rect.contains(pos));
@@ -754,7 +759,9 @@ impl crate::app::types::ViewerApp {
                                         egui::Rect::from_center_size(
                                             egui::pos2(
                                                 if can_close {
-                                                    close_rect.left() - POPOUT_BADGE_WIDTH * 0.5 - 5.0
+                                                    close_rect.left()
+                                                        - POPOUT_BADGE_WIDTH * 0.5
+                                                        - 5.0
                                                 } else {
                                                     rect.right() - POPOUT_BADGE_WIDTH * 0.5 - 5.0
                                                 },
@@ -1004,14 +1011,8 @@ impl crate::app::types::ViewerApp {
         let mut toggle_popout_sidebar = None;
         let mut tab_rects: Vec<(u64, egui::Rect)> = Vec::with_capacity(descriptors.len());
 
-        let profile = crate::ui_theme::current_look_profile(ctx);
-        let tab_rounding = if profile == "win98" {
-            egui::CornerRadius::ZERO
-        } else if profile == "cosmic" || profile == "gnome" {
-            egui::CornerRadius::same(9)
-        } else {
-            egui::CornerRadius::same(7)
-        };
+        let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+        let tab_rounding = crate::ui_theme::tab_corner_radius(ctx);
         let native_titlebar = self.settings_manager.get().show_titlebar;
         let strip_height = if native_titlebar { 40.0 } else { 48.0 };
         ui.allocate_ui_with_layout(
@@ -1046,11 +1047,10 @@ impl crate::app::types::ViewerApp {
                                     row.add_space(2.0);
                                 }
                                 let hamburger_width = if show_tab_strip_hamburger {
-                                    if profile == "cosmic" || profile == "gnome" {
-                                        82.0
-                                    } else {
-                                        40.0
-                                    }
+                                    theme_tokens
+                                        .as_ref()
+                                        .map(|tokens| tokens.titlebar_navigation_slot_width.max(40.0) + 6.0)
+                                        .unwrap_or(40.0)
                                 } else {
                                     0.0
                                 };

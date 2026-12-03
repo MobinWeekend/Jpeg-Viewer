@@ -114,12 +114,7 @@ pub fn render_resize_handles(
         egui::CursorIcon::ResizeSouthEast,
     );
 
-    let profile = crate::ui_theme::current_look_profile(ctx);
-    let radius = if profile == "win98" {
-        egui::CornerRadius::ZERO
-    } else {
-        egui::CornerRadius::same(3)
-    };
+    let radius = crate::ui_theme::window_corner_radius(ctx);
     ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::unique("jpeg_viewer_custom_window_frame"),

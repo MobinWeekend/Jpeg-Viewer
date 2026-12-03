@@ -140,7 +140,9 @@ pub fn update_probe(
         if format.is_some() {
             info.format = format;
         }
-        if let Some((width, height)) = dimensions.filter(|(width, height)| *width > 0 && *height > 0) {
+        if let Some((width, height)) =
+            dimensions.filter(|(width, height)| *width > 0 && *height > 0)
+        {
             info.dimensions = Some((width, height));
         }
     }

@@ -137,6 +137,19 @@ pub(crate) struct SettingsRuntimeSnapshot {
     pub preserve_reset_window_geometry: bool,
 }
 
+/// Smoothly interpolates the main viewer's zoom and pan for explicit Fit/1:1 commands.
+/// Automatic image fitting deliberately continues to use the immediate path.
+#[derive(Clone, Copy)]
+pub struct ViewTransformAnimation {
+    pub from_zoom: f32,
+    pub to_zoom: f32,
+    /// Pan translated into screen-space points, so its motion eases independently of zoom.
+    pub from_pan_offset: egui::Vec2,
+    pub to_pan_offset: egui::Vec2,
+    pub started: Instant,
+    pub duration: Duration,
+}
+
 pub struct ViewerApp {
     // ====== IMAGE ======
     pub texture: Option<egui::TextureHandle>,
@@ -170,6 +183,10 @@ pub struct ViewerApp {
     pub zoom: f32,
     /// (start zoom, target zoom, animation start, zoom-in direction).
     pub zoom_animation: Option<(f32, f32, Instant, bool)>,
+    /// Explicit Fit/1:1 view transition. Kept separate from navigation/loading fit.
+    pub view_transform_animation: Option<ViewTransformAnimation>,
+    /// Explicit Fit command waiting for texture dimensions and the final viewport.
+    pub pending_fit_animation: bool,
     pub pan: egui::Vec2,
     pub b_fit_to_window: bool,
     pub b_zoom_used: bool,
@@ -241,7 +258,17 @@ pub struct ViewerApp {
     pub slideshow_interval: Duration,
     pub slideshow_loop: bool,
     pub slideshow_random: bool,
+    pub main_view_transition: String,
     pub slideshow_transition: String,
+    /// Outgoing texture retained during manual main-view navigation transitions.
+    pub main_view_previous_texture: Option<egui::TextureHandle>,
+    pub main_view_previous_rect: Option<egui::Rect>,
+    pub main_view_transition_started: Option<Instant>,
+    pub main_view_previous_texture_id: Option<egui::TextureId>,
+    /// Whether the current in-flight navigation transition was started by automatic slideshow advance.
+    pub navigation_transition_from_slideshow: bool,
+    /// Whether the current navigation moves forward (next) or backward (previous).
+    pub navigation_transition_forward: bool,
     pub slideshow_motion: String,
     pub slideshow_motion_strength: f32,
     pub slideshow_last_advance: Instant,
@@ -253,12 +280,6 @@ pub struct ViewerApp {
     pub slideshow_previous_rect: Option<egui::Rect>,
     /// Starts when the incoming image is ready, not when navigation begins.
     pub slideshow_transition_started: Option<Instant>,
-    /// Pending Dial-up reveal after a navigation event; waits until the new texture is ready.
-    pub win98_dialup_reveal_pending: bool,
-    /// Previous texture ID lets the async loader distinguish the incoming image from the retained image.
-    pub win98_dialup_previous_texture_id: Option<egui::TextureId>,
-    /// Time when the incoming image started its simulated row-by-row reveal.
-    pub win98_dialup_reveal_started: Option<Instant>,
 
     // ====== VIRTUAL TEXTURE ======
     pub virtual_texture: Option<VirtualTexture>,
@@ -271,6 +292,19 @@ pub struct ViewerApp {
 
     // ====== SETTINGS ======
     pub settings_manager: SettingsManager,
+    /// Discovered and validated external themes. Theme files are read only at
+    /// startup or in response to explicit theme-management actions.
+    pub(crate) theme_registry: crate::ui_theme::external::ThemeRegistry,
+    /// Optional TOML theme editor. Its content is a private working copy and
+    /// is never written to an installed theme unless explicitly exported.
+    pub(crate) theme_editor: crate::app::theme_editor::ThemeEditorState,
+    /// Native filesystem notifications for selected external theme files.
+    pub(crate) theme_auto_reload: crate::app::theme_watcher::ThemeAutoReload,
+    /// Most recent native theme-watcher setup/runtime warning shown in Settings.
+    pub(crate) theme_auto_reload_status: Option<String>,
+    /// Most recent theme selection/reload error shown in Settings.
+    pub(crate) theme_selection_error: Option<String>,
+    pub(crate) theme_management_status: Option<String>,
     /// Background GitHub release checker and its current UI status.
     pub(crate) updater: crate::app::settings_menu::updater::updater::Updater,
     /// Independent Viewer, Image, Masonry, and Compare workspace tabs.
@@ -525,6 +559,14 @@ impl ViewerApp {
         let updater = crate::app::settings_menu::updater::updater::Updater::from_cached_release(
             &settings.update_available_release_json,
         );
+        let (theme_registry, theme_discovery) =
+            crate::ui_theme::external::ThemeRegistry::discover_default();
+        for diagnostic in &theme_discovery.diagnostics {
+            eprintln!(
+                "Theme {:?} from {}: {}",
+                diagnostic.level, diagnostic.source, diagnostic.message
+            );
+        }
 
         // ====== CACHE SIZE ======
 
@@ -560,6 +602,8 @@ impl ViewerApp {
             // ====== IMAGE VIEW ======
             zoom: 1.0,
             zoom_animation: None,
+            view_transform_animation: None,
+            pending_fit_animation: false,
             pan: egui::Vec2::ZERO,
             b_fit_to_window: false,
             b_zoom_used: false,
@@ -629,7 +673,14 @@ impl ViewerApp {
             slideshow_interval: Duration::from_millis(settings.slideshow_interval_ms),
             slideshow_loop: settings.slideshow_loop,
             slideshow_random: settings.slideshow_random,
+            main_view_transition: settings.main_view_transition.clone(),
             slideshow_transition: settings.slideshow_transition.clone(),
+            main_view_previous_texture: None,
+            main_view_previous_rect: None,
+            main_view_transition_started: None,
+            main_view_previous_texture_id: None,
+            navigation_transition_from_slideshow: false,
+            navigation_transition_forward: true,
             slideshow_motion: settings.slideshow_motion.clone(),
             slideshow_motion_strength: settings.slideshow_motion_strength,
 
@@ -639,9 +690,6 @@ impl ViewerApp {
             slideshow_previous_texture: None,
             slideshow_previous_rect: None,
             slideshow_transition_started: None,
-            win98_dialup_reveal_pending: false,
-            win98_dialup_previous_texture_id: None,
-            win98_dialup_reveal_started: None,
 
             // ====== VIRTUAL TEXTURE ======
             virtual_texture: None,
@@ -654,6 +702,12 @@ impl ViewerApp {
 
             // ====== SETTINGS ======
             settings_manager,
+            theme_registry,
+            theme_editor: crate::app::theme_editor::ThemeEditorState::default(),
+            theme_auto_reload: crate::app::theme_watcher::ThemeAutoReload::default(),
+            theme_auto_reload_status: None,
+            theme_selection_error: None,
+            theme_management_status: None,
             updater,
             workspace: super::workspace::WorkspaceManager::default(),
             popouts: super::popout::PopoutManager::default(),
@@ -846,19 +900,25 @@ impl ViewerApp {
         }
     }
 
-    /// Start the Win98 Dial-up animation once a navigation's incoming texture is installed.
-    /// `force` is used for cache hits, where the requested image is already known to be ready.
-    pub fn mark_win98_dialup_texture_ready(&mut self, force: bool) {
-        if !self.win98_dialup_reveal_pending {
+    /// Start a manual navigation transition only after a distinct incoming
+    /// texture is installed. Cached entries may be ready synchronously, but a
+    /// duplicate entry can legitimately resolve to the outgoing texture itself.
+    pub fn mark_navigation_transition_texture_ready(&mut self, _force: bool) {
+        if self.main_view_previous_texture.is_none()
+            || self.main_view_transition_started.is_some()
+        {
             return;
         }
-        let current_id = self.texture.as_ref().map(egui::TextureHandle::id);
-        if let Some(current_id) = current_id
-            && (force || Some(current_id) != self.win98_dialup_previous_texture_id)
-        {
-            self.win98_dialup_reveal_started = Some(Instant::now());
-            self.win98_dialup_reveal_pending = false;
+        let Some(current_id) = self.texture.as_ref().map(egui::TextureHandle::id) else {
+            return;
+        };
+        if Some(current_id) == self.main_view_previous_texture_id {
+            self.main_view_previous_texture = None;
+            self.main_view_previous_rect = None;
+            self.main_view_previous_texture_id = None;
+            return;
         }
+        self.main_view_transition_started = Some(Instant::now());
     }
 
     pub(crate) fn is_home_surface_active(&self) -> bool {
@@ -1001,6 +1061,7 @@ impl ViewerApp {
 
         self.slideshow_loop = settings.slideshow_loop;
         self.slideshow_random = settings.slideshow_random;
+        self.main_view_transition = settings.main_view_transition.clone();
         self.slideshow_transition = settings.slideshow_transition.clone();
         self.slideshow_motion = settings.slideshow_motion.clone();
         self.slideshow_motion_strength = settings.slideshow_motion_strength;

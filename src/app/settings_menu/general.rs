@@ -13,14 +13,22 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.add_space(4.0);
 
         crate::app::settings_menu::settings_search_anchor(ui, "general_interface", |ui| {
-            crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Interface, "Interface");
+            crate::app::settings_menu::subsection_heading(
+                ui,
+                crate::app::ui::SvgIcon::Interface,
+                "Interface",
+            );
             render_toggle_compactui(app, ui);
         });
 
         ui.add_space(6.0);
         ui.separator();
         crate::app::settings_menu::settings_search_anchor(ui, "general_input", |ui| {
-            crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Input, "Input");
+            crate::app::settings_menu::subsection_heading(
+                ui,
+                crate::app::ui::SvgIcon::Input,
+                "Input",
+            );
             render_invert_scroll_zoom(app, ui);
             render_window_mouse_shortcuts(app, ui);
             render_recursive_folder_drop(app, ui);
@@ -29,28 +37,44 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.add_space(6.0);
         ui.separator();
         crate::app::settings_menu::settings_search_anchor(ui, "general_masonry", |ui| {
-            crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::MasonryFolder, "Masonry browsing");
+            crate::app::settings_menu::subsection_heading(
+                ui,
+                crate::app::ui::SvgIcon::MasonryFolder,
+                "Masonry browsing",
+            );
             render_masonry_folder_headers(app, ui);
         });
 
         ui.add_space(6.0);
         ui.separator();
         crate::app::settings_menu::settings_search_anchor(ui, "general_home", |ui| {
-            crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::HomeStart, "Home");
+            crate::app::settings_menu::subsection_heading(
+                ui,
+                crate::app::ui::SvgIcon::HomeStart,
+                "Home",
+            );
             render_new_tab_recent_options(app, ui);
         });
 
         ui.add_space(6.0);
         ui.separator();
         crate::app::settings_menu::settings_search_anchor(ui, "general_image_rendering", |ui| {
-            crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Image, "Image rendering");
+            crate::app::settings_menu::subsection_heading(
+                ui,
+                crate::app::ui::SvgIcon::Image,
+                "Image rendering",
+            );
             render_texture_filter(app, ui, ctx);
         });
 
         ui.add_space(6.0);
         ui.separator();
         crate::app::settings_menu::settings_search_anchor(ui, "general_startup", |ui| {
-            crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Startup, "Startup");
+            crate::app::settings_menu::subsection_heading(
+                ui,
+                crate::app::ui::SvgIcon::Startup,
+                "Startup",
+            );
             render_startup_fullscreen(app, ui);
             render_start_centered(app, ui);
             render_session_restore(app, ui);
@@ -260,7 +284,14 @@ pub(crate) fn render_theme(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
     crate::app::settings_menu::subsection_heading(
         ui,
         crate::app::ui::SvgIcon::Palette,
-        "Theme",
+        "Appearance mode",
+    );
+    ui.label(
+        egui::RichText::new(
+            "Controls Light, Dark, or System appearance independently of the selected external theme.",
+        )
+        .small()
+        .weak(),
     );
     ui.horizontal(|ui| {
         ui.add_space(8.0);
@@ -290,6 +321,7 @@ pub(crate) fn render_theme(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
             ctx.set_theme(theme_pref);
             // Refresh desktop-specific settings such as COSMIC's light/dark frost option.
             crate::ui_theme::set_look_profile(ctx, &s.look_preference);
+            app.sync_external_theme_mode(ctx);
             crate::ui_theme::apply_polished_style_with_options(
                 ctx,
                 &s.ui_accent_color,
@@ -302,7 +334,11 @@ pub(crate) fn render_theme(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
 
 pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.separator();
-    crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Interface, "UI appearance");
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::Interface,
+        "UI appearance",
+    );
     let current = app.settings_manager.get().clone();
 
     // Keep the UI-scale draft in egui temporary data while the slider is being dragged.
@@ -366,10 +402,7 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
                 "Custom"
             } else {
                 match accent.as_str() {
-                    "auto" if crate::ui_theme::current_look_profile(ctx) == "win98" => {
-                        "Classic (Windows 98 default)"
-                    }
-                    "auto" => "Automatic (desktop)",
+                    "auto" => "Automatic (theme / desktop)",
                     "win98blue" => "Classic Windows 98 blue",
                     "blue" => "Blue",
                     "purple" => "Purple",
@@ -385,11 +418,7 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
                 ui.selectable_value(
                     &mut accent,
                     "auto".to_string(),
-                    if crate::ui_theme::current_look_profile(ctx) == "win98" {
-                        "Classic (Windows 98 default)"
-                    } else {
-                        "Automatic (desktop)"
-                    },
+                    "Automatic (theme / desktop)",
                 );
                 ui.selectable_value(
                     &mut accent,
@@ -433,7 +462,11 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
     }
 
     ui.separator();
-    crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Viewing, "Main view");
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::Viewing,
+        "Main view",
+    );
     let settings = app.settings_manager.get().clone();
     let mut bg = settings.main_view_background.clone();
     ui.horizontal(|ui| {
@@ -468,33 +501,6 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
     });
     if bg != settings.main_view_background {
         let _ = app.settings_manager.update(|s| s.main_view_background = bg);
-    }
-    let mut checker = settings.show_alpha_checkerboard;
-    if crate::ui_theme::switch(ui, &mut checker, "Show transparency checkerboard") {
-        let _ = app
-            .settings_manager
-            .update(|s| s.show_alpha_checkerboard = checker);
-    }
-    let settings = app.settings_manager.get().clone();
-    let mut checker_size = settings.alpha_checkerboard_size;
-    crate::ui_theme::labeled_slider(ui, "Checker size", |ui| {
-        ui.add(crate::ui_theme::BorderedSlider::new(
-            egui::Slider::new(&mut checker_size, 12.0..=64.0).step_by(2.0),
-        ))
-    });
-    let mut checker_brightness = settings.alpha_checkerboard_brightness;
-    crate::ui_theme::labeled_slider(ui, "Checker brightness", |ui| {
-        ui.add(crate::ui_theme::BorderedSlider::new(
-            egui::Slider::new(&mut checker_brightness, 0.25..=1.5).step_by(0.05),
-        ))
-    });
-    if checker_size != settings.alpha_checkerboard_size
-        || checker_brightness != settings.alpha_checkerboard_brightness
-    {
-        let _ = app.settings_manager.update(|s| {
-            s.alpha_checkerboard_size = checker_size;
-            s.alpha_checkerboard_brightness = checker_brightness;
-        });
     }
 }
 

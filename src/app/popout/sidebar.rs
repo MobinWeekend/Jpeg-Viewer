@@ -30,10 +30,13 @@ impl PopoutManager {
         ui.horizontal(|ui| {
             ui.heading("Pop-out");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .small_button("×")
-                    .on_hover_text("Close Pop-out settings")
-                    .clicked()
+                if crate::app::ui::small_icon_button(
+                    ui,
+                    crate::app::ui::SvgIcon::CaptionClose,
+                    "Close Pop-out settings",
+                )
+                .on_hover_text("Close Pop-out settings")
+                .clicked()
                 {
                     close_sidebar = true;
                 }
@@ -70,11 +73,14 @@ impl PopoutManager {
                 });
                 card.with_layout(egui::Layout::right_to_left(egui::Align::Center), |card| {
                     if is_open {
-                        if card.button("Close").clicked() {
+                        if crate::app::ui::button(card, "Close").clicked() {
                             close_requested = true;
                         }
                     } else if card
-                        .add_enabled(texture.is_some(), egui::Button::new("Open pop-out"))
+                        .add(
+                            crate::app::ui::AppButton::new("Open pop-out")
+                                .enabled(texture.is_some()),
+                        )
                         .clicked()
                     {
                         open_requested = true;
@@ -87,7 +93,7 @@ impl PopoutManager {
                 if card
                     .add_sized(
                         egui::vec2(button_width, 26.0),
-                        egui::Button::new("Save preset"),
+                        crate::app::ui::AppButton::new("Save preset"),
                     )
                     .clicked()
                 {
@@ -96,7 +102,7 @@ impl PopoutManager {
                 if card
                     .add_sized(
                         egui::vec2(button_width, 26.0),
-                        egui::Button::new("Load preset"),
+                        crate::app::ui::AppButton::new("Load preset"),
                     )
                     .clicked()
                 {

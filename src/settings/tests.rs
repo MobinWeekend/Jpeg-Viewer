@@ -37,9 +37,190 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=15"));
+    assert!(saved.contains("schema_version=23"));
     let _ = fs::remove_file(path);
 }
+
+
+#[test]
+fn navigation_transition_settings_round_trip_independently() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-transition-settings-{unique}.ini"));
+    let mut settings = AppSettings::default();
+    settings.main_view_transition = "cyberpunk-glitch".to_owned();
+    settings.main_view_transition_exclusions = "slide,fade,slide,invalid".to_owned();
+    settings.main_view_transition_duration_ms = 900;
+    settings.main_view_transition_glitch_strength = 82.0;
+    settings.main_view_transition_block_size = 12;
+    settings.main_view_transition_dither_size = 12;
+    settings.main_view_transition_direction = "horizontal".to_owned();
+    settings.main_view_transition_dither_direction = "left".to_owned();
+    settings.main_view_transition_dialup_kbps = 14;
+    settings.slideshow_transition = "dither-gradient".to_owned();
+    settings.slideshow_transition_exclusions = "glass-shatter".to_owned();
+    settings.slideshow_transition_duration_ms = 1250;
+    settings.slideshow_transition_direction = "vertical".to_owned();
+    settings.slideshow_transition_dither_direction = "right".to_owned();
+    settings.slideshow_transition_glitch_strength = 33.0;
+    settings.slideshow_transition_block_size = 14;
+    settings.slideshow_transition_dither_size = 18;
+    settings.slideshow_transition_dialup_kbps = 42;
+
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.main_view_transition, "cyberpunk-glitch");
+    assert_eq!(loaded.main_view_transition_exclusions, "slide,fade");
+    assert_eq!(loaded.main_view_transition_duration_ms, 900);
+    assert!((loaded.main_view_transition_glitch_strength - 82.0).abs() < f32::EPSILON);
+    assert_eq!(loaded.main_view_transition_block_size, 12);
+    assert_eq!(loaded.main_view_transition_dither_size, 12);
+    assert_eq!(loaded.main_view_transition_direction, "horizontal");
+    assert_eq!(loaded.main_view_transition_dither_direction, "left");
+    assert_eq!(loaded.main_view_transition_dialup_kbps, 14);
+    assert_eq!(loaded.slideshow_transition, "dither-gradient");
+    assert_eq!(loaded.slideshow_transition_exclusions, "glass-shatter");
+    assert_eq!(loaded.slideshow_transition_duration_ms, 1250);
+    assert_eq!(loaded.slideshow_transition_direction, "vertical");
+    assert_eq!(loaded.slideshow_transition_dither_direction, "right");
+    assert!((loaded.slideshow_transition_glitch_strength - 33.0).abs() < f32::EPSILON);
+    assert_eq!(loaded.slideshow_transition_block_size, 14);
+    assert_eq!(loaded.slideshow_transition_dither_size, 18);
+    assert_eq!(loaded.slideshow_transition_dialup_kbps, 42);
+    let _ = fs::remove_file(path);
+}
+
+
+#[test]
+fn navigation_transition_settings_accept_new_effects_and_clamp_ranges() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-transition-bounds-{unique}.ini"));
+    fs::write(
+        &path,
+        concat!(
+            "[Settings]\n",
+            "schema_version=23\n",
+            "main_view_transition=book-page-flip\n",
+            "slideshow_transition=glass-shatter\n",
+            "main_view_transition_duration_ms=3000\n",
+            "slideshow_transition_duration_ms=1\n",
+            "main_view_transition_block_size=160\n",
+            "slideshow_transition_block_size=2\n",
+        ),
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.main_view_transition, "book-page-flip");
+    assert_eq!(loaded.slideshow_transition, "glass-shatter");
+    assert_eq!(loaded.main_view_transition_duration_ms, 2000);
+    assert_eq!(loaded.slideshow_transition_duration_ms, 50);
+    assert_eq!(loaded.main_view_transition_block_size, 16);
+    assert_eq!(loaded.slideshow_transition_block_size, 4);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn navigation_transition_settings_are_clamped_before_saving() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-transition-save-bounds-{unique}.ini"));
+    let mut settings = AppSettings::default();
+    settings.main_view_transition_duration_ms = 3000;
+    settings.slideshow_transition_duration_ms = 1;
+    settings.main_view_transition_block_size = 32;
+    settings.slideshow_transition_block_size = 2;
+
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("main_view_transition_duration_ms=2000"));
+    assert!(saved.contains("slideshow_transition_duration_ms=50"));
+    assert!(saved.contains("main_view_transition_block_size=16"));
+    assert!(saved.contains("slideshow_transition_block_size=4"));
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.main_view_transition_duration_ms, 2000);
+    assert_eq!(loaded.slideshow_transition_duration_ms, 50);
+    assert_eq!(loaded.main_view_transition_block_size, 16);
+    assert_eq!(loaded.slideshow_transition_block_size, 4);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn legacy_slide_directions_migrate_to_horizontal_or_vertical_axes() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-slide-axis-migration-{unique}.ini"));
+    fs::write(
+        &path,
+        concat!(
+            "[Settings]\n",
+            "schema_version=21\n",
+            "main_view_transition_direction=right\n",
+            "slideshow_transition_direction=up\n",
+        ),
+    )
+    .unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.main_view_transition_direction, "horizontal");
+    assert_eq!(loaded.slideshow_transition_direction, "vertical");
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn schema_20_theme_preference_markers_are_not_re_migrated_by_schema_22() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "jpeg-viewer-schema-20-theme-markers-{unique}.ini"
+    ));
+    fs::write(
+        &path,
+        concat!(
+            "[Settings]\n",
+            "schema_version=20\n",
+            "workspace_tabs_in_titlebar=true\n",
+            "title_bar_color_mode=main_color\n",
+            "center_custom_window_title=true\n",
+            "native_window_rounding=false\n",
+            "main_view_background_opacity=0.75\n",
+            "navigation_ui_show_metadata=false\n",
+            "navigation_ui_show_image_counter=false\n",
+        ),
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.workspace_tabs_in_titlebar_preference_configured);
+    assert!(!loaded.title_bar_color_mode_preference_configured);
+    assert!(!loaded.center_custom_window_title_preference_configured);
+    assert!(!loaded.native_window_rounding_preference_configured);
+    assert!(!loaded.main_view_background_opacity_preference_configured);
+    assert!(!loaded.navigation_ui_show_metadata_preference_configured);
+    assert!(!loaded.navigation_ui_show_image_counter_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
 
 #[test]
 fn migrates_old_primary_monitor_default_to_current_window_position() {
@@ -192,6 +373,7 @@ fn main_ui_placement_preference_round_trips() {
     settings.navigation_ui_show_metadata = false;
     settings.navigation_ui_show_image_counter = false;
     settings.os_background_blur = false;
+    settings.os_background_blur_preference_configured = true;
     settings.disable_os_background_blur_in_fullscreen = false;
     SettingsManager::save_to_file(&path, &settings).unwrap();
     let loaded = SettingsManager::load_from_file(&path, &mut error);
@@ -201,6 +383,7 @@ fn main_ui_placement_preference_round_trips() {
     assert!(!loaded.navigation_ui_show_metadata);
     assert!(!loaded.navigation_ui_show_image_counter);
     assert!(!loaded.os_background_blur);
+    assert!(loaded.os_background_blur_preference_configured);
     assert!(!loaded.disable_os_background_blur_in_fullscreen);
 
     let _ = fs::remove_file(path);
@@ -215,15 +398,202 @@ fn save_preserves_unknown_keys_and_future_schema_version() {
     let path = std::env::temp_dir().join(format!("jpeg-viewer-settings-future-{}.ini", unique));
     fs::write(
         &path,
-        "[Settings]\nschema_version=16\nfuture_option=keep-me\n[OtherSection]\ncustom=value\n",
+        "[Settings]\nschema_version=99\nfuture_option=keep-me\n[OtherSection]\ncustom=value\n",
     )
     .unwrap();
 
     SettingsManager::save_to_file(&path, &AppSettings::default()).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=16"));
+    assert!(saved.contains("schema_version=99"));
     assert!(saved.contains("future_option=keep-me"));
     assert!(saved.contains("custom=value"));
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn new_theme_default_markers_round_trip_without_becoming_user_overrides() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-theme-default-markers-{}.ini", unique));
+    let mut settings = AppSettings::default();
+    settings.os_background_blur = true;
+    settings.os_background_blur_preference_configured = false;
+    settings.win98_dialup_enabled = true;
+    settings.win98_dialup_preference_configured = false;
+    settings.custom_titlebar_navigation_preference_configured = false;
+    settings.navigation_ui_show_metadata_preference_configured = false;
+    settings.navigation_ui_show_image_counter_preference_configured = false;
+    settings.workspace_tabs_in_titlebar_preference_configured = false;
+    settings.title_bar_color_mode_preference_configured = false;
+    settings.center_custom_window_title_preference_configured = false;
+    settings.native_window_rounding_preference_configured = false;
+    settings.main_view_background_opacity_preference_configured = false;
+    settings.switch_style_preference = "japanese".to_owned();
+
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.os_background_blur_preference_configured);
+    assert!(!loaded.win98_dialup_preference_configured);
+    assert!(!loaded.custom_titlebar_navigation_preference_configured);
+    assert!(!loaded.navigation_ui_show_metadata_preference_configured);
+    assert!(!loaded.navigation_ui_show_image_counter_preference_configured);
+    assert!(!loaded.workspace_tabs_in_titlebar_preference_configured);
+    assert!(!loaded.title_bar_color_mode_preference_configured);
+    assert!(!loaded.center_custom_window_title_preference_configured);
+    assert!(!loaded.native_window_rounding_preference_configured);
+    assert!(!loaded.main_view_background_opacity_preference_configured);
+    assert_eq!(loaded.switch_style_preference, "japanese");
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn legacy_blur_value_is_preserved_as_an_override_when_marker_was_absent() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-legacy-blur-override-{}.ini", unique));
+    fs::write(&path, "[Settings]\nos_background_blur=false\n").unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.os_background_blur);
+    assert!(loaded.os_background_blur_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn schema_15_profile_derived_markers_are_released_but_distinct_user_choices_survive() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "jpeg-viewer-theme-preference-migration-{}.ini",
+        unique
+    ));
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=15\nlook_preference=cosmic\ncustom_titlebar_navigation=false\ncustom_titlebar_navigation_preference_configured=true\nwin98_dialup_enabled=true\nwin98_dialup_preference_configured=true\n",
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.custom_titlebar_navigation);
+    assert!(!loaded.custom_titlebar_navigation_preference_configured);
+    assert!(loaded.win98_dialup_enabled);
+    assert!(!loaded.win98_dialup_preference_configured);
+
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=15\nlook_preference=cosmic\ncustom_titlebar_navigation=true\ncustom_titlebar_navigation_preference_configured=true\nwin98_dialup_enabled=false\nwin98_dialup_preference_configured=true\n",
+    )
+    .unwrap();
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(loaded.custom_titlebar_navigation);
+    assert!(loaded.custom_titlebar_navigation_preference_configured);
+    assert!(!loaded.win98_dialup_enabled);
+    assert!(loaded.win98_dialup_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn pre_stage_6_explicit_overrides_are_not_released_by_schema_15_migration() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-pre-stage-6-overrides-{}.ini", unique));
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=14\nlook_preference=cosmic\ncustom_titlebar_navigation=false\ncustom_titlebar_navigation_preference_configured=true\nwin98_dialup_enabled=true\nwin98_dialup_preference_configured=true\n",
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.custom_titlebar_navigation);
+    assert!(loaded.custom_titlebar_navigation_preference_configured);
+    assert!(loaded.win98_dialup_enabled);
+    assert!(loaded.win98_dialup_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn schema_19_values_migrate_to_explicit_overrides_without_changing_user_choices() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "jpeg-viewer-theme-preference-schema-19-migration-{}.ini",
+        unique
+    ));
+    fs::write(
+        &path,
+        concat!(
+            "[Settings]\n",
+            "schema_version=19\n",
+            "navigation_ui_show_metadata=false\n",
+            "navigation_ui_show_image_counter=false\n",
+            "workspace_tabs_in_titlebar=false\n",
+            "center_custom_window_title=false\n",
+            "native_window_rounding=false\n",
+            "title_bar_color_mode=main_color\n",
+            "main_view_background_opacity=0.75\n",
+        ),
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.navigation_ui_show_metadata);
+    assert!(loaded.navigation_ui_show_metadata_preference_configured);
+    assert!(!loaded.navigation_ui_show_image_counter);
+    assert!(loaded.navigation_ui_show_image_counter_preference_configured);
+    assert!(!loaded.workspace_tabs_in_titlebar);
+    assert!(loaded.workspace_tabs_in_titlebar_preference_configured);
+    assert!(!loaded.center_custom_window_title);
+    assert!(loaded.center_custom_window_title_preference_configured);
+    assert!(!loaded.native_window_rounding);
+    assert!(loaded.native_window_rounding_preference_configured);
+    assert_eq!(loaded.title_bar_color_mode, "main_color");
+    assert!(loaded.title_bar_color_mode_preference_configured);
+    assert!((loaded.main_view_background_opacity - 0.75).abs() < f32::EPSILON);
+    assert!(loaded.main_view_background_opacity_preference_configured);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn legacy_titlebar_navigation_value_without_marker_is_preserved_as_override() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "jpeg-viewer-legacy-titlebar-navigation-{}.ini",
+        unique
+    ));
+    fs::write(&path, "[Settings]\ncustom_titlebar_navigation=false\n").unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.custom_titlebar_navigation);
+    assert!(loaded.custom_titlebar_navigation_preference_configured);
     let _ = fs::remove_file(path);
 }
 
@@ -277,7 +647,7 @@ fn legacy_navigation_auto_hide_setting_is_migrated() {
 }
 
 #[test]
-fn legacy_dialup_default_migrates_to_enabled() {
+fn legacy_dialup_default_migrates_to_enabled_without_becoming_override() {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -296,10 +666,51 @@ fn legacy_dialup_default_migrates_to_enabled() {
     let loaded = SettingsManager::load_from_file(&path, &mut error);
     assert!(error.is_none());
     assert!(loaded.win98_dialup_enabled);
-    assert!(loaded.win98_dialup_preference_configured);
+    assert!(!loaded.win98_dialup_preference_configured);
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("win98_dialup_preference_configured=true"));
+    assert!(saved.contains("win98_dialup_preference_configured=false"));
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn external_theme_selection_settings_round_trip_and_reject_invalid_ids() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-theme-settings-{}.ini", unique));
+    fs::write(
+        &path,
+        "[Settings]\nexternal_theme_id=cosmic\nexternal_theme_light_id=gnome\nexternal_theme_dark_id=win98\nexternal_theme_use_separate_modes=true\nauto_reload_external_themes=true\n",
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.external_theme_id, "cosmic");
+    assert_eq!(loaded.external_theme_light_id, "gnome");
+    assert_eq!(loaded.external_theme_dark_id, "win98");
+    assert!(loaded.external_theme_use_separate_modes);
+    assert!(loaded.auto_reload_external_themes);
+
+    SettingsManager::save_to_file(&path, &loaded).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("external_theme_id=cosmic"));
+    assert!(saved.contains("external_theme_use_separate_modes=true"));
+    assert!(saved.contains("auto_reload_external_themes=true"));
+
+    fs::write(
+        &path,
+        "[Settings]\nexternal_theme_id=../unsafe\nexternal_theme_light_id=UpperCase\nexternal_theme_dark_id=dark\n",
+    )
+    .unwrap();
+    let mut error = None;
+    let invalid = SettingsManager::load_from_file(&path, &mut error);
+    assert_eq!(invalid.external_theme_id, "auto");
+    assert_eq!(invalid.external_theme_light_id, "auto");
+    assert_eq!(invalid.external_theme_dark_id, "dark");
     let _ = fs::remove_file(path);
 }
 
@@ -324,6 +735,11 @@ fn test_default_settings() {
     assert_eq!(settings.unfocused_idle_timeout_ms, 500);
     assert_eq!(settings.unfocused_idle_fps_limit, 0.0);
     assert!(settings.prevent_sleep_during_slideshow);
+    assert_eq!(settings.external_theme_id, "auto");
+    assert_eq!(settings.external_theme_light_id, "auto");
+    assert_eq!(settings.external_theme_dark_id, "auto");
+    assert!(!settings.external_theme_use_separate_modes);
+    assert!(!settings.auto_reload_external_themes);
     assert_eq!(settings.look_preference, "auto");
     assert_eq!(settings.main_ui_placement_preference, "auto");
     assert_eq!(settings.desktop_menu_bar_preference, "auto");
@@ -331,6 +747,7 @@ fn test_default_settings() {
     assert_eq!(settings.navigation_ui_auto_hide_ms, 1400);
     assert_eq!(settings.main_view_background_opacity, 0.35);
     assert!(settings.os_background_blur);
+    assert!(!settings.os_background_blur_preference_configured);
     assert!(settings.win98_dialup_enabled);
     assert!(!settings.win98_dialup_preference_configured);
     assert_eq!(settings.win98_dialup_connection_kbps, 28);
@@ -354,6 +771,9 @@ fn viewing_and_single_instance_settings_round_trip() {
     settings
         .view_padding_fine_tune
         .insert("cosmic".to_string(), [2.0, 4.0, 6.0, 8.0]);
+    settings
+        .view_padding_fine_tune
+        .insert("third-party-theme".to_string(), [3.0, 5.0, 7.0, 9.0]);
     settings.view_padding_custom = [10.0, 20.0, 30.0, 40.0];
     settings.image_fit_mode = "all".to_string();
     settings.fit_window_to_image = true;
@@ -378,6 +798,10 @@ fn viewing_and_single_instance_settings_round_trip() {
         loaded.view_padding_fine_tune.get("cosmic"),
         Some(&[2.0, 4.0, 6.0, 8.0])
     );
+    assert_eq!(
+        loaded.view_padding_fine_tune.get("third-party-theme"),
+        Some(&[3.0, 5.0, 7.0, 9.0])
+    );
     assert_eq!(loaded.view_padding_custom, [10.0, 20.0, 30.0, 40.0]);
     assert_eq!(loaded.image_fit_mode, "all");
     assert!(loaded.fit_window_to_image);
@@ -390,6 +814,35 @@ fn viewing_and_single_instance_settings_round_trip() {
     assert_eq!(loaded.fit_window_max_height, 1200.0);
     assert!(!loaded.fit_window_preserve_aspect);
     assert!(!loaded.fit_window_center);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn theme_corner_radius_overrides_round_trip_and_accept_theme_defaults() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-corner-radius-settings-{}.ini", unique));
+    let mut settings = AppSettings::default();
+    settings.theme_corner_radius_subtle_override = Some(7);
+    settings.theme_corner_radius_rounded_override = Some(18);
+
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.theme_corner_radius_subtle_override, Some(7));
+    assert_eq!(loaded.theme_corner_radius_rounded_override, Some(18));
+
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=19\ntheme_corner_radius_square_override=22\ntheme_corner_radius_subtle_override=auto\ntheme_corner_radius_rounded_override=65\n",
+    )
+    .unwrap();
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert_eq!(loaded.theme_corner_radius_subtle_override, None);
+    assert_eq!(loaded.theme_corner_radius_rounded_override, None);
     let _ = fs::remove_file(path);
 }
 
@@ -453,4 +906,27 @@ fn unchanged_settings_updates_do_not_mark_the_file_dirty() {
     assert!(!manager.is_dirty());
     assert!(manager.time_until_save().is_none());
     assert!(!path.exists());
+}
+
+
+#[test]
+fn legacy_native_padding_is_migrated_to_jpeg_viewer_theme_id() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-legacy-padding-{}.ini", unique));
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=18\nview_padding_mode=fine_tune\nview_padding_fine_tune_native=7,8,9,10\n",
+    )
+    .unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(
+        loaded.view_padding_fine_tune.get("jpeg-viewer"),
+        Some(&[7.0, 8.0, 9.0, 10.0])
+    );
+    let _ = fs::remove_file(path);
 }

@@ -2,7 +2,11 @@ use crate::app::types::ViewerApp;
 use eframe::egui;
 
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui) {
-    crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::VirtualTexture, "Virtual texture settings");
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::VirtualTexture,
+        "Virtual texture settings",
+    );
 
     ui.horizontal(|ui| {
         ui.add_space(8.0);

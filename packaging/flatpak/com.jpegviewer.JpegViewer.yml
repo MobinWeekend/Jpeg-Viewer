@@ -35,6 +35,8 @@ modules:
     build-commands:
       - cargo build --offline --release --locked
       - install -Dm755 target/release/jpeg_viewer /app/bin/jpeg_viewer
+      - install -d /app/share/jpeg-viewer
+      - cp -a themes /app/share/jpeg-viewer/
 
       - install -Dm644 packaging/icons/512x512/com.jpegviewer.JpegViewer.png /app/share/icons/hicolor/512x512/apps/com.jpegviewer.JpegViewer.png
 

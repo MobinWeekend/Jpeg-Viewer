@@ -231,7 +231,21 @@ impl ViewerApp {
             // Preserve incomplete work when the texture becomes current. The main
             // viewer callback will continue uploading it with foreground priority.
             cached.mipmap_state = current_mipmap_state.clone();
-            self.mark_win98_dialup_texture_ready(true);
+            self.mark_navigation_transition_texture_ready(true);
+            // A slideshow collection can contain the same cached image more than
+            // once. In that case there is no distinct incoming texture to reveal.
+            if self
+                .slideshow_previous_texture
+                .as_ref()
+                .map(egui::TextureHandle::id)
+                == self.texture.as_ref().map(egui::TextureHandle::id)
+                && self.slideshow_previous_texture.is_some()
+            {
+                self.slideshow_previous_texture = None;
+                self.slideshow_previous_rect = None;
+                self.slideshow_transition_started = None;
+                self.navigation_transition_from_slideshow = false;
+            }
             self.is_gif = cached.is_gif;
             self.is_preview = cached.is_preview;
             self.b_fit_to_window = true;

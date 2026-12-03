@@ -1,6 +1,7 @@
+mod buttons;
+mod central_panel;
 #[cfg(debug_assertions)]
 pub(crate) mod debug_window;
-mod central_panel;
 mod desktop_menu_bar;
 mod editing;
 mod error_ui;
@@ -8,24 +9,30 @@ mod hamburger_ui;
 mod help_window;
 pub(crate) mod helpers;
 mod masonry_icon;
+mod menus;
 mod metainfo;
 mod navigation_ui;
 mod overlay;
 mod svg_icons;
+pub(crate) mod theme_assets;
 pub(crate) mod tricks;
 mod welcome_ui;
 
 pub(crate) use crate::app::settings_menu::{render_settings_viewport, toggle_settings_menu};
+pub(crate) use buttons::{AppButton, button, small_button, small_icon_button};
 pub use desktop_menu_bar::{
     bump_help_window_generation, desktop_menu_bar_generation_for_help, desktop_menu_bar_height,
     desktop_menu_bar_in_custom_titlebar, render_desktop_menu_bar,
     render_desktop_menu_bar_in_titlebar, set_desktop_menu_bar_preference, uses_desktop_menu_bar,
 };
 pub(crate) use masonry_icon::{draw_home_icon, masonry_button, masonry_toggle_button};
-pub(crate) use svg_icons::{favorite_svg_icon, paint_application_icon, paint_svg_icon, SvgIcon};
+pub(crate) use menus::AppMenu;
 pub use overlay::{
     custom_titlebar_height, render_overlay_ui, reserve_custom_titlebar_space, toolbar_frame,
     update_overlay_visibility,
+};
+pub(crate) use svg_icons::{
+    SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon,
 };
 
 /// Return a viewport-local rectangle for effects that must stay attached to the

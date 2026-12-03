@@ -2,88 +2,121 @@ use crate::app::types::ViewerApp;
 //use crate::app::settings_menu::general::sort_method_horizontal_ui;
 use eframe::egui;
 
-const TOOLBAR_BG_ALPHA: u8 = 198;
 const MENU_OFFSET: f32 = 8.0;
 
-pub fn toolbar_frame(ctx: &egui::Context) -> egui::Frame {
-    let visuals = &ctx.global_style().visuals;
-    let win98 = crate::ui_theme::current_look_profile(ctx) == "win98";
-    let glass = crate::ui_theme::os_background_blur_enabled(ctx) && !win98;
-    let surface = visuals.window_fill;
+fn toolbar_frame_with_mode(ctx: &egui::Context, compact: bool) -> egui::Frame {
+    let visuals = ctx.global_style().visuals.clone();
+    let tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+    let glass = crate::ui_theme::os_background_blur_enabled(ctx);
+    let opacity = tokens
+        .as_ref()
+        .and_then(|tokens| {
+            if compact {
+                tokens.toolbar_opacity_compact.or(tokens.toolbar_opacity)
+            } else {
+                tokens.toolbar_opacity
+            }
+        })
+        .unwrap_or(if compact { 0.792_156_9 } else { 0.776_470_6 });
+    let surface = tokens
+        .as_ref()
+        .and_then(|tokens| tokens.toolbar_background)
+        .unwrap_or(visuals.panel_fill);
     let [r, g, b, _] = surface.to_srgba_unmultiplied();
-    let fill = egui::Color32::from_rgba_unmultiplied(r, g, b, if glass { 244 } else { 255 });
+    let alpha = if glass { (opacity.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 255 };
+    let fill = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha);
+    let (padding_x, padding_y, shadow_style, border_style, border_color) = tokens
+        .as_ref()
+        .map(|tokens| {
+            (
+                if compact { tokens.toolbar_compact_padding_x } else { tokens.toolbar_padding_x },
+                if compact { tokens.toolbar_compact_padding_y } else { tokens.toolbar_padding_y },
+                tokens.toolbar_shadow_style,
+                tokens.toolbar_border_style,
+                tokens.toolbar_border.unwrap_or(visuals.window_stroke.color),
+            )
+        })
+        .unwrap_or((
+            if compact { 4.0 } else { 6.0 },
+            if compact { -4.0 } else { 3.0 },
+            crate::ui_theme::ThemeToolbarShadowStyle::Soft,
+            crate::ui_theme::ThemeBorderStyle::None,
+            visuals.window_stroke.color,
+        ));
+    let has_bevel_palette = tokens
+        .as_ref()
+        .is_some_and(|tokens| tokens.bevel.is_some());
+    let stroke = match border_style {
+        crate::ui_theme::ThemeBorderStyle::None => egui::Stroke::NONE,
+        crate::ui_theme::ThemeBorderStyle::Beveled if has_bevel_palette => egui::Stroke::NONE,
+        crate::ui_theme::ThemeBorderStyle::Solid
+        | crate::ui_theme::ThemeBorderStyle::Beveled => {
+            egui::Stroke::new(visuals.window_stroke.width.max(1.0), border_color)
+        }
+    };
+    let shadow_style = if tokens.as_ref().is_some_and(|tokens| {
+        matches!(
+            tokens.toolbar_style,
+            crate::ui_theme::external::ThemeToolbarStyle::Flat
+                | crate::ui_theme::external::ThemeToolbarStyle::Classic
+        )
+    }) {
+        crate::ui_theme::ThemeToolbarShadowStyle::None
+    } else {
+        shadow_style
+    };
+    let shadow = match shadow_style {
+        crate::ui_theme::ThemeToolbarShadowStyle::None => egui::epaint::Shadow {
+            offset: [0, 0], blur: 0, spread: 0, color: egui::Color32::TRANSPARENT,
+        },
+        crate::ui_theme::ThemeToolbarShadowStyle::System => egui::epaint::Shadow::default(),
+        crate::ui_theme::ThemeToolbarShadowStyle::Soft => visuals.popup_shadow,
+        crate::ui_theme::ThemeToolbarShadowStyle::Raised => visuals.window_shadow,
+    };
     egui::Frame::new()
         .fill(fill)
-        .stroke(visuals.window_stroke)
-        .corner_radius(egui::CornerRadius::same(if win98 { 0 } else { 12 }))
-        .inner_margin(egui::Margin::same(if win98 { 4 } else { 10 }))
-        .shadow(if win98 {
-            egui::epaint::Shadow {
-                offset: [0, 0],
-                blur: 0,
-                spread: 0,
-                color: egui::Color32::TRANSPARENT,
-            }
-        } else {
-            visuals.popup_shadow
-        })
+        .stroke(stroke)
+        .corner_radius(crate::ui_theme::toolbar_corner_radius(ctx))
+        .inner_margin(egui::Margin::symmetric(padding_x.round() as i8, padding_y.round() as i8))
+        .shadow(shadow)
+}
+
+pub fn toolbar_frame(ctx: &egui::Context) -> egui::Frame {
+    toolbar_frame_with_mode(ctx, false)
 }
 
 pub(super) fn toolbar_frame_mode(ctx: &egui::Context, compact: bool) -> egui::Frame {
-    let profile = crate::ui_theme::current_look_profile(ctx);
-    let panel_color = ctx.global_style().visuals.panel_fill;
+    toolbar_frame_with_mode(ctx, compact)
+}
 
-    // Native glass is used where available; egui surfaces become opaque when it is
-    // disabled. Win98 always uses classic opaque, square, beveled surfaces.
-    let glass = crate::ui_theme::os_background_blur_enabled(ctx) && profile != "win98";
-    let (glass_alpha, radius, padding, border) = match profile {
-        "cosmic" => (
-            if compact { 208 } else { 198 },
-            if compact { 8 } else { 12 },
-            (8, 5),
-            true,
-        ),
-        "gnome" => (202, 8, (8, 5), true),
-        "win98" => (255, 0, (5, 3), true),
-        _ => (
-            if compact { 202 } else { TOOLBAR_BG_ALPHA },
-            if compact { 8 } else { 24 },
-            (if compact { 4 } else { 6 }, if compact { -4 } else { 3 }),
-            false,
-        ),
-    };
-    let alpha = if glass { glass_alpha } else { 255 };
-    let background = egui::Color32::from_rgba_unmultiplied(
-        panel_color.r(),
-        panel_color.g(),
-        panel_color.b(),
-        alpha,
+/// Apply the optional toolbar foreground to text and interactive controls inside
+/// the toolbar's local child UI. This keeps the theme override scoped to toolbar
+/// contents instead of changing the application's global widget palette.
+fn apply_toolbar_foreground(ui: &mut egui::Ui, ctx: &egui::Context) {
+    let tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+    let preferred = tokens.as_ref().and_then(|tokens| tokens.toolbar_foreground);
+    let background = tokens
+        .as_ref()
+        .and_then(|tokens| tokens.toolbar_background)
+        .unwrap_or_else(|| ctx.global_style().visuals.panel_fill);
+    let base_foreground = preferred
+        .map(|foreground| crate::ui_theme::ensure_theme_text_contrast(foreground, background))
+        .unwrap_or_else(|| ui.visuals().text_color());
+    let accent = tokens
+        .as_ref()
+        .map(|tokens| tokens.palette_accent)
+        .unwrap_or_else(|| crate::ui_theme::main_accent_color(ctx));
+    let accent_mix = tokens
+        .as_ref()
+        .map(|tokens| tokens.accent_hover_mix)
+        .unwrap_or(0.38);
+
+    crate::ui_theme::apply_accent_foreground_hover(
+        ui,
+        base_foreground,
+        accent,
+        accent_mix,
     );
-    let inner_margin = if compact {
-        egui::Margin::symmetric(padding.0, padding.1)
-    } else if matches!(profile, "cosmic" | "gnome") {
-        egui::Margin::symmetric(10, 6)
-    } else {
-        egui::Margin::symmetric(padding.0, padding.1)
-    };
-    let mut frame = egui::Frame::new()
-        .fill(background)
-        .inner_margin(inner_margin)
-        .corner_radius(egui::CornerRadius::same(radius));
-    if border {
-        let stroke = if profile == "win98" {
-            egui::Color32::from_rgb(128, 128, 128)
-        } else {
-            ctx.global_style()
-                .visuals
-                .widgets
-                .noninteractive
-                .bg_stroke
-                .color
-        };
-        frame = frame.stroke(egui::Stroke::new(1.0_f32, stroke));
-    }
-    frame
 }
 
 fn overlay_area(id: &'static str, anchor: egui::Align2, offset: egui::Vec2) -> egui::Area {
@@ -103,12 +136,12 @@ pub fn render_top_toolbar(
     let compact = app.compactui;
     // === Position of the top bar
     // egui remembers an Area's prior auto-size. Invalidate that measurement when
-    // compact mode, profile, toolbar contents, or the available width changes.
+    // compact mode, theme metrics, toolbar contents, or the available width changes.
     let width_bucket = (max_width.max(0.0) / 24.0).round() as i32;
     let sizing_changed = toolbar_area_sizing_changed(
         ctx,
         "top_center",
-        crate::ui_theme::current_look_profile(ctx),
+        toolbar_theme_signature(ctx),
         compact,
         false,
         width_bucket,
@@ -199,14 +232,14 @@ pub fn render_bottom_toolbar(
     let compact = app.compactui;
 
     let custom_titlebar_navigation = !app.settings_manager.get().show_titlebar
-        && app.settings_manager.get().custom_titlebar_navigation
+        && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
         && !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
 
     // In custom-titlebar mode, the lower strip only hosts optional GIF controls
     // and metadata. Do not construct its frame when both are absent and no
     // slideshow row is active; otherwise a blank floating background remains.
     if custom_titlebar_navigation
-        && !app.settings_manager.get().navigation_ui_show_metadata
+        && !crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
         && !app.is_gif
         && !app.slideshow_enabled
     {
@@ -216,7 +249,7 @@ pub fn render_bottom_toolbar(
     let sizing_changed = toolbar_area_sizing_changed(
         ctx,
         "jpeg_view_bottom",
-        crate::ui_theme::current_look_profile(ctx),
+        toolbar_theme_signature(ctx),
         compact,
         false,
         (usable_width / 24.0).round() as i32,
@@ -239,7 +272,7 @@ pub fn render_bottom_toolbar(
 
         let content_width = toolbar_content_width_budget(ctx, compact, usable_width);
 
-        let frame_rect = render_toolbar_ui(
+        render_toolbar_ui(
             app,
             ctx,
             ui,
@@ -278,16 +311,13 @@ pub fn render_bottom_toolbar(
             },
         );
 
-        if crate::ui_theme::current_look_profile(ctx) == "win98" {
-            crate::ui_theme::paint_win98_bevel(ui, frame_rect, false);
-        }
     });
 }
 
-/// Render the primary controls and image navigation in a single centered bar for
-/// desktop-specific layouts. COSMIC places it at the bottom; GNOME places it at
-/// the top. The original JPEG Viewer layout continues to use the separate bars below.
-pub fn render_platform_toolbar(
+/// Render the primary controls and image navigation in a single overlay using
+/// the active theme's generic placement preference. Native/original placement
+/// continues to use the separate top and bottom bars.
+pub fn render_positioned_toolbar(
     app: &mut ViewerApp,
     ctx: &egui::Context,
     placement: &str,
@@ -296,31 +326,31 @@ pub fn render_platform_toolbar(
     top_offset_y: f32,
 ) {
     let (anchor, offset, id) = match placement {
-        "cosmic" => (
+        "floating_bottom" => (
             egui::Align2::CENTER_BOTTOM,
             egui::vec2(center_offset_x, -MENU_OFFSET),
-            "toolbar_cosmic_bottom_center",
+            "toolbar_floating_bottom_center",
         ),
-        "gnome" => (
+        "floating_top" => (
             egui::Align2::CENTER_TOP,
             egui::vec2(center_offset_x, top_offset_y),
-            "toolbar_gnome_top_center",
+            "toolbar_floating_top_center",
         ),
-        "win98" => (
+        "full_width_top" => (
             egui::Align2::LEFT_TOP,
             egui::vec2(center_offset_x, top_offset_y),
-            "toolbar_win98_between_sidebars_below_menu_bar",
+            "toolbar_full_width_top",
         ),
         _ => return,
     };
 
     let has_desktop_menu_bar = crate::app::ui::uses_desktop_menu_bar(ctx);
-    // COSMIC/GNOME can rely on the menu bar for actions when no image is loaded.
-    // Win98 keeps a classic toolbar below its always-on menu bar even on the welcome UI.
+    // Floating layouts can rely on the menu bar for actions when no image is loaded.
+    // Full-width layouts retain their primary row below the menu bar on Home.
     if app.image_entries.is_empty()
         && has_desktop_menu_bar
         && !app.settings_manager.get().show_titlebar
-        && placement != "win98"
+        && placement != "full_width_top"
     {
         return;
     }
@@ -331,7 +361,7 @@ pub fn render_platform_toolbar(
         app.compactui = true;
     }
     let compact = app.compactui;
-    let ultra_compact = if placement == "win98" {
+    let ultra_compact = if placement == "full_width_top" {
         max_width < 440.0
     } else {
         max_width < 300.0
@@ -343,7 +373,7 @@ pub fn render_platform_toolbar(
     let sizing_changed = toolbar_area_sizing_changed(
         ctx,
         id,
-        crate::ui_theme::current_look_profile(ctx),
+        toolbar_theme_signature(ctx),
         compact,
         ultra_compact,
         width_bucket,
@@ -358,20 +388,20 @@ pub fn render_platform_toolbar(
         .anchor(anchor, offset)
         .constrain(true)
         .show(ctx, |ui| {
-            let classic_win98 = placement == "win98";
-            // Win98 keeps its full-width classic strip. COSMIC and GNOME only use
-            // max-width constraints: their Area must size to the controls' content
-            // instead of stretching from one side of the central canvas to the other.
+            let full_width_layout = placement == "full_width_top";
+            // Full-width placement stretches across the central viewport; floating
+            // placements size to their content and remain centered.
             let frame_width = max_width.max(1.0);
-            if classic_win98 {
+            if full_width_layout {
                 ui.set_min_width(frame_width);
             }
             ui.set_max_width(frame_width);
             let content_width = toolbar_content_width_budget(ctx, compact, frame_width);
             let frame_response = toolbar_frame_mode(ctx, compact).show(ui, |ui| {
+                apply_toolbar_foreground(ui, ctx);
                 ui.set_max_width(content_width);
-                if classic_win98 {
-                    // Classic Windows 98 toolbar fills only the central viewport between
+                if full_width_layout {
+                    // The full-width toolbar fills only the central viewport between
                     // docked sidebars, with the action group aligned to the left edge.
                     ui.vertical(|ui| {
                         // Keep the main toolbar on a stable one-line baseline while the
@@ -388,7 +418,7 @@ pub fn render_platform_toolbar(
                                 row.set_max_height(PRIMARY_ROW_HEIGHT);
                                 row.set_min_width(primary_width);
                                 row.set_max_width(primary_width);
-                                render_win98_primary_row(
+                                render_full_width_primary_row(
                                     app,
                                     ctx,
                                     row,
@@ -407,13 +437,16 @@ pub fn render_platform_toolbar(
                     // the Area's center anchor positions the resulting content block.
                     ui.vertical(|ui| {
                         if app.slideshow_enabled
-                            && placement == "cosmic"
+                            && crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(|tokens| {
+                                tokens.toolbar_slideshow_position
+                                    == crate::ui_theme::ThemeToolbarSlideshowPosition::BeforePrimary
+                            })
                             && !app.image_entries.is_empty()
                         {
                             render_slideshow_options_row_intrinsic(app, ctx, ui);
                             ui.separator();
                         }
-                        render_platform_primary_row(
+                        render_positioned_primary_row(
                             app,
                             ctx,
                             ui,
@@ -424,7 +457,10 @@ pub fn render_platform_toolbar(
                             content_width,
                         );
                         if app.slideshow_enabled
-                            && placement != "cosmic"
+                            && crate::ui_theme::active_theme_paint_tokens(ctx).is_none_or(|tokens| {
+                                tokens.toolbar_slideshow_position
+                                    == crate::ui_theme::ThemeToolbarSlideshowPosition::AfterPrimary
+                            })
                             && !app.image_entries.is_empty()
                         {
                             ui.separator();
@@ -433,15 +469,18 @@ pub fn render_platform_toolbar(
                     });
                 }
             });
-            if classic_win98 {
-                crate::ui_theme::paint_win98_bevel(ui, frame_response.response.rect, false);
+            if crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(|tokens| {
+                tokens.toolbar_border_style == crate::ui_theme::ThemeBorderStyle::Beveled
+                    && tokens.bevel.is_some()
+            }) {
+                crate::ui_theme::paint_theme_bevel(ui, frame_response.response.rect, false);
             }
         });
 
     app.compactui = original_compact;
 }
 
-fn render_win98_primary_row(
+fn render_full_width_primary_row(
     app: &mut ViewerApp,
     ctx: &egui::Context,
     ui: &mut egui::Ui,
@@ -495,12 +534,14 @@ fn render_win98_primary_row(
         // Metadata is optional and may be wider than the remaining viewport in
         // ultra-compact mode. Hide it rather than letting the toolbar escape the
         // main-view rectangle between the docked sidebars.
-        if width_budget >= 340.0 && app.settings_manager.get().navigation_ui_show_metadata {
+        if width_budget >= 340.0
+            && crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
+        {
             separator(ui, 1.0);
             let consumed = (ui.next_widget_position().x - row_start).max(0.0);
             app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
         }
-    } else if ui.button("Open Image…").clicked() {
+    } else if crate::app::ui::button(ui, "Open Image…").clicked() {
         app.handle_command(ctx, crate::input::shortcuts::ViewerCommand::OpenFile);
     }
 }
@@ -517,7 +558,7 @@ fn render_slideshow_options_row_intrinsic(
 
 fn render_slideshow_options_row(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui) {
     // The original JPEG Viewer layout has a narrower, floating toolbar than the
-    // desktop-profile layouts. Wrap controls directly in the available region so
+    // theme-positioned layouts. Wrap controls directly in the available region so
     // the content determines the height instead of reserving a zero-height row.
     slideshow_options_frame(ui, |row| app.slideshow_speed_ui(ctx, row));
 }
@@ -530,13 +571,7 @@ fn slideshow_options_frame(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui
             0.8,
             visuals.widgets.noninteractive.bg_stroke.color,
         ))
-        .corner_radius(egui::CornerRadius::same(
-            if crate::ui_theme::current_look_profile(ui.ctx()) == "win98" {
-                0
-            } else {
-                8
-            },
-        ))
+        .corner_radius(crate::ui_theme::toolbar_corner_radius(ui.ctx()))
         .inner_margin(egui::Margin::symmetric(8, 6))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -544,7 +579,7 @@ fn slideshow_options_frame(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui
         });
 }
 
-fn render_platform_primary_row(
+fn render_positioned_primary_row(
     app: &mut ViewerApp,
     ctx: &egui::Context,
     ui: &mut egui::Ui,
@@ -613,12 +648,14 @@ fn render_platform_primary_row(
                 app.gif_controls_ui(ui);
             }
 
-            if width_budget >= 340.0 && app.settings_manager.get().navigation_ui_show_metadata {
+            if width_budget >= 340.0
+            && crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
+        {
                 separator(ui, 1.0);
                 let consumed = (ui.next_widget_position().x - row_start).max(0.0);
                 app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
             }
-        } else if placement == "win98" && ui.button("Open Image…").clicked() {
+        } else if placement == "full_width_top" && crate::app::ui::button(ui, "Open Image…").clicked() {
             app.handle_command(ctx, crate::input::shortcuts::ViewerCommand::OpenFile);
         }
     });
@@ -629,7 +666,8 @@ fn auto_compact_for_toolbar(compact: bool, ultra_compact: bool) -> bool {
 }
 
 pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, right_offset: f32) {
-    if app.image_entries.is_empty() || !app.settings_manager.get().navigation_ui_show_image_counter
+    if app.image_entries.is_empty()
+        || !crate::ui_theme::navigation_image_counter_enabled(app.settings_manager.get(), ctx)
     {
         return;
     }
@@ -639,7 +677,7 @@ pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, rig
         ctx,
     );
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-    let (anchor, offset, id) = if placement == "cosmic" {
+    let (anchor, offset, id) = if placement == "floating_bottom" {
         let top_offset = if fullscreen && app.workspace_tab_strip_visible(ctx) {
             // Keep the fullscreen image counter below the reserved workspace tabs.
             MENU_OFFSET + 44.0
@@ -670,7 +708,7 @@ pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, rig
         (
             egui::Align2::RIGHT_TOP,
             egui::vec2(-right_offset - MENU_OFFSET, top_offset),
-            "toolbar_cosmic_top_right_counter",
+            "toolbar_floating_bottom_top_right_counter",
         )
     } else {
         (
@@ -690,10 +728,34 @@ pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, rig
 /// Force egui to remeasure an auto-sized toolbar when its layout constraints change.
 /// Area state normally remembers the previous content size; that stale size can survive
 /// a compact/full toggle and prevent the metadata button from expanding again.
+fn toolbar_theme_signature(ctx: &egui::Context) -> String {
+    // Theme identity is used only to invalidate egui's remembered auto-size when
+    // switching themes; no appearance or placement decision is made from the ID.
+    crate::ui_theme::active_theme_paint_tokens(ctx)
+        .map(|tokens| {
+            format!(
+                "{}:{:?}:{:?}:{:?}:{:?}:{:?}:{:.1}:{:.1}:{:.1}:{:.1}:{:.1}:{:.1}",
+                tokens.theme_id,
+                tokens.mode,
+                tokens.toolbar_style,
+                tokens.toolbar_border_style,
+                tokens.toolbar_shadow_style,
+                tokens.toolbar_slideshow_position,
+                tokens.toolbar_padding_x,
+                tokens.toolbar_padding_y,
+                tokens.toolbar_compact_padding_x,
+                tokens.toolbar_compact_padding_y,
+                tokens.toolbar_content_margin_x,
+                tokens.toolbar_compact_content_margin_x,
+            )
+        })
+        .unwrap_or_else(|| "default".to_owned())
+}
+
 fn toolbar_area_sizing_changed(
     ctx: &egui::Context,
     area_key: &'static str,
-    profile: &str,
+    theme_signature: String,
     compact: bool,
     ultra_compact: bool,
     width_bucket: i32,
@@ -704,7 +766,7 @@ fn toolbar_area_sizing_changed(
 ) -> bool {
     let state_id = egui::Id::unique(("toolbar_layout_signature", area_key));
     let current = (
-        profile.to_owned(),
+        theme_signature,
         compact,
         ultra_compact,
         width_bucket,
@@ -720,26 +782,20 @@ fn toolbar_area_sizing_changed(
 }
 
 fn toolbar_content_width_budget(ctx: &egui::Context, compact: bool, outer_width: f32) -> f32 {
-    let profile = crate::ui_theme::current_look_profile(ctx);
-    let margin_x = match profile {
-        "cosmic" | "gnome" => {
-            if compact {
-                8.0
-            } else {
-                10.0
-            }
-        }
-        "win98" => 5.0,
-        _ => {
-            if compact {
-                4.0
-            } else {
-                6.0
-            }
-        }
+    let Some(tokens) = crate::ui_theme::active_theme_paint_tokens(ctx) else {
+        return (outer_width - if compact { 8.0 } else { 12.0 }).max(0.0);
     };
-    let has_stroke = matches!(profile, "cosmic" | "gnome" | "win98");
-    (outer_width - margin_x * 2.0 - if has_stroke { 2.0 } else { 0.0 }).max(0.0)
+    let margin_x = if compact {
+        tokens.toolbar_compact_content_margin_x
+    } else {
+        tokens.toolbar_content_margin_x
+    };
+    let border_width = if tokens.toolbar_border_style == crate::ui_theme::ThemeBorderStyle::None {
+        0.0
+    } else {
+        ctx.global_style().visuals.window_stroke.width.max(1.0) * 2.0
+    };
+    (outer_width - margin_x * 2.0 - border_width).max(0.0)
 }
 
 fn render_toolbar_ui(
@@ -752,13 +808,21 @@ fn render_toolbar_ui(
     let compact = app.compactui;
 
     let frame_response = toolbar_frame_mode(ctx, compact).show(ui, |ui| {
+        apply_toolbar_foreground(ui, ctx);
         ui.horizontal_centered(|ui| {
             let row_start = ui.next_widget_position().x;
             content(app, ui, content_width, row_start);
         });
     });
+    let rect = frame_response.response.rect;
+    if crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(|tokens| {
+        tokens.toolbar_border_style == crate::ui_theme::ThemeBorderStyle::Beveled
+            && tokens.bevel.is_some()
+    }) {
+        crate::ui_theme::paint_theme_bevel(ui, rect, false);
+    }
 
-    frame_response.response.rect
+    rect
 }
 
 fn render_image_counter(app: &ViewerApp, ui: &mut egui::Ui) {

@@ -1,4 +1,7 @@
 //! Firefox-style Home surface.
+use crate::app::constants::{
+    BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER, BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+};
 use crate::app::types::ViewerApp;
 use crate::app::ui::SvgIcon;
 use crate::imaging::entry::ImageEntry;
@@ -29,9 +32,6 @@ enum WelcomeAction {
     AddQueues,
 }
 
-///Button ratio to the global button size fixed value
-const BUTTON_SIZE: egui::Vec2 = egui::Vec2::new(6.0, 1.5);
-
 impl ViewerApp {
     // Pure UI: draws the button, returns whether clicked.
     fn open_file_button(&self, ui: &mut egui::Ui) -> bool {
@@ -41,7 +41,10 @@ impl ViewerApp {
             "File",
             true,
             "Load an image or archive",
-            BUTTON_SIZE,
+            egui::vec2(
+                BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+                BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER,
+            ),
         )
     }
     fn open_folder_button(&self, ui: &mut egui::Ui) -> bool {
@@ -51,7 +54,10 @@ impl ViewerApp {
             "Folder",
             true,
             "Open a folder of images",
-            BUTTON_SIZE,
+            egui::vec2(
+                BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+                BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER,
+            ),
         )
     }
     fn open_folder_recursive_button(&mut self, ui: &mut egui::Ui) -> bool {
@@ -61,7 +67,10 @@ impl ViewerApp {
             "Folder + Sub",
             true,
             "Include supported images from nested folders",
-            BUTTON_SIZE,
+            egui::vec2(
+                BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+                BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER,
+            ),
         )
     }
     fn favorites_button(&mut self, ui: &mut egui::Ui) -> bool {
@@ -72,7 +81,10 @@ impl ViewerApp {
             "Favorites",
             true,
             "Show Favorites",
-            BUTTON_SIZE,
+            egui::vec2(
+                BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
+                BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER,
+            ),
         )
     }
 
@@ -172,7 +184,7 @@ impl ViewerApp {
                                     );
                                     if glass {
                                         let [r, g, b, _] = color.to_srgba_unmultiplied();
-                                        let opacity = (settings.main_view_background_opacity.clamp(0.15, 1.0) * 255.0)
+                                        let opacity = (crate::ui_theme::effective_main_view_opacity(ctx, settings.main_view_background_opacity) * 255.0)
                                             .round() as u8;
                                         color = egui::Color32::from_rgba_unmultiplied(r, g, b, opacity);
                                     }
@@ -182,16 +194,15 @@ impl ViewerApp {
                                         ctx,
                                         if !glass {
                                             255
-                                        } else if settings.title_bar_color_mode == "main_view" {
-                                            (settings.main_view_background_opacity.clamp(0.15, 1.0) * 255.0).round() as u8
+                                        } else if crate::ui_theme::effective_title_bar_color_mode(ctx, &settings.title_bar_color_mode) == "main_view" {
+                                            (crate::ui_theme::effective_main_view_opacity(ctx, settings.main_view_background_opacity) * 255.0).round() as u8
                                         } else {
-                                            match crate::ui_theme::current_look_profile(ctx) {
-                                                "gnome" => 222,
-                                                "cosmic" => 218,
-                                                _ => 198,
-                                            }
+                                            crate::ui_theme::active_theme_paint_tokens(ctx)
+                                                .and_then(|tokens| tokens.titlebar_opacity)
+                                                .map(|opacity| (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
+                                                .unwrap_or(198)
                                         },
-                                        &settings.title_bar_color_mode,
+                                        &crate::ui_theme::effective_title_bar_color_mode(ctx, &settings.title_bar_color_mode),
                                         &settings.main_view_background,
                                     )
                                 };
@@ -204,7 +215,7 @@ impl ViewerApp {
                                 egui::Frame::new()
                                     .fill(hero_surface)
                                     .stroke(frame_stroke)
-                                    .corner_radius(egui::CornerRadius::same(16))
+                                    .corner_radius(crate::ui_theme::window_corner_radius(page.ctx()))
                                     .inner_margin(egui::Margin::same(20))
                                     .show(page, |hero| {
                                         hero.set_min_width((content_width - 42.0).max(0.0));
@@ -726,7 +737,7 @@ fn render_recent_section(
     if recent_paths.is_empty() {
         egui::Frame::new()
             .fill(ui.visuals().faint_bg_color)
-            .corner_radius(egui::CornerRadius::same(10))
+            .corner_radius(crate::ui_theme::widget_corner_radius(ui.ctx()))
             .inner_margin(egui::Margin::same(16))
             .show(ui, |empty| {
                 empty.label(
@@ -787,13 +798,13 @@ fn render_shortcuts_section(
     let mut action = None;
     ui.horizontal_wrapped(|header| {
         header.heading("Your shortcuts");
-        if header.button("+ Queues").clicked() {
+        if crate::app::ui::button(header, "+ Queues").clicked() {
             action = Some(WelcomeAction::AddQueues);
         }
-        if header.button("+ Folder").clicked() {
+        if crate::app::ui::button(header, "+ Folder").clicked() {
             action = Some(WelcomeAction::AddFolder);
         }
-        if header.button("+ Images").clicked() {
+        if crate::app::ui::button(header, "+ Images").clicked() {
             action = Some(WelcomeAction::AddImages);
         }
     });
@@ -801,7 +812,7 @@ fn render_shortcuts_section(
     if pinned_paths.is_empty() {
         egui::Frame::new()
             .fill(ui.visuals().faint_bg_color)
-            .corner_radius(egui::CornerRadius::same(10))
+            .corner_radius(crate::ui_theme::widget_corner_radius(ui.ctx()))
             .inner_margin(egui::Margin::same(16))
             .show(ui, |empty| {
                 empty.label(
@@ -934,11 +945,12 @@ fn render_new_tab_card(
         let shadow_alpha = (hover_t * 34.0).round() as u8;
         painter.rect_filled(
             rect.translate(egui::vec2(0.0, 2.0 + hover_t)),
-            9.0,
+            crate::ui_theme::widget_corner_radius(ui.ctx()),
             egui::Color32::from_black_alpha(shadow_alpha),
         );
     }
-    painter.rect_filled(rect, egui::CornerRadius::same(9), card_fill);
+    let card_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+    painter.rect_filled(rect, card_corner_radius, card_fill);
     let card_text_color = crate::ui_theme::contrast_foreground(card_fill);
     let card_weak_text_color = if crate::ui_theme::contrast_prefers_light_text(card_fill) {
         egui::Color32::from_rgb(220, 225, 232)
@@ -952,7 +964,7 @@ fn render_new_tab_card(
     );
     painter.rect_filled(
         preview_rect,
-        egui::CornerRadius::same(7),
+        card_corner_radius,
         visuals.extreme_bg_color,
     );
     if let Some(texture) = &card.thumbnail {
@@ -1035,21 +1047,23 @@ fn render_new_tab_card(
     }
 
     let response = response.on_hover_text(card.path.display().to_string());
-    response.clone().context_menu(|menu| {
-        if menu.button("Open in Viewer").clicked() {
+    crate::app::ui::AppMenu::context_menu(&response, |menu| {
+        if crate::app::ui::AppMenu::item(menu, "Open in Viewer").clicked() {
             menu_action = Some(WelcomeAction::OpenPath(card.path.clone()));
             menu.close();
         }
-        if menu.button("Open in Masonry").clicked() {
+        if crate::app::ui::AppMenu::item(menu, "Open in Masonry").clicked() {
             menu_action = Some(WelcomeAction::OpenMasonryPath(card.path.clone()));
             menu.close();
         }
-        if card.thumbnail.is_some() && menu.button("Refresh thumbnail").clicked() {
+        if card.thumbnail.is_some()
+            && crate::app::ui::AppMenu::item(menu, "Refresh thumbnail").clicked()
+        {
             menu_action = Some(WelcomeAction::RefreshThumbnail(card.path.clone()));
             menu.close();
         }
-        menu.separator();
-        if menu.button("Remove from list").clicked() {
+        crate::app::ui::AppMenu::separator(menu);
+        if crate::app::ui::AppMenu::item(menu, "Remove from list").clicked() {
             menu_action = Some(if removable {
                 WelcomeAction::RemovePin(card.path.clone())
             } else {
@@ -1068,7 +1082,7 @@ fn render_new_tab_card(
     };
     painter.rect_stroke(
         rect,
-        egui::CornerRadius::same(9),
+        card_corner_radius,
         egui::Stroke::new(
             if is_drop_target {
                 2.5

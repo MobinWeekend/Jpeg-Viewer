@@ -20,13 +20,7 @@ impl ViewerApp {
             egui::Frame::NONE
                 .fill(ui.visuals().window_fill())
                 .stroke(ui.visuals().window_stroke())
-                .corner_radius(
-                    if crate::ui_theme::current_look_profile(ui.ctx()) == "win98" {
-                        egui::CornerRadius::ZERO
-                    } else {
-                        egui::CornerRadius::same(16)
-                    },
-                )
+                .corner_radius(crate::ui_theme::window_corner_radius(ui.ctx()))
                 .inner_margin(egui::Margin::same(32))
                 .show(ui, |ui| {
                     ui.style_mut().visuals.override_text_color = None;
@@ -49,13 +43,7 @@ impl ViewerApp {
                         egui::Frame::NONE
                             .fill(ui.visuals().window_fill())
                             .stroke(ui.visuals().window_stroke())
-                            .corner_radius(
-                                if crate::ui_theme::current_look_profile(ui.ctx()) == "win98" {
-                                    egui::CornerRadius::ZERO
-                                } else {
-                                    egui::CornerRadius::same(10)
-                                },
-                            )
+                            .corner_radius(crate::ui_theme::widget_corner_radius(ui.ctx()))
                             .inner_margin(egui::Margin::symmetric(12, 12))
                             .show(ui, |ui| {
                                 ui.label(egui::RichText::new(error).size(14.0).monospace());
@@ -68,7 +56,7 @@ impl ViewerApp {
                                 if ui
                                     .add_sized(
                                         [180.0, 44.0],
-                                        egui::Button::new("Open another folder…"),
+                                        crate::app::ui::AppButton::new("Open another folder…"),
                                     )
                                     .clicked()
                                 {
@@ -76,7 +64,10 @@ impl ViewerApp {
                                     self.open_folder_dialog();
                                 }
                                 if ui
-                                    .add_sized([100.0, 44.0], egui::Button::new("Dismiss"))
+                                    .add_sized(
+                                        [100.0, 44.0],
+                                        crate::app::ui::AppButton::new("Dismiss"),
+                                    )
                                     .clicked()
                                 {
                                     self.image_error = None;
@@ -86,18 +77,10 @@ impl ViewerApp {
                             ui.horizontal(|ui| {
                                 ui.add_space(20.0);
 
-                                let retry_button =
-                                    egui::Button::new(egui::RichText::new("↻  Retry").size(15.0))
-                                        .min_size(egui::vec2(120.0, 44.0))
-                                        .corner_radius(
-                                            if crate::ui_theme::current_look_profile(ui.ctx())
-                                                == "win98"
-                                            {
-                                                egui::CornerRadius::ZERO
-                                            } else {
-                                                egui::CornerRadius::same(10)
-                                            },
-                                        );
+                                let retry_button = crate::app::ui::AppButton::new(
+                                    egui::RichText::new("↻  Retry").size(15.0),
+                                )
+                                .min_size(egui::vec2(120.0, 44.0));
 
                                 if ui.add(retry_button).clicked() {
                                     self.image_error = None;
@@ -106,18 +89,10 @@ impl ViewerApp {
 
                                 ui.add_space(12.0);
 
-                                let skip_button =
-                                    egui::Button::new(egui::RichText::new("Skip").size(15.0))
-                                        .min_size(egui::vec2(120.0, 44.0))
-                                        .corner_radius(
-                                            if crate::ui_theme::current_look_profile(ui.ctx())
-                                                == "win98"
-                                            {
-                                                egui::CornerRadius::ZERO
-                                            } else {
-                                                egui::CornerRadius::same(10)
-                                            },
-                                        );
+                                let skip_button = crate::app::ui::AppButton::new(
+                                    egui::RichText::new("Skip").size(15.0),
+                                )
+                                .min_size(egui::vec2(120.0, 44.0));
 
                                 if ui.add(skip_button).clicked() {
                                     self.navigate_images(ui.ctx(), 1);

@@ -12,8 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/MobinWeekend/Jpeg-Viewer/releases/latest";
-const OFFICIAL_RELEASE_PREFIX: &str =
-    "https://github.com/MobinWeekend/Jpeg-Viewer/releases/";
+const OFFICIAL_RELEASE_PREFIX: &str = "https://github.com/MobinWeekend/Jpeg-Viewer/releases/";
 const AUTOMATIC_CHECK_INTERVAL_SECONDS: i64 = 7 * 24 * 60 * 60;
 const MAX_RELEASE_RESPONSE_BYTES: usize = 1_048_576;
 const MAX_RELEASE_RESPONSE_BYTES_TEXT: &str = "1048576";
@@ -66,21 +65,24 @@ impl ReleaseInfo {
 pub(crate) enum UpdateInstallStatus {
     #[default]
     Idle,
-    Downloading { asset_name: String },
-    Installing { asset_name: String },
+    Downloading {
+        asset_name: String,
+    },
+    Installing {
+        asset_name: String,
+    },
     Restarting,
     Launched,
-    Failed { message: String },
+    Failed {
+        message: String,
+    },
 }
 
 impl UpdateInstallStatus {
     pub fn is_busy(&self) -> bool {
         matches!(
             self,
-            Self::Downloading { .. }
-                | Self::Installing { .. }
-                | Self::Restarting
-                | Self::Launched
+            Self::Downloading { .. } | Self::Installing { .. } | Self::Restarting | Self::Launched
         )
     }
 }
@@ -154,11 +156,8 @@ impl Updater {
                     asset_name: "Detecting the installed platform…".to_owned(),
                 });
                 repaint_context.request_repaint();
-                let result = super::updater_install::run_update(
-                    &release,
-                    &sender,
-                    &repaint_context,
-                );
+                let result =
+                    super::updater_install::run_update(&release, &sender, &repaint_context);
                 let final_status = match result {
                     Ok(super::updater_install::InstallOutcome::CloseAndRestart) => {
                         UpdateInstallStatus::Restarting
@@ -188,13 +187,17 @@ impl Updater {
 
     /// Applies one installation-progress event to the UI-owned status state.
     pub fn poll_install(&mut self) -> Option<UpdateInstallStatus> {
-        let result = self.install_receiver.as_ref().and_then(|receiver| match receiver.try_recv() {
-            Ok(status) => Some(status),
-            Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some(UpdateInstallStatus::Failed {
-                message: "The update installer stopped before reporting its result.".to_owned(),
-            }),
-        });
+        let result =
+            self.install_receiver
+                .as_ref()
+                .and_then(|receiver| match receiver.try_recv() {
+                    Ok(status) => Some(status),
+                    Err(TryRecvError::Empty) => None,
+                    Err(TryRecvError::Disconnected) => Some(UpdateInstallStatus::Failed {
+                        message: "The update installer stopped before reporting its result."
+                            .to_owned(),
+                    }),
+                });
 
         if let Some(status) = result {
             if matches!(
@@ -361,7 +364,11 @@ fn fetch_latest_release() -> Result<ReleaseInfo, String> {
     {
         Ok(output) => release_body_from_curl(output)?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => fetch_with_wget()?,
-        Err(error) => return Err(format!("Could not start curl for the update check: {error}")),
+        Err(error) => {
+            return Err(format!(
+                "Could not start curl for the update check: {error}"
+            ));
+        }
     };
 
     parse_release_response(&body)
@@ -462,9 +469,8 @@ fn valid_release_asset(name: &str, download_url: &str) -> bool {
     !name.is_empty()
         && !name.contains('/')
         && !name.contains('\\')
-        && download_url.starts_with(
-            "https://github.com/MobinWeekend/Jpeg-Viewer/releases/download/",
-        )
+        && download_url
+            .starts_with("https://github.com/MobinWeekend/Jpeg-Viewer/releases/download/")
 }
 
 fn parse_release_response(body: &[u8]) -> Result<ReleaseInfo, String> {
@@ -472,10 +478,7 @@ fn parse_release_response(body: &[u8]) -> Result<ReleaseInfo, String> {
         .map_err(|error| format!("Could not parse the GitHub release response: {error}"))?;
 
     if value.get("draft").and_then(serde_json::Value::as_bool) == Some(true)
-        || value
-            .get("prerelease")
-            .and_then(serde_json::Value::as_bool)
-            == Some(true)
+        || value.get("prerelease").and_then(serde_json::Value::as_bool) == Some(true)
     {
         return Err("GitHub did not return a stable release.".to_owned());
     }
@@ -513,9 +516,8 @@ fn parse_release_response(body: &[u8]) -> Result<ReleaseInfo, String> {
         .map(str::to_owned);
     // GitHub returns an array of asset objects. Cached release metadata stores
     // the same verified assets as a filename-to-URL map, so accept both shapes.
-    let assets = if let Some(release_assets) = value
-        .get("assets")
-        .and_then(serde_json::Value::as_array)
+    let assets = if let Some(release_assets) =
+        value.get("assets").and_then(serde_json::Value::as_array)
     {
         release_assets
             .iter()
@@ -526,10 +528,7 @@ fn parse_release_response(body: &[u8]) -> Result<ReleaseInfo, String> {
                     .then(|| (name.to_owned(), download_url.to_owned()))
             })
             .collect()
-    } else if let Some(cached_assets) = value
-        .get("assets")
-        .and_then(serde_json::Value::as_object)
-    {
+    } else if let Some(cached_assets) = value.get("assets").and_then(serde_json::Value::as_object) {
         cached_assets
             .iter()
             .filter_map(|(name, download_url)| {
@@ -577,8 +576,13 @@ mod tests {
         assert_eq!(release.tag_name, "v1.2.3");
         assert_eq!(release.title, "JPEG Viewer 1.2.3");
         assert_eq!(
-            release.assets.get("JPEG-Viewer-Windows-x64.exe").map(String::as_str),
-            Some("https://github.com/MobinWeekend/Jpeg-Viewer/releases/download/v1.2.3/JPEG-Viewer-Windows-x64.exe")
+            release
+                .assets
+                .get("JPEG-Viewer-Windows-x64.exe")
+                .map(String::as_str),
+            Some(
+                "https://github.com/MobinWeekend/Jpeg-Viewer/releases/download/v1.2.3/JPEG-Viewer-Windows-x64.exe"
+            )
         );
     }
 

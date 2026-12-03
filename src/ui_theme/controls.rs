@@ -1,7 +1,7 @@
-//! Reusable egui controls that adapt to the selected appearance profile.
+//! Reusable egui controls that adapt to the active theme's declared widget styles.
 
 use super::colors::with_alpha;
-use super::profiles::current_look_profile;
+use super::external::{ThemeSliderStyle, ThemeSwitchStyle, active_theme_paint_tokens};
 use eframe::egui;
 
 /// Wrap an egui slider and draw a thin outline around its rail. egui's standard
@@ -49,14 +49,20 @@ impl egui::Widget for BorderedSlider<'_> {
             response.rect.center().y,
         );
         let rail_rect = egui::Rect::from_center_size(center, egui::vec2(slider_width, rail_height));
-        let border = if visuals.dark_mode {
-            egui::Color32::from_rgb(142, 148, 156)
-        } else {
-            egui::Color32::from_rgb(112, 118, 126)
-        };
-        if ui.is_rect_visible(rail_rect) {
-            let radius = if current_look_profile(ui.ctx()) == "win98" {
-                egui::CornerRadius::ZERO
+        let theme_tokens = active_theme_paint_tokens(ui.ctx());
+        let (draw_border, border, square_rail) = theme_tokens
+            .as_deref()
+            .map(|tokens| {
+                (
+                    tokens.slider_style != ThemeSliderStyle::Standard,
+                    tokens.slider_rail_border.unwrap_or(tokens.palette_border),
+                    tokens.slider_style == ThemeSliderStyle::Classic,
+                )
+            })
+            .unwrap_or((false, visuals.widgets.inactive.bg_stroke.color, false));
+        if draw_border && ui.is_rect_visible(rail_rect) {
+            let radius = if square_rail {
+                super::square_corner_radius(ui.ctx())
             } else {
                 egui::CornerRadius::same((rail_height * 0.5).round().clamp(0.0, 255.0) as u8)
             };
@@ -76,9 +82,27 @@ impl egui::Widget for BorderedSlider<'_> {
 pub fn switch(ui: &mut egui::Ui, value: &mut bool, label: impl Into<egui::WidgetText>) -> bool {
     let label = label.into();
     let mut changed = false;
+    let theme_switch_style = active_theme_paint_tokens(ui.ctx())
+        .map(|tokens| tokens.switch_style)
+        .unwrap_or(ThemeSwitchStyle::Standard);
+    let switch_style = super::switch_style_override(ui.ctx())
+        .as_deref()
+        .map(|style| match style {
+            "square" => ThemeSwitchStyle::Square,
+            "japanese" => ThemeSwitchStyle::Japanese,
+            "checkbox" => ThemeSwitchStyle::Checkbox,
+            _ => ThemeSwitchStyle::Standard,
+        })
+        .unwrap_or(theme_switch_style);
 
     ui.horizontal(|ui| {
-        let desired = egui::vec2(38.0, 22.0);
+        // The legacy checkbox retains a compact native-checkbox footprint;
+        // switch variants share the wider control size for consistent alignment.
+        let desired = if switch_style == ThemeSwitchStyle::Checkbox {
+            egui::vec2(18.0, 18.0)
+        } else {
+            egui::vec2(38.0, 22.0)
+        };
         let (rect, response) = ui.allocate_exact_size(desired, egui::Sense::click());
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
 
@@ -86,13 +110,13 @@ pub fn switch(ui: &mut egui::Ui, value: &mut bool, label: impl Into<egui::Widget
             *value = !*value;
             changed = true;
         }
-
-        let win98 = current_look_profile(ui.ctx()) == "win98";
         let on = *value;
         let visuals = ui.visuals().clone();
 
-        if win98 {
-            // ---- classic flat look (unchanged) ----
+        if switch_style == ThemeSwitchStyle::Square {
+            // Blocky switch geometry is selected by the active theme's declared
+            // widgets.switch_style, never by its identity.
+            let square_radius = super::square_corner_radius(ui.ctx());
             let track = if on {
                 visuals.selection.bg_fill
             } else {
@@ -105,7 +129,7 @@ pub fn switch(ui: &mut egui::Ui, value: &mut bool, label: impl Into<egui::Widget
             };
             ui.painter().rect(
                 rect,
-                egui::CornerRadius::ZERO,
+                square_radius,
                 track,
                 stroke,
                 egui::StrokeKind::Inside,
@@ -125,14 +149,95 @@ pub fn switch(ui: &mut egui::Ui, value: &mut bool, label: impl Into<egui::Widget
                 egui::pos2(x, rect.center().y),
                 egui::vec2(10.0, 12.0),
             );
-            ui.painter()
-                .rect_filled(knob_rect, egui::CornerRadius::ZERO, knob);
+            ui.painter().rect_filled(knob_rect, square_radius, knob);
             ui.painter().rect_stroke(
                 knob_rect,
-                egui::CornerRadius::ZERO,
+                square_radius,
                 egui::Stroke::new(1.0_f32, visuals.widgets.inactive.bg_stroke.color),
                 egui::StrokeKind::Inside,
             );
+        } else if switch_style == ThemeSwitchStyle::Japanese {
+            // Japanese O/X convention: positive is green O, negative is red X.
+            // The dedicated status colours intentionally ignore the accent colour.
+            let (fill, foreground) = match (visuals.dark_mode, on) {
+                (false, true) => (
+                    egui::Color32::from_rgb(218, 243, 226),
+                    egui::Color32::from_rgb(20, 105, 53),
+                ),
+                (true, true) => (
+                    egui::Color32::from_rgb(34, 79, 53),
+                    egui::Color32::from_rgb(157, 238, 185),
+                ),
+                (false, false) => (
+                    egui::Color32::from_rgb(250, 222, 222),
+                    egui::Color32::from_rgb(151, 37, 43),
+                ),
+                (true, false) => (
+                    egui::Color32::from_rgb(91, 39, 45),
+                    egui::Color32::from_rgb(255, 170, 177),
+                ),
+            };
+            let icon_rect = egui::Rect::from_center_size(
+                rect.center(),
+                egui::vec2(23.0, 20.0),
+            );
+            ui.painter().rect(
+                icon_rect,
+                egui::CornerRadius::same(5),
+                fill,
+                egui::Stroke::new(
+                    1.0,
+                    if visuals.dark_mode {
+                        egui::Color32::from_white_alpha(48)
+                    } else {
+                        egui::Color32::from_black_alpha(42)
+                    },
+                ),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().text(
+                icon_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                if on { "○" } else { "×" },
+                egui::FontId::proportional(16.0),
+                foreground,
+            );
+        } else if switch_style == ThemeSwitchStyle::Checkbox {
+            let check_rect = rect;
+            let fill = if on {
+                visuals.selection.bg_fill
+            } else {
+                visuals.widgets.inactive.bg_fill
+            };
+            let stroke = if on {
+                visuals.selection.stroke
+            } else {
+                visuals.widgets.inactive.bg_stroke
+            };
+            ui.painter().rect(
+                check_rect,
+                super::square_corner_radius(ui.ctx()),
+                fill,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            if on {
+                let check_color = visuals.selection.stroke.color;
+                ui.painter().line_segment(
+                    [
+                        check_rect.left_center() + egui::vec2(3.5, 0.0),
+                        check_rect.center() + egui::vec2(-0.5, 3.5),
+                    ],
+                    egui::Stroke::new(2.0, check_color),
+                );
+                ui.painter().line_segment(
+                    [
+                        check_rect.center() + egui::vec2(-0.5, 3.5),
+                        check_rect.right_top() + egui::vec2(-3.0, 4.5),
+                    ],
+                    egui::Stroke::new(2.0, check_color),
+                );
+            }
         } else {
             // ================= spring-driven, smear-y iOS knob =================
             //

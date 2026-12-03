@@ -1,11 +1,10 @@
+use crate::app::constants::{BTN_METADATA_HEIGHT, BTN_METADATA_MIN_WIDTH};
 use crate::app::image_metadata::FileMetadata;
 use crate::app::types::ViewerApp;
 use eframe::egui;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-const METADATA_BUTTON_HEIGHT: f32 = 28.0;
-const METADATA_BUTTON_MIN_WIDTH: f32 = 28.0;
 const METADATA_LABEL_FONT_SIZE: f32 = 14.0;
 const METADATA_ICON_FONT_SIZE: f32 = 16.0;
 const METADATA_GROW_HYSTERESIS: f32 = 4.0;
@@ -20,7 +19,7 @@ impl ViewerApp {
     /// every UI frame. Keep this method focused on formatting, measuring and
     /// rendering that already-cached snapshot.
     pub fn file_metadata_button_with_width(&mut self, ui: &mut egui::Ui, width_budget: f32) {
-        if !self.settings_manager.get().navigation_ui_show_metadata {
+        if !crate::ui_theme::navigation_metadata_enabled(self.settings_manager.get(), ui.ctx()) {
             self.file_metadata_open = false;
             return;
         }
@@ -44,7 +43,7 @@ impl ViewerApp {
 
         // Do not create an invisible, zero-width button. There is no useful
         // clickable target at this size, and the toolbar can reclaim the space.
-        if available < METADATA_BUTTON_MIN_WIDTH {
+        if available < BTN_METADATA_MIN_WIDTH {
             self.file_metadata_open = false;
             return;
         }
@@ -78,18 +77,18 @@ impl ViewerApp {
             )
         } else {
             ui.ctx().data_mut(|data| data.remove::<usize>(tier_id));
-            (" i ", icon_font_size, METADATA_BUTTON_MIN_WIDTH)
+            (" i ", icon_font_size, BTN_METADATA_MIN_WIDTH)
         };
 
-        let button_width = desired_width.max(METADATA_BUTTON_MIN_WIDTH).min(available);
+        let button_width = desired_width.max(BTN_METADATA_MIN_WIDTH).min(available);
         let button_height =
-            (font_size + ui.spacing().button_padding.y * 2.0).max(METADATA_BUTTON_HEIGHT);
+            (font_size + ui.spacing().button_padding.y * 2.0).max(BTN_METADATA_HEIGHT);
         let response = ui
             .add_sized(
                 egui::vec2(button_width, button_height),
-                egui::Button::new(egui::RichText::new(label).size(font_size))
-                    .fill(egui::Color32::TRANSPARENT)
-                    .stroke(egui::Stroke::NONE),
+                crate::app::ui::AppButton::new(egui::RichText::new(label).size(font_size))
+                    .accessible_name("File Info")
+                    .frame(false),
             )
             .on_hover_text("File Info");
 
@@ -133,7 +132,14 @@ impl ViewerApp {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if ui.small_button("×").on_hover_text("Close").clicked() {
+                                    if crate::app::ui::small_icon_button(
+                                        ui,
+                                        crate::app::ui::SvgIcon::CaptionClose,
+                                        "Close",
+                                    )
+                                    .on_hover_text("Close")
+                                    .clicked()
+                                    {
                                         close_popup = true;
                                     }
                                 },
@@ -144,7 +150,7 @@ impl ViewerApp {
                         if let Some(metadata) = metadata {
                             ui.horizontal_wrapped(|ui| {
                                 if let Some(source) = metadata.source.as_deref()
-                                    && ui.small_button("Copy source").clicked()
+                                    && crate::app::ui::small_button(ui, "Copy source").clicked()
                                 {
                                     match copy_metadata_text(source) {
                                         Ok(()) => {
@@ -162,7 +168,7 @@ impl ViewerApp {
                                     }
                                 }
                                 if let Some((width, height)) = metadata.dimensions
-                                    && ui.small_button("Copy dimensions").clicked()
+                                    && crate::app::ui::small_button(ui, "Copy dimensions").clicked()
                                 {
                                     match copy_metadata_text(&format!("{width}×{height}")) {
                                         Ok(()) => {
@@ -306,7 +312,7 @@ fn metadata_button_width(ui: &egui::Ui, text: &str, font_size: f32) -> f32 {
         )
         .size()
         .x;
-    (text_width + ui.spacing().button_padding.x * 2.0).max(METADATA_BUTTON_MIN_WIDTH)
+    (text_width + ui.spacing().button_padding.x * 2.0).max(BTN_METADATA_MIN_WIDTH)
 }
 
 /// Select the richest label that fits. A previously displayed tier is retained
@@ -317,7 +323,7 @@ fn choose_metadata_tier(
     available_width: f32,
     previous_tier: Option<usize>,
 ) -> Option<usize> {
-    if !available_width.is_finite() || available_width < METADATA_BUTTON_MIN_WIDTH {
+    if !available_width.is_finite() || available_width < BTN_METADATA_MIN_WIDTH {
         return None;
     }
 

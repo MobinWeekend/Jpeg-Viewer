@@ -3,26 +3,32 @@ use crate::app::types::ViewerApp;
 use crate::settings::AppSettings;
 use eframe::egui;
 
-/// Look-profile defaults provide modest edge padding only. Navigation controls
-/// are foreground overlays and do not reserve space in the image viewport.
-pub(crate) fn default_look_padding(profile: &str, placement: &str) -> [f32; 4] {
-    // Order: top, right, bottom, left. Platform Looks place their navigation
-    // controls over the image surface; reserve a clear top lane so the image
-    // never renders underneath those controls. The desktop menu/tab rows are
-    // already excluded by the central layout and are not counted here.
-    match (profile, placement) {
-        ("win98", _) => [76.0, 12.0, 12.0, 12.0],
-        ("cosmic", _) | ("gnome", _) => [64.0, 12.0, 12.0, 12.0],
-        _ => [0.0; 4],
-    }
+/// Resolve theme-owned image viewport geometry and its stable theme ID.
+pub(crate) fn theme_viewport_geometry(
+    ctx: &egui::Context,
+) -> (String, [f32; 4], crate::ui_theme::ThemeFitWindowPadding) {
+    let tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+    let theme_id = tokens
+        .as_ref()
+        .map(|tokens| tokens.theme_id.clone())
+        .unwrap_or_else(|| "jpeg-viewer".to_owned());
+    let default_padding = tokens
+        .as_ref()
+        .map(|tokens| tokens.image_viewport_padding)
+        .unwrap_or([0.0; 4]);
+    let fit_mode = tokens
+        .as_ref()
+        .map(|tokens| tokens.fit_window_padding)
+        .unwrap_or(crate::ui_theme::ThemeFitWindowPadding::None);
+    (theme_id, default_padding, fit_mode)
 }
 
+/// Resolve the user's padding mode over the active theme's declared defaults.
 pub(crate) fn effective_padding(
     settings: &AppSettings,
-    profile: &str,
-    placement: &str,
+    theme_id: &str,
+    theme_default: [f32; 4],
 ) -> [f32; 4] {
-    let base = default_look_padding(profile, placement);
     match settings.view_padding_mode.as_str() {
         "custom" => settings
             .view_padding_custom
@@ -30,18 +36,40 @@ pub(crate) fn effective_padding(
         "fine_tune" => {
             let adjustment = settings
                 .view_padding_fine_tune
-                .get(profile)
+                .get(theme_id)
                 .copied()
                 .unwrap_or([0.0; 4]);
-            std::array::from_fn(|index| (base[index] + adjustment[index]).clamp(0.0, 400.0))
+            std::array::from_fn(|index| (theme_default[index] + adjustment[index]).clamp(0.0, 400.0))
         }
-        _ => base,
+        _ => theme_default.map(|value| value.clamp(0.0, 400.0)),
+    }
+}
+
+/// Apply the active theme's generic fit-window padding policy.
+pub(crate) fn apply_fit_window_padding(
+    padding: [f32; 4],
+    mode: crate::ui_theme::ThemeFitWindowPadding,
+    at_fit_zoom: bool,
+) -> [f32; 4] {
+    match mode {
+        crate::ui_theme::ThemeFitWindowPadding::None if at_fit_zoom => [0.0; 4],
+        crate::ui_theme::ThemeFitWindowPadding::None | crate::ui_theme::ThemeFitWindowPadding::All => padding,
+        crate::ui_theme::ThemeFitWindowPadding::TopOnly => [padding[0], 0.0, 0.0, 0.0],
     }
 }
 
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(4.0);
     render_image_fit_mode(app, ui, ctx);
+    ui.separator();
+    crate::app::settings_menu::section(
+        ui,
+        "viewing_transparency",
+        crate::app::ui::SvgIcon::Image,
+        "Transparency",
+        true,
+        |ui| render_transparency(app, ui),
+    );
     ui.separator();
     crate::app::settings_menu::settings_search_anchor(ui, "viewing_zoom_sensitivity", |ui| {
         render_zoom_step(app, ui);
@@ -63,6 +91,44 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         "Window sizing",
         true,
         |ui| render_window_sizing(app, ui, ctx),
+    );
+}
+
+
+fn render_transparency(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    let settings = app.settings_manager.get().clone();
+    let mut checker = settings.show_alpha_checkerboard;
+    if crate::ui_theme::switch(ui, &mut checker, "Show transparency checkerboard") {
+        let _ = app
+            .settings_manager
+            .update(|value| value.show_alpha_checkerboard = checker);
+    }
+
+    let settings = app.settings_manager.get().clone();
+    let mut checker_size = settings.alpha_checkerboard_size;
+    crate::ui_theme::labeled_slider(ui, "Checker size", |ui| {
+        ui.add(crate::ui_theme::BorderedSlider::new(
+            egui::Slider::new(&mut checker_size, 12.0..=64.0).step_by(2.0),
+        ))
+    });
+    let mut checker_brightness = settings.alpha_checkerboard_brightness;
+    crate::ui_theme::labeled_slider(ui, "Checker brightness", |ui| {
+        ui.add(crate::ui_theme::BorderedSlider::new(
+            egui::Slider::new(&mut checker_brightness, 0.25..=1.5).step_by(0.05),
+        ))
+    });
+    if checker_size != settings.alpha_checkerboard_size
+        || checker_brightness != settings.alpha_checkerboard_brightness
+    {
+        let _ = app.settings_manager.update(|value| {
+            value.alpha_checkerboard_size = checker_size;
+            value.alpha_checkerboard_brightness = checker_brightness;
+        });
+    }
+    ui.label(
+        egui::RichText::new("The checkerboard is drawn behind images with transparent pixels. Size controls the square dimensions; brightness adjusts the contrast between the two shades.")
+            .small()
+            .weak(),
     );
 }
 
@@ -107,7 +173,11 @@ fn render_image_fit_mode(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Con
 }
 
 fn render_zoom_step(app: &mut ViewerApp, ui: &mut egui::Ui) {
-    crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Input, "Zoom sensitivity");
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::Input,
+        "Zoom sensitivity",
+    );
     let mut step_mouse_right_button = app
         .settings_manager
         .get()
@@ -155,7 +225,10 @@ fn render_zoom_step(app: &mut ViewerApp, ui: &mut egui::Ui) {
         .get()
         .zoom_step_keyboard
         .clamp(1.05, 2.0);
-    let step_label = format!("Keyboard · Change per step (+{:.0}%)", (step_keyboard - 1.0) * 100.0);
+    let step_label = format!(
+        "Keyboard · Change per step (+{:.0}%)",
+        (step_keyboard - 1.0) * 100.0
+    );
     crate::ui_theme::labeled_slider(ui, step_label, |ui| {
         ui.add(crate::ui_theme::BorderedSlider::new(
             egui::Slider::new(&mut step_keyboard, 1.05..=2.0).step_by(0.05),
@@ -179,19 +252,16 @@ fn render_zoom_step(app: &mut ViewerApp, ui: &mut egui::Ui) {
 fn render_padding(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.label(egui::RichText::new("Padding").strong());
     let settings = app.settings_manager.get().clone();
-    let profile = crate::ui_theme::current_look_profile(ctx).to_string();
-    let placement =
-        crate::ui_theme::resolve_main_ui_placement(&settings.main_ui_placement_preference, ctx);
-    let defaults = default_look_padding(&profile, placement);
+    let (theme_id, defaults, _) = theme_viewport_geometry(ctx);
     ui.label(
         egui::RichText::new(format!(
-            "Look defaults — Top: {:.0}, Right: {:.0}, Bottom: {:.0}, Left: {:.0} pt",
+            "Theme defaults — Top: {:.0}, Right: {:.0}, Bottom: {:.0}, Left: {:.0} pt",
             defaults[0], defaults[1], defaults[2], defaults[3]
         ))
         .small()
         .weak(),
     );
-    let effective = effective_padding(&settings, &profile, placement);
+    let effective = effective_padding(&settings, &theme_id, defaults);
     ui.label(
         egui::RichText::new(format!(
             "Current padding — Top: {:.0}, Right: {:.0}, Bottom: {:.0}, Left: {:.0} pt",
@@ -204,14 +274,14 @@ fn render_padding(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let mut mode = settings.view_padding_mode.clone();
     egui::ComboBox::from_id_salt("view_padding_mode")
         .selected_text(match mode.as_str() {
-            "fine_tune" => "Fine-tune current look",
+            "fine_tune" => "Fine-tune current theme",
             "custom" => "Use custom padding",
-            _ => "Use look defaults",
+            _ => "Use theme defaults",
         })
         .width(ui.available_width().max(160.0) - 8.0)
         .show_ui(ui, |ui| {
-            ui.selectable_value(&mut mode, "look".to_owned(), "Use look defaults");
-            ui.selectable_value(&mut mode, "fine_tune".to_owned(), "Fine-tune current look");
+            ui.selectable_value(&mut mode, "look".to_owned(), "Use theme defaults");
+            ui.selectable_value(&mut mode, "fine_tune".to_owned(), "Fine-tune current theme");
             ui.selectable_value(&mut mode, "custom".to_owned(), "Use custom padding");
         });
     if mode != settings.view_padding_mode {
@@ -225,11 +295,11 @@ fn render_padding(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         "fine_tune" => {
             let mut values = current
                 .view_padding_fine_tune
-                .get(&profile)
+                .get(&theme_id)
                 .copied()
                 .unwrap_or([0.0; 4]);
             ui.label(
-                egui::RichText::new("Adjustments are saved separately for each Look profile.")
+                egui::RichText::new("Adjustments are saved separately for each theme.")
                     .small()
                     .weak(),
             );
@@ -246,7 +316,7 @@ fn render_padding(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 changed |= (values[index]
                     - current
                         .view_padding_fine_tune
-                        .get(&profile)
+                        .get(&theme_id)
                         .copied()
                         .unwrap_or([0.0; 4])[index])
                     .abs()
@@ -256,7 +326,7 @@ fn render_padding(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 let _ = app.settings_manager.update(|settings| {
                     settings
                         .view_padding_fine_tune
-                        .insert(profile.clone(), values);
+                        .insert(theme_id.clone(), values);
                 });
             }
         }
@@ -281,7 +351,7 @@ fn render_padding(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
         }
         _ => {
-            ui.label(egui::RichText::new("Padding follows the active Look profile. Navigation controls float above the image and do not reserve viewport space.").small().weak());
+            ui.label(egui::RichText::new("Padding follows the active theme. Navigation controls float above the image and do not reserve viewport space.").small().weak());
         }
     }
 }
@@ -307,7 +377,8 @@ fn render_window_sizing(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Cont
     );
 
     let monitors = crate::platform::monitors::available_monitors();
-    let current_window_rect = ctx.input_for(egui::ViewportId::ROOT, |input| input.viewport().outer_rect);
+    let current_window_rect =
+        ctx.input_for(egui::ViewportId::ROOT, |input| input.viewport().outer_rect);
     let current_monitor = crate::platform::monitors::resolve_default_monitor_at(
         &monitors,
         crate::platform::monitors::CURRENT_WINDOW_MONITOR,
@@ -532,4 +603,52 @@ fn render_window_sizing(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Cont
             .small()
             .weak(),
     );
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_padding_defaults_and_fine_tuning_are_independent_per_theme() {
+        let mut settings = AppSettings::default();
+        settings.view_padding_mode = "fine_tune".to_owned();
+        settings
+            .view_padding_fine_tune
+            .insert("custom-theme".to_owned(), [2.0, -3.0, 4.0, -5.0]);
+        let actual = effective_padding(&settings, "custom-theme", [20.0, 30.0, 40.0, 50.0]);
+        assert_eq!(actual, [22.0, 27.0, 44.0, 45.0]);
+        let other = effective_padding(&settings, "another-theme", [1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(other, [1.0, 2.0, 3.0, 4.0]);
+    }
+
+    #[test]
+    fn custom_padding_overrides_theme_defaults() {
+        let mut settings = AppSettings::default();
+        settings.view_padding_mode = "custom".to_owned();
+        settings.view_padding_custom = [9.0, 8.0, 7.0, 6.0];
+        assert_eq!(effective_padding(&settings, "cosmic", [64.0, 12.0, 12.0, 12.0]), [9.0, 8.0, 7.0, 6.0]);
+    }
+
+    #[test]
+    fn fit_window_padding_policies_are_generic() {
+        let padding = [64.0, 12.0, 12.0, 12.0];
+        assert_eq!(
+            apply_fit_window_padding(padding, crate::ui_theme::ThemeFitWindowPadding::None, true),
+            [0.0; 4],
+        );
+        assert_eq!(
+            apply_fit_window_padding(padding, crate::ui_theme::ThemeFitWindowPadding::None, false),
+            padding,
+        );
+        assert_eq!(
+            apply_fit_window_padding(padding, crate::ui_theme::ThemeFitWindowPadding::TopOnly, false),
+            [64.0, 0.0, 0.0, 0.0],
+        );
+        assert_eq!(
+            apply_fit_window_padding(padding, crate::ui_theme::ThemeFitWindowPadding::All, true),
+            padding,
+        );
+    }
 }

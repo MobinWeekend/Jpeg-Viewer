@@ -38,10 +38,7 @@ const MOUSE_COMMANDS_ALLOWED_OVER_UI: &[ViewerCommand] = &[ViewerCommand::Toggle
 /// on some platforms the aggregate modifier state can lag the native wheel
 /// event. This is especially important for Invert scroll zoom, where Ctrl+wheel
 /// must navigate while an unmodified wheel gesture zooms.
-fn scroll_commands_from_events(
-    events: &[egui::Event],
-    b_ctrl_invert: bool,
-) -> Vec<ViewerCommand> {
+fn scroll_commands_from_events(events: &[egui::Event], b_ctrl_invert: bool) -> Vec<ViewerCommand> {
     events
         .iter()
         .filter_map(|event| match event {
@@ -107,12 +104,11 @@ pub fn handle_mouse(
     commands
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::scroll_commands_from_events;
-    use eframe::egui;
     use crate::input::shortcuts::ViewerCommand;
+    use eframe::egui;
 
     fn wheel_event(phase: egui::TouchPhase, y: f32, ctrl: bool) -> egui::Event {
         egui::Event::MouseWheel {

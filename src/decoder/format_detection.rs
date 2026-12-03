@@ -180,10 +180,7 @@ pub(crate) fn load_shared_bytes_with_detection_and_source(
     // allocation for preview-to-full upgrades instead of copying it again.
     if is_gif_bytes(source) {
         if let Ok(gif) = GifAnimation::from_bytes_preview(source) {
-            return Ok((
-                LoadedImage::Animated(gif, true),
-                Some(Arc::clone(&bytes)),
-            ));
+            return Ok((LoadedImage::Animated(gif, true), Some(Arc::clone(&bytes))));
         }
         if let Ok(gif) = GifAnimation::from_bytes(source) {
             return Ok((LoadedImage::Animated(gif, false), None));

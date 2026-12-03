@@ -365,10 +365,13 @@ jobs:
           Copy-Item 'README.md' (Join-Path $portable 'README.md')
           Copy-Item 'QUICK_START.md' (Join-Path $portable 'GETTING_STARTED.md')
           Copy-Item 'LICENSE' (Join-Path $portable 'LICENSE')
+          python scripts/theme_package.py stage (Join-Path $portable 'themes')
           Set-Content -Encoding utf8 (Join-Path $portable 'VERSION.txt') "JPEG Viewer $version`r`nArchitecture: $arch"
 
+          $portableArchive = Join-Path $dist "JPEG-Viewer-Portable-$arch.zip"
           Compress-Archive -Path (Join-Path $portable '*') `
-            -DestinationPath (Join-Path $dist "JPEG-Viewer-Portable-$arch.zip") -CompressionLevel Optimal
+            -DestinationPath $portableArchive -CompressionLevel Optimal
+          python scripts/theme_package.py verify-archive $portableArchive --themes-prefix themes
 
           Get-ChildItem $dist | Format-Table Name, Length
 
@@ -435,6 +438,18 @@ jobs:
             $env:JPEG_VIEWER_BINARY_DIR = (Resolve-Path $binaryDir).Path
             & $iscc '/Qp' 'packaging\windows\installer.iss'
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for $arch (exit $LASTEXITCODE)" }
+
+            # Verify the compiled installer actually lays down every theme file.
+            $installer = Join-Path $output "JPEG-Viewer-Setup-$arch.exe"
+            $installDir = Join-Path $env:RUNNER_TEMP "jpeg-viewer-theme-install-$arch"
+            if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
+            & $installer '/VERYSILENT' '/SUPPRESSMSGBOXES' '/NORESTART' "/DIR=$installDir" '/NOICONS'
+            if ($LASTEXITCODE -ne 0) { throw "Silent install verification failed for $arch (exit $LASTEXITCODE)" }
+            python scripts/theme_package.py verify-directory $installDir --themes-path themes
+            $uninstaller = Join-Path $installDir 'unins000.exe'
+            if (-not (Test-Path $uninstaller)) { throw "Uninstaller was not created for $arch." }
+            & $uninstaller '/VERYSILENT' '/SUPPRESSMSGBOXES' '/NORESTART'
+            if ($LASTEXITCODE -ne 0) { throw "Silent uninstall verification failed for $arch (exit $LASTEXITCODE)" }
             $built++
           }
 
@@ -505,8 +520,10 @@ jobs:
           install -Dm755 packaging/linux/install-portable.sh "$STAGE/install.sh"
           install -Dm755 packaging/linux/uninstall-portable.sh "$STAGE/uninstall.sh"
           install -Dm644 packaging/linux/jpeg-viewer-queue.xml "$STAGE/jpeg-viewer-queue.xml"
+          python3 scripts/theme_package.py stage "$STAGE/themes"
           printf 'JPEG Viewer %s\nArchitecture: %s\n' "$JPEG_VIEWER_VERSION" "$ARCH" > "$STAGE/VERSION.txt"
           tar -C stage -czf "JPEG-Viewer-Linux-${ARCH}.tar.gz" JPEG-Viewer
+          python3 scripts/theme_package.py verify-archive "JPEG-Viewer-Linux-${ARCH}.tar.gz" --themes-prefix JPEG-Viewer/themes
 
       - name: Upload Linux portable archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -566,7 +583,19 @@ jobs:
           DEB="$(find target/debian -maxdepth 1 -type f -name '*.deb' -print -quit)"
           test -n "$DEB" || { echo 'cargo-deb did not produce a .deb'; exit 1; }
           dpkg-deb --info "$DEB"
-          dpkg-deb --contents "$DEB" | grep -E 'usr/bin/jpeg_viewer|usr/share/applications|usr/share/metainfo|usr/share/mime'
+          DEB_STAGE="$(mktemp -d)"
+          dpkg-deb --raw-extract "$DEB" "$DEB_STAGE"
+          python3 scripts/theme_package.py stage "$DEB_STAGE/usr/share/jpeg-viewer/themes"
+          python3 scripts/theme_package.py verify-directory "$DEB_STAGE" --themes-path usr/share/jpeg-viewer/themes
+          REPACKED="${DEB%.deb}-themes.deb"
+          dpkg-deb --build --root-owner-group "$DEB_STAGE" "$REPACKED"
+          rm -rf "$DEB_STAGE"
+          DEB="$REPACKED"
+          DEB_VERIFY="$(mktemp -d)"
+          dpkg-deb --raw-extract "$DEB" "$DEB_VERIFY"
+          python3 scripts/theme_package.py verify-directory "$DEB_VERIFY" --themes-path usr/share/jpeg-viewer/themes
+          rm -rf "$DEB_VERIFY"
+          dpkg-deb --contents "$DEB" | grep -E 'usr/bin/jpeg_viewer|usr/share/applications|usr/share/metainfo|usr/share/mime|usr/share/jpeg-viewer/themes/(jpeg-viewer|cosmic|gnome|win98)/theme.toml'
           dpkg-deb -f "$DEB" Version
           cp "$DEB" "JPEG-Viewer-Linux-${{ matrix.arch }}.deb"
 
@@ -622,6 +651,7 @@ jobs:
           cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
           printf 'APPL????' > "$APP/Contents/PkgInfo"
           cp LICENSE README.md QUICK_START.md "$APP/Contents/Resources/"
+          python3 scripts/theme_package.py stage "$APP/Contents/Resources/themes"
 
           # Apple iconset filenames require both standard and @2x pixel sizes.
           sips -z 16 16 assets/icons/icon.png --out icon.iconset/icon_16x16.png >/dev/null
@@ -638,10 +668,16 @@ jobs:
 
           ARCH='${{ matrix.arch }}'
           ditto -c -k --sequesterRsrc --keepParent "$APP" "JPEG-Viewer-macOS-${ARCH}.zip"
+          python3 scripts/theme_package.py verify-archive "JPEG-Viewer-macOS-${ARCH}.zip" --themes-prefix "JPEG Viewer.app/Contents/Resources/themes"
           mkdir -p dmg-root
           ditto "$APP" "dmg-root/$APP"
           ln -s /Applications dmg-root/Applications
           hdiutil create -volname 'JPEG Viewer' -srcfolder dmg-root -ov -format UDZO "JPEG-Viewer-macOS-${ARCH}.dmg"
+          DMG_MOUNT="$(mktemp -d)"
+          hdiutil attach "JPEG-Viewer-macOS-${ARCH}.dmg" -nobrowse -readonly -mountpoint "$DMG_MOUNT"
+          python3 scripts/theme_package.py verify-directory "$DMG_MOUNT" --themes-path "JPEG Viewer.app/Contents/Resources/themes"
+          hdiutil detach "$DMG_MOUNT" -quiet
+          rmdir "$DMG_MOUNT"
 
       - name: Upload macOS packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -704,6 +740,7 @@ jobs:
           install -m644 packaging/linux/com.jpegviewer.JpegViewer.desktop AppDir/usr/share/applications/com.jpegviewer.JpegViewer.desktop
           install -m644 packaging/icons/512x512/com.jpegviewer.JpegViewer.png AppDir/usr/share/icons/hicolor/512x512/apps/com.jpegviewer.JpegViewer.png
           install -m644 packaging/linux/jpeg-viewer-queue.xml AppDir/usr/share/mime/packages/jpeg-viewer-queue.xml
+          python3 scripts/theme_package.py stage AppDir/usr/share/jpeg-viewer/themes
           install -m644 LICENSE AppDir/LICENSE
           cp packaging/linux/com.jpegviewer.JpegViewer.desktop AppDir/com.jpegviewer.JpegViewer.desktop
           cp packaging/icons/512x512/com.jpegviewer.JpegViewer.png AppDir/jpeg_viewer.png
@@ -728,6 +765,9 @@ jobs:
           test -n "$APPIMAGE_FILE" || { echo 'linuxdeploy produced no AppImage'; exit 1; }
           mv "$APPIMAGE_FILE" "JPEG-Viewer-Linux-${{ matrix.arch }}.AppImage"
           file "JPEG-Viewer-Linux-${{ matrix.arch }}.AppImage"
+          ./"JPEG-Viewer-Linux-${{ matrix.arch }}.AppImage" --appimage-extract >/dev/null
+          python3 scripts/theme_package.py verify-directory squashfs-root --themes-path usr/share/jpeg-viewer/themes
+          rm -rf squashfs-root
 
       - name: Upload AppImage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -760,7 +800,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config rpm ruby ruby-dev libdbus-1-dev \
+            build-essential pkg-config rpm ruby ruby-dev cpio libdbus-1-dev \
             libx11-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libgl1-mesa-dev
 
       - name: Install Rust
@@ -791,6 +831,7 @@ jobs:
           install -Dm644 packaging/icons/512x512/com.jpegviewer.JpegViewer.png "$STAGE/usr/share/icons/hicolor/512x512/apps/com.jpegviewer.JpegViewer.png"
           install -Dm644 packaging/linux/jpeg-viewer-queue.xml "$STAGE/usr/share/mime/packages/jpeg-viewer-queue.xml"
           install -Dm644 LICENSE "$STAGE/usr/share/licenses/jpeg-viewer/LICENSE"
+          python3 scripts/theme_package.py stage "$STAGE/usr/share/jpeg-viewer/themes"
 
           fpm -s dir -t rpm -n jpeg-viewer \
             --version "$JPEG_VIEWER_RPM_VERSION" \
@@ -811,7 +852,11 @@ jobs:
           test -n "$RPM_FILE" || { echo 'FPM did not produce an RPM'; exit 1; }
           rpm -qp --info "$RPM_FILE"
           rpm -qp --requires "$RPM_FILE"
-          rpm -qp --list "$RPM_FILE" | grep -E '/usr/bin/jpeg_viewer|\.desktop$|metainfo|mime/packages|LICENSE'
+          RPM_ROOT="$(mktemp -d)"
+          rpm2cpio "$RPM_FILE" | (cd "$RPM_ROOT" && cpio -idm --quiet)
+          python3 scripts/theme_package.py verify-directory "$RPM_ROOT" --themes-path usr/share/jpeg-viewer/themes
+          rm -rf "$RPM_ROOT"
+          rpm -qp --list "$RPM_FILE" | grep -E '/usr/bin/jpeg_viewer|\.desktop$|metainfo|mime/packages|LICENSE|/usr/share/jpeg-viewer/themes/'
           cp "$RPM_FILE" "JPEG-Viewer-Fedora-${{ matrix.arch }}.rpm"
 
       - name: Upload Fedora RPM
@@ -1064,6 +1109,10 @@ jobs:
           cp "$PACKAGE_FILE" "JPEG-Viewer-Arch-${{ matrix.arch }}.pkg.tar.zst"
           tar --zstd -tf "JPEG-Viewer-Arch-${{ matrix.arch }}.pkg.tar.zst" | \
             grep -E 'usr/bin/jpeg_viewer|\.desktop$|metainfo|mime/packages|LICENSE'
+          ARCH_EXTRACT="$(mktemp -d)"
+          tar --zstd -xf "JPEG-Viewer-Arch-${{ matrix.arch }}.pkg.tar.zst" -C "$ARCH_EXTRACT"
+          python3 scripts/theme_package.py verify-directory "$ARCH_EXTRACT" --themes-path usr/share/jpeg-viewer/themes
+          rm -rf "$ARCH_EXTRACT"
 
       - name: Upload Arch package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1121,14 +1170,22 @@ jobs:
 
           FLATPAK_ARCH="$(uname -m)"
           echo "Bundling com.jpegviewer.JpegViewer (branch=stable, arch=$FLATPAK_ARCH)"
+          BUNDLE="JPEG-Viewer-Linux-${{ matrix.arch }}.flatpak"
           if ! flatpak build-bundle --arch="$FLATPAK_ARCH" \
-            repo "JPEG-Viewer-Linux-${{ matrix.arch }}.flatpak" \
-            com.jpegviewer.JpegViewer stable; then
+            repo "$BUNDLE" com.jpegviewer.JpegViewer stable; then
             echo "Available refs in repository:"
             ostree --repo=repo refs || true
             find repo -maxdepth 4 -type f | head -100
             exit 1
           fi
+          # Validate the exported files tree and then the installed contents of
+          # the actual bundle, not merely the source manifest.
+          python3 scripts/theme_package.py verify-directory build-dir/files --themes-path share/jpeg-viewer/themes
+          flatpak install --user --noninteractive --bundle "$BUNDLE"
+          FLATPAK_REF="app/com.jpegviewer.JpegViewer/${FLATPAK_ARCH}/stable"
+          FLATPAK_LOCATION="$(flatpak info --user --show-location "$FLATPAK_REF")"
+          python3 scripts/theme_package.py verify-directory "$FLATPAK_LOCATION/files" --themes-path share/jpeg-viewer/themes
+          flatpak uninstall --user --noninteractive --delete-data "$FLATPAK_REF"
 
       - name: Upload Flatpak
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

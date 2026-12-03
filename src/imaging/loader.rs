@@ -71,7 +71,10 @@ mod tests {
         let info = &files[0];
         assert_eq!(info.file_name, "sample.JPEG");
         assert_eq!(info.extension.as_deref(), Some("jpeg"));
-        assert_eq!(info.size_bytes, b"this is intentionally not a JPEG".len() as u64);
+        assert_eq!(
+            info.size_bytes,
+            b"this is intentionally not a JPEG".len() as u64
+        );
         assert!(info.modified.is_some());
         assert!(info.dimensions.is_none());
         assert!(info.format.is_none());

@@ -2,10 +2,13 @@
 
 mod advanced;
 mod copy_buttons;
+mod external_themes;
 pub mod general;
 mod look;
 mod settings_file;
 mod slideshow;
+mod transitions;
+mod theme_editor;
 pub(crate) mod updater;
 pub(crate) mod viewing;
 
@@ -62,7 +65,7 @@ pub(crate) fn settings_search_anchor(
                 48,
             ))
             .stroke(egui::Stroke::new(1.0, ui.visuals().selection.stroke.color))
-            .corner_radius(egui::CornerRadius::same(7))
+            .corner_radius(crate::ui_theme::widget_corner_radius(ui.ctx()))
             .inner_margin(egui::Margin::same(0))
             .show(ui, contents)
             .response
@@ -122,8 +125,11 @@ pub(crate) fn section(
         } else {
             &ui.visuals().widgets.hovered
         };
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(5), visuals.bg_fill);
+        ui.painter().rect_filled(
+            rect,
+            crate::ui_theme::widget_corner_radius(ui.ctx()),
+            visuals.bg_fill,
+        );
     }
     let center_y = rect.center().y;
     let chevron = if open { "▾" } else { "▸" };
@@ -179,18 +185,20 @@ enum SettingsPage {
     General = 1,
     Viewing = 2,
     Slideshow = 3,
-    Tricks = 4,
-    Advanced = 5,
-    Updates = 6,
-    SettingsFile = 7,
+    Transitions = 4,
+    Tricks = 5,
+    Advanced = 6,
+    Updates = 7,
+    SettingsFile = 8,
 }
 
 impl SettingsPage {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Look,
         Self::General,
         Self::Viewing,
         Self::Slideshow,
+        Self::Transitions,
         Self::Tricks,
         Self::Advanced,
         Self::Updates,
@@ -211,6 +219,7 @@ impl SettingsPage {
             Self::General => "General",
             Self::Viewing => "Viewing",
             Self::Slideshow => "Slideshow",
+            Self::Transitions => "Navigation transitions",
             Self::Tricks => "Tricks",
             Self::Advanced => "Advanced",
             Self::Updates => "Updates",
@@ -223,7 +232,8 @@ impl SettingsPage {
             Self::Look => "Appearance, layout, navigation, and window presentation.",
             Self::General => "Everyday behavior, input, browsing, and startup preferences.",
             Self::Viewing => "Image fit, zoom, padding, and window sizing.",
-            Self::Slideshow => "Playback, timing, transitions, and system sleep behavior.",
+            Self::Slideshow => "Playback, timing, motion, and system sleep behavior.",
+            Self::Transitions => "Choose separate image transition effects for the main viewer and slideshow.",
             Self::Tricks => "Optional visual effects and decorative features.",
             Self::Advanced => "Performance, caching, frame limits, and low-level options.",
             Self::Updates => "Release checks and application updates.",
@@ -237,6 +247,7 @@ impl SettingsPage {
             Self::General => crate::app::ui::SvgIcon::General,
             Self::Viewing => crate::app::ui::SvgIcon::Viewing,
             Self::Slideshow => crate::app::ui::SvgIcon::Slideshow,
+            Self::Transitions => crate::app::ui::SvgIcon::Transition,
             Self::Tricks => crate::app::ui::SvgIcon::Image,
             Self::Advanced => crate::app::ui::SvgIcon::Performance,
             Self::Updates => crate::app::ui::SvgIcon::Updates,
@@ -262,9 +273,14 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "appearance theme desktop COSMIC GNOME Adwaita Windows 98 classic style",
     },
     SettingsSearchEntry {
+        label: "External theme selection",
+        page: SettingsPage::Look,
+        keywords: "external theme import export browse light dark separate variant reload installed user theme folder",
+    },
+    SettingsSearchEntry {
         label: "Light or dark theme",
         page: SettingsPage::Look,
-        keywords: "colors brightness dark mode light mode theme",
+        keywords: "colors brightness dark mode light mode theme appearance",
     },
     SettingsSearchEntry {
         label: "Accent color",
@@ -437,9 +453,14 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "repeat cycle end",
     },
     SettingsSearchEntry {
-        label: "Slideshow transition",
-        page: SettingsPage::Slideshow,
-        keywords: "fade animation crossfade",
+        label: "Main view transition effect",
+        page: SettingsPage::Transitions,
+        keywords: "navigation transition main viewer fade crossfade slide dial-up modem cyberpunk glitch dissolve blocks dithering gradient instant duration direction intensity",
+    },
+    SettingsSearchEntry {
+        label: "Slideshow transition effect",
+        page: SettingsPage::Transitions,
+        keywords: "slideshow transition fade crossfade slide dial-up modem cyberpunk glitch dissolve blocks dithering gradient instant duration direction intensity",
     },
     SettingsSearchEntry {
         label: "Slideshow motion",
@@ -532,13 +553,18 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "light dark follow theme custom canvas behind image",
     },
     SettingsSearchEntry {
-        label: "Transparency checkerboard",
+        label: "Switch appearance",
         page: SettingsPage::Look,
+        keywords: "switch toggle control style round standard square blocky Japanese O X checkbox",
+    },
+    SettingsSearchEntry {
+        label: "Transparency checkerboard",
+        page: SettingsPage::Viewing,
         keywords: "alpha transparent PNG background squares pattern",
     },
     SettingsSearchEntry {
         label: "Checkerboard size and brightness",
-        page: SettingsPage::Look,
+        page: SettingsPage::Viewing,
         keywords: "transparency alpha pattern grid size shade",
     },
     SettingsSearchEntry {
@@ -724,6 +750,7 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
         | "Single-instance mode" => "general_startup",
 
         // Viewing.
+        "Transparency checkerboard" | "Checkerboard size and brightness" => "viewing_transparency",
         "Fit images to Window" | "Fit only big images to Window" => "viewing_fit_mode",
         "Zoom sensitivity"
         | "Mouse wheel zoom sensitivity"
@@ -741,9 +768,12 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
         "Enable slideshow"
         | "Slideshow interval"
         | "Loop slideshow"
-        | "Slideshow transition"
         | "Slideshow motion"
         | "Motion strength" => "slideshow_playback",
+
+        // Navigation transitions.
+        "Main view transition effect" => "navigation_main_view_transition",
+        "Slideshow transition effect" => "navigation_slideshow_transition",
 
         // Tricks.
         "Falling particles" | "Falling particle color, size, speed, and density" => "tricks_snow",
@@ -833,6 +863,8 @@ pub fn toggle_settings_menu(app: &mut ViewerApp, ctx: &egui::Context) {
     app.settings_reset_all_previewed = false;
     app.settings_close_prompt = false;
     app.settings_save_error = None;
+    app.theme_selection_error = None;
+    app.theme_management_status = None;
     app.show_settings_menu = true;
     app.show_edit_menu = false;
     app.crop_tool_active = false;
@@ -915,7 +947,7 @@ pub fn render_settings_viewport(app: &mut ViewerApp, ctx: &egui::Context) {
         let [r, g, b, _] = ui.visuals().panel_fill.to_srgba_unmultiplied();
         ui.painter().rect_filled(
             ui.max_rect(),
-            egui::CornerRadius::ZERO,
+            crate::ui_theme::square_corner_radius(ui.ctx()),
             egui::Color32::from_rgb(r, g, b),
         );
 
@@ -965,6 +997,8 @@ impl ViewerApp {
         self.settings_reset_all_previewed = false;
         self.settings_close_prompt = false;
         self.settings_save_error = None;
+        self.theme_selection_error = None;
+        self.theme_management_status = None;
     }
 
     pub(crate) fn discard_settings_session(&mut self, ctx: &egui::Context) {
@@ -1021,7 +1055,13 @@ fn restore_preview_runtime(
     app.slideshow_interval = std::time::Duration::from_millis(settings.slideshow_interval_ms);
     app.slideshow_loop = settings.slideshow_loop;
     app.slideshow_random = settings.slideshow_random;
+    app.main_view_transition = settings.main_view_transition.clone();
     app.slideshow_transition = settings.slideshow_transition.clone();
+    app.main_view_previous_texture = None;
+    app.main_view_previous_rect = None;
+    app.main_view_previous_texture_id = None;
+    app.main_view_transition_started = None;
+    app.navigation_transition_from_slideshow = false;
     app.slideshow_motion = settings.slideshow_motion.clone();
     app.slideshow_motion_strength = settings.slideshow_motion_strength;
 
@@ -1030,21 +1070,22 @@ fn restore_preview_runtime(
         &settings.look_preference,
     ));
     crate::ui_theme::set_look_profile(ctx, &settings.look_preference);
-    ctx.set_fonts(crate::ui_theme::font_definitions_for_profile(
-        &settings.look_preference,
-    ));
+    ctx.set_fonts(crate::ui_theme::font_definitions_for_platform());
     crate::ui_theme::apply_polished_style_with_options(
         ctx,
         &settings.ui_accent_color,
         settings.ui_scale,
         settings.ui_text_scale,
     );
-    crate::ui_theme::set_os_background_blur_preference(ctx, settings.os_background_blur);
+    app.apply_external_theme_from_settings(ctx, &settings);
+    crate::ui_theme::set_os_background_blur_preference(ctx, &settings);
     crate::ui_theme::set_disable_os_background_blur_in_fullscreen(
         ctx,
         settings.disable_os_background_blur_in_fullscreen,
     );
-    crate::ui_theme::platform_backdrop::set_native_window_shape(settings.native_window_rounding);
+    crate::ui_theme::platform_backdrop::set_native_window_shape(
+        crate::ui_theme::native_window_rounding_enabled(&settings, ctx),
+    );
     crate::app::ui::set_desktop_menu_bar_preference(ctx, &settings.desktop_menu_bar_preference);
     ctx.send_viewport_cmd_to(
         egui::ViewportId::ROOT,
@@ -1175,7 +1216,7 @@ fn render_settings_window_contents_inner(
                 egui::Frame::new()
                     .fill(visuals.extreme_bg_color)
                     .stroke(egui::Stroke::new(0.7, visuals.widgets.noninteractive.bg_stroke.color))
-                    .corner_radius(egui::CornerRadius::same(8))
+                    .corner_radius(crate::ui_theme::widget_corner_radius(body.ctx()))
                     .inner_margin(egui::Margin::same(8))
                     .show(body, |nav| {
                         // A Frame inherits its parent's layout. The body is
@@ -1196,7 +1237,7 @@ fn render_settings_window_contents_inner(
                                         .margin(egui::vec2(7.0, 5.0)),
                                 );
                                 search_changed = response.changed();
-                                if search.small_button("×").clicked() {
+                                if crate::app::ui::small_icon_button(search, crate::app::ui::SvgIcon::CaptionClose, "Clear settings search").clicked() {
                                     search_query.clear();
                                     search_changed = true;
                                 }
@@ -1250,7 +1291,11 @@ fn render_settings_window_contents_inner(
                                                 } else {
                                                     results.visuals().widgets.hovered.bg_fill
                                                 };
-                                                results.painter().rect_filled(rect, egui::CornerRadius::same(6), fill);
+                                                results.painter().rect_filled(
+                                                    rect,
+                                                    crate::ui_theme::widget_corner_radius(results.ctx()),
+                                                    fill,
+                                                );
                                             }
                                             let foreground = if selected || response.hovered() {
                                                 results.visuals().text_color()
@@ -1315,6 +1360,7 @@ fn render_settings_window_contents_inner(
                                 }
                                 SettingsPage::Viewing => viewing::render(app, content, ctx),
                                 SettingsPage::Slideshow => slideshow::render(app, content, ctx),
+                                SettingsPage::Transitions => transitions::render(app, content, ctx),
                                 SettingsPage::Tricks => tricks::render(app, content, ctx),
                                 SettingsPage::Advanced => advanced::render(app, content, ctx),
                                 SettingsPage::Updates => settings_search_anchor(content, "page_updates", |content| updater::ui::render(app, content, ctx)),
@@ -1373,8 +1419,9 @@ fn render_settings_window_contents_inner(
     });
 }
 
-/// A compact Settings action button that paints one of the shared SVG assets
-/// beside its label while preserving egui's standard button interaction states.
+/// A compact Settings action button. The shared AppButton owns interaction,
+/// focus, state painting, icon tint, and text/icon layout; this wrapper only
+/// preserves the Settings-specific width and height policy.
 pub(crate) fn settings_icon_button(
     ui: &mut egui::Ui,
     icon: crate::app::ui::SvgIcon,
@@ -1382,36 +1429,34 @@ pub(crate) fn settings_icon_button(
     min_size: egui::Vec2,
     enabled: bool,
 ) -> egui::Response {
-    let font_id = egui::FontId::proportional(13.0);
-    let measured =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), font_id.clone(), ui.visuals().text_color());
-    let content_width = 10.0 + 16.0 + 7.0 + measured.size().x + 10.0;
-    let desired_size = egui::vec2(min_size.x.max(content_width), min_size.y.max(32.0));
-    let response = ui.add_enabled(enabled, egui::Button::new("").min_size(desired_size));
-
-    let foreground = if !enabled {
-        ui.visuals().widgets.noninteractive.fg_stroke.color
-    } else if response.is_pointer_button_down_on() {
-        ui.visuals().widgets.active.fg_stroke.color
-    } else if response.hovered() {
-        ui.visuals().widgets.hovered.fg_stroke.color
-    } else {
-        ui.visuals().widgets.inactive.fg_stroke.color
+    use crate::app::constants::{
+        BTN_GSIZE, BTN_SETTINGS_ACTION_HORIZONTAL_PADDING, BTN_SETTINGS_ACTION_ICON_LABEL_GAP,
+        BTN_SETTINGS_ACTION_ICON_SIZE, BTN_SETTINGS_ACTION_MIN_HEIGHT,
     };
-    let icon_rect = egui::Rect::from_center_size(
-        egui::pos2(response.rect.left() + 10.0 + 8.0, response.rect.center().y),
-        egui::vec2(16.0, 16.0),
+
+    let text_size = crate::ui_theme::scaled_text_size(ui.ctx(), 13.0);
+    let measured = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::FontId::proportional(text_size),
+        ui.visuals().text_color(),
     );
-    crate::app::ui::paint_svg_icon(ui, icon_rect, icon, foreground);
-    ui.painter().text(
-        egui::pos2(icon_rect.right() + 7.0, response.rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        font_id,
-        foreground,
+    let content_width = BTN_SETTINGS_ACTION_HORIZONTAL_PADDING
+        + BTN_SETTINGS_ACTION_ICON_SIZE
+        + BTN_SETTINGS_ACTION_ICON_LABEL_GAP
+        + measured.size().x;
+    let desired_size = egui::vec2(
+        min_size.x.max(content_width),
+        min_size.y.max(BTN_SETTINGS_ACTION_MIN_HEIGHT),
     );
-    response
+
+    ui.add(
+        crate::app::ui::AppButton::new(egui::RichText::new(label).size(text_size))
+            .icon(icon)
+            .icon_size_multiplier(BTN_SETTINGS_ACTION_ICON_SIZE / BTN_GSIZE)
+            .enabled(enabled)
+            .accessible_name(label)
+            .min_size(desired_size),
+    )
 }
 
 fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
@@ -1433,7 +1478,7 @@ fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Save and close").clicked() {
+                if crate::app::ui::button(ui, "Save and close").clicked() {
                     match app.settings_manager.save_if_dirty() {
                         Ok(()) => {
                             app.finish_settings_window();
@@ -1442,11 +1487,11 @@ fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
                         Err(error) => app.settings_save_error = Some(error),
                     }
                 }
-                if ui.button("Discard changes").clicked() {
+                if crate::app::ui::button(ui, "Discard changes").clicked() {
                     app.discard_settings_session(ctx);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
-                if ui.button("Continue editing").clicked() {
+                if crate::app::ui::button(ui, "Continue editing").clicked() {
                     app.settings_close_prompt = false;
                 }
             });

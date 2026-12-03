@@ -33,11 +33,12 @@ impl PopoutWindow {
             let bar_width = bar_rect.width();
             let button_width = ((bar_width - 16.0 - gap * 2.0) / 3.0).max(10.0);
             let button_size = egui::vec2(button_width, 24.0);
-            painter.rect_filled(
-                bar_rect,
-                egui::CornerRadius::same(15),
-                egui::Color32::from_black_alpha(165),
+            // This floating control group is intentionally pill-shaped; derive its
+            // radius from its actual height instead of a fixed oversized preset.
+            let bar_radius = egui::CornerRadius::same(
+                (bar_rect.height() * 0.5).round().clamp(0.0, u8::MAX as f32) as u8,
             );
+            painter.rect_filled(bar_rect, bar_radius, egui::Color32::from_black_alpha(165));
             let first = bar_rect.left() + (bar_width - (button_size.x * 3.0 + gap * 2.0)) * 0.5;
             let top_rect =
                 egui::Rect::from_min_size(egui::pos2(first, bar_rect.top() + 3.0), button_size);
@@ -270,7 +271,7 @@ impl PopoutWindow {
         );
         ui.painter().rect_filled(
             rect,
-            egui::CornerRadius::same(6),
+            crate::ui_theme::widget_corner_radius(ui.ctx()),
             if response.hovered() && label == "×" {
                 egui::Color32::from_rgb(175, 55, 60)
             } else if response.hovered() {

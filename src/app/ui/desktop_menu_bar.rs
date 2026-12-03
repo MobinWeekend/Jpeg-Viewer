@@ -1,8 +1,8 @@
-//! Compact, single-row application menu bar for desktop-style Look profiles.
+//! Compact, single-row application menu bar.
 //!
 //! The widgets are rendered by egui so the menu bar remains available on every
-//! platform. Automatic mode enables it for COSMIC and GNOME profiles; the user
-//! can force it on or off from Settings > Look.
+//! platform. An explicit user choice wins; Automatic follows the active theme's
+//! generic menu-bar preference and defaults to off when none is declared.
 
 use crate::app::types::{LoadingState, ViewerApp};
 use crate::input::shortcuts::ViewerCommand;
@@ -30,18 +30,18 @@ pub fn uses_desktop_menu_bar(ctx: &egui::Context) -> bool {
     if ctx.input(|input| input.viewport().fullscreen.unwrap_or(false)) {
         return false;
     }
-    let profile = crate::ui_theme::current_look_profile(ctx);
     let preference = ctx.data(|data| {
         data.get_temp::<String>(egui::Id::unique(MENU_BAR_PREF_ID))
             .unwrap_or_else(|| "auto".to_owned())
     });
-    // An explicit Off setting always wins. Otherwise the Windows 98 profile
-    // keeps its classic menu bar, while Automatic follows supported desktop looks.
-    match preference.as_str() {
-        "off" => false,
-        "on" => true,
-        _ => profile == "win98" || matches!(profile, "cosmic" | "gnome"),
-    }
+    // Explicit application On/Off choices win over the theme's non-binding
+    // default. Auto with no theme request uses the safe application default (off).
+    let theme = crate::ui_theme::active_theme_feature_preferences(ctx);
+    let effective = crate::ui_theme::resolve_choice_preference(
+        preference.as_str(),
+        theme.desktop_menu_bar.as_deref(),
+    );
+    matches!(effective, "on")
 }
 
 /// Whether the desktop menu belongs to the custom title-bar row instead of a
@@ -50,7 +50,7 @@ pub fn uses_desktop_menu_bar(ctx: &egui::Context) -> bool {
 pub fn desktop_menu_bar_in_custom_titlebar(app: &ViewerApp, ctx: &egui::Context) -> bool {
     !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false))
         && !app.settings_manager.get().show_titlebar
-        && !app.settings_manager.get().custom_titlebar_navigation
+        && !crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
         && uses_desktop_menu_bar(ctx)
 }
 
@@ -93,20 +93,33 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
     // The custom title bar is registered as its own top panel before this one,
     // so egui naturally places the menu bar immediately beneath it. No guessed
     // title-bar or menu-bar heights are needed.
-    let profile = crate::ui_theme::current_look_profile(ctx);
-    // The menu strip shares the main-view background, including its configured
-    // opacity when OS/DE backdrop blur is enabled.
+    let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+    let menu_bar_style = theme_tokens
+        .as_ref()
+        .map(|tokens| tokens.desktop_menu_bar_style);
+    let classic_menu = menu_bar_style == Some(crate::ui_theme::ThemeMenuBarStyle::Classic);
+    let flat_menu = menu_bar_style == Some(crate::ui_theme::ThemeMenuBarStyle::Flat);
+    let horizontal_padding = theme_tokens
+        .as_ref()
+        .map(|tokens| tokens.desktop_menu_bar_horizontal_padding)
+        .unwrap_or(8.0);
+    // A theme-specific menu surface takes precedence when present. Otherwise the
+    // app's configured main-view surface remains the fallback for compatibility.
     let dark_mode = ctx.global_style().visuals.dark_mode;
     let settings = app.settings_manager.get();
-    let background = crate::ui_theme::main_view_surface_color(
+    let main_view_surface = crate::ui_theme::main_view_surface_color(
         ctx,
         &settings.main_view_background,
         settings.main_view_background_opacity,
     );
+    let background = theme_tokens
+        .as_ref()
+        .and_then(|tokens| tokens.menu_bar_background)
+        .unwrap_or(main_view_surface);
     let mut visuals = ctx.global_style().visuals.clone();
     visuals.panel_fill = background;
     visuals.window_fill = background;
-    if crate::ui_theme::os_background_blur_enabled(ctx) && profile != "win98" {
+    if crate::ui_theme::os_background_blur_enabled(ctx) && !classic_menu && !flat_menu {
         let alpha = |color: egui::Color32, opacity: u8| {
             let [r, g, b, _] = color.to_srgba_unmultiplied();
             egui::Color32::from_rgba_unmultiplied(r, g, b, opacity)
@@ -127,38 +140,41 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
         visuals.widgets.open.bg_fill = alpha(visuals.widgets.open.bg_fill, 248);
         visuals.widgets.open.weak_bg_fill = alpha(visuals.widgets.open.weak_bg_fill, 248);
     }
-    if profile == "win98" {
-        let face = if dark_mode {
-            egui::Color32::from_rgb(38, 40, 43)
-        } else {
-            egui::Color32::from_rgb(192, 192, 192)
-        };
-        let sunken = if dark_mode {
-            egui::Color32::from_rgb(48, 50, 54)
-        } else {
-            egui::Color32::from_rgb(212, 208, 200)
-        };
-        let inner = if dark_mode {
-            egui::Color32::from_rgb(25, 27, 30)
-        } else {
-            egui::Color32::WHITE
-        };
-        let border = if dark_mode {
-            egui::Color32::from_rgb(82, 85, 90)
-        } else {
-            egui::Color32::from_rgb(128, 128, 128)
-        };
+    if classic_menu {
+        let face = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.palette_panel)
+            .unwrap_or(visuals.widgets.noninteractive.bg_fill);
+        let sunken = theme_tokens
+            .as_ref()
+            .and_then(|tokens| tokens.menu_bar_item_open)
+            .or_else(|| theme_tokens.as_ref().map(|tokens| tokens.palette_surface_alt))
+            .unwrap_or(visuals.widgets.active.bg_fill);
+        let inner = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.palette_surface_sunken)
+            .unwrap_or(visuals.extreme_bg_color);
+        let border = theme_tokens
+            .as_ref()
+            .and_then(|tokens| tokens.menu_bar_border)
+            .or_else(|| theme_tokens.as_ref().map(|tokens| tokens.palette_border))
+            .unwrap_or(visuals.window_stroke.color);
         let accent = crate::ui_theme::main_accent_color(ctx);
-        let hover = if dark_mode {
-            accent.linear_multiply(0.48)
-        } else {
-            accent
-        };
-        let text = if dark_mode {
-            egui::Color32::from_rgb(238, 240, 243)
-        } else {
-            egui::Color32::BLACK
-        };
+        let hover = theme_tokens
+            .as_ref()
+            .and_then(|tokens| tokens.menu_bar_item_hover)
+            .unwrap_or_else(|| {
+                if dark_mode {
+                    accent.linear_multiply(0.48)
+                } else {
+                    accent
+                }
+            });
+        let text = theme_tokens
+            .as_ref()
+            .and_then(|tokens| tokens.menu_bar_foreground)
+            .or_else(|| theme_tokens.as_ref().map(|tokens| tokens.palette_text))
+            .unwrap_or(visuals.text_color());
         visuals.dark_mode = dark_mode;
         visuals.panel_fill = face;
         visuals.window_fill = face;
@@ -189,26 +205,36 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
         };
         visuals.widgets.active.weak_bg_fill = visuals.widgets.active.bg_fill;
         visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, text);
-        visuals.widgets.open.bg_fill = if dark_mode { hover } else { sunken };
+        visuals.widgets.open.bg_fill = theme_tokens
+            .as_ref()
+            .and_then(|tokens| tokens.menu_bar_item_open)
+            .unwrap_or(if dark_mode { hover } else { sunken });
         visuals.widgets.open.weak_bg_fill = visuals.widgets.open.bg_fill;
         visuals.widgets.open.fg_stroke = egui::Stroke::new(
             1.0_f32,
-            if dark_mode {
-                egui::Color32::WHITE
-            } else {
-                text
-            },
+            crate::ui_theme::ensure_theme_text_contrast(text, visuals.widgets.open.bg_fill),
         );
-        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::ZERO;
-        visuals.widgets.inactive.corner_radius = egui::CornerRadius::ZERO;
-        visuals.widgets.hovered.corner_radius = egui::CornerRadius::ZERO;
-        visuals.widgets.active.corner_radius = egui::CornerRadius::ZERO;
-        visuals.widgets.open.corner_radius = egui::CornerRadius::ZERO;
-        // MenuBar temporarily installs its own visuals on the child UI, so set
-        // popup radii here as well as in the app-wide theme. Otherwise context and
-        // menu popups can retain egui's rounded defaults in the Win98 profile.
-        visuals.window_corner_radius = egui::CornerRadius::ZERO;
-        visuals.menu_corner_radius = egui::CornerRadius::ZERO;
+        // MenuBar temporarily installs its own visuals on the child UI. Reapply
+        // the resolved theme radii so this local style cannot override the theme.
+        let widget_radius = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.widget_corner_radius)
+            .unwrap_or(visuals.widgets.inactive.corner_radius);
+        let window_radius = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.window_corner_radius)
+            .unwrap_or(visuals.window_corner_radius);
+        let menu_radius = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.context_menu_corner_radius)
+            .unwrap_or(visuals.menu_corner_radius);
+        visuals.widgets.noninteractive.corner_radius = widget_radius;
+        visuals.widgets.inactive.corner_radius = widget_radius;
+        visuals.widgets.hovered.corner_radius = widget_radius;
+        visuals.widgets.active.corner_radius = widget_radius;
+        visuals.widgets.open.corner_radius = widget_radius;
+        visuals.window_corner_radius = window_radius;
+        visuals.menu_corner_radius = menu_radius;
         visuals.window_shadow = egui::epaint::Shadow {
             offset: [0, 0],
             blur: 0,
@@ -216,22 +242,68 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
             color: egui::Color32::TRANSPARENT,
         };
         visuals.popup_shadow = visuals.window_shadow;
-        visuals.window_stroke = egui::Stroke::new(
-            1.0_f32,
-            if dark_mode {
-                egui::Color32::from_rgb(13, 14, 16)
-            } else {
-                egui::Color32::BLACK
-            },
-        );
-        visuals.hyperlink_color = if dark_mode {
-            egui::Color32::from_rgb(151, 190, 255)
-        } else {
-            egui::Color32::from_rgb(0, 0, 238)
-        };
+        visuals.window_stroke = egui::Stroke::new(1.0_f32, border);
+        visuals.hyperlink_color = theme_tokens
+            .as_ref()
+            .map(|tokens| tokens.palette_accent)
+            .unwrap_or(visuals.hyperlink_color);
     }
-    // Keep the panel surface aligned with the main view even when the Win98
-    // profile customizes individual menu-item widget fills.
+    // Apply menu-bar color tokens for every style, not only the classic
+    // Classic menu treatment. A configured foreground is contrast-checked against
+    // the menu surface and each interactive state.
+    if let Some(tokens) = theme_tokens.as_ref() {
+        if let Some(hover) = tokens.menu_bar_item_hover {
+            visuals.widgets.hovered.bg_fill = hover;
+            visuals.widgets.hovered.weak_bg_fill = hover;
+        }
+        if let Some(open) = tokens.menu_bar_item_open {
+            visuals.widgets.open.bg_fill = open;
+            visuals.widgets.open.weak_bg_fill = open;
+        }
+        if let Some(border) = tokens.menu_bar_border {
+            let stroke = egui::Stroke::new(1.0, border);
+            visuals.widgets.noninteractive.bg_stroke = stroke;
+            visuals.window_stroke = stroke;
+        }
+        if let Some(preferred) = tokens.menu_bar_foreground {
+            visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(
+                1.0,
+                crate::ui_theme::ensure_theme_text_contrast(preferred, background),
+            );
+            visuals.widgets.inactive.fg_stroke = visuals.widgets.noninteractive.fg_stroke;
+            visuals.widgets.hovered.fg_stroke = egui::Stroke::new(
+                1.0,
+                crate::ui_theme::ensure_theme_text_contrast(
+                    preferred,
+                    visuals.widgets.hovered.bg_fill,
+                ),
+            );
+            visuals.widgets.active.fg_stroke = egui::Stroke::new(
+                1.0,
+                crate::ui_theme::ensure_theme_text_contrast(
+                    preferred,
+                    visuals.widgets.active.bg_fill,
+                ),
+            );
+            visuals.widgets.open.fg_stroke = egui::Stroke::new(
+                1.0,
+                crate::ui_theme::ensure_theme_text_contrast(
+                    preferred,
+                    visuals.widgets.open.bg_fill,
+                ),
+            );
+        }
+        if let Some(secondary) = tokens
+            .menu_bar_disabled_foreground
+            .or(tokens.menu_bar_shortcut_foreground)
+        {
+            visuals.weak_text_color = Some(crate::ui_theme::ensure_theme_text_contrast(
+                secondary, background,
+            ));
+        }
+    }
+
+    // Keep the panel surface aligned with the selected menu bar background.
     visuals.panel_fill = background;
     // Status and secondary labels stay fully legible on the menu.
     visuals.weak_text_alpha = 1.0;
@@ -246,40 +318,78 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
             egui::Frame::new()
                 .fill(egui::Color32::TRANSPARENT)
                 .inner_margin(egui::Margin::ZERO)
+                .outer_margin(egui::Margin::ZERO)
                 .stroke(egui::Stroke::NONE),
         )
         .show(ui, |panel_ui| {
             panel_ui.style_mut().visuals = bar_visuals.clone();
             let total_width = panel_ui.available_width().max(0.0);
             let compact_labels = total_width < 520.0;
+            let item_spacing = theme_tokens
+                .as_ref()
+                .map(|tokens| {
+                    if compact_labels {
+                        tokens.desktop_menu_bar_compact_item_spacing
+                    } else {
+                        tokens.desktop_menu_bar_item_spacing
+                    }
+                })
+                .unwrap_or(if compact_labels { 6.0 } else { 18.0 });
+            let button_padding_x = theme_tokens
+                .as_ref()
+                .map(|tokens| {
+                    if compact_labels {
+                        tokens.desktop_menu_bar_compact_button_padding_x
+                    } else {
+                        tokens.desktop_menu_bar_button_padding_x
+                    }
+                })
+                .unwrap_or(if compact_labels { 8.0 } else { 12.0 });
             let is_loading = app.is_loading();
             let native_titlebar = app.settings_manager.get().show_titlebar;
-            let row_height = if native_titlebar {
-                (panel_ui.spacing().interact_size.y - 4.0).max(22.0)
+            // Keep the menu row compact in both native and custom-titlebar
+            // configurations. The former full interact height created a visible
+            // empty band between the menu strip and the main view.
+            let minimum_menu_item_height = theme_tokens
+                .as_ref()
+                .map(|tokens| tokens.menu_metrics.item_min_height)
+                .unwrap_or(24.0);
+            let row_height = (panel_ui.spacing().interact_size.y - 8.0)
+                .max(minimum_menu_item_height)
+                .max(22.0);
+            let max_frame_inset = (total_width.max(0.0) * 0.5)
+                .floor()
+                .min(i8::MAX as f32);
+            let frame_horizontal_inset = if native_titlebar {
+                0
             } else {
-                panel_ui.spacing().interact_size.y
+                horizontal_padding.round().clamp(0.0, max_frame_inset) as i8
             };
+            // Frame inner margins are integer pixel values and are part of the
+            // frame's total width. Subtract their exact rounded width from the
+            // child so the filled frame lands on both panel edges without a
+            // one-pixel rounding overflow or a clipped strip.
+            let content_width =
+                (total_width - f32::from(frame_horizontal_inset) * 2.0).max(0.0);
             let bar_frame = egui::Frame::new()
                 .fill(fill)
-                .inner_margin(if profile == "win98" || native_titlebar {
-                    egui::Margin::ZERO
-                } else {
-                    egui::Margin::symmetric(8, 0)
-                })
+                .inner_margin(egui::Margin::symmetric(frame_horizontal_inset, 0))
+                .outer_margin(egui::Margin::ZERO)
                 .stroke(egui::Stroke::NONE);
 
             let bar_response = bar_frame.show(panel_ui, |bar_ui| {
-                // Native-titlebar mode uses a full-width, compact menu strip.
-                // Other modes retain the content-wrapping menu surface.
-                if native_titlebar {
-                    bar_ui.set_min_width(total_width);
-                    bar_ui.set_max_width(total_width);
-                }
+                // Child content plus the frame's two horizontal insets exactly
+                // equals total_width, so the theme surface spans the whole window.
+                bar_ui.set_min_width(content_width);
+                bar_ui.set_max_width(content_width);
+                bar_ui.set_min_height(row_height);
+                bar_ui.set_max_height(row_height);
+                bar_ui.spacing_mut().item_spacing.y = 0.0;
                 bar_ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 bar_ui.horizontal(|row| {
-                    row.spacing_mut().item_spacing.x = if compact_labels { 6.0 } else { 18.0 };
+                    row.spacing_mut().item_spacing.x = item_spacing;
                     row.spacing_mut().item_spacing.y = 0.0;
-                    row.spacing_mut().button_padding.x = if compact_labels { 8.0 } else { 12.0 };
+                    row.spacing_mut().button_padding.x = button_padding_x;
                     row.spacing_mut().button_padding.y = 0.0;
                     row.spacing_mut().interact_size.y = row_height;
                     render_menus(app, ctx, row, compact_labels);
@@ -328,9 +438,28 @@ pub fn render_desktop_menu_bar_in_titlebar(
     let compact_labels = available_width < 540.0;
     let previous_style = ui.style().as_ref().clone();
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-    ui.spacing_mut().item_spacing.x = if compact_labels { 6.0 } else { 12.0 };
+    let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+    ui.spacing_mut().item_spacing.x = theme_tokens
+        .as_ref()
+        .map(|tokens| {
+            if compact_labels {
+                tokens.desktop_menu_bar_compact_item_spacing
+            } else {
+                tokens.desktop_menu_bar_item_spacing
+            }
+        })
+        .unwrap_or(if compact_labels { 6.0 } else { 12.0 });
     ui.spacing_mut().item_spacing.y = 0.0;
-    ui.spacing_mut().button_padding.x = if compact_labels { 8.0 } else { 12.0 };
+    ui.spacing_mut().button_padding.x = theme_tokens
+        .as_ref()
+        .map(|tokens| {
+            if compact_labels {
+                tokens.desktop_menu_bar_compact_button_padding_x
+            } else {
+                tokens.desktop_menu_bar_button_padding_x
+            }
+        })
+        .unwrap_or(if compact_labels { 8.0 } else { 12.0 });
     ui.spacing_mut().button_padding.y = 0.0;
     ui.spacing_mut().interact_size.y = row_height;
     // The caller already owns a horizontal title-bar row. Render menu buttons
@@ -396,42 +525,28 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
     trigger_style.visuals.widgets.open.bg_stroke = egui::Stroke::NONE;
     *ui.style_mut() = trigger_style;
 
-    // The Masonry mode switch precedes File in every desktop-menu-bar layout.
-    // Native decorations use the shared compact Masonry glyph to save row width.
+    // Masonry and Compare are first-class desktop-menu-bar actions, not
+    // separate toolbar/titlebar controls. Use the same transparent top-level
+    // trigger treatment as File/Edit/View in every decoration mode.
     let masonry_active =
         app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Masonry;
     let masonry_enabled = app.masonry_toggle_available();
-    if app.settings_manager.get().show_titlebar {
-        let masonry_toggle =
-            crate::app::ui::masonry_toggle_button(ui, masonry_active, masonry_enabled, 24.0)
-                .on_hover_text(if masonry_active {
-                    "Return to Viewer"
-                } else {
-                    "Open current entries in Masonry"
-                });
-        if masonry_toggle.clicked() {
-            app.activate_masonry_from_navigation_button();
-        }
-    } else {
-        let masonry_toggle = ui
-            .add_enabled_ui(masonry_enabled, |ui| {
-                ui.selectable_label(masonry_active, "Masonry")
-            })
-            .inner
-            .on_hover_text(if masonry_active {
-                "Return to Viewer"
-            } else {
-                "Open current entries in Masonry"
-            });
-        if masonry_toggle.clicked() {
-            app.activate_masonry_from_navigation_button();
-        }
+    let masonry_toggle = crate::app::ui::AppMenu::item_enabled_selected(
+        ui,
+        masonry_enabled,
+        masonry_active,
+        "Masonry",
+    )
+        .on_hover_text(if masonry_active {
+            "Return to Viewer"
+        } else {
+            "Open current entries in Masonry"
+        });
+    if masonry_toggle.clicked() {
+        app.activate_masonry_from_navigation_button();
     }
 
-    // Compare is a direct command rather than a submenu so it remains easy to
-    // reach from both decorated and custom desktop menu bars.
-    if ui
-        .button("Compare")
+    if crate::app::ui::AppMenu::item(ui, "Compare")
         .on_hover_text("Open the side-by-side image comparison workspace")
         .clicked()
     {
@@ -448,30 +563,26 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
     }
 
     // Keep the conventional desktop menu order. Home belongs only in File.
-    ui.menu_button("File", |ui| {
-        *ui.style_mut() = popup_style.clone();
-        if ui.button("Open File…").clicked() {
+    crate::app::ui::AppMenu::menu_button(ui, "File", |ui| {
+        if crate::app::ui::AppMenu::item(ui, "Open File…").clicked() {
             app.handle_command(ctx, ViewerCommand::OpenFile);
             ui.close();
         }
-        if ui.button("Open Folder…").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "Open Folder…").clicked() {
             app.handle_command(ctx, ViewerCommand::OpenFolder);
             ui.close();
         }
-        if ui.button("⌂  Home").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "⌂  Home").clicked() {
             app.open_home_page();
             ui.close();
         }
-        if ui.button("Open Folder + Subfolders…").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "Open Folder + Subfolders…").clicked() {
             app.open_folder_recursively_dialog();
             ui.close();
         }
-        let can_share_current = !app.is_home_surface_active()
-            && app.image_entries.get(app.current_index).is_some();
-        if ui
-            .add_enabled(can_share_current, egui::Button::new("Share…"))
-            .clicked()
-        {
+        let can_share_current =
+            !app.is_home_surface_active() && app.image_entries.get(app.current_index).is_some();
+        if crate::app::ui::AppMenu::item_enabled(ui, can_share_current, "Share…").clicked() {
             app.share_current_image();
             ui.close();
         }
@@ -480,10 +591,7 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
                 .current_image_path
                 .as_ref()
                 .is_some_and(|path| path.is_file());
-        if ui
-            .add_enabled(has_path, egui::Button::new("Open With…"))
-            .clicked()
-        {
+        if crate::app::ui::AppMenu::item_enabled(ui, has_path, "Open With…").clicked() {
             if let Some(path) = app.current_image_path.as_deref()
                 && let Err(error) = crate::app::external_open::open_with(path)
             {
@@ -495,12 +603,12 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             .current_image_path
             .as_deref()
             .filter(|path| !app.is_home_surface_active() && path.is_file());
-        if ui
-            .add_enabled(
-                locate_path.is_some(),
-                egui::Button::new("Locate in File Manager"),
-            )
-            .clicked()
+        if crate::app::ui::AppMenu::item_enabled(
+            ui,
+            locate_path.is_some(),
+            "Locate in File Manager",
+        )
+        .clicked()
         {
             if let Some(path) = locate_path
                 && let Err(error) = crate::app::external_open::reveal_in_file_manager(path)
@@ -514,79 +622,64 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
                 app.image_entries.get(app.current_index),
                 Some(crate::imaging::entry::ImageEntry::File(_))
             );
-        if ui
-            .add_enabled(can_delete_current, egui::Button::new("Delete Image…"))
-            .clicked()
+        if crate::app::ui::AppMenu::item_enabled(ui, can_delete_current, "Delete Image…").clicked()
         {
             app.show_delete_confirmation = true;
             ui.close();
         }
-        ui.separator();
-        if ui.button("Settings…").clicked() {
+        crate::app::ui::AppMenu::separator(ui);
+        if crate::app::ui::AppMenu::item(ui, "Settings…").clicked() {
             crate::app::ui::toggle_settings_menu(app, ctx);
             ui.close();
         }
-        ui.separator();
-        if ui.button("Quit").clicked() {
+        crate::app::ui::AppMenu::separator(ui);
+        if crate::app::ui::AppMenu::item(ui, "Quit").clicked() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             ui.close();
         }
     });
 
-    ui.menu_button("Edit", |ui| {
-        *ui.style_mut() = popup_style.clone();
+    crate::app::ui::AppMenu::menu_button(ui, "Edit", |ui| {
         let has_image = !app.image_entries.is_empty();
-        if ui
-            .add_enabled(has_image, egui::Button::new("Copy Image"))
-            .clicked()
-        {
+        if crate::app::ui::AppMenu::item_enabled(ui, has_image, "Copy Image").clicked() {
             app.copy_image_to_clipboard();
             ui.close();
         }
-        ui.separator();
+        crate::app::ui::AppMenu::separator(ui);
         let can_edit =
             !app.is_home_surface_active() && !app.image_entries.is_empty() && !app.is_loading();
-        if ui
-            .add_enabled(can_edit, egui::Button::new("Edit Image…"))
-            .clicked()
-        {
+        if crate::app::ui::AppMenu::item_enabled(ui, can_edit, "Edit Image…").clicked() {
             app.start_editing(ctx);
             ui.close();
         }
-        if ui
-            .add_enabled(can_edit, egui::Button::new("Crop Image…"))
-            .clicked()
-        {
+        if crate::app::ui::AppMenu::item_enabled(ui, can_edit, "Crop Image…").clicked() {
             app.start_crop_tool(ctx);
             ui.close();
         }
-        ui.separator();
-        if ui
-            .add_enabled(can_edit, egui::Button::new("Rotate Clockwise"))
-            .clicked()
-        {
+        crate::app::ui::AppMenu::separator(ui);
+        if crate::app::ui::AppMenu::item_enabled(ui, can_edit, "Rotate Clockwise").clicked() {
             app.rotate_current_clockwise(ctx);
             ui.close();
         }
-        if ui
-            .add_enabled(can_edit, egui::Button::new("Rotate Counterclockwise"))
-            .clicked()
+        if crate::app::ui::AppMenu::item_enabled(ui, can_edit, "Rotate Counterclockwise").clicked()
         {
             app.rotate_current_counterclockwise(ctx);
             ui.close();
         }
     });
 
-    ui.menu_button("View", |ui| {
-        *ui.style_mut() = popup_style.clone();
+    crate::app::ui::AppMenu::menu_button(ui, "View", |ui| {
         let pinned = app.window_always_on_top;
-        if ui
-            .button(if pinned {
+        if crate::app::ui::AppMenu::item_selected(
+            ui,
+            pinned,
+            if pinned {
                 "Unpin Window"
             } else {
                 "Pin Window to Top"
-            })
-            .clicked()
+            },
+        )
+        .clicked()
         {
             app.window_always_on_top = !pinned;
             let level = if app.window_always_on_top {
@@ -624,62 +717,81 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             } else {
                 "View RAW (full quality)"
             };
-            if ui
-                .add_enabled(
-                    !app.showing_raw_developed && !app.is_loading(),
-                    egui::Button::new(raw_label),
-                )
-                .clicked()
+            if crate::app::ui::AppMenu::item_enabled(
+                ui,
+                !app.showing_raw_developed && !app.is_loading(),
+                raw_label,
+            )
+            .clicked()
             {
                 app.load_current_image_as_raw();
                 ui.close();
             }
         }
-        ui.separator();
-        if ui
-            .add_enabled(
-                !app.image_entries.is_empty(),
-                egui::Button::new("Masonry · Current entries"),
-            )
-            .clicked()
+        crate::app::ui::AppMenu::separator(ui);
+        if crate::app::ui::AppMenu::item_enabled(
+            ui,
+            !app.image_entries.is_empty(),
+            "Masonry · Current entries",
+        )
+        .clicked()
         {
             app.open_local_masonry();
             ui.close();
         }
-        if ui
-            .add_enabled(
-                app.current_directory.is_some(),
-                egui::Button::new("Masonry · Current folder"),
-            )
-            .clicked()
+        if crate::app::ui::AppMenu::item_enabled(
+            ui,
+            app.current_directory.is_some(),
+            "Masonry · Current folder",
+        )
+        .clicked()
         {
             app.open_folder_masonry();
             ui.close();
         }
-        ui.separator();
-        if ui.button("Browse Sidebar").clicked() {
+        crate::app::ui::AppMenu::separator(ui);
+        if crate::app::ui::AppMenu::item_selected(
+            ui,
+            !app.sidebar_queue_tab && !app.sidebar_favorites_tab && !app.sidebar_info_tab,
+            "Browse Sidebar",
+        )
+        .clicked()
+        {
             select_sidebar_tab(app, "browse");
             ui.close();
         }
-        if ui.button("Queue Sidebar").clicked() {
+        if crate::app::ui::AppMenu::item_selected(ui, app.sidebar_queue_tab, "Queue Sidebar")
+            .clicked()
+        {
             select_sidebar_tab(app, "queue");
             ui.close();
         }
-        if ui.button("Favorites Sidebar").clicked() {
+        if crate::app::ui::AppMenu::item_selected(
+            ui,
+            app.sidebar_favorites_tab,
+            "Favorites Sidebar",
+        )
+        .clicked()
+        {
             select_sidebar_tab(app, "favorites");
             ui.close();
         }
-        if ui.button("File Information").clicked() {
+        if crate::app::ui::AppMenu::item_selected(ui, app.sidebar_info_tab, "File Information")
+            .clicked()
+        {
             select_sidebar_tab(app, "info");
             ui.close();
         }
-        if ui
-            .button(if app.settings_manager.get().show_file_sidebar {
+        if crate::app::ui::AppMenu::item_selected(
+            ui,
+            app.settings_manager.get().show_file_sidebar,
+            if app.settings_manager.get().show_file_sidebar {
                 "Hide Sidebar"
             } else {
                 "Show Sidebar"
-            })
-            .clicked()
+            },
+        )
+        .clicked()
         {
             let visible = !app.settings_manager.get().show_file_sidebar;
             let _ = app
@@ -687,94 +799,92 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
                 .update(|settings| settings.show_file_sidebar = visible);
             ui.close();
         }
-        if ui
-            .add_enabled(
-                !app.is_home_surface_active() && !app.image_entries.is_empty(),
-                egui::Button::new(if app.inspect_mode {
-                    "Inspect ✓"
-                } else {
-                    "Inspect"
-                }),
-            )
-            .clicked()
+        if crate::app::ui::AppMenu::item_enabled_selected(
+            ui,
+            !app.is_home_surface_active() && !app.image_entries.is_empty(),
+            app.inspect_mode,
+            if app.inspect_mode {
+                "Inspect ✓"
+            } else {
+                "Inspect"
+            },
+        )
+        .clicked()
         {
             app.toggle_inspect_mode(ctx);
             ui.close();
         }
-        ui.separator();
-        if ui
-            .add_enabled(!app.image_entries.is_empty(), egui::Button::new("Zoom In"))
+        crate::app::ui::AppMenu::separator(ui);
+        if crate::app::ui::AppMenu::item_enabled(ui, !app.image_entries.is_empty(), "Zoom In")
             .clicked()
         {
             app.handle_command(ctx, ViewerCommand::ZoomIn);
             ui.close();
         }
-        if ui
-            .add_enabled(!app.image_entries.is_empty(), egui::Button::new("Zoom Out"))
+        if crate::app::ui::AppMenu::item_enabled(ui, !app.image_entries.is_empty(), "Zoom Out")
             .clicked()
         {
             app.handle_command(ctx, ViewerCommand::ZoomOut);
             ui.close();
         }
-        if ui
-            .add_enabled(
-                !app.image_entries.is_empty(),
-                egui::Button::new("Fit to Window"),
-            )
+        if crate::app::ui::AppMenu::item_enabled(ui, !app.image_entries.is_empty(), "Fit to Window")
             .clicked()
         {
             app.handle_command(ctx, ViewerCommand::MakeFit);
             ui.close();
         }
-        if ui
-            .add_enabled(
-                !app.is_home_surface_active() && !app.image_entries.is_empty(),
-                egui::Button::new("Wrap Window Around Image  ·  Ctrl+Alt+W"),
-            )
-            .clicked()
+        if crate::app::ui::AppMenu::item_with_shortcut_enabled(
+            ui,
+            !app.is_home_surface_active() && !app.image_entries.is_empty(),
+            "Wrap Window Around Image",
+            "Ctrl+Alt+W",
+        )
+        .clicked()
         {
             app.handle_command(ctx, ViewerCommand::WrapWindowToImage);
             ui.close();
         }
-        if ui
-            .add_enabled(
-                !app.image_entries.is_empty(),
-                egui::Button::new("Actual Size (100%)"),
-            )
-            .clicked()
+        if crate::app::ui::AppMenu::item_enabled(
+            ui,
+            !app.image_entries.is_empty(),
+            "Actual Size (100%)",
+        )
+        .clicked()
         {
             app.handle_command(ctx, ViewerCommand::ResetZoom);
             ui.close();
         }
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-        if ui
-            .button(if fullscreen {
+        if crate::app::ui::AppMenu::item_selected(
+            ui,
+            fullscreen,
+            if fullscreen {
                 "Exit Fullscreen"
             } else {
                 "Fullscreen"
-            })
-            .clicked()
+            },
+        )
+        .clicked()
         {
             app.handle_command(ctx, ViewerCommand::ToggleFullscreen);
             ui.close();
         }
-        if app.is_gif && ui.button("Play / Pause GIF").clicked() {
+        if app.is_gif && crate::app::ui::AppMenu::item(ui, "Play / Pause GIF").clicked() {
             app.handle_command(ctx, ViewerCommand::ToggleGifPlay);
             ui.close();
         }
-        if ui.button("Compact Controls").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "Compact Controls").clicked() {
             app.handle_command(ctx, ViewerCommand::ToggleCompact);
             ui.close();
         }
     });
 
-    ui.menu_button("Queue", |ui| {
-        *ui.style_mut() = popup_style.clone();
+    crate::app::ui::AppMenu::menu_button(ui, "Queue", |ui| {
         // Keep queue actions flat rather than nesting submenus. This follows
         // desktop menu guidance to group related actions with separators and
         // avoid nested menu hierarchies that are difficult to navigate.
         let has_image = !app.image_entries.is_empty();
-        if ui.button("Add Files…").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "Add Files…").clicked() {
             if let Some(paths) = rfd::FileDialog::new().pick_files() {
                 let mut added = 0usize;
                 for path in paths {
@@ -784,21 +894,16 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             }
             ui.close();
         }
-        if ui
-            .add_enabled(has_image, egui::Button::new("Add Current Image"))
-            .clicked()
-        {
+        if crate::app::ui::AppMenu::item_enabled(ui, has_image, "Add Current Image").clicked() {
             app.add_current_image_to_queue();
             ui.close();
         }
-        if ui
-            .add_enabled(has_image, egui::Button::new("Add Current View Images"))
-            .clicked()
+        if crate::app::ui::AppMenu::item_enabled(ui, has_image, "Add Current View Images").clicked()
         {
             app.add_current_folder_images();
             ui.close();
         }
-        if ui.button("Use Browse List If Queue Is Empty").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "Use Browse List If Queue Is Empty").clicked() {
             if app.queue_paths.is_empty() {
                 app.add_current_folder_images();
             } else {
@@ -807,14 +912,14 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             }
             ui.close();
         }
-        if ui.button("Add Folder Recursively…").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "Add Folder Recursively…").clicked() {
             if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                 let added = app.add_folder_recursively(&folder);
                 app.queue_status = Some(format!("Added {added} image(s) from folder tree."));
             }
             ui.close();
         }
-        if ui.button("Add Folder as One Entry…").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "Add Folder as One Entry…").clicked() {
             if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                 let added = app.add_queue_path(folder);
                 app.queue_status = Some(if added {
@@ -826,50 +931,46 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             ui.close();
         }
 
-        ui.separator();
-        if ui
-            .add_enabled(
-                !app.queue_paths.is_empty(),
-                egui::Button::new("Open Queue in Viewer"),
-            )
-            .clicked()
+        crate::app::ui::AppMenu::separator(ui);
+        if crate::app::ui::AppMenu::item_enabled(
+            ui,
+            !app.queue_paths.is_empty(),
+            "Open Queue in Viewer",
+        )
+        .clicked()
         {
             app.open_queue_in_viewer(ctx);
             ui.close();
         }
-        if ui
-            .add_enabled(
-                app.queue_previous_entries.is_some(),
-                egui::Button::new("Return to Previous View"),
-            )
-            .clicked()
+        if crate::app::ui::AppMenu::item_enabled(
+            ui,
+            app.queue_previous_entries.is_some(),
+            "Return to Previous View",
+        )
+        .clicked()
         {
             app.return_to_previous_view(ctx);
             ui.close();
         }
-        ui.separator();
-        if ui.button("Save Queue…").clicked() {
+        crate::app::ui::AppMenu::separator(ui);
+        if crate::app::ui::AppMenu::item(ui, "Save Queue…").clicked() {
             app.save_queue_dialog();
             ui.close();
         }
-        if ui.button("Load Queue…").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "Load Queue…").clicked() {
             app.load_queue_dialog();
             ui.close();
         }
-        if ui.button("Export Queue Paths…").clicked() {
+        if crate::app::ui::AppMenu::item(ui, "Export Queue Paths…").clicked() {
             app.export_queue_paths();
             ui.close();
         }
-        ui.separator();
+        crate::app::ui::AppMenu::separator(ui);
         let mut repeat = app.queue_repeat;
-        if ui.checkbox(&mut repeat, "Repeat Queue").changed() {
+        if crate::app::ui::AppMenu::toggle(ui, &mut repeat, "Repeat Queue").changed() {
             app.queue_repeat = repeat;
         }
-        if ui
-            .add_enabled(
-                !app.queue_paths.is_empty(),
-                egui::Button::new("Clear Queue"),
-            )
+        if crate::app::ui::AppMenu::item_enabled(ui, !app.queue_paths.is_empty(), "Clear Queue")
             .clicked()
         {
             if app.queue_mode && !app.return_to_previous_view(ctx) {
@@ -883,68 +984,72 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             ui.close();
         }
         if let Some(status) = app.queue_status.as_deref() {
-            ui.separator();
-            ui.label(egui::RichText::new(status).small().weak());
+            crate::app::ui::AppMenu::separator(ui);
+            crate::app::ui::AppMenu::label(ui, egui::RichText::new(status).small().weak());
         }
     });
 
-    ui.menu_button(if compact_labels { "Fav." } else { "Favorites" }, |ui| {
-        *ui.style_mut() = popup_style.clone();
-        app.ensure_favorites_loaded();
-        if ui
-            .add_enabled(
+    crate::app::ui::AppMenu::menu_button(
+        ui,
+        if compact_labels { "Fav." } else { "Favorites" },
+        |ui| {
+            app.ensure_favorites_loaded();
+            if crate::app::ui::AppMenu::item_enabled(
+                ui,
                 !app.image_entries.is_empty(),
-                egui::Button::new("Toggle Current Image Favorite"),
+                "Toggle Current Image Favorite",
             )
             .clicked()
-        {
-            app.add_current_image_to_favorites();
-            ui.close();
-        }
-        if ui.button("Add Files…").clicked() {
-            if let Some(paths) = rfd::FileDialog::new().pick_files() {
-                for path in paths {
-                    app.add_favorite_path(path);
+            {
+                app.add_current_image_to_favorites();
+                ui.close();
+            }
+            if crate::app::ui::AppMenu::item(ui, "Add Files…").clicked() {
+                if let Some(paths) = rfd::FileDialog::new().pick_files() {
+                    for path in paths {
+                        app.add_favorite_path(path);
+                    }
                 }
+                ui.close();
             }
-            ui.close();
-        }
-        if ui.button("Add Folder as Entry…").clicked() {
-            if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                app.add_favorite_path(folder);
+            if crate::app::ui::AppMenu::item(ui, "Add Folder as Entry…").clicked() {
+                if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                    app.add_favorite_path(folder);
+                }
+                ui.close();
             }
-            ui.close();
-        }
-        if ui.button("Remove Unavailable Favorites").clicked() {
-            let before = app.favorite_paths.len();
-            app.favorite_paths.retain(|path| path.exists());
-            app.save_favorites_for_ui();
-            app.queue_status = Some(format!(
-                "Removed {} unavailable favorite(s).",
-                before - app.favorite_paths.len()
-            ));
-            ui.close();
-        }
-        ui.separator();
-        if ui.button("Show Favorites Sidebar").clicked() {
-            select_sidebar_tab(app, "favorites");
-            ui.close();
-        }
-        ui.label(format!("{} saved item(s)", app.favorite_paths.len()));
-    });
+            if crate::app::ui::AppMenu::item(ui, "Remove Unavailable Favorites").clicked() {
+                let before = app.favorite_paths.len();
+                app.favorite_paths.retain(|path| path.exists());
+                app.save_favorites_for_ui();
+                app.queue_status = Some(format!(
+                    "Removed {} unavailable favorite(s).",
+                    before - app.favorite_paths.len()
+                ));
+                ui.close();
+            }
+            crate::app::ui::AppMenu::separator(ui);
+            if crate::app::ui::AppMenu::item(ui, "Show Favorites Sidebar").clicked() {
+                select_sidebar_tab(app, "favorites");
+                ui.close();
+            }
+            crate::app::ui::AppMenu::label(
+                ui,
+                format!("{} saved item(s)", app.favorite_paths.len()),
+            );
+        },
+    );
 
     #[cfg(debug_assertions)]
-    ui.menu_button("Debug", |ui| {
-        *ui.style_mut() = popup_style.clone();
-        if ui.button("Toggle Debug Window  F12").clicked() {
+    crate::app::ui::AppMenu::menu_button(ui, "Debug", |ui| {
+        if crate::app::ui::AppMenu::item_with_shortcut(ui, "Toggle Debug Window", "F12").clicked() {
             app.toggle_debug_window(ctx);
             ui.close();
         }
     });
 
-    ui.menu_button("Help", |ui| {
-        *ui.style_mut() = popup_style.clone();
-        if ui.button("Help and About JPEG Viewer…").clicked() {
+    crate::app::ui::AppMenu::menu_button(ui, "Help", |ui| {
+        if crate::app::ui::AppMenu::item(ui, "Help and About JPEG Viewer…").clicked() {
             app.toggle_help_menu(ctx);
             ui.close();
         }
@@ -981,4 +1086,43 @@ pub fn bump_help_window_generation(ctx: &egui::Context) {
         let next = data.get_temp::<u64>(id).unwrap_or(0).wrapping_add(1);
         data.insert_temp(id, next);
     });
+}
+
+#[cfg(test)]
+mod preference_tests {
+    use super::*;
+
+    #[test]
+    fn desktop_menu_bar_respects_user_then_theme_then_safe_default() {
+        let ctx = egui::Context::default();
+        crate::ui_theme::set_look_profile(&ctx, "native");
+        crate::ui_theme::set_theme_feature_preferences(
+            &ctx,
+            crate::ui_theme::ThemeFeaturePreferences {
+                desktop_menu_bar: Some("on".to_owned()),
+                ..Default::default()
+            },
+        );
+        set_desktop_menu_bar_preference(&ctx, "auto");
+        assert!(uses_desktop_menu_bar(&ctx));
+
+        set_desktop_menu_bar_preference(&ctx, "off");
+        assert!(!uses_desktop_menu_bar(&ctx));
+
+        set_desktop_menu_bar_preference(&ctx, "on");
+        crate::ui_theme::set_look_profile(&ctx, "native");
+        assert!(uses_desktop_menu_bar(&ctx));
+    }
+
+    #[test]
+    fn automatic_menu_bar_does_not_infer_from_profile_identity() {
+        let ctx = egui::Context::default();
+        crate::ui_theme::set_look_profile(&ctx, "win98");
+        crate::ui_theme::set_theme_feature_preferences(
+            &ctx,
+            crate::ui_theme::ThemeFeaturePreferences::default(),
+        );
+        set_desktop_menu_bar_preference(&ctx, "auto");
+        assert!(!uses_desktop_menu_bar(&ctx));
+    }
 }

@@ -12,8 +12,8 @@ pub fn resolve_look_profile(preference: &str) -> &'static str {
     }
 }
 
-/// Resolve the saved theme choice. Selecting Windows 98 sets the preference to Light once;
-/// a later explicit Follow System selection remains system-driven.
+/// Resolve the saved appearance-mode choice independently from the active Look profile.
+/// Themes never force Light or Dark; only the user's application setting selects the mode.
 pub fn effective_theme_preference(
     theme_preference: &str,
     _look_preference: &str,
@@ -41,26 +41,27 @@ pub fn current_look_profile(ctx: &egui::Context) -> &'static str {
     })
 }
 
-/// Resolve the main toolbar/navigation placement independently from the visual profile.
-/// Automatic placement follows the currently active look profile.
+/// Resolve toolbar/navigation placement from the user's override and the active
+/// theme's generic layout preference. Legacy profile names are accepted only as
+/// compatibility aliases for old INI files and third-party themes.
 pub fn resolve_main_ui_placement(preference: &str, ctx: &egui::Context) -> &'static str {
-    // The Win98 profile includes a fixed menu bar with its toolbar directly below;
-    // separate placement preferences apply again when switching to another profile.
-    if current_look_profile(ctx) == "win98" {
-        return "win98";
-    }
-    match preference {
+    let theme = super::preferences::active_theme_feature_preferences(ctx);
+    let requested = super::preferences::resolve_choice_preference(
+        preference,
+        theme.main_ui_placement.as_deref(),
+    );
+    match requested {
+        "floating_bottom" | "cosmic" => "floating_bottom",
+        "floating_top" | "gnome" => "floating_top",
+        "full_width_top" | "classic_full_width" | "win98" => "full_width_top",
         "native" => "native",
-        "cosmic" => "cosmic",
-        "gnome" => "gnome",
-        "win98" => "win98",
-        _ => current_look_profile(ctx),
+        _ => "native",
     }
 }
 
 /// Resolve the three-state auto-hide preference. In Automatic mode, auto-hide is
-/// deliberately disabled for COSMIC/GNOME-style toolbar placements so controls do
-/// not disappear from their desktop-style header/footer positions.
+/// disabled for non-native toolbar placements so controls remain available in
+/// their theme-selected header/footer position.
 pub fn navigation_auto_hide_enabled(
     settings: &crate::settings::AppSettings,
     ctx: &egui::Context,
@@ -70,39 +71,64 @@ pub fn navigation_auto_hide_enabled(
     if ctx.input(|input| input.viewport().fullscreen.unwrap_or(false)) {
         return true;
     }
-    match settings.navigation_ui_auto_hide_preference.as_str() {
-        "on" => true,
-        "off" => false,
-        _ => resolve_main_ui_placement(&settings.main_ui_placement_preference, ctx) == "native",
-    }
+    let theme = super::preferences::active_theme_feature_preferences(ctx);
+    let theme_preference = theme
+        .navigation_auto_hide
+        .as_deref()
+        .and_then(|value| match value {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        });
+    let user_override = match settings.navigation_ui_auto_hide_preference.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    };
+    let application_default =
+        resolve_main_ui_placement(&settings.main_ui_placement_preference, ctx) == "native";
+    super::preferences::resolve_preference(
+        None,
+        user_override,
+        theme_preference,
+        application_default,
+    )
+    .value
 }
 
 /// Store the resolved profile in egui context data so style refreshes retain it.
 pub fn set_look_profile(ctx: &egui::Context, preference: &str) {
     let profile = resolve_look_profile(preference);
-    let cosmic_frosted = if profile == "cosmic" {
-        super::platform::detect_cosmic_frosted(ctx.global_style().visuals.dark_mode).unwrap_or(true)
-    } else {
-        false
-    };
+    // When an external theme is active, its feature defaults remain the source
+    // of appearance preferences. Changing the legacy layout profile must not
+    // silently replace those preferences with the built-in profile's defaults.
+    if super::external::active_resolved_theme(ctx).is_none() {
+        super::preferences::set_theme_feature_preferences(
+            ctx,
+            super::external::builtin_theme_feature_preferences(profile),
+        );
+    }
+    // Keep platform integration separate from theme rendering. The platform
+    // detector reads the compositor's own setting once here; frame-time code only
+    // consumes the resulting generic capability flag.
+    let desktop_allows_frosted = super::platform::detect_platform_frosted_windows(
+        ctx.global_style().visuals.dark_mode,
+    )
+    .unwrap_or(true);
     ctx.data_mut(|data| {
         data.insert_temp(
             egui::Id::unique("jpeg_viewer_look_profile"),
             profile.to_string(),
         );
-        // Cache this desktop preference rather than reading a config file in every frame.
-        data.insert_temp(egui::Id::unique("jpeg_viewer_cosmic_frosted"), cosmic_frosted);
+        data.insert_temp(
+            egui::Id::unique("jpeg_viewer_desktop_allows_frosted"),
+            desktop_allows_frosted,
+        );
     });
     let effective_blur = super::backdrop::os_background_blur_enabled(ctx);
     crate::ui_theme::platform_backdrop::set_enabled(effective_blur);
 }
 
-/// Whether the active COSMIC theme allows frosted window surfaces. When the
-/// setting is absent (older COSMIC versions), preserve the app's normal preference.
-pub fn cosmic_frosted_preference(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(egui::Id::unique("jpeg_viewer_cosmic_frosted")))
-        .unwrap_or(true)
-}
 
 #[cfg(test)]
 mod navigation_tests {
@@ -127,5 +153,67 @@ mod navigation_tests {
         settings.navigation_ui_auto_hide_preference = "off".to_owned();
         settings.main_ui_placement_preference = "native".to_owned();
         assert!(!navigation_auto_hide_enabled(&settings, &ctx));
+    }
+    #[test]
+    fn theme_main_placement_applies_only_when_saved_choice_is_auto() {
+        let ctx = egui::Context::default();
+        set_look_profile(&ctx, "native");
+        super::super::preferences::set_theme_feature_preferences(
+            &ctx,
+            super::super::external::ThemeFeaturePreferences {
+                main_ui_placement: Some("floating_bottom".to_owned()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(resolve_main_ui_placement("auto", &ctx), "floating_bottom");
+        assert_eq!(resolve_main_ui_placement("native", &ctx), "native");
+        assert_eq!(resolve_main_ui_placement("cosmic", &ctx), "floating_bottom");
+        assert_eq!(resolve_main_ui_placement("gnome", &ctx), "floating_top");
+        assert_eq!(resolve_main_ui_placement("win98", &ctx), "full_width_top");
+    }
+
+    #[test]
+    fn look_identity_does_not_override_explicit_or_theme_toolbar_placement() {
+        let ctx = egui::Context::default();
+        set_look_profile(&ctx, "win98");
+        super::super::preferences::set_theme_feature_preferences(
+            &ctx,
+            super::super::external::ThemeFeaturePreferences {
+                main_ui_placement: Some("floating_top".to_owned()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(resolve_main_ui_placement("auto", &ctx), "floating_top");
+        assert_eq!(resolve_main_ui_placement("native", &ctx), "native");
+    }
+
+    #[test]
+    fn theme_navigation_auto_hide_is_used_when_saved_choice_is_auto() {
+        let ctx = egui::Context::default();
+        set_look_profile(&ctx, "cosmic");
+        super::super::preferences::set_theme_feature_preferences(
+            &ctx,
+            super::super::external::ThemeFeaturePreferences {
+                navigation_auto_hide: Some("on".to_owned()),
+                ..Default::default()
+            },
+        );
+        let mut settings = crate::settings::AppSettings::default();
+        settings.navigation_ui_auto_hide_preference = "auto".to_owned();
+        assert!(navigation_auto_hide_enabled(&settings, &ctx));
+        settings.navigation_ui_auto_hide_preference = "off".to_owned();
+        assert!(!navigation_auto_hide_enabled(&settings, &ctx));
+    }
+
+    #[test]
+    fn win98_does_not_change_the_users_appearance_mode() {
+        assert_eq!(
+            effective_theme_preference("system", "win98"),
+            egui::ThemePreference::System
+        );
+        assert_eq!(
+            effective_theme_preference("dark", "win98"),
+            egui::ThemePreference::Dark
+        );
     }
 }

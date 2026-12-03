@@ -1,5 +1,5 @@
 //! Custom-painted thumbnail cards used by Browse, Queue, and Favorites.
-use super::layout::wrap_label;
+use super::layout::{COMPACT_ENTRY_SIZE_THRESHOLD, entry_card_height, middle_ellipsis_to_width};
 use crate::app::queues::{
     SIDEBAR_CURRENT_PRIORITY, SIDEBAR_HOVER_PRIORITY, SIDEBAR_VISIBLE_PRIORITY,
 };
@@ -25,18 +25,14 @@ impl ViewerApp {
         ctx: &egui::Context,
     ) -> bool {
         let card_width = thumbnail_width.max(1.0);
-        let compact = entry_size < 112.0;
+        let compact = entry_size < COMPACT_ENTRY_SIZE_THRESHOLD;
         let label_height = if compact {
             0.0
         } else {
             (card_width * 0.24).clamp(28.0, 48.0)
         };
-        // Compact entries are horizontal rows with a 8:1 width-to-height ratio.
-        let card_height = if compact {
-            (card_width / 7.0).max(24.0)
-        } else {
-            card_width.max(1.0)
-        };
+        // Keep the renderer and its parent grid allocation on identical geometry.
+        let card_height = entry_card_height(card_width, entry_size);
         let (cell_rect, response) = ui.allocate_exact_size(
             egui::vec2(card_width, card_height),
             egui::Sense::click_and_drag(),
@@ -46,7 +42,7 @@ impl ViewerApp {
         let hover_t = ctx.animate_bool_with_time(
             egui::Id::unique(("thumbnail-card-hover", key)),
             response.hovered(),
-            0.14,
+            0.10,
         );
         let painter = ui.painter();
         let inner = cell_rect.shrink(3.0);
@@ -80,12 +76,13 @@ impl ViewerApp {
         let needs_thumbnail_upgrade =
             !path.is_dir() && !self.has_shared_thumbnail_at_least(key, target_thumbnail_size);
 
+        let card_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
         if hover_t > 0.01 || selected {
             let shadow_alpha = (hover_t * 34.0).round() as u8;
             if shadow_alpha > 0 {
                 painter.rect_filled(
                     cell_rect.translate(egui::vec2(0.0, 2.0 + hover_t)),
-                    9.0,
+                    card_corner_radius,
                     egui::Color32::from_black_alpha(shadow_alpha),
                 );
             }
@@ -97,7 +94,7 @@ impl ViewerApp {
         } else {
             visuals.widgets.noninteractive.bg_fill
         };
-        painter.rect_filled(cell_rect, 9.0, card_fill);
+        painter.rect_filled(cell_rect, card_corner_radius, card_fill);
         // Thumbnail/card labels are custom-painted rather than standard egui labels,
         // so egui's widget foreground resolver cannot adjust them for the selected or
         // hovered fill. Derive their foreground from the fill actually painted here.
@@ -153,12 +150,10 @@ impl ViewerApp {
             let size = texture.size_vec2();
             if size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0 {
                 let draw_rect = crate::app::queues::thumbnail_fit_rect(image_rect, size.x / size.y);
-                painter.image(
-                    texture.id(),
-                    draw_rect,
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    egui::Color32::WHITE,
-                );
+                egui::Image::from_texture((texture.id(), draw_rect.size()))
+                    .fit_to_exact_size(draw_rect.size())
+                    .corner_radius(card_corner_radius)
+                    .paint_at(ui, draw_rect);
             }
         } else {
             let message = if !path.exists() {
@@ -191,7 +186,12 @@ impl ViewerApp {
             painter.text(
                 text_rect.left_center(),
                 egui::Align2::LEFT_CENTER,
-                wrap_label(ui, label, (text_rect.width() - 4.0).max(4.0), 2),
+                middle_ellipsis_to_width(
+                    ui,
+                    label,
+                    (text_rect.width() - 4.0).max(0.0),
+                    egui::FontId::proportional(scaled_text_size(ui.ctx(), 12.0)),
+                ),
                 egui::FontId::proportional(scaled_text_size(ui.ctx(), 12.0)),
                 card_text_color,
             );
@@ -201,7 +201,12 @@ impl ViewerApp {
             painter.text(
                 label_rect.center(),
                 egui::Align2::CENTER_CENTER,
-                wrap_label(ui, label, (label_rect.width() - 8.0).max(8.0), 2),
+                middle_ellipsis_to_width(
+                    ui,
+                    label,
+                    (label_rect.width() - 8.0).max(0.0),
+                    egui::FontId::proportional(scaled_text_size(ui.ctx(), 12.0)),
+                ),
                 egui::FontId::proportional(scaled_text_size(ui.ctx(), 12.0)),
                 card_text_color,
             );
@@ -222,7 +227,11 @@ impl ViewerApp {
             } else {
                 egui::Rect::from_min_size(image_rect.min + egui::vec2(3.0, 3.0), badge_size)
             };
-            painter.rect_filled(badge_rect, 3.0, egui::Color32::from_black_alpha(188));
+            painter.rect_filled(
+                badge_rect,
+                crate::ui_theme::widget_corner_radius(ui.ctx()),
+                egui::Color32::from_black_alpha(188),
+            );
             painter.text(
                 badge_rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -235,7 +244,7 @@ impl ViewerApp {
         if selected {
             painter.rect_stroke(
                 cell_rect.shrink(1.0),
-                9.0,
+                card_corner_radius,
                 egui::Stroke::new(2.0_f32, visuals.selection.stroke.color),
                 egui::StrokeKind::Inside,
             );
@@ -247,7 +256,7 @@ impl ViewerApp {
             };
             painter.rect_stroke(
                 cell_rect,
-                9.0,
+                card_corner_radius,
                 egui::Stroke::new(1.0 + hover_t * 0.5, border_color),
                 egui::StrokeKind::Inside,
             );
@@ -273,14 +282,16 @@ impl ViewerApp {
         }
 
         if context_mode == 1 || context_mode == 2 {
-            response.clone().context_menu(|ui| {
+            crate::app::ui::AppMenu::context_menu(&response, |ui| {
                 if path.is_dir() {
-                    if ui.button("Show folder contents in Browse").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Show folder contents in Browse").clicked()
+                    {
                         self.show_folder_contents(path, ctx);
                         ui.close();
                     }
                     if context_index.is_some()
-                        && ui.button("Replace folder entry with its images").clicked()
+                        && crate::app::ui::AppMenu::item(ui, "Replace folder entry with its images")
+                            .clicked()
                     {
                         let expanded = crate::app::queues::actions::collect_folder_images(path);
                         let index = context_index.unwrap();
@@ -304,47 +315,50 @@ impl ViewerApp {
                         }
                         ui.close();
                     }
-                    ui.separator();
+                    crate::app::ui::AppMenu::separator(ui);
                 }
-                if path.is_file() && ui.button("Open in New Tab").clicked() {
+                if path.is_file() && crate::app::ui::AppMenu::item(ui, "Open in New Tab").clicked()
+                {
                     self.open_entry_in_image_tab(
                         crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
                         true,
                     );
                     ui.close();
                 }
-                if path.is_file() && ui.button("Share…").clicked() {
+                if path.is_file() && crate::app::ui::AppMenu::item(ui, "Share…").clicked() {
                     let entry_for_share =
                         crate::imaging::entry::ImageEntry::File(path.to_path_buf());
                     self.share_entry(&entry_for_share);
                     ui.close();
                 }
-                if path.is_file() && ui.button("Compare…").clicked() {
-                    self.compare_entry_from_context(
-                        crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
-                    );
+                if path.is_file() && crate::app::ui::AppMenu::item(ui, "Compare…").clicked() {
+                    self.compare_entry_from_context(crate::imaging::entry::ImageEntry::File(
+                        path.to_path_buf(),
+                    ));
                     ui.close();
                 }
-                if ui.button("Open With…").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Open With…").clicked() {
                     if let Err(error) = crate::app::external_open::open_with(path) {
                         self.queue_status =
                             Some(format!("Could not open external application: {error}"));
                     }
                     ui.close();
                 }
-                if ui.button("Locate in File Manager").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Locate in File Manager").clicked() {
                     if let Err(error) = crate::app::external_open::reveal_in_file_manager(path) {
                         self.queue_status = Some(format!("Could not locate file: {error}"));
                     }
                     ui.close();
                 }
-                if ui
-                    .button(if path.is_dir() {
+                if crate::app::ui::AppMenu::item(
+                    ui,
+                    if path.is_dir() {
                         "Show folder contents"
                     } else {
                         "Open image"
-                    })
-                    .clicked()
+                    },
+                )
+                .clicked()
                 {
                     if path.is_dir() {
                         self.show_folder_contents(path, ctx);
@@ -403,31 +417,37 @@ impl ViewerApp {
                     }
                     ui.close();
                 }
-                if path.is_file() && ui.button("Rename… (F2)").clicked() {
+                if path.is_file() && crate::app::ui::AppMenu::item(ui, "Rename… (F2)").clicked() {
                     self.begin_rename(path);
                     ui.close();
                 }
                 if let Some(index) = context_index
-                    && ui.button("Move to position…").clicked()
+                    && crate::app::ui::AppMenu::item(ui, "Move to position…").clicked()
                 {
                     self.sidebar_number_edit = Some((context_mode, index, (index + 1).to_string()));
                     ui.close();
                 }
-                if context_mode == 1 && ui.button("Add to favorites").clicked() {
+                if context_mode == 1
+                    && crate::app::ui::AppMenu::item(ui, "Add to favorites").clicked()
+                {
                     self.add_favorite_path(path.to_path_buf());
                     ui.close();
                 }
-                if context_mode == 2 && ui.button("Remove from favorites").clicked() {
+                if context_mode == 2
+                    && crate::app::ui::AppMenu::item(ui, "Remove from favorites").clicked()
+                {
                     self.remove_favorite_path(path);
                     ui.close();
                 }
-                if context_mode == 1 && ui.button("Remove from queue").clicked() {
+                if context_mode == 1
+                    && crate::app::ui::AppMenu::item(ui, "Remove from queue").clicked()
+                {
                     self.queue_paths
                         .retain(|p| !crate::app::queues::storage::paths_equal(p, path));
                     self.queue_status = Some("Removed item from queue.".into());
                     ui.close();
                 }
-                if ui.button("Copy file path").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Copy file path").clicked() {
                     match arboard::Clipboard::new()
                         .and_then(|mut clipboard| clipboard.set_text(path.display().to_string()))
                     {
@@ -445,40 +465,41 @@ impl ViewerApp {
         // as ordinary Browse tiles at the end of the same grid. They have no
         // primary Viewer index, but still need the ordinary single-entry menu.
         if context_mode == 0 && context_index.is_none() && browse_tab_id.is_some() {
-            response.clone().context_menu(|ui| {
-                if ui.button("Open image").clicked() {
+            crate::app::ui::AppMenu::context_menu(&response, |ui| {
+                if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                     if let Some(tab_id) = browse_tab_id {
                         self.activate_workspace_tab(tab_id);
                     }
                     ui.close();
                 }
-                if ui.button("Share…").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Share…").clicked() {
                     self.share_entry(&crate::imaging::entry::ImageEntry::File(path.to_path_buf()));
                     ui.close();
                 }
-                if ui.button("Compare…").clicked() {
-                    self.compare_entry_from_context(
-                        crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
-                    );
+                if crate::app::ui::AppMenu::item(ui, "Compare…").clicked() {
+                    self.compare_entry_from_context(crate::imaging::entry::ImageEntry::File(
+                        path.to_path_buf(),
+                    ));
                     ui.close();
                 }
-                if ui.button("Open With…").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Open With…").clicked() {
                     if let Err(error) = crate::app::external_open::open_with(path) {
-                        self.queue_status = Some(format!("Could not open the Open With dialog: {error}"));
+                        self.queue_status =
+                            Some(format!("Could not open the Open With dialog: {error}"));
                     }
                     ui.close();
                 }
-                if ui.button("Locate in File Manager").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Locate in File Manager").clicked() {
                     if let Err(error) = crate::app::external_open::reveal_in_file_manager(path) {
                         self.queue_status = Some(format!("Could not locate file: {error}"));
                     }
                     ui.close();
                 }
-                if ui.button("Add to favorites").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Add to favorites").clicked() {
                     self.add_favorite_path(path.to_path_buf());
                     ui.close();
                 }
-                if ui.button("Add to queue").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Add to queue").clicked() {
                     let added = self.add_queue_path(path.to_path_buf());
                     self.queue_status = Some(if added {
                         "Added image to queue.".to_owned()
@@ -487,12 +508,14 @@ impl ViewerApp {
                     });
                     ui.close();
                 }
-                if ui.button("Copy file path").clicked() {
+                if crate::app::ui::AppMenu::item(ui, "Copy file path").clicked() {
                     match arboard::Clipboard::new()
                         .and_then(|mut clipboard| clipboard.set_text(path.display().to_string()))
                     {
                         Ok(()) => self.queue_status = Some("Copied file path to clipboard.".into()),
-                        Err(error) => self.queue_status = Some(format!("Could not copy path: {error}")),
+                        Err(error) => {
+                            self.queue_status = Some(format!("Could not copy path: {error}"))
+                        }
                     }
                     ui.close();
                 }
@@ -526,8 +549,15 @@ impl ViewerApp {
                         .workspace
                         .tabs
                         .iter()
-                        .find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer && tab.id == 1)
-                        .or_else(|| self.workspace.tabs.iter().find(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer))
+                        .find(|tab| {
+                            tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer
+                                && tab.id == 1
+                        })
+                        .or_else(|| {
+                            self.workspace.tabs.iter().find(|tab| {
+                                tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer
+                            })
+                        })
                         .map(|tab| tab.entries.len())
                         .unwrap_or(0),
                     1 => self.queue_paths.len(),
@@ -584,34 +614,34 @@ impl ViewerApp {
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
             }
             if context_mode == 0 {
-                response.context_menu(|ui| {
-                    if path.is_file() && ui.button("Share…").clicked() {
+                crate::app::ui::AppMenu::context_menu(&response, |ui| {
+                    if path.is_file() && crate::app::ui::AppMenu::item(ui, "Share…").clicked() {
                         let entry_for_share =
                             crate::imaging::entry::ImageEntry::File(path.to_path_buf());
                         self.share_entry(&entry_for_share);
                         ui.close();
                     }
-                    if path.is_file() && ui.button("Compare…").clicked() {
-                        self.compare_entry_from_context(
-                            crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
-                        );
+                    if path.is_file() && crate::app::ui::AppMenu::item(ui, "Compare…").clicked() {
+                        self.compare_entry_from_context(crate::imaging::entry::ImageEntry::File(
+                            path.to_path_buf(),
+                        ));
                         ui.close();
                     }
-                    if ui.button("Open With…").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Open With…").clicked() {
                         if let Err(error) = crate::app::external_open::open_with(path) {
                             self.queue_status =
                                 Some(format!("Could not open the Open With dialog: {error}"));
                         }
                         ui.close();
                     }
-                    if ui.button("Locate in File Manager").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Locate in File Manager").clicked() {
                         if let Err(error) = crate::app::external_open::reveal_in_file_manager(path)
                         {
                             self.queue_status = Some(format!("Could not locate file: {error}"));
                         }
                         ui.close();
                     }
-                    if ui.button("Open image").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                         if let Some(tab_id) = browse_tab_id {
                             self.activate_workspace_tab(tab_id);
                         } else {
@@ -620,26 +650,29 @@ impl ViewerApp {
                         }
                         ui.close();
                     }
-                    if path.is_file() && ui.button("Open in New Tab").clicked() {
+                    if path.is_file()
+                        && crate::app::ui::AppMenu::item(ui, "Open in New Tab").clicked()
+                    {
                         self.open_entry_in_image_tab(
                             crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
                             true,
                         );
                         ui.close();
                     }
-                    if path.is_file() && ui.button("Rename… (F2)").clicked() {
+                    if path.is_file() && crate::app::ui::AppMenu::item(ui, "Rename… (F2)").clicked()
+                    {
                         self.begin_rename(path);
                         ui.close();
                     }
-                    if ui.button("Move to position…").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Move to position…").clicked() {
                         self.sidebar_number_edit = Some((0, index, (index + 1).to_string()));
                         ui.close();
                     }
-                    if ui.button("Add to favorites").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Add to favorites").clicked() {
                         self.add_favorite_path(path.to_path_buf());
                         ui.close();
                     }
-                    if ui.button("Add to queue").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Add to queue").clicked() {
                         let added = self.add_queue_path(path.to_path_buf());
                         self.queue_status = Some(if added {
                             "Added image to queue.".to_owned()
@@ -648,7 +681,7 @@ impl ViewerApp {
                         });
                         ui.close();
                     }
-                    if ui.button("Copy file path").clicked() {
+                    if crate::app::ui::AppMenu::item(ui, "Copy file path").clicked() {
                         match arboard::Clipboard::new().and_then(|mut clipboard| {
                             clipboard.set_text(path.display().to_string())
                         }) {
@@ -669,8 +702,7 @@ impl ViewerApp {
             // A sidebar drag that ends outside Compare must not leave a stale
             // path payload that a later click in Compare could consume.
             if response.drag_stopped()
-                && self.workspace.active_kind()
-                    != crate::app::workspace::WorkspaceTabKind::Compare
+                && self.workspace.active_kind() != crate::app::workspace::WorkspaceTabKind::Compare
             {
                 ctx.data_mut(|data| {
                     data.remove_temp::<std::path::PathBuf>(egui::Id::unique(

@@ -5,6 +5,24 @@ use super::*;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+fn collect_masonry_extensions(entries: &[ImageEntry]) -> Vec<String> {
+    let mut extensions = entries
+        .iter()
+        .filter_map(|entry| {
+            let name = entry_display_name(entry);
+            Path::new(&name)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .filter(|extension| !extension.is_empty())
+                .map(str::to_ascii_lowercase)
+        })
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    extensions.sort_unstable();
+    extensions
+}
+
 impl crate::app::types::ViewerApp {
     /// Returns true when a non-viewer workspace rendered the central surface.
     pub(crate) fn render_active_workspace(
@@ -91,6 +109,30 @@ impl crate::app::types::ViewerApp {
         // unfinished batch is active, and each completed prefix can be shown
         // immediately while the next batch is being scanned.
         let masonry_dimensions_ready = self.prepare_masonry_dimensions_for_layout(tab_index, ctx);
+        let available_extensions = {
+            let tab = &mut self.workspace.tabs[tab_index];
+            if tab.masonry_available_extensions.is_none() {
+                tab.masonry_available_extensions =
+                    Some(collect_masonry_extensions(&tab.entries));
+            }
+            let extensions = tab
+                .masonry_available_extensions
+                .as_ref()
+                .cloned()
+                .unwrap_or_default();
+
+            // A collection change can make a previously selected extension
+            // unavailable. Reset it rather than keeping a filter that cannot
+            // be selected from the current view's format list.
+            if !tab.extension_filter.is_empty()
+                && !extensions
+                    .iter()
+                    .any(|extension| extension.eq_ignore_ascii_case(&tab.extension_filter))
+            {
+                tab.extension_filter.clear();
+            }
+            extensions
+        };
         let (masonry_dimensions_ready_count, masonry_dimensions_complete) = {
             let tab = &self.workspace.tabs[tab_index];
             (
@@ -142,6 +184,12 @@ impl crate::app::types::ViewerApp {
                 egui::ScrollArea::vertical()
                     .id_salt(("masonry_scroll", tab_id))
                     .auto_shrink([false, false])
+                    .content_margin(egui::Margin {
+                        left: 16,
+                        right: 16,
+                        top: 4,
+                        bottom: 4,
+                    })
                     .show(content_ui, |scroll_ui| {
                         if !masonry_dimensions_ready {
                             scroll_ui.centered_and_justified(|loading_ui| {
@@ -157,9 +205,9 @@ impl crate::app::types::ViewerApp {
                         scroll_ui.set_min_width(viewport_width);
                         scroll_ui.set_max_width(viewport_width);
                         scroll_ui.horizontal(|outer| {
-                            outer.spacing_mut().item_spacing.x = 0.0;
+                            outer.spacing_mut().item_spacing.x = 8.0; //column spacing
                             outer.vertical(|grid_ui| {
-                                let content_width = (viewport_width - 24.0).max(1.0);
+                                let content_width = (viewport_width - 1.0).max(1.0);
                                 grid_ui.set_min_width(content_width);
                                 grid_ui.set_max_width(content_width);
                                 let entries = masonry_entries.as_slice();
@@ -366,15 +414,15 @@ impl crate::app::types::ViewerApp {
                                                 visuals.faint_bg_color
                                             };
                                             let painter = grid_ui.painter();
-                                            painter.rect_filled(
-                                                header_rect,
-                                                egui::CornerRadius::same(4),
-                                                fill,
-                                            );
+                                            let header_radius =
+                                                crate::ui_theme::widget_corner_radius(
+                                                    grid_ui.ctx(),
+                                                );
+                                            painter.rect_filled(header_rect, header_radius, fill);
                                             if header_response.hovered() {
                                                 painter.rect_stroke(
                                                     header_rect,
-                                                    egui::CornerRadius::same(4),
+                                                    header_radius,
                                                     visuals.widgets.hovered.fg_stroke,
                                                     egui::StrokeKind::Inside,
                                                 );
@@ -485,16 +533,23 @@ impl crate::app::types::ViewerApp {
             &settings.main_view_background,
             settings.main_view_background_opacity,
         );
-        let profile = crate::ui_theme::current_look_profile(ctx);
-        let radius = match profile {
-            "win98" => 0,
-            "cosmic" | "gnome" => 10,
-            _ => 14,
-        };
-        let dock_stroke = if matches!(profile, "cosmic" | "gnome" | "win98") {
-            ui.visuals().widgets.noninteractive.bg_stroke
-        } else {
-            egui::Stroke::NONE
+        let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+        let dock_corner_radius = crate::ui_theme::dock_corner_radius(ctx);
+        let dock_stroke = match theme_tokens.as_ref().map(|tokens| tokens.dock_border_style) {
+            Some(crate::ui_theme::ThemeBorderStyle::Solid) => {
+                ui.visuals().widgets.noninteractive.bg_stroke
+            }
+            Some(crate::ui_theme::ThemeBorderStyle::Beveled)
+                if theme_tokens
+                    .as_ref()
+                    .is_some_and(|tokens| tokens.bevel.is_some()) =>
+            {
+                egui::Stroke::NONE
+            }
+            Some(crate::ui_theme::ThemeBorderStyle::Beveled) => {
+                ui.visuals().widgets.noninteractive.bg_stroke
+            }
+            Some(crate::ui_theme::ThemeBorderStyle::None) | None => egui::Stroke::NONE,
         };
 
         ui.scope_builder(
@@ -502,10 +557,10 @@ impl crate::app::types::ViewerApp {
                 .max_rect(footer_rect)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
             |footer_ui| {
-                egui::Frame::new()
+                let dock_frame_response = egui::Frame::new()
                     .fill(surface)
                     .stroke(dock_stroke)
-                    .corner_radius(egui::CornerRadius::same(radius))
+                    .corner_radius(dock_corner_radius)
                     .inner_margin(egui::Margin::symmetric(12, 6))
                     .outer_margin(egui::Margin::symmetric(12, 0))
                     .show(footer_ui, |dock| {
@@ -528,7 +583,7 @@ impl crate::app::types::ViewerApp {
                                         egui::Frame::new()
                                             .fill(controls.visuals().widgets.inactive.bg_fill)
                                             .stroke(controls.visuals().widgets.inactive.bg_stroke)
-                                            .corner_radius(egui::CornerRadius::same(14))
+                                            .corner_radius(crate::ui_theme::widget_corner_radius(controls.ctx()))
                                             .inner_margin(egui::Margin::symmetric(6, 2))
                                             .show(controls, |search_ui| {
                                                 search_ui.horizontal(|search_ui| {
@@ -539,7 +594,7 @@ impl crate::app::types::ViewerApp {
                                                             .frame(egui::Frame::NONE)
                                                             .hint_text("Search filename…"),
                                                     );
-                                                    if !tab.search.is_empty() && search_ui.small_button("×").clicked() {
+                                                    if !tab.search.is_empty() && crate::app::ui::small_button(search_ui, "×").clicked() {
                                                         tab.search.clear();
                                                     }
                                                 });
@@ -549,8 +604,12 @@ impl crate::app::types::ViewerApp {
                                             .selected_text(if tab.extension_filter.is_empty() { "All formats" } else { &tab.extension_filter })
                                             .show_ui(controls, |menu| {
                                                 menu.selectable_value(&mut tab.extension_filter, String::new(), "All formats");
-                                                for ext in crate::imaging::core::ImageFormat::all_extensions() {
-                                                    menu.selectable_value(&mut tab.extension_filter, ext.clone(), ext.to_uppercase());
+                                                for ext in &available_extensions {
+                                                    menu.selectable_value(
+                                                        &mut tab.extension_filter,
+                                                        ext.clone(),
+                                                        ext.to_uppercase(),
+                                                    );
                                                 }
                                             });
                                         controls.separator();
@@ -576,7 +635,7 @@ impl crate::app::types::ViewerApp {
                                             || (size_response.changed() && !size_response.dragged());
                                         if tab.folder_masonry {
                                             controls.checkbox(&mut tab.recursive, "Subfolders");
-                                            if controls.small_button("↻").on_hover_text("Refresh folder contents").clicked() {
+                                            if crate::app::ui::small_button(controls, "↻").on_hover_text("Refresh folder contents").clicked() {
                                                 reload_folder = true;
                                             }
                                         }
@@ -585,7 +644,8 @@ impl crate::app::types::ViewerApp {
                             row.add_space(4.0);
                             if row.add_sized(
                                 [select_width, 26.0],
-                                egui::Button::new(if tab.selection_mode { "Finish selecting" } else { "Select" }),
+                                crate::app::ui::AppButton::new(if tab.selection_mode { "Finish selecting" } else { "Select" })
+                                    .selected(tab.selection_mode),
                             ).clicked() {
                                 tab.selection_mode = !tab.selection_mode;
                                 if !tab.selection_mode {
@@ -621,7 +681,7 @@ impl crate::app::types::ViewerApp {
                                     .max_height(28.0)
                                     .show(row, |actions| {
                                         actions.horizontal(|actions| {
-                                            if actions.button("Select all visible").clicked() {
+                                            if crate::app::ui::button(actions, "Select all visible").clicked() {
                                                 let search = tab.search.to_lowercase();
                                                 let extension_filter = tab.extension_filter.to_lowercase();
                                                 tab.selected = tab.entries.iter().filter(|entry| {
@@ -631,24 +691,24 @@ impl crate::app::types::ViewerApp {
                                                         && (extension_filter.is_empty() || extension == extension_filter)
                                                 }).map(ImageEntry::get_id).collect();
                                             }
-                                            if actions.button("Clear").clicked() { tab.selected.clear(); }
-                                            if actions.button("View selected").clicked() { action = Some(MasonryAction::ViewSelected); }
-                                            if actions.button("Open in new tabs").clicked() { action = Some(MasonryAction::OpenSelected); }
+                                            if crate::app::ui::button(actions, "Clear").clicked() { tab.selected.clear(); }
+                                            if crate::app::ui::button(actions, "View selected").clicked() { action = Some(MasonryAction::ViewSelected); }
+                                            if crate::app::ui::button(actions, "Open in new tabs").clicked() { action = Some(MasonryAction::OpenSelected); }
                                             let compare_minimum = if has_pending_compare_target { 1 } else { 2 };
                                             let compare_label = if has_pending_compare_target { "Add to Compare" } else { "Compare" };
-                                            if actions.add_enabled(tab.selected.len() >= compare_minimum, egui::Button::new(compare_label)).clicked() {
+                                            if actions.add(crate::app::ui::AppButton::new(compare_label).enabled(tab.selected.len() >= compare_minimum)).clicked() {
                                                 action = Some(MasonryAction::Compare);
                                             }
-                                            if actions.add_enabled(!tab.selected.is_empty(), egui::Button::new("Copy / Extract…")).clicked() {
+                                            if actions.add(crate::app::ui::AppButton::new("Copy / Extract…").enabled(!tab.selected.is_empty())).clicked() {
                                                 action = Some(MasonryAction::Copy);
                                             }
                                             let all_files = !tab.selected.is_empty() && tab.entries.iter()
                                                 .filter(|entry| tab.selected.contains(&entry.get_id()))
                                                 .all(|entry| matches!(entry, ImageEntry::File(_)));
-                                            if actions.add_enabled(all_files, egui::Button::new("Move…")).clicked() {
+                                            if actions.add(crate::app::ui::AppButton::new("Move…").enabled(all_files)).clicked() {
                                                 action = Some(MasonryAction::Move);
                                             }
-                                            if actions.add_enabled(!tab.selected.is_empty(), egui::Button::new("Delete…")).clicked() {
+                                            if actions.add(crate::app::ui::AppButton::new("Delete…").enabled(!tab.selected.is_empty())).clicked() {
                                                 action = Some(MasonryAction::Delete);
                                             }
                                         });
@@ -656,6 +716,16 @@ impl crate::app::types::ViewerApp {
                             });
                         }
                     });
+                if theme_tokens.as_ref().is_some_and(|tokens| {
+                    tokens.dock_border_style == crate::ui_theme::ThemeBorderStyle::Beveled
+                        && tokens.bevel.is_some()
+                }) {
+                    crate::ui_theme::paint_theme_bevel(
+                        footer_ui,
+                        dock_frame_response.response.rect,
+                        false,
+                    );
+                }
             },
         );
 
@@ -715,5 +785,33 @@ impl crate::app::types::ViewerApp {
         if let Some(action) = action {
             self.handle_masonry_action(tab_index, action, ctx);
         }
+    }
+}
+
+
+#[cfg(test)]
+mod extension_filter_tests {
+    use super::collect_masonry_extensions;
+    use crate::imaging::entry::ImageEntry;
+    use std::path::PathBuf;
+
+    #[test]
+    fn extension_options_are_unique_normalized_and_limited_to_current_entries() {
+        let entries = vec![
+            ImageEntry::File(PathBuf::from("first.JPG")),
+            ImageEntry::File(PathBuf::from("second.png")),
+            ImageEntry::File(PathBuf::from("third.jpg")),
+            ImageEntry::File(PathBuf::from("extensionless")),
+        ];
+
+        assert_eq!(
+            collect_masonry_extensions(&entries),
+            vec!["jpg".to_owned(), "png".to_owned()]
+        );
+    }
+
+    #[test]
+    fn extension_options_are_empty_for_an_empty_collection() {
+        assert!(collect_masonry_extensions(&[]).is_empty());
     }
 }

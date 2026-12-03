@@ -26,11 +26,13 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     // OS-managed corner rounding is disabled in maximized and fullscreen modes.
     // Restore the user's preference automatically when the window is restored.
     crate::ui_theme::platform_backdrop::set_native_window_shape(
-        app.settings_manager.get().native_window_rounding && !maximized && !fullscreen,
+        crate::ui_theme::native_window_rounding_enabled(app.settings_manager.get(), ctx)
+            && !maximized
+            && !fullscreen,
     );
     let custom_titlebar = !app.settings_manager.get().show_titlebar
         && !fullscreen
-        && app.settings_manager.get().custom_titlebar_navigation;
+        && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx);
     // With native decorations, Home keeps its landing-page navigation available;
     // in other workspaces the floating controls follow the navigation auto-hide state.
     let native_window_titlebar = app.settings_manager.get().show_titlebar;
@@ -68,7 +70,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
                 ),
             );
         }
-        // Desktop profile menu bars are always visible, even while the floating
+        // Theme-enabled desktop menu bars remain visible, even while the floating
         // viewer controls are hidden. Their application menu must remain usable.
         if app.hamburger_menu_open
             && (!desktop_menu_bar || custom_titlebar || native_window_titlebar)
@@ -85,13 +87,13 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     if app.settings_manager.get().show_titlebar
         || fullscreen
-        || !app.settings_manager.get().custom_titlebar_navigation
+        || !crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
     {
         render_sidebar_drawer_button(app, ctx);
     }
 
     let is_fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-    let menu_offset_y = if placement == "win98" {
+    let menu_offset_y = if placement == "full_width_top" {
         if is_fullscreen && app.workspace_tab_strip_visible(ctx) {
             // Fullscreen's tab row reserves the first 40px of the central view.
             52.0
@@ -121,7 +123,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
 
     // Z-order contract: the image and sidebars are built in the central layout
     // before this module runs. Toolbar Areas use egui::Order::Foreground, keeping
-    // navigation above the main view and both sidebars. Win98's menu-bar height is
+    // navigation above the main view and both sidebars. The full-width layout menu-bar height is
     // included in `menu_offset_y`, so its toolbar sits below (never over) that bar.
     // All overlay widths and offsets use the same authoritative rectangle as
     // Masonry and Compare. CentralPanel has already removed docked sidebars.
@@ -160,9 +162,9 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
         } else if placement == "native" {
             toolbar::render_top_toolbar(app, ctx, toolbar_left, menu_offset_y, toolbar_width);
             toolbar::render_bottom_toolbar(app, ctx, toolbar_left, toolbar_width);
-        } else if placement == "win98" {
+        } else if placement == "full_width_top" {
             if central_width >= 136.0 {
-                toolbar::render_platform_toolbar(
+                toolbar::render_positioned_toolbar(
                     app,
                     ctx,
                     placement,
@@ -174,7 +176,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
         } else {
             let center_offset_x = app.main_view_center_offset_x(ctx);
             if central_width >= 136.0 {
-                toolbar::render_platform_toolbar(
+                toolbar::render_positioned_toolbar(
                     app,
                     ctx,
                     placement,
@@ -211,7 +213,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
                                 .checkbox(&mut app.inspect_colorized, "Show in color")
                                 .changed();
                         }
-                        if ui.small_button("Close").clicked() {
+                        if crate::app::ui::small_button(ui, "Close").clicked() {
                             app.inspect_mode = false;
                             app.inspect_texture = None;
                             app.inspect_source = None;
@@ -250,16 +252,10 @@ fn render_custom_frame_resize_handles(app: &ViewerApp, ctx: &egui::Context) {
         return;
     }
     let thickness = app.settings_manager.get().custom_window_frame_thickness;
-    let win98 = crate::ui_theme::current_look_profile(ctx) == "win98";
-    let border = if win98 {
-        if ctx.global_style().visuals.dark_mode {
-            egui::Color32::from_rgb(96, 99, 104)
-        } else {
-            egui::Color32::BLACK
-        }
-    } else {
-        ctx.global_style().visuals.window_stroke.color
-    };
+    let visuals = ctx.global_style().visuals.clone();
+    let border = crate::ui_theme::active_theme_paint_tokens(ctx)
+        .map(|tokens| tokens.palette_border)
+        .unwrap_or(visuals.window_stroke.color);
     resize_handles::render_resize_handles(
         ctx,
         thickness,
@@ -311,6 +307,12 @@ fn render_main_surface_navigation_controls(
 }
 
 fn render_main_surface_navigation_row(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    let base_foreground = ui.visuals().text_color();
+    let accent = crate::ui_theme::main_accent_color(ui.ctx());
+    let hover_mix = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
+        .map(|tokens| tokens.accent_hover_mix)
+        .unwrap_or(0.38);
+    crate::ui_theme::apply_accent_foreground_hover(ui, base_foreground, accent, hover_mix);
     ui.horizontal(|ui| {
         app.render_hamburger_ui(ui);
         if app.masonry_toggle_available() {
@@ -358,27 +360,43 @@ fn render_sidebar_drawer_button(app: &mut ViewerApp, ctx: &egui::Context) {
                 egui::vec2(DRAWER_WIDTH, DRAWER_HEIGHT),
                 egui::Sense::click(),
             );
-            let visuals = ui.visuals();
-            let fill = if crate::ui_theme::current_look_profile(ctx) == "win98" {
-                if visuals.dark_mode {
-                    egui::Color32::from_rgb(38, 40, 43)
-                } else {
-                    egui::Color32::from_rgb(192, 192, 192)
+            let visuals = ui.visuals().clone();
+            let tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
+            let fill = tokens
+                .as_ref()
+                .map(|tokens| match tokens.sidebar_background {
+                    crate::ui_theme::external::ThemeSidebarBackground::Panel => tokens.palette_panel,
+                    crate::ui_theme::external::ThemeSidebarBackground::MainView => {
+                        let settings = app.settings_manager.get();
+                        crate::ui_theme::main_view_surface_color(
+                            ctx,
+                            &settings.main_view_background,
+                            settings.main_view_background_opacity,
+                        )
+                    }
+                })
+                .unwrap_or(visuals.panel_fill);
+            let radius = crate::ui_theme::square_corner_radius(ui.ctx());
+            ui.painter().rect_filled(rect, radius, fill);
+            let border_style = tokens
+                .as_ref()
+                .map(|tokens| tokens.widget_border_style)
+                .unwrap_or(crate::ui_theme::ThemeBorderStyle::Solid);
+            match border_style {
+                crate::ui_theme::ThemeBorderStyle::None => {}
+                crate::ui_theme::ThemeBorderStyle::Beveled
+                    if tokens.as_ref().is_some_and(|tokens| tokens.bevel.is_some()) =>
+                {
+                    crate::ui_theme::paint_theme_bevel(ui, rect, sidebar_open);
                 }
-            } else {
-                visuals.panel_fill
-            };
-            ui.painter()
-                .rect_filled(rect, egui::CornerRadius::ZERO, fill);
-            if crate::ui_theme::current_look_profile(ctx) == "win98" {
-                crate::ui_theme::paint_win98_bevel(ui, rect, sidebar_open);
-            } else {
-                ui.painter().rect_stroke(
-                    rect,
-                    egui::CornerRadius::ZERO,
-                    egui::Stroke::new(1.0_f32, visuals.widgets.noninteractive.bg_stroke.color),
-                    egui::StrokeKind::Inside,
-                );
+                crate::ui_theme::ThemeBorderStyle::Beveled | crate::ui_theme::ThemeBorderStyle::Solid => {
+                    ui.painter().rect_stroke(
+                        rect,
+                        radius,
+                        egui::Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
+                        egui::StrokeKind::Inside,
+                    );
+                }
             }
             crate::app::ui::helpers::paint_sidebar_drawer_icon(ui, rect, !sidebar_open);
             let response = response.on_hover_text(if sidebar_open {
@@ -404,9 +422,9 @@ fn render_hamburger_menu(app: &mut ViewerApp, ctx: &egui::Context, placement: &s
         .hamburger_button_rect
         .unwrap_or_else(|| egui::Rect::from_min_size(egui::pos2(8.0, 8.0), egui::vec2(58.0, 28.0)));
     let popup_gap = 6.0;
-    // A desktop menu-bar button always opens downward. The COSMIC bottom toolbar
+    // A desktop menu-bar button always opens downward. The bottom-floating toolbar
     // opens upward only when the original floating button is still in use.
-    let opens_above = !crate::app::ui::uses_desktop_menu_bar(ctx) && placement == "cosmic";
+    let opens_above = !crate::app::ui::uses_desktop_menu_bar(ctx) && placement == "floating_bottom";
     let position = if opens_above {
         egui::pos2(button_rect.left(), button_rect.top() - popup_gap)
     } else {

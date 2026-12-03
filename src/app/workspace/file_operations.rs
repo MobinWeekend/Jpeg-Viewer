@@ -88,10 +88,10 @@ impl crate::app::types::ViewerApp {
                 ui.separator();
                 ui.label("Choose one action for all name conflicts in this operation:");
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Replace all").clicked() { resolution = Some(ConflictResolution::Replace); }
-                    if ui.button("Skip all").clicked() { resolution = Some(ConflictResolution::Skip); }
-                    if ui.button("Keep Both all").clicked() { resolution = Some(ConflictResolution::KeepBoth); }
-                    if ui.button("Cancel").clicked() { resolution = Some(ConflictResolution::Cancel); }
+                    if crate::app::ui::button(ui, "Replace all").clicked() { resolution = Some(ConflictResolution::Replace); }
+                    if crate::app::ui::button(ui, "Skip all").clicked() { resolution = Some(ConflictResolution::Skip); }
+                    if crate::app::ui::button(ui, "Keep Both all").clicked() { resolution = Some(ConflictResolution::KeepBoth); }
+                    if crate::app::ui::button(ui, "Cancel").clicked() { resolution = Some(ConflictResolution::Cancel); }
                 });
                 if move_files {
                     ui.label(egui::RichText::new("Replace stages the new file and keeps a backup until the replacement is committed.").small().weak());
@@ -212,14 +212,14 @@ impl crate::app::types::ViewerApp {
                     && !self.queue_mode
                     && !self.sidebar_queue_tab
                     && !self.sidebar_favorites_tab
-                    && tab.directory.as_deref().is_some_and(|folder| folder.is_dir());
+                    && tab
+                        .directory
+                        .as_deref()
+                        .is_some_and(|folder| folder.is_dir());
                 let recursive_folder = is_folder_masonry && tab.recursive;
                 let folder = tab.directory.clone();
                 let previous_tab_index = tab.current_index;
-                let current_entry_id = tab
-                    .entries
-                    .get(previous_tab_index)
-                    .map(ImageEntry::get_id);
+                let current_entry_id = tab.entries.get(previous_tab_index).map(ImageEntry::get_id);
 
                 if is_folder_masonry || is_browse_folder {
                     // A move can change the order of more than the moved item (date
@@ -237,10 +237,8 @@ impl crate::app::types::ViewerApp {
                                 crate::imaging::sort::SortMethod::Natural,
                             )
                         };
-                        let mut updated_entries = paths
-                            .into_iter()
-                            .map(ImageEntry::File)
-                            .collect::<Vec<_>>();
+                        let mut updated_entries =
+                            paths.into_iter().map(ImageEntry::File).collect::<Vec<_>>();
                         crate::imaging::sort::sort_images(&mut updated_entries, self.sort_method);
 
                         // If the selected file itself was moved but remains inside a
@@ -250,9 +248,9 @@ impl crate::app::types::ViewerApp {
                         let selected_id_after_move = current_entry_id
                             .as_ref()
                             .and_then(|old_id| {
-                                moved_paths.get(old_id).map(|new_path| {
-                                    ImageEntry::File(new_path.clone()).get_id()
-                                })
+                                moved_paths
+                                    .get(old_id)
+                                    .map(|new_path| ImageEntry::File(new_path.clone()).get_id())
                             })
                             .or_else(|| current_entry_id.clone());
                         tab.entries = std::mem::take(&mut updated_entries);
@@ -322,10 +320,7 @@ impl crate::app::types::ViewerApp {
                         if let Some(new_path) = moved_focus_path {
                             *focus_id = Some(ImageEntry::File(new_path).get_id());
                         }
-                        if focus_id
-                            .as_ref()
-                            .is_some_and(|id| !valid_ids.contains(id))
-                        {
+                        if focus_id.as_ref().is_some_and(|id| !valid_ids.contains(id)) {
                             *focus_id = None;
                         }
                     }
@@ -362,17 +357,15 @@ impl crate::app::types::ViewerApp {
                     .masonry_return_tab_id
                     .or(self.workspace.last_image_tab_id)
                     .unwrap_or(1),
-                WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome => self
-                    .workspace
-                    .last_image_tab_id
-                    .unwrap_or(1),
+                WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome => {
+                    self.workspace.last_image_tab_id.unwrap_or(1)
+                }
             };
-            if let Some(browse_tab) = self
-                .workspace
-                .tabs
-                .iter()
-                .find(|tab| tab.id == browse_tab_id && tab.kind != WorkspaceTabKind::Masonry && tab.kind != WorkspaceTabKind::Compare)
-            {
+            if let Some(browse_tab) = self.workspace.tabs.iter().find(|tab| {
+                tab.id == browse_tab_id
+                    && tab.kind != WorkspaceTabKind::Masonry
+                    && tab.kind != WorkspaceTabKind::Compare
+            }) {
                 let entries = browse_tab.entries.clone();
                 let current_index = browse_tab
                     .current_index
@@ -460,10 +453,10 @@ impl crate::app::types::ViewerApp {
                         }
                     });
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if crate::app::ui::button(ui, "Cancel").clicked() {
                         close = true;
                     }
-                    if ui.button("Move to Trash").clicked() {
+                    if crate::app::ui::button(ui, "Move to Trash").clicked() {
                         confirm = true;
                     }
                 });
@@ -542,26 +535,27 @@ impl crate::app::types::ViewerApp {
                         tab.title = format!("Compare ({})", tab.entries.len());
                     } else {
                         let previous_tab_index = tab.current_index;
-                        let previous_tab_entry_id = tab
-                            .entries
-                            .get(tab.current_index)
-                            .map(ImageEntry::get_id);
+                        let previous_tab_entry_id =
+                            tab.entries.get(tab.current_index).map(ImageEntry::get_id);
                         tab.entries
                             .retain(|entry| !removed_ids.contains(&entry.get_id()));
                         tab.selected.retain(|id| !removed_ids.contains(id));
-                        if tab.masonry_focus_entry_id
+                        if tab
+                            .masonry_focus_entry_id
                             .as_ref()
                             .is_some_and(|id| removed_ids.contains(id))
                         {
                             tab.masonry_focus_entry_id = None;
                         }
-                        if tab.masonry_focus_highlight_id
+                        if tab
+                            .masonry_focus_highlight_id
                             .as_ref()
                             .is_some_and(|id| removed_ids.contains(id))
                         {
                             tab.masonry_focus_highlight_id = None;
                         }
-                        if tab.context_highlight
+                        if tab
+                            .context_highlight
                             .as_ref()
                             .is_some_and(|id| removed_ids.contains(id))
                         {
@@ -645,7 +639,9 @@ impl crate::app::types::ViewerApp {
                         tab.directory.clone(),
                     )
                 });
-                if let Some((tab_id, tab_kind, active_entries, active_index, directory)) = active_state {
+                if let Some((tab_id, tab_kind, active_entries, active_index, directory)) =
+                    active_state
+                {
                     let active_index = active_index.min(active_entries.len().saturating_sub(1));
                     let renderer_matches = self.image_entries.len() == active_entries.len()
                         && self

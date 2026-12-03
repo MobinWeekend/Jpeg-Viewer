@@ -129,16 +129,20 @@ impl ViewerApp {
                                 None,
                                 128 * 1024 * 1024,
                             )
-                                .and_then(|bytes| {
-                                    bytes.ok_or_else(|| "Image exceeds the 128 MB decorative backdrop limit".to_owned())
+                            .and_then(|bytes| {
+                                bytes.ok_or_else(|| {
+                                    "Image exceeds the 128 MB decorative backdrop limit".to_owned()
                                 })
-                                .and_then(|bytes| open_bounded_image_from_bytes(bytes.as_slice(), 25_000_000))
-                                .and_then(|image| {
-                                    let width = image.width();
-                                    let height = image.height();
-                                    let rgba = image.to_rgba8().into_raw();
-                                    downsample_rgba_nearest(width, height, &rgba, 256)
-                                });
+                            })
+                            .and_then(|bytes| {
+                                open_bounded_image_from_bytes(bytes.as_slice(), 25_000_000)
+                            })
+                            .and_then(|image| {
+                                let width = image.width();
+                                let height = image.height();
+                                let rgba = image.to_rgba8().into_raw();
+                                downsample_rgba_nearest(width, height, &rgba, 256)
+                            });
                             let _ = tx.send((path, result));
                         });
                     }
@@ -292,7 +296,10 @@ impl ViewerApp {
                                 "GIF watermark exceeds the 64 MB safety limit".to_owned()
                             })?;
                             crate::decoder::gif::animation::GifAnimation::from_bytes_bounded(
-                                bytes.as_slice(), 180, 12_000_000, 256,
+                                bytes.as_slice(),
+                                180,
+                                12_000_000,
+                                256,
                             )
                         })();
                         let _ = tx.send((path, result));
@@ -307,15 +314,18 @@ impl ViewerApp {
                             128 * 1024 * 1024,
                         )
                         .and_then(|bytes| {
-                            bytes
-                                .ok_or_else(|| "Image exceeds the 128 MB decorative preview limit".to_owned())
+                            bytes.ok_or_else(|| {
+                                "Image exceeds the 128 MB decorative preview limit".to_owned()
+                            })
                         })
-                        .and_then(|bytes| open_bounded_image_from_bytes(bytes.as_slice(), 30_000_000))
-                            .map(|image| image.thumbnail(1024, 1024).to_rgba8())
-                            .map(|preview| {
-                                let size = (preview.width() as usize, preview.height() as usize);
-                                (size.0, size.1, preview.into_raw())
-                            });
+                        .and_then(|bytes| {
+                            open_bounded_image_from_bytes(bytes.as_slice(), 30_000_000)
+                        })
+                        .map(|image| image.thumbnail(1024, 1024).to_rgba8())
+                        .map(|preview| {
+                            let size = (preview.width() as usize, preview.height() as usize);
+                            (size.0, size.1, preview.into_raw())
+                        });
                         let _ = tx.send((path, result));
                     });
                 }
@@ -869,7 +879,7 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     crate::app::ui::SvgIcon::OpenFile,
                     ui.visuals().text_color(),
                 );
-                if ui.button("Choose logo…").clicked()
+                if crate::app::ui::button(ui, "Choose logo…").clicked()
                     && let Some(path) = rfd::FileDialog::new()
                         .add_filter("Watermark image", &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"])
                         .pick_file()
@@ -886,7 +896,7 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                         crate::app::ui::SvgIcon::Reset,
                         ui.visuals().text_color(),
                     );
-                    if ui.small_button("Clear").clicked() {
+                    if crate::app::ui::small_button(ui, "Clear").clicked() {
                         let _ = app.settings_manager.update(|s| s.tricks_watermark_image_path.clear());
                     }
                 }

@@ -1,0 +1,314 @@
+[theme]
+id = "jpeg-viewer"
+name = "JPEG Viewer"
+author = "JPEG Viewer"
+version = "1.0.0"
+schema_version = 2
+description = "The original JPEG Viewer appearance profile."
+license = "GPL-3.0-or-later"
+
+[capabilities]
+features = ["custom_titlebar_styling", "desktop_menu_bar_styling", "window_transparency"]
+preferences = ["main_ui_placement", "desktop_menu_bar", "navigation_auto_hide", "custom_titlebar_navigation", "os_background_blur", "navigation_ui_show_metadata", "navigation_ui_show_image_counter", "main_view_background_opacity", "workspace_tabs_in_titlebar", "center_custom_window_title", "native_window_rounding", "title_bar_color_mode"]
+assets = []
+
+[preferences]
+main_ui_placement = "native"
+desktop_menu_bar = "off"
+navigation_auto_hide = "auto"
+custom_titlebar_navigation = true
+os_background_blur = true
+navigation_ui_show_metadata = true
+navigation_ui_show_image_counter = true
+main_view_background_opacity = 0.35
+workspace_tabs_in_titlebar = true
+center_custom_window_title = true
+native_window_rounding = true
+title_bar_color_mode = "main_view"
+
+[common]
+density = "normal"
+corner_style = "rounded"
+window_corner_style = "rounded"
+button_style = "standard"
+context_menu_style = "standard"
+
+[light]
+
+[light.colors]
+window = "#FFFFFF"
+panel = "#F4F5F7"
+surface = "#FFFFFF"
+surface_alt = "#EEEEEE"
+surface_sunken = "#FFFFFF"
+code_background = "#EEEFF0"
+text = "#202225"
+text_muted = "#52565C"
+border = "#D6D8DB"
+accent = "#00857B"
+
+[light.geometry]
+density = "normal"
+corner_style = "rounded"
+window_corner_style = "rounded"
+image_viewport_padding = [0.0, 0.0, 0.0, 0.0]
+fit_window_padding = "none"
+
+[light.geometry.corner_radii]
+square = 0
+subtle = 4
+rounded = 10
+
+[light.windows]
+border_style = "solid"
+shadow_style = "soft"
+
+[light.titlebar]
+navigation_slot_width = 28.0
+style = "standard"
+corner_style = "square"
+
+caption_button_style = "integrated"
+[light.titlebar.colors]
+caption_close_hover = "#C42B1C"
+
+[light.desktop_menu_bar]
+horizontal_padding = 8.0
+item_spacing = 18.0
+compact_item_spacing = 6.0
+button_padding_x = 12.0
+compact_button_padding_x = 8.0
+style = "standard"
+
+[light.sidebar]
+background_source = "main_view"
+
+[light.toolbar]
+padding_x = 6.0
+padding_y = 3.0
+compact_padding_x = 4.0
+compact_padding_y = -4.0
+content_margin_x = 6.0
+compact_content_margin_x = 4.0
+slideshow_options_position = "after_primary"
+style = "floating"
+corner_style = "rounded"
+border_style = "none"
+shadow_style = "soft"
+
+[light.toolbar.colors]
+background = "#F4F5F7"
+foreground = "#202225"
+border = "#D6D8DB"
+
+[light.tabs]
+style = "standard"
+shape = "subtle"
+
+[light.masonry_dock]
+style = "floating"
+corner_style = "rounded"
+border_style = "none"
+
+[light.widgets]
+border_style = "solid"
+slider_style = "bordered"
+switch_style = "standard"
+accent_hover_mix = 0.38
+accent_pressed_mix = 0.72
+
+[light.widgets.colors]
+slider_rail_border = "#70767E"
+
+[light.buttons]
+style = "standard"
+shape = "rounded"
+border_style = "solid"
+
+[light.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.25
+
+[light.context_menus]
+style = "standard"
+corner_style = "rounded"
+border_style = "solid"
+
+[light.context_menus.colors]
+separator = "#8A9098"
+
+[light.shadows]
+
+[light.shadows.window]
+offset_x = 0.0
+offset_y = 5.0
+blur = 18.0
+spread = 0.0
+color = "#0000001A"
+
+[light.shadows.popup]
+offset_x = 0.0
+offset_y = 4.0
+blur = 14.0
+spread = 0.0
+color = "#00000016"
+
+[light.effects]
+panel_opacity = 0.7529411764705882
+window_opacity = 0.9803921568627451
+popup_opacity = 0.9803921568627451
+toolbar_opacity = 0.7764705882352941
+toolbar_opacity_compact = 0.792156862745098
+titlebar_opacity = 0.7764705882352941
+
+[dark]
+
+[dark.colors]
+window = "#24262A"
+panel = "#1B1D20"
+surface = "#24262A"
+surface_alt = "#202224"
+surface_sunken = "#0F1113"
+code_background = "#17191B"
+text = "#EDEFF2"
+text_muted = "#6E747C"
+border = "#43464A"
+accent = "#5DDCCA"
+
+[dark.geometry]
+density = "normal"
+corner_style = "rounded"
+window_corner_style = "rounded"
+image_viewport_padding = [0.0, 0.0, 0.0, 0.0]
+fit_window_padding = "none"
+
+[dark.geometry.corner_radii]
+square = 0
+subtle = 4
+rounded = 10
+
+[dark.windows]
+border_style = "solid"
+shadow_style = "soft"
+
+[dark.titlebar]
+navigation_slot_width = 28.0
+style = "standard"
+corner_style = "square"
+
+caption_button_style = "integrated"
+[dark.titlebar.colors]
+caption_close_hover = "#C42B1C"
+
+[dark.desktop_menu_bar]
+horizontal_padding = 8.0
+item_spacing = 18.0
+compact_item_spacing = 6.0
+button_padding_x = 12.0
+compact_button_padding_x = 8.0
+style = "standard"
+
+[dark.sidebar]
+background_source = "main_view"
+
+[dark.toolbar]
+padding_x = 6.0
+padding_y = 3.0
+compact_padding_x = 4.0
+compact_padding_y = -4.0
+content_margin_x = 6.0
+compact_content_margin_x = 4.0
+slideshow_options_position = "after_primary"
+style = "floating"
+corner_style = "rounded"
+border_style = "none"
+shadow_style = "soft"
+
+[dark.toolbar.colors]
+background = "#1B1D20"
+foreground = "#EDEFF2"
+border = "#43464A"
+
+[dark.tabs]
+style = "standard"
+shape = "subtle"
+
+[dark.masonry_dock]
+style = "floating"
+corner_style = "rounded"
+border_style = "none"
+
+[dark.widgets]
+border_style = "solid"
+slider_style = "bordered"
+switch_style = "standard"
+accent_hover_mix = 0.38
+accent_pressed_mix = 0.72
+
+[dark.widgets.colors]
+slider_rail_border = "#8E949C"
+
+[dark.buttons]
+style = "standard"
+shape = "rounded"
+border_style = "solid"
+
+[dark.menus]
+item_min_height = 24.0
+horizontal_padding = 8.0
+item_spacing = 0.0
+popup_margin = 5
+submenu_gap = 2.0
+icon_size = 16.0
+icon_action_size = 34.0
+border_stroke = 1.0
+bevel_stroke = 1.0
+separator_stroke = 1.25
+
+[dark.context_menus]
+style = "standard"
+corner_style = "rounded"
+border_style = "solid"
+
+[dark.context_menus.colors]
+separator = "#727982"
+
+[dark.shadows]
+
+[dark.shadows.window]
+offset_x = 0.0
+offset_y = 5.0
+blur = 18.0
+spread = 0.0
+color = "#0000006E"
+
+[dark.shadows.popup]
+offset_x = 0.0
+offset_y = 4.0
+blur = 14.0
+spread = 0.0
+color = "#00000064"
+
+[dark.effects]
+panel_opacity = 0.7529411764705882
+window_opacity = 0.9803921568627451
+popup_opacity = 0.9803921568627451
+toolbar_opacity = 0.7764705882352941
+titlebar_opacity = 0.7764705882352941
+
+toolbar_opacity_compact = 0.792156862745098
+[extensions]
+
+[extensions.source_profile]
+rust_profile = "native"
+palette_source = "src/ui_theme/style.rs"
+control_source = "src/ui_theme/controls.rs"
+profile_source = "src/ui_theme/profiles.rs"

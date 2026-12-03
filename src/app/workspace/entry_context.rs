@@ -1,9 +1,8 @@
 //! Single-entry actions shared by the main image view's right-click menu.
 
-use super::helpers::*;
 use super::*;
 use crate::app::types::ViewerApp;
-use crate::app::ui::{SvgIcon, paint_svg_icon};
+use crate::app::ui::{AppMenu, SvgIcon};
 use eframe::egui;
 
 const MENU_MAX_WIDTH: f32 = 150.0;
@@ -22,65 +21,15 @@ fn entry_context_menu_item(
     label: &str,
     layout: EntryMenuLayout,
 ) -> bool {
-    let text_color = ui.visuals().text_color();
-    let font_id = egui::TextStyle::Button.resolve(ui.style());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font_id, text_color);
-
-    let (size, corner_radius) = match layout {
+    match layout {
         EntryMenuLayout::Vertical => {
             ui.set_max_width(MENU_MAX_WIDTH);
-            let height = ui.spacing().interact_size.y.max(25.0);
-            let width = ui.available_width().min(MENU_MAX_WIDTH);
-            (egui::vec2(width, height), 4)
+            AppMenu::icon_item(ui, icon, label).clicked()
         }
         EntryMenuLayout::Horizontal => {
             // Horizontal actions are deliberately square and icon-only.
-            (egui::vec2(34.0, 34.0), 6)
+            AppMenu::icon_action(ui, icon, label).clicked()
         }
-    };
-
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-
-    if response.hovered() || response.is_pointer_button_down_on() {
-        let visuals = if response.is_pointer_button_down_on() {
-            &ui.visuals().widgets.active
-        } else {
-            &ui.visuals().widgets.hovered
-        };
-        ui.painter().rect_filled(
-            rect,
-            egui::CornerRadius::same(corner_radius),
-            visuals.bg_fill,
-        );
-    }
-
-    let icon_center_x = match layout {
-        EntryMenuLayout::Vertical => rect.left() + 16.0,
-        _ => rect.center().x,
-    };
-    let icon_rect = egui::Rect::from_center_size(
-        egui::pos2(icon_center_x, rect.center().y),
-        egui::vec2(16.0, 16.0),
-    );
-    paint_svg_icon(ui, icon_rect, icon, text_color);
-
-    if layout == EntryMenuLayout::Vertical {
-        ui.painter().galley(
-            egui::pos2(
-                icon_rect.right() + 9.0,
-                rect.center().y - galley.size().y * 0.5,
-            ),
-            galley,
-            text_color,
-        );
-    }
-
-    if layout == EntryMenuLayout::Horizontal {
-        response.on_hover_text(label).clicked()
-    } else {
-        response.clicked()
     }
 }
 
@@ -337,10 +286,9 @@ impl ViewerApp {
             ImageEntry::File(path) => Some(path.clone()),
             _ => None,
         };
-        let entry_name = entry_display_name(&entry);
         let favorite_style = self.settings_manager.get().favorite_icon_style.clone();
 
-        response.clone().context_menu(|menu| {
+        crate::app::ui::AppMenu::context_menu(&response, |menu| {
             menu.set_min_width(0.0);
             menu.set_max_width(MENU_MAX_WIDTH);
 
@@ -356,14 +304,16 @@ impl ViewerApp {
             // Top action strip: the same action methods and shared renderer are
             // used here; only the renderer layout changes.
             c.layout = EntryMenuLayout::Horizontal;
+            menu.spacing_mut().item_spacing.y = 4.0;
             menu.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
                 c.copy_or_extract(ui);
                 c.rename(ui);
                 c.share(ui);
                 c.toggle_favorites(ui);
             });
 
-            menu.separator();
+            crate::app::ui::AppMenu::separator(menu);
 
             // Restore the standard full-width menu layout for the remaining items.
             c.layout = EntryMenuLayout::Vertical;
@@ -373,7 +323,7 @@ impl ViewerApp {
             c.edit_image(menu);
 
             if c.path.is_some() {
-                menu.separator();
+                crate::app::ui::AppMenu::separator(menu);
             }
 
             c.open_with(menu);
@@ -382,7 +332,7 @@ impl ViewerApp {
             c.delete(menu);
 
             if c.path.is_some() {
-                menu.separator();
+                crate::app::ui::AppMenu::separator(menu);
             }
 
             c.toggle_queue(menu);
@@ -391,16 +341,6 @@ impl ViewerApp {
 
             c.open_containing_archive(menu);
             c.copy_entry_name(menu);
-
-            menu.separator();
-
-            let compact_name = if entry_name.chars().count() > 34 {
-                format!("{}…", entry_name.chars().take(33).collect::<String>())
-            } else {
-                entry_name.clone()
-            };
-            menu.label(egui::RichText::new(compact_name).weak().small())
-                .on_hover_text(&entry_name);
         });
     }
 }

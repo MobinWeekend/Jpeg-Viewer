@@ -65,6 +65,7 @@ impl ViewerApp {
 
     pub fn render_central_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.update_zoom_animation(ctx);
+        self.update_view_transform_animation(ctx);
         if self.inspect_mode && self.inspect_source_path != self.current_image_path {
             self.inspect_source = None;
             self.inspect_texture = None;
@@ -91,15 +92,11 @@ impl ViewerApp {
             .filter(|(tab_id, _, _, _)| self.popouts.settings_sidebar_open(*tab_id))
         {
             let image_entry = self.active_image_popout_entry();
-            let sidebar_background = if crate::ui_theme::current_look_profile(ctx) == "win98" {
-                ctx.global_style().visuals.panel_fill
-            } else {
-                crate::ui_theme::main_view_surface_color(
-                    ctx,
-                    &settings.main_view_background,
-                    settings.main_view_background_opacity,
-                )
-            };
+            let sidebar_background = crate::ui_theme::sidebar_background_color(
+                ctx,
+                &settings.main_view_background,
+                settings.main_view_background_opacity,
+            );
             let sidebar_frame = egui::Frame::side_top_panel(&ctx.global_style())
                 .fill(sidebar_background)
                 .stroke(egui::Stroke::NONE);
@@ -109,6 +106,7 @@ impl ViewerApp {
                 .size_range(260.0..=640.0)
                 .frame(sidebar_frame)
                 .show(ui, |sidebar_ui| {
+                    crate::app::ui::theme_assets::paint_sidebar_texture(sidebar_ui);
                     if settings.tricks_backdrop_enabled {
                         let sidebar_clip = sidebar_ui.painter().clip_rect();
                         let backdrop_rect =
@@ -197,9 +195,7 @@ impl ViewerApp {
             {
                 self.current_image_path = None;
                 self.file_metadata = None;
-                if self.workspace.active_kind()
-                    == crate::app::workspace::WorkspaceTabKind::Viewer
-                {
+                if self.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Viewer {
                     self.workspace.home_page_visible = true;
                 }
                 self.render_welcome_ui(ctx, ui);
@@ -255,18 +251,9 @@ impl ViewerApp {
             )
             .intersect(ui.clip_rect())
             .intersect(self.central_panel_rect);
-            let platform_overlay_padding = matches!(
-                crate::ui_theme::current_look_profile(ctx),
-                "win98" | "cosmic" | "gnome"
-            );
-            let no_auto_fit_padding = settings.fit_window_to_image
-                && (self.zoom - 1.0).abs() < 0.001
-                && !platform_overlay_padding;
-            let image_viewport_rect =
-                fitted_image_viewport_rect(available_rect, ctx, &settings, no_auto_fit_padding);
-            // User-defined padding may be negative to bring the image closer to
-            // the window edge. Never let that extend the image layer above the
-            // content viewport (especially over the browser-style workspace tabs).
+            let image_viewport_rect = fitted_image_viewport_rect(available_rect, ctx, &settings, self.zoom);
+            // Theme padding and user adjustments must not extend the image
+            // layer above the content viewport, especially over workspace tabs.
             let image_clip_rect = image_viewport_rect
                 .intersect(available_rect)
                 .intersect(ui.clip_rect());
@@ -391,6 +378,19 @@ impl ViewerApp {
                     return;
                 }
 
+                // Virtual textures are painted tile-by-tile rather than through a
+                // single TextureHandle. The current transition compositor needs an
+                // outgoing TextureHandle, so large-image navigation uses an instant
+                // fallback and releases any previous ordinary-image texture here.
+                self.main_view_previous_texture = None;
+                self.main_view_previous_rect = None;
+                self.main_view_previous_texture_id = None;
+                self.main_view_transition_started = None;
+                self.slideshow_previous_texture = None;
+                self.slideshow_previous_rect = None;
+                self.slideshow_transition_started = None;
+                self.navigation_transition_from_slideshow = false;
+
                 // Get dimensions from virtual texture
                 let (vt_width, vt_height) = dimensions;
                 let texture_size = egui::vec2(vt_width as f32, vt_height as f32);
@@ -403,10 +403,19 @@ impl ViewerApp {
                 }
                 // Update fit-to-window if needed for virtual texture
                 if self.b_fit_to_window {
-                    self.calculate_fit_zoom(texture_size, image_viewport_rect.size());
+                    if self.pending_fit_animation {
+                        let (target_zoom, target_pan, _) =
+                            self.fitted_view_transform(texture_size, image_viewport_rect.size());
+                        self.start_view_transform_animation(target_zoom, target_pan);
+                        self.pending_fit_animation = false;
+                    } else {
+                        self.calculate_fit_zoom(texture_size, image_viewport_rect.size());
+                    }
                     self.b_fit_to_window = false;
                 }
-                self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
+                if self.view_transform_animation.is_none() {
+                    self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
+                }
 
                 // Render using virtual texture. Keep the exact screen-space image
                 // bounds so an empty margin drag can move the native window.
@@ -482,14 +491,14 @@ impl ViewerApp {
 
             // ---------- NORMAL TEXTURE RENDERING ----------
             // Use a block to limit the borrow of texture
-            let (texture_size, texture_id) = {
+            let (texture_size, texture_id, current_texture) = {
                 if let Some(texture) = self
                     .inspect_texture
                     .as_ref()
                     .filter(|_| self.inspect_mode)
                     .or(self.texture.as_ref())
                 {
-                    (texture.size_vec2(), texture.id())
+                    (texture.size_vec2(), texture.id(), texture.clone())
                 } else {
                     // No texture available
                     ui.centered_and_justified(|ui| {
@@ -507,20 +516,40 @@ impl ViewerApp {
                 return;
             }
             if self.b_fit_to_window {
-                self.calculate_fit_zoom(texture_size, image_viewport_rect.size());
+                if self.pending_fit_animation {
+                    let (target_zoom, target_pan, _) =
+                        self.fitted_view_transform(texture_size, image_viewport_rect.size());
+                    self.start_view_transform_animation(target_zoom, target_pan);
+                    self.pending_fit_animation = false;
+                } else {
+                    self.calculate_fit_zoom(texture_size, image_viewport_rect.size());
+                }
                 self.b_fit_to_window = false;
             }
-            self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
+            if self.view_transform_animation.is_none() {
+                self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
+            }
 
             let base_image_rect = self.get_image_rect(texture_size, image_viewport_rect.center());
             let mut image_rect = base_image_rect;
-            let mut image_tint = egui::Color32::WHITE;
-            let mut outgoing_frame: Option<(egui::TextureHandle, egui::Rect, egui::Color32)> = None;
+            let mut transition_frame: Option<(
+                egui::TextureHandle,
+                egui::Rect,
+                &'static str,
+                f32,
+                String,
+                String,
+                f32,
+                u32,
+                u32,
+                u32,
+                u64,
+                bool,
+            )> = None;
 
             if self.slideshow_enabled {
-                // Image motion is a per-image presentation effect. It is not
-                // used as the transition itself; transitions happen only after
-                // the next image has actually become available.
+                // Slideshow motion applies to the incoming image only. Its
+                // transition profile is selected separately below.
                 let interval = self.slideshow_interval.as_secs_f32().max(0.5);
                 let motion_progress = (self.slideshow_last_advance.elapsed().as_secs_f32()
                     / interval)
@@ -545,85 +574,113 @@ impl ViewerApp {
                     false,
                 );
                 image_rect = frame.rect;
-
                 if motion_progress < 1.0 {
                     ctx.request_repaint_after(std::time::Duration::from_millis(16));
                 }
+            }
 
-                // Cross-image transition lasts a short, fixed period after the
-                // incoming image is ready, rather than over its whole display interval.
-                const TRANSITION_DURATION: std::time::Duration =
-                    std::time::Duration::from_millis(450);
+            // The source is captured by the navigation action rather than inferred
+            // from whether slideshow playback happens to be enabled right now.
+            if self.navigation_transition_from_slideshow {
                 if let (Some(previous), Some(started)) = (
                     self.slideshow_previous_texture.clone(),
                     self.slideshow_transition_started,
                 ) && previous.id() != texture_id
                 {
+                    let transition = crate::app::transition::resolved_transition_with_exclusions(
+                        &self.slideshow_transition,
+                        self.current_index,
+                        &settings.slideshow_transition_exclusions,
+                    );
+                    let duration = std::time::Duration::from_millis(
+                        settings.slideshow_transition_duration_ms.clamp(50, 2000),
+                    );
                     let elapsed = started.elapsed();
-                    if elapsed < TRANSITION_DURATION {
-                        let t = (elapsed.as_secs_f32() / TRANSITION_DURATION.as_secs_f32())
-                            .clamp(0.0, 1.0);
-                        let transition = match self.slideshow_transition.as_str() {
-                            "slide" => "slide",
-                            "random" if self.current_index % 2 == 1 => "slide",
-                            "none" => "none",
-                            _ => "fade",
-                        };
-                        if transition == "slide" {
-                            let offset = image_viewport_rect.width() * t;
-                            let old_size = previous.size_vec2();
-                            let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
-                                .min(image_viewport_rect.height() / old_size.y.max(1.0));
-                            // Prefer the outgoing image's exact last-rendered
-                            // rectangle so its zoom and pan don't snap to the
-                            // incoming image's view settings.
-                            let old_rect = self
-                                .slideshow_previous_rect
-                                .unwrap_or_else(|| {
-                                    egui::Rect::from_center_size(
-                                        image_viewport_rect.center(),
-                                        old_size * old_scale,
-                                    )
-                                })
-                                .translate(egui::vec2(-offset, 0.0));
-                            image_rect = frame.rect.translate(egui::vec2(
-                                image_viewport_rect.width() * (1.0 - t),
-                                0.0,
-                            ));
-                            outgoing_frame = Some((previous, old_rect, egui::Color32::WHITE));
-                        } else if transition == "fade" {
-                            let old_size = previous.size_vec2();
-                            let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
-                                .min(image_viewport_rect.height() / old_size.y.max(1.0));
-                            let old_rect = self.slideshow_previous_rect.unwrap_or_else(|| {
-                                egui::Rect::from_center_size(
-                                    image_viewport_rect.center(),
-                                    old_size * old_scale,
-                                )
-                            });
-                            outgoing_frame = Some((
-                                previous,
-                                old_rect,
-                                egui::Color32::from_white_alpha(((1.0 - t) * 255.0).round() as u8),
-                            ));
-                            image_tint = egui::Color32::from_white_alpha((t * 255.0).round() as u8);
-                        }
+                    if elapsed < duration {
+                        let t = (elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
+                        let old_size = previous.size_vec2();
+                        let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
+                            .min(image_viewport_rect.height() / old_size.y.max(1.0));
+                        let old_rect = self.slideshow_previous_rect.unwrap_or_else(|| {
+                            egui::Rect::from_center_size(
+                                image_viewport_rect.center(),
+                                old_size * old_scale,
+                            )
+                        });
+                        transition_frame = Some((
+                            previous,
+                            old_rect,
+                            transition,
+                            t,
+                            settings.slideshow_transition_direction.clone(),
+                            settings.slideshow_transition_dither_direction.clone(),
+                            settings.slideshow_transition_glitch_strength,
+                            settings.slideshow_transition_block_size,
+                            settings.slideshow_transition_dither_size,
+                            settings.slideshow_transition_dialup_kbps,
+                            self.current_index as u64,
+                            self.navigation_transition_forward,
+                        ));
                         ctx.request_repaint_after(std::time::Duration::from_millis(16));
                     } else {
                         self.slideshow_previous_texture = None;
                         self.slideshow_previous_rect = None;
                         self.slideshow_transition_started = None;
+                        self.navigation_transition_from_slideshow = false;
                     }
+                } else if self.slideshow_previous_texture.is_none() {
+                    self.navigation_transition_from_slideshow = false;
                 }
-            } else {
-                self.slideshow_previous_texture = None;
-                self.slideshow_previous_rect = None;
-                self.slideshow_transition_started = None;
+            } else if let (Some(previous), Some(started)) = (
+                self.main_view_previous_texture.clone(),
+                self.main_view_transition_started,
+            ) && previous.id() != texture_id
+            {
+                let transition = crate::app::transition::resolved_transition_with_exclusions(
+                    &self.main_view_transition,
+                    self.current_index,
+                    &settings.main_view_transition_exclusions,
+                );
+                let duration = std::time::Duration::from_millis(
+                    settings.main_view_transition_duration_ms.clamp(50, 2000),
+                );
+                let elapsed = started.elapsed();
+                if elapsed < duration {
+                    let t = (elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
+                    let old_size = previous.size_vec2();
+                    let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
+                        .min(image_viewport_rect.height() / old_size.y.max(1.0));
+                    let old_rect = self.main_view_previous_rect.unwrap_or_else(|| {
+                        egui::Rect::from_center_size(
+                            image_viewport_rect.center(),
+                            old_size * old_scale,
+                        )
+                    });
+                    transition_frame = Some((
+                        previous,
+                        old_rect,
+                        transition,
+                        t,
+                        settings.main_view_transition_direction.clone(),
+                        settings.main_view_transition_dither_direction.clone(),
+                        settings.main_view_transition_glitch_strength,
+                        settings.main_view_transition_block_size,
+                        settings.main_view_transition_dither_size,
+                        settings.main_view_transition_dialup_kbps,
+                        self.current_index as u64,
+                        self.navigation_transition_forward,
+                    ));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                } else {
+                    self.main_view_previous_texture = None;
+                    self.main_view_previous_rect = None;
+                    self.main_view_previous_texture_id = None;
+                    self.main_view_transition_started = None;
+                }
             }
-            // Remember the incoming image's actual rendered rectangle for the
-            // next navigation event. During a slide this may include the
-            // temporary offset; once the transition completes, the normal
-            // motion rectangle is stored again.
+            // Remember the incoming image's unshifted destination rectangle for
+            // the next navigation event; the transition painter applies offsets
+            // without changing the image's interaction geometry.
             self.image_rect = Some(image_rect);
             let response = ui.allocate_rect(available_rect, egui::Sense::click_and_drag());
 
@@ -632,12 +689,12 @@ impl ViewerApp {
             // the workspace tabs or surrounding application controls.
             let painter = ui.painter().with_clip_rect(image_clip_rect);
             let tricks_time = ctx.input(|i| i.time);
-            let dialup_settings = self.settings_manager.get().clone();
-            let current_profile = crate::ui_theme::current_look_profile(ctx);
-            let dialup_active = current_profile == "win98" && dialup_settings.win98_dialup_enabled;
-            // Dial-up replaces the checkerboard with the progressive-download effect;
-            // keep the user's checkerboard preference intact for when Dial-up is disabled.
-            if settings.show_alpha_checkerboard && !self.slideshow_enabled && !dialup_active {
+            let dialup_transition_active = transition_frame
+                .as_ref()
+                .is_some_and(|(_, _, effect, _, _, _, _, _, _, _, _, _)| *effect == "dial-up");
+            // Dial-up is now an explicit navigation transition choice. Keep the
+            // checkerboard visible for all other effects and preserve its setting.
+            if settings.show_alpha_checkerboard && !self.slideshow_enabled && !dialup_transition_active {
                 paint_checkerboard(
                     &painter,
                     image_rect,
@@ -646,83 +703,47 @@ impl ViewerApp {
                     style.visuals.dark_mode,
                 );
             }
-            // The behind-image layer sits above the checkerboard base so particles
-            // remain visible through transparent pixels, but below the actual photo.
             if !settings.tricks_snow_above_image {
                 self.paint_tricks_snow(&painter, available_rect, &settings, tricks_time);
             }
-            if let Some((previous_texture, previous_rect, previous_tint)) = outgoing_frame {
-                painter.image(
-                    previous_texture.id(),
+            if let Some((
+                previous,
+                previous_rect,
+                effect,
+                progress,
+                direction,
+                dither_direction,
+                glitch,
+                block,
+                dither,
+                dialup,
+                seed,
+                forward,
+            )) = transition_frame {
+                crate::app::transition::paint_navigation_transition(
+                    &painter,
+                    &previous,
                     previous_rect,
-                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE),
-                    previous_tint,
+                    &current_texture,
+                    image_rect,
+                    progress,
+                    effect,
+                    &direction,
+                    forward,
+                    &dither_direction,
+                    glitch,
+                    block,
+                    dither,
+                    dialup,
+                    seed,
+                    tricks_time,
                 );
-            }
-            if dialup_active && self.win98_dialup_reveal_started.is_some() {
-                let elapsed = self
-                    .win98_dialup_reveal_started
-                    .unwrap()
-                    .elapsed()
-                    .as_secs_f32();
-                let kbps = dialup_settings.win98_dialup_connection_kbps.clamp(1, 56) as f32;
-                // 28.8 kbps takes about 2.5 seconds. Every strip starts only after
-                // the prior strip's scheduled start, with bounded per-row timing jitter.
-                let duration = (2.5 * 28.8 / kbps).clamp(1.25, 18.0);
-                // Bound the scanline count so each complete strip is visible before
-                // the next begins, even at 60 Hz. Very thin rows would otherwise be
-                // scheduled only a few milliseconds apart and appear in batches.
-                let band_height = (image_rect.height() / 100.0).max(6.0_f32);
-                let full_uv = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE);
-                let visible_rect = image_rect.intersect(painter.clip_rect());
-                if !visible_rect.is_negative() {
-                    let row_count = (image_rect.height() / band_height).ceil().max(1.0) as usize;
-                    let first_row = (((visible_rect.top() - image_rect.top()) / band_height)
-                        .floor()
-                        .max(0.0) as usize)
-                        .min(row_count);
-                    let last_row = (((visible_rect.bottom() - image_rect.top()) / band_height)
-                        .ceil()
-                        .max(0.0) as usize)
-                        .min(row_count);
-                    let total_weight = (0..row_count).map(dialup_row_weight).sum::<f32>().max(1.0);
-                    let mut elapsed_weight = 0.0_f32;
-                    // Iterate from the first row even when the image is scrolled: earlier
-                    // rows still contribute to the schedule, so reveal order never reverses.
-                    for row in 0..last_row {
-                        let reveal_at = duration * (elapsed_weight / total_weight);
-                        if row >= first_row && elapsed >= reveal_at {
-                            let y0 = image_rect.top() + row as f32 * band_height;
-                            let y1 = (y0 + band_height).min(image_rect.bottom());
-                            let strip = egui::Rect::from_min_max(
-                                egui::pos2(image_rect.left(), y0),
-                                egui::pos2(image_rect.right(), y1),
-                            );
-                            painter
-                                .with_clip_rect(strip)
-                                .image(texture_id, image_rect, full_uv, image_tint);
-                        }
-                        elapsed_weight += dialup_row_weight(row);
-                    }
-                }
-                if elapsed < duration + 0.07 {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(16));
-                } else {
-                    self.win98_dialup_reveal_started = None;
-                    self.win98_dialup_previous_texture_id = None;
-                }
             } else {
-                // Turning the effect off cancels any in-progress reveal.
-                if !dialup_settings.win98_dialup_enabled || current_profile != "win98" {
-                    self.win98_dialup_reveal_started = None;
-                    self.win98_dialup_reveal_pending = false;
-                    self.win98_dialup_previous_texture_id = None;
-                }
                 painter.image(
                     texture_id,
                     image_rect,
                     egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE),
-                    image_tint,
+                    egui::Color32::WHITE,
                 );
             }
 
@@ -854,7 +875,11 @@ impl ViewerApp {
 
         let painter = ui.painter();
 
-        painter.rect_filled(rect, 12.0, ui.style().visuals.panel_fill);
+        painter.rect_filled(
+            rect,
+            crate::ui_theme::window_corner_radius(ui.ctx()),
+            ui.style().visuals.panel_fill,
+        );
 
         Self::draw_loading_content(
             painter,
@@ -900,8 +925,8 @@ impl ViewerApp {
 
             let y = spinner_center.y + radius * (angle + angle_offset).sin();
 
-            painter.rect_filled(
-                egui::Rect::from_center_size(egui::pos2(x, y), egui::vec2(6.0, 6.0)),
+            painter.circle_filled(
+                egui::pos2(x, y),
                 3.0,
                 egui::Color32::from_rgba_premultiplied(100, 150, 255, alpha),
             );
@@ -934,14 +959,21 @@ impl ViewerApp {
                 egui::vec2(112.0, 4.0),
             );
 
-            painter.rect_filled(bar_rect, 4.0, style.visuals.widgets.noninteractive.bg_fill);
+            let progress_radius = egui::CornerRadius::same(
+                (bar_rect.height() * 0.5).round().clamp(0.0, u8::MAX as f32) as u8,
+            );
+            painter.rect_filled(
+                bar_rect,
+                progress_radius,
+                style.visuals.widgets.noninteractive.bg_fill,
+            );
 
             let fill_rect = egui::Rect::from_min_size(
                 bar_rect.min,
                 egui::vec2(bar_rect.width() * progress, bar_rect.height()),
             );
 
-            painter.rect_filled(fill_rect, 4.0, style.visuals.widgets.active.bg_fill);
+            painter.rect_filled(fill_rect, progress_radius, style.visuals.widgets.active.bg_fill);
 
             // Percentage
 
@@ -990,7 +1022,11 @@ impl ViewerApp {
         let panel_fill = painter.ctx().global_style().visuals.panel_fill;
         let semi_transparent = panel_fill.linear_multiply(0.85);
 
-        painter.rect_filled(content_rect, 12.0, semi_transparent);
+        painter.rect_filled(
+            content_rect,
+            crate::ui_theme::window_corner_radius(painter.ctx()),
+            semi_transparent,
+        );
 
         Self::draw_loading_content(
             painter,
@@ -1012,20 +1048,6 @@ impl ViewerApp {
         );
         egui::Rect::from_center_size(pos, egui::vec2(CONTENT_WIDTH, CONTENT_HEIGHT))
     }
-}
-
-/// Deterministic high-variance reveal timing for a single Dial-up scanline.
-/// Every weight remains positive, so later rows never start before prior rows;
-/// the broad 0.25x–2.0x range makes simulated modem fluctuations much more visible.
-fn dialup_row_weight(row: usize) -> f32 {
-    let mut noise = (row as u32)
-        .wrapping_mul(1_664_525)
-        .wrapping_add(1_013_904_223);
-    noise ^= noise >> 13;
-    noise = noise.wrapping_mul(1_274_126_177);
-    noise ^= noise >> 16;
-    let jitter_unit = (noise & 0xFFFF) as f32 / 65_535.0;
-    0.25 + jitter_unit * 1.75
 }
 
 fn paint_checkerboard(
@@ -1078,20 +1100,23 @@ fn fitted_image_viewport_rect(
     available: egui::Rect,
     ctx: &egui::Context,
     settings: &crate::settings::AppSettings,
-    no_auto_fit_padding: bool,
+    zoom: f32,
 ) -> egui::Rect {
-    let profile = crate::ui_theme::current_look_profile(ctx);
-    let placement =
-        crate::ui_theme::resolve_main_ui_placement(&settings.main_ui_placement_preference, ctx);
-    let mut padding = if no_auto_fit_padding {
-        [0.0; 4]
-    } else {
-        crate::app::settings_menu::viewing::effective_padding(settings, profile, placement)
-    };
-    if settings.fit_window_to_image && matches!(profile, "win98" | "cosmic" | "gnome") {
-        // Image-aware sizing keeps the image edge-to-edge except for the top
-        // lane reserved for the platform navigation overlay.
-        padding = [padding[0], 0.0, 0.0, 0.0];
+    let (theme_id, theme_default, fit_mode) =
+        crate::app::settings_menu::viewing::theme_viewport_geometry(ctx);
+    let mut padding = crate::app::settings_menu::viewing::effective_padding(
+        settings,
+        &theme_id,
+        theme_default,
+    );
+    if settings.fit_window_to_image {
+        // `none` removes padding only at the 1x fitted image size. Once the
+        // user zooms manually, retain their selected padding as before.
+        padding = crate::app::settings_menu::viewing::apply_fit_window_padding(
+            padding,
+            fit_mode,
+            (zoom - 1.0).abs() < 0.001,
+        );
     }
 
     let max_horizontal = (available.width() - 1.0).max(0.0) * 0.5;

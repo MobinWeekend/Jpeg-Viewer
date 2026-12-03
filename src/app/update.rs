@@ -7,6 +7,13 @@ use std::time::Instant;
 
 impl eframe::App for ViewerApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        // System appearance can change without opening Settings. This switch
+        // uses the already-resolved Light/Dark variants and does not read files.
+        self.sync_external_theme_mode(ctx);
+        // Auto reload only performs file IO after a native watcher event has
+        // queued a message; there is no per-frame filesystem polling.
+        self.poll_theme_auto_reload(ctx);
+
         // Check for a stable GitHub release at most once every seven days. The
         // request runs on a dedicated thread and never blocks the UI frame.
         if let Some(status) = self.updater.poll() {
@@ -53,9 +60,13 @@ impl eframe::App for ViewerApp {
                 || self.show_help_menu
                 || {
                     #[cfg(debug_assertions)]
-                    { self.show_debug_window }
+                    {
+                        self.show_debug_window
+                    }
                     #[cfg(not(debug_assertions))]
-                    { false }
+                    {
+                        false
+                    }
                 })
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
@@ -104,13 +115,8 @@ impl eframe::App for ViewerApp {
             ),
         );
         let mut backdrop_preference_changed = false;
-        if crate::ui_theme::os_background_blur_preference(ctx)
-            != appearance_settings.os_background_blur
-        {
-            crate::ui_theme::set_os_background_blur_preference(
-                ctx,
-                appearance_settings.os_background_blur,
-            );
+        if !crate::ui_theme::os_background_blur_settings_match(ctx, &appearance_settings) {
+            crate::ui_theme::set_os_background_blur_preference(ctx, &appearance_settings);
             backdrop_preference_changed = true;
         }
         if crate::ui_theme::disable_os_background_blur_in_fullscreen_preference(ctx)
@@ -317,15 +323,27 @@ impl eframe::App for ViewerApp {
         }
 
         // ========== UPDATE ANIMATION STATE ==========
-        let is_animating = if let Some(gif) = &self.gif_animation {
-            gif.is_playing && gif.is_animated()
-        } else {
-            false
-        };
+        let is_animating = self
+            .gif_animation
+            .as_ref()
+            .is_some_and(|gif| gif.is_playing && gif.is_animated())
+            || self.zoom_animation.is_some()
+            || self.view_transform_animation.is_some()
+            || self.main_view_transition_started.is_some()
+            || self.slideshow_transition_started.is_some();
         self.set_animating(is_animating);
 
         // ========== SLIDESHOW LOGIC ==========
-        if self.slideshow_enabled && !self.image_entries.is_empty() && !self.is_loading() {
+        // A transition can be configured longer than the slideshow interval.
+        // Finish the current outgoing/incoming pair before replacing it with a
+        // second navigation, otherwise long effects (especially Dial-up) get cut off.
+        let slideshow_transition_pending = self.navigation_transition_from_slideshow
+            && self.slideshow_previous_texture.is_some();
+        if self.slideshow_enabled
+            && !self.image_entries.is_empty()
+            && !self.is_loading()
+            && !slideshow_transition_pending
+        {
             let elapsed = self.slideshow_last_advance.elapsed();
             if elapsed >= self.slideshow_interval {
                 if self.slideshow_loop || self.current_index < self.image_entries.len() - 1 {
@@ -402,7 +420,7 @@ impl eframe::App for ViewerApp {
                                 prepared.height,
                                 prepared.rgba,
                             );
-                            self.mark_win98_dialup_texture_ready(false);
+                            self.mark_navigation_transition_texture_ready(false);
                             if self.slideshow_previous_texture.is_some()
                                 && self.slideshow_transition_started.is_none()
                                 && self
@@ -469,6 +487,17 @@ impl eframe::App for ViewerApp {
                         }
                         super::types::LoadedImage::VirtualPending(bytes, width, height) => {
                             self.current_mipmap_state = None;
+                            // Virtual textures use the tile renderer rather than
+                            // the TextureHandle transition compositor. Fall back
+                            // to an immediate switch and release retained frames.
+                            self.main_view_previous_texture = None;
+                            self.main_view_previous_rect = None;
+                            self.main_view_previous_texture_id = None;
+                            self.main_view_transition_started = None;
+                            self.slideshow_previous_texture = None;
+                            self.slideshow_previous_rect = None;
+                            self.slideshow_transition_started = None;
+                            self.navigation_transition_from_slideshow = false;
                             // Large image – start virtual texture loading
                             println!(
                                 "VirtualPending: {}x{} ({} MP)",
@@ -534,6 +563,14 @@ impl eframe::App for ViewerApp {
                     self.is_gif = false;
                     self.is_preview = false;
                     self.virtual_texture = None;
+                    self.main_view_previous_texture = None;
+                    self.main_view_previous_rect = None;
+                    self.main_view_previous_texture_id = None;
+                    self.main_view_transition_started = None;
+                    self.slideshow_previous_texture = None;
+                    self.slideshow_previous_rect = None;
+                    self.slideshow_transition_started = None;
+                    self.navigation_transition_from_slideshow = false;
                     self.set_loading_state(LoadingState::Idle);
 
                     eprintln!(
@@ -880,11 +917,11 @@ impl eframe::App for ViewerApp {
                     ui.label("Move this file to the Trash/Recycle Bin?");
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Yes").clicked() {
+                        if crate::app::ui::button(ui, "Yes").clicked() {
                             self.show_delete_confirmation = false;
                             self.delete_current_image();
                         }
-                        if ui.button("No").clicked() {
+                        if crate::app::ui::button(ui, "No").clicked() {
                             self.show_delete_confirmation = false;
                         }
                     });
@@ -897,10 +934,7 @@ impl eframe::App for ViewerApp {
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         // Pop-out viewports are transparent overlays. The main UI paints its
         // own panel surfaces over the clear buffer.
-        if self.popouts.has_active_popouts()
-            || (self.settings_manager.get().os_background_blur
-                && crate::ui_theme::platform_backdrop::is_active())
-        {
+        if self.popouts.has_active_popouts() || crate::ui_theme::platform_backdrop::is_active() {
             egui::Color32::TRANSPARENT.to_normalized_gamma_f32()
         } else {
             // If the OS cannot provide a backdrop, keep the native window opaque.
@@ -972,7 +1006,22 @@ impl ViewerApp {
         }
 
         if texture_updated {
-            self.mark_win98_dialup_texture_ready(false);
+            self.mark_navigation_transition_texture_ready(false);
+            // Animated entries do not pass through the static-image loader's
+            // transition-start path. Start slideshow transitions on the first
+            // newly installed GIF frame, then leave the timestamp untouched as
+            // subsequent animation frames replace the incoming texture.
+            if self.navigation_transition_from_slideshow
+                && self.slideshow_previous_texture.is_some()
+                && self.slideshow_transition_started.is_none()
+                && self
+                    .slideshow_previous_texture
+                    .as_ref()
+                    .map(egui::TextureHandle::id)
+                    != self.texture.as_ref().map(egui::TextureHandle::id)
+            {
+                self.slideshow_transition_started = Some(Instant::now());
+            }
         }
     }
 }
