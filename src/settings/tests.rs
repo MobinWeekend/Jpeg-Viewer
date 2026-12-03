@@ -53,7 +53,7 @@ fn navigation_transition_settings_round_trip_independently() {
     settings.main_view_transition = "cyberpunk-glitch".to_owned();
     settings.main_view_transition_duration_ms = 900;
     settings.main_view_transition_glitch_strength = 82.0;
-    settings.main_view_transition_block_size = 56;
+    settings.main_view_transition_block_size = 12;
     settings.main_view_transition_dither_size = 12;
     settings.main_view_transition_direction = "horizontal".to_owned();
     settings.main_view_transition_dither_direction = "left".to_owned();
@@ -63,7 +63,7 @@ fn navigation_transition_settings_round_trip_independently() {
     settings.slideshow_transition_direction = "vertical".to_owned();
     settings.slideshow_transition_dither_direction = "right".to_owned();
     settings.slideshow_transition_glitch_strength = 33.0;
-    settings.slideshow_transition_block_size = 72;
+    settings.slideshow_transition_block_size = 14;
     settings.slideshow_transition_dither_size = 18;
     settings.slideshow_transition_dialup_kbps = 42;
 
@@ -74,7 +74,7 @@ fn navigation_transition_settings_round_trip_independently() {
     assert_eq!(loaded.main_view_transition, "cyberpunk-glitch");
     assert_eq!(loaded.main_view_transition_duration_ms, 900);
     assert!((loaded.main_view_transition_glitch_strength - 82.0).abs() < f32::EPSILON);
-    assert_eq!(loaded.main_view_transition_block_size, 56);
+    assert_eq!(loaded.main_view_transition_block_size, 12);
     assert_eq!(loaded.main_view_transition_dither_size, 12);
     assert_eq!(loaded.main_view_transition_direction, "horizontal");
     assert_eq!(loaded.main_view_transition_dither_direction, "left");
@@ -84,12 +84,75 @@ fn navigation_transition_settings_round_trip_independently() {
     assert_eq!(loaded.slideshow_transition_direction, "vertical");
     assert_eq!(loaded.slideshow_transition_dither_direction, "right");
     assert!((loaded.slideshow_transition_glitch_strength - 33.0).abs() < f32::EPSILON);
-    assert_eq!(loaded.slideshow_transition_block_size, 72);
+    assert_eq!(loaded.slideshow_transition_block_size, 14);
     assert_eq!(loaded.slideshow_transition_dither_size, 18);
     assert_eq!(loaded.slideshow_transition_dialup_kbps, 42);
     let _ = fs::remove_file(path);
 }
 
+
+#[test]
+fn navigation_transition_settings_accept_new_effects_and_clamp_ranges() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-transition-bounds-{unique}.ini"));
+    fs::write(
+        &path,
+        concat!(
+            "[Settings]\n",
+            "schema_version=22\n",
+            "main_view_transition=book-page-flip\n",
+            "slideshow_transition=glass-shatter\n",
+            "main_view_transition_duration_ms=3000\n",
+            "slideshow_transition_duration_ms=1\n",
+            "main_view_transition_block_size=160\n",
+            "slideshow_transition_block_size=2\n",
+        ),
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.main_view_transition, "book-page-flip");
+    assert_eq!(loaded.slideshow_transition, "glass-shatter");
+    assert_eq!(loaded.main_view_transition_duration_ms, 2000);
+    assert_eq!(loaded.slideshow_transition_duration_ms, 50);
+    assert_eq!(loaded.main_view_transition_block_size, 16);
+    assert_eq!(loaded.slideshow_transition_block_size, 4);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn navigation_transition_settings_are_clamped_before_saving() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-transition-save-bounds-{unique}.ini"));
+    let mut settings = AppSettings::default();
+    settings.main_view_transition_duration_ms = 3000;
+    settings.slideshow_transition_duration_ms = 1;
+    settings.main_view_transition_block_size = 32;
+    settings.slideshow_transition_block_size = 2;
+
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("main_view_transition_duration_ms=2000"));
+    assert!(saved.contains("slideshow_transition_duration_ms=50"));
+    assert!(saved.contains("main_view_transition_block_size=16"));
+    assert!(saved.contains("slideshow_transition_block_size=4"));
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.main_view_transition_duration_ms, 2000);
+    assert_eq!(loaded.slideshow_transition_duration_ms, 50);
+    assert_eq!(loaded.main_view_transition_block_size, 16);
+    assert_eq!(loaded.slideshow_transition_block_size, 4);
+    let _ = fs::remove_file(path);
+}
 
 #[test]
 fn legacy_slide_directions_migrate_to_horizontal_or_vertical_axes() {

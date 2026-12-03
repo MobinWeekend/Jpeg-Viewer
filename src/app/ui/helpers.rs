@@ -88,9 +88,9 @@ impl ViewerApp {
         size: egui::Vec2,
     ) -> bool {
         let label_size = if size.y < BTN_GSIZE - 1.0 {
-            BTN_GSIZE / 1.5
+            BTN_GSIZE * 0.5
         } else {
-            BTN_GSIZE * 0.9
+            BTN_GSIZE * 0.7
         };
         ui.add(
             crate::app::ui::AppButton::new(

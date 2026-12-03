@@ -22,6 +22,7 @@ mod theme_management;
 mod theme_watcher;
 mod theme_editor;
 pub(crate) mod slideshow;
+pub(crate) mod transition;
 mod texture_mipmap;
 pub mod types;
 pub(crate) mod ui;

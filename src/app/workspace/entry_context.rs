@@ -1,6 +1,5 @@
 //! Single-entry actions shared by the main image view's right-click menu.
 
-use super::helpers::*;
 use super::*;
 use crate::app::types::ViewerApp;
 use crate::app::ui::{AppMenu, SvgIcon};
@@ -287,7 +286,6 @@ impl ViewerApp {
             ImageEntry::File(path) => Some(path.clone()),
             _ => None,
         };
-        let entry_name = entry_display_name(&entry);
         let favorite_style = self.settings_manager.get().favorite_icon_style.clone();
 
         crate::app::ui::AppMenu::context_menu(&response, |menu| {
@@ -306,7 +304,9 @@ impl ViewerApp {
             // Top action strip: the same action methods and shared renderer are
             // used here; only the renderer layout changes.
             c.layout = EntryMenuLayout::Horizontal;
+            menu.spacing_mut().item_spacing.y = 4.0;
             menu.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
                 c.copy_or_extract(ui);
                 c.rename(ui);
                 c.share(ui);
@@ -341,16 +341,6 @@ impl ViewerApp {
 
             c.open_containing_archive(menu);
             c.copy_entry_name(menu);
-
-            crate::app::ui::AppMenu::separator(menu);
-
-            let compact_name = if entry_name.chars().count() > 34 {
-                format!("{}…", entry_name.chars().take(33).collect::<String>())
-            } else {
-                entry_name.clone()
-            };
-            crate::app::ui::AppMenu::label(menu, egui::RichText::new(compact_name).weak().small())
-                .on_hover_text(&entry_name);
         });
     }
 }

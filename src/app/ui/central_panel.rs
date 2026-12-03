@@ -523,6 +523,7 @@ impl ViewerApp {
                 f32,
                 u32,
                 u32,
+                u32,
                 u64,
                 bool,
             )> = None;
@@ -567,18 +568,13 @@ impl ViewerApp {
                     self.slideshow_transition_started,
                 ) && previous.id() != texture_id
                 {
-                    let transition = crate::app::slideshow::resolved_transition(
+                    let transition = crate::app::transition::resolved_transition(
                         &self.slideshow_transition,
                         self.current_index,
                     );
-                    let duration = if transition == "dial-up" {
-                        let kbps = settings.slideshow_transition_dialup_kbps.clamp(1, 56) as f32;
-                        std::time::Duration::from_secs_f32((2.5 * 28.8 / kbps).clamp(1.25, 18.0))
-                    } else {
-                        std::time::Duration::from_millis(
-                            settings.slideshow_transition_duration_ms.clamp(100, 3000),
-                        )
-                    };
+                    let duration = std::time::Duration::from_millis(
+                        settings.slideshow_transition_duration_ms.clamp(50, 2000),
+                    );
                     let elapsed = started.elapsed();
                     if elapsed < duration {
                         let t = (elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
@@ -601,6 +597,7 @@ impl ViewerApp {
                             settings.slideshow_transition_glitch_strength,
                             settings.slideshow_transition_block_size,
                             settings.slideshow_transition_dither_size,
+                            settings.slideshow_transition_dialup_kbps,
                             self.current_index as u64,
                             self.navigation_transition_forward,
                         ));
@@ -619,18 +616,13 @@ impl ViewerApp {
                 self.main_view_transition_started,
             ) && previous.id() != texture_id
             {
-                let transition = crate::app::slideshow::resolved_transition(
+                let transition = crate::app::transition::resolved_transition(
                     &self.main_view_transition,
                     self.current_index,
                 );
-                let duration = if transition == "dial-up" {
-                    let kbps = settings.main_view_transition_dialup_kbps.clamp(1, 56) as f32;
-                    std::time::Duration::from_secs_f32((2.5 * 28.8 / kbps).clamp(1.25, 18.0))
-                } else {
-                    std::time::Duration::from_millis(
-                        settings.main_view_transition_duration_ms.clamp(100, 3000),
-                    )
-                };
+                let duration = std::time::Duration::from_millis(
+                    settings.main_view_transition_duration_ms.clamp(50, 2000),
+                );
                 let elapsed = started.elapsed();
                 if elapsed < duration {
                     let t = (elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
@@ -653,6 +645,7 @@ impl ViewerApp {
                         settings.main_view_transition_glitch_strength,
                         settings.main_view_transition_block_size,
                         settings.main_view_transition_dither_size,
+                        settings.main_view_transition_dialup_kbps,
                         self.current_index as u64,
                         self.navigation_transition_forward,
                     ));
@@ -677,7 +670,7 @@ impl ViewerApp {
             let tricks_time = ctx.input(|i| i.time);
             let dialup_transition_active = transition_frame
                 .as_ref()
-                .is_some_and(|(_, _, effect, _, _, _, _, _, _, _, _)| *effect == "dial-up");
+                .is_some_and(|(_, _, effect, _, _, _, _, _, _, _, _, _)| *effect == "dial-up");
             // Dial-up is now an explicit navigation transition choice. Keep the
             // checkerboard visible for all other effects and preserve its setting.
             if settings.show_alpha_checkerboard && !self.slideshow_enabled && !dialup_transition_active {
@@ -702,10 +695,11 @@ impl ViewerApp {
                 glitch,
                 block,
                 dither,
+                dialup,
                 seed,
                 forward,
             )) = transition_frame {
-                crate::app::slideshow::paint_navigation_transition(
+                crate::app::transition::paint_navigation_transition(
                     &painter,
                     &previous,
                     previous_rect,
@@ -719,6 +713,7 @@ impl ViewerApp {
                     glitch,
                     block,
                     dither,
+                    dialup,
                     seed,
                     tricks_time,
                 );

@@ -1,5 +1,5 @@
 //! Custom-painted thumbnail cards used by Browse, Queue, and Favorites.
-use super::layout::middle_ellipsis_to_width;
+use super::layout::{COMPACT_ENTRY_SIZE_THRESHOLD, middle_ellipsis_to_width};
 use crate::app::queues::{
     SIDEBAR_CURRENT_PRIORITY, SIDEBAR_HOVER_PRIORITY, SIDEBAR_VISIBLE_PRIORITY,
 };
@@ -25,7 +25,7 @@ impl ViewerApp {
         ctx: &egui::Context,
     ) -> bool {
         let card_width = thumbnail_width.max(1.0);
-        let compact = entry_size < 112.0;
+        let compact = entry_size < COMPACT_ENTRY_SIZE_THRESHOLD;
         let label_height = if compact {
             0.0
         } else {
@@ -46,7 +46,7 @@ impl ViewerApp {
         let hover_t = ctx.animate_bool_with_time(
             egui::Id::unique(("thumbnail-card-hover", key)),
             response.hovered(),
-            0.14,
+            0.10,
         );
         let painter = ui.painter();
         let inner = cell_rect.shrink(3.0);

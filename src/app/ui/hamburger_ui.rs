@@ -1,7 +1,7 @@
 use crate::app::constants::BTN_GSIZE;
 use crate::app::types::ViewerApp;
 use crate::app::ui::toolbar_frame;
-use crate::app::ui::{SvgIcon, paint_svg_icon};
+use crate::app::ui::{AppButton, SvgIcon, paint_svg_icon};
 use crate::input::shortcuts::ViewerCommand;
 use crate::ui_theme::scaled_text_size;
 use eframe::egui;
@@ -9,59 +9,79 @@ use eframe::egui;
 const MENU_OFFSET: f32 = 8.0;
 
 impl ViewerApp {
-    /// Frequently used actions use the exact same row renderer as the rest of
-    /// the hamburger menu. This keeps hit targets, hover surfaces, borders,
-    /// icon alignment and typography consistent.
+    /// The most-used actions stay in one compact icon row. Tooltips keep the
+    /// controls discoverable without spending menu width on labels.
     fn top_content(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let can_share = !self.is_home_surface_active()
-            && self.image_entries.get(self.current_index).is_some();
-        if Self::hamburger_menu_item(
-            ui,
-            SvgIcon::ContextShare,
-            "Share current image",
-            can_share,
-            if can_share { "Share current image" } else { "No image to share" },
-        ) {
-            self.share_current_image();
-            self.hamburger_menu_open = false;
-        }
-
-        let (zoom_icon, zoom_label, zoom_tooltip, zoom_command) = if self.b_zoom_used {
-            (SvgIcon::Fit, "Fit to window", "Fit image to window", ViewerCommand::MakeFit)
+        let can_share =
+            !self.is_home_surface_active() && self.image_entries.get(self.current_index).is_some();
+        let (zoom_icon, zoom_tooltip, zoom_command) = if self.b_zoom_used {
+            (SvgIcon::Fit, "Fit image to window", ViewerCommand::MakeFit)
         } else {
-            (SvgIcon::OneToOne, "Make 1:1", "Show image at 100%", ViewerCommand::ResetZoom)
+            (
+                SvgIcon::OneToOne,
+                "Show image at 100%",
+                ViewerCommand::ResetZoom,
+            )
         };
-        if Self::hamburger_menu_item(ui, zoom_icon, zoom_label, true, zoom_tooltip) {
-            self.handle_command(ctx, zoom_command);
-        }
-
-        if Self::hamburger_menu_item(
-            ui,
-            SvgIcon::Fullscreen,
-            "Toggle fullscreen",
-            true,
-            "Toggle fullscreen",
-        ) {
-            self.toggle_fullscreen(ctx);
-            self.hamburger_menu_open = false;
-        }
-
-        let (pin_icon, pin_label, pin_tooltip) = if self.window_always_on_top {
-            (SvgIcon::Unpin, "Unpin window", "Remove window from top")
+        let (pin_icon, pin_tooltip) = if self.window_always_on_top {
+            (SvgIcon::Unpin, "Remove window from top")
         } else {
-            (SvgIcon::Pin, "Pin window to top", "Keep window above other windows")
+            (SvgIcon::Pin, "Keep window above other windows")
         };
-        if Self::hamburger_menu_item(ui, pin_icon, pin_label, true, pin_tooltip) {
-            self.window_always_on_top = !self.window_always_on_top;
-            let level = if self.window_always_on_top {
-                egui::WindowLevel::AlwaysOnTop
-            } else {
-                egui::WindowLevel::Normal
-            };
-            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
-        }
 
-        self.hamburger_home_button(ui);
+        ui.horizontal(|ui| {
+            // Six 34px icon targets fit in the compact menu row without labels.
+            ui.spacing_mut().item_spacing.x = 5.0;
+            if Self::hamburger_icon_button(
+                ui,
+                SvgIcon::ContextShare,
+                "Share current image",
+                can_share,
+                if can_share {
+                    "Share current image"
+                } else {
+                    "No image to share"
+                },
+            ) {
+                self.share_current_image();
+                self.hamburger_menu_open = false;
+            }
+
+            if Self::hamburger_icon_button(ui, zoom_icon, "Change image zoom", true, zoom_tooltip) {
+                self.handle_command(ctx, zoom_command);
+            }
+
+            if Self::hamburger_icon_button(
+                ui,
+                SvgIcon::Fullscreen,
+                "Toggle fullscreen",
+                true,
+                "Toggle fullscreen",
+            ) {
+                self.toggle_fullscreen(ctx);
+                self.hamburger_menu_open = false;
+            }
+
+            if Self::hamburger_icon_button_with_state(
+                ui,
+                pin_icon,
+                "Toggle always on top",
+                true,
+                pin_tooltip,
+                self.window_always_on_top,
+            ) {
+                self.window_always_on_top = !self.window_always_on_top;
+                let level = if self.window_always_on_top {
+                    egui::WindowLevel::AlwaysOnTop
+                } else {
+                    egui::WindowLevel::Normal
+                };
+                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
+            }
+
+            self.hamburger_compare_button(ui);
+            self.hamburger_home_button(ui);
+        });
     }
 
     ///settings and help
@@ -70,7 +90,7 @@ impl ViewerApp {
         // They use half-width hit targets rather than the full-row helper,
         // so their hover regions cannot overlap or spill out of the menu.
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing.x = 3.0;
             let item_width = ((ui.available_width() - 4.0) * 0.5).max(1.0);
             if Self::hamburger_menu_item_sized(
                 ui,
@@ -101,17 +121,17 @@ impl ViewerApp {
 
     ///Contetn of hamburger menu
     fn content(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        ui.set_min_width(220.0);
-        ui.set_max_width(240.0);
-        ui.spacing_mut().item_spacing.y = 2.0;
+        // Leave enough inner width for all six icon-only shortcuts in one row.
+        ui.set_min_width(230.0);
+        ui.set_max_width(230.0);
 
         self.top_content(ctx, ui);
+        ui.spacing_mut().item_spacing.y = 2.0;
         ui.separator();
 
         self.hamburger_open_file_button(ctx, ui);
         self.hamburger_open_folder_button(ctx, ui);
         self.hamburger_open_folder_recursive_button(ctx, ui);
-        self.hamburger_compare_button(ui);
         self.hamburger_open_with_button(ctx, ui);
         self.hamburger_locate_in_file_manager_button(ctx, ui);
         ui.separator();
@@ -140,24 +160,19 @@ impl ViewerApp {
     /// window-edge affordance and is intentionally not repeated in this toolbar.
     pub fn render_hamburger_ui(&mut self, ui: &mut egui::Ui) {
         let uses_bevel = crate::ui_theme::button_uses_bevel(ui.ctx());
-        let comfortable_density = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
-            .is_some_and(|tokens| tokens.density == crate::ui_theme::external::ThemeDensity::Comfortable);
+        let comfortable_density =
+            crate::ui_theme::active_theme_paint_tokens(ui.ctx()).is_some_and(|tokens| {
+                tokens.density == crate::ui_theme::external::ThemeDensity::Comfortable
+            });
         let button_width = BTN_GSIZE * if comfortable_density { 1.5 } else { 1.4 };
         let btnsize = egui::vec2(button_width, BTN_GSIZE);
         // A blank button provides the normal egui hit target and visual states;
         // its appearance comes from an editable, theme-tinted SVG asset.
         let button = ui
-            .add(
-                egui::Button::new(egui::RichText::new(""))
-                    .min_size(btnsize),
-            )
+            .add(egui::Button::new(egui::RichText::new("")).min_size(btnsize))
             .on_hover_text("Menu");
         if uses_bevel && !button.hovered() {
-            crate::ui_theme::paint_theme_bevel(
-                ui,
-                button.rect,
-                button.is_pointer_button_down_on(),
-            );
+            crate::ui_theme::paint_theme_bevel(ui, button.rect, button.is_pointer_button_down_on());
         }
 
         let icon_rect = egui::Rect::from_center_size(button.rect.center(), btnsize);
@@ -179,32 +194,40 @@ impl ViewerApp {
             return;
         }
 
-        toolbar_frame(ctx).show(ui, |ui| {
-            // Hamburger/popup actions sit over arbitrary photographs, so their
-            // surfaces are intentionally almost opaque when glass is enabled.
-            // With glass disabled, preserve the selected theme's original opaque palette.
-            if crate::ui_theme::os_background_blur_enabled(ctx) {
+        // The hamburger popup is a solid surface even when the application
+        // background uses OS blur/glass. Respect the selected toolbar colour,
+        // but deliberately ignore its opacity setting for this menu only.
+        let toolbar_fill = crate::ui_theme::active_theme_paint_tokens(ctx)
+            .and_then(|tokens| tokens.toolbar_background)
+            .filter(|color| color.to_srgba_unmultiplied()[3] > 0)
+            .unwrap_or_else(|| ctx.global_style().visuals.panel_fill);
+        toolbar_frame(ctx)
+            .fill(crate::ui_theme::with_alpha(toolbar_fill, 255))
+            .inner_margin(10)
+            .outer_margin(4)
+            .show(ui, |ui| {
                 let style = ui.style_mut();
                 let visuals = &mut style.visuals;
-                visuals.window_fill = crate::ui_theme::with_alpha(visuals.window_fill, 250);
-                visuals.extreme_bg_color =
-                    crate::ui_theme::with_alpha(visuals.extreme_bg_color, 250);
-                visuals.text_edit_bg_color = Some(crate::ui_theme::with_alpha(
-                    visuals.text_edit_bg_color(),
-                    250,
-                ));
-                visuals.widgets.inactive.bg_fill =
-                    crate::ui_theme::with_alpha(visuals.widgets.inactive.bg_fill, 246);
-                visuals.widgets.hovered.bg_fill =
-                    crate::ui_theme::with_alpha(visuals.widgets.hovered.bg_fill, 248);
-                visuals.widgets.active.bg_fill =
-                    crate::ui_theme::with_alpha(visuals.widgets.active.bg_fill, 250);
-                visuals.widgets.open.bg_fill =
-                    crate::ui_theme::with_alpha(visuals.widgets.open.bg_fill, 248);
-            }
+                let make_opaque = |color: egui::Color32| {
+                    if color == egui::Color32::TRANSPARENT {
+                        color
+                    } else {
+                        crate::ui_theme::with_alpha(color, 255)
+                    }
+                };
+                visuals.window_fill = make_opaque(visuals.window_fill);
+                visuals.panel_fill = make_opaque(visuals.panel_fill);
+                visuals.extreme_bg_color = make_opaque(visuals.extreme_bg_color);
+                visuals.text_edit_bg_color = Some(make_opaque(visuals.text_edit_bg_color()));
+                visuals.widgets.noninteractive.bg_fill =
+                    make_opaque(visuals.widgets.noninteractive.bg_fill);
+                visuals.widgets.inactive.bg_fill = make_opaque(visuals.widgets.inactive.bg_fill);
+                visuals.widgets.hovered.bg_fill = make_opaque(visuals.widgets.hovered.bg_fill);
+                visuals.widgets.active.bg_fill = make_opaque(visuals.widgets.active.bg_fill);
+                visuals.widgets.open.bg_fill = make_opaque(visuals.widgets.open.bg_fill);
 
-            ui.vertical(|ui| self.content(ctx, ui)); // all content goes here
-        });
+                ui.vertical(|ui| self.content(ctx, ui));
+            });
 
         // Close the menu when clicking outside of it.
         let menu_rect = ui.min_rect();
@@ -225,6 +248,46 @@ impl ViewerApp {
                 }
             }
         });
+    }
+
+    fn hamburger_icon_button(
+        ui: &mut egui::Ui,
+        icon: SvgIcon,
+        accessible_name: &str,
+        enabled: bool,
+        tooltip: &str,
+    ) -> bool {
+        Self::hamburger_icon_button_with_state(ui, icon, accessible_name, enabled, tooltip, false)
+    }
+
+    fn hamburger_icon_button_with_state(
+        ui: &mut egui::Ui,
+        icon: SvgIcon,
+        accessible_name: &str,
+        enabled: bool,
+        tooltip: &str,
+        selected: bool,
+    ) -> bool {
+        let button = AppButton::icon_only(icon, accessible_name)
+            .enabled(enabled)
+            .compact()
+            .min_size(egui::vec2(34.0, 30.0))
+            .icon_size_multiplier(0.76)
+            .tooltip(tooltip);
+        let response = if selected {
+            ui.scope(|ui| {
+                // A selected toggle uses egui's active visuals even when the
+                // pointer leaves it. Match those visuals to the hover state so
+                // Always on Top remains highlighted without looking pressed.
+                let hover_visuals = ui.visuals().widgets.hovered.clone();
+                ui.style_mut().visuals.widgets.active = hover_visuals;
+                ui.add(button.selected(true))
+            })
+            .inner
+        } else {
+            ui.add(button)
+        };
+        response.clicked()
     }
 
     fn hamburger_menu_item(
@@ -353,10 +416,10 @@ impl ViewerApp {
     }
 
     fn hamburger_home_button(&mut self, ui: &mut egui::Ui) {
-        if Self::hamburger_menu_item(
+        if Self::hamburger_icon_button(
             ui,
             SvgIcon::Home,
-            "",
+            "Open Home",
             true,
             "Show Home in the primary Viewer",
         ) {
@@ -433,10 +496,10 @@ impl ViewerApp {
     }
 
     fn hamburger_compare_button(&mut self, ui: &mut egui::Ui) {
-        if Self::hamburger_menu_item(
+        if Self::hamburger_icon_button(
             ui,
             SvgIcon::ContextCompare,
-            "Compare Images…",
+            "Compare Images",
             true,
             "Compare images side by side or in rows",
         ) {

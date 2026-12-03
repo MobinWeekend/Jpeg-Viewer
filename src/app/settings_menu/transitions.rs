@@ -3,7 +3,7 @@
 use crate::app::types::ViewerApp;
 use eframe::egui;
 
-const EFFECTS: [(&str, &str); 8] = [
+const EFFECTS: [(&str, &str); 10] = [
     ("none", "Instant"),
     ("fade", "Fade"),
     ("slide", "Slide"),
@@ -11,6 +11,8 @@ const EFFECTS: [(&str, &str); 8] = [
     ("cyberpunk-glitch", "Cyberpunk glitch"),
     ("dissolve-blocks", "Dissolve to blocks"),
     ("dither-gradient", "Dithering gradient fade"),
+    ("book-page-flip", "Book page flip"),
+    ("glass-shatter", "Glass shatter"),
     ("random", "Random"),
 ];
 
@@ -43,6 +45,13 @@ fn render_effect_parameters(
         return false;
     }
 
+    changed |= crate::ui_theme::labeled_slider(ui, "Duration", |ui| {
+        ui.add(crate::ui_theme::BorderedSlider::new(
+            egui::Slider::new(duration_ms, 50..=2000).suffix(" ms"),
+        ))
+    })
+    .changed();
+
     if effect == "dial-up" {
         changed |= crate::ui_theme::labeled_slider(ui, "Connection speed", |ui| {
             ui.add(crate::ui_theme::BorderedSlider::new(
@@ -52,20 +61,13 @@ fn render_effect_parameters(
         .changed();
         ui.label(
             egui::RichText::new(
-                "Reveals the incoming image in horizontal strips. Lower speeds take longer.",
+                "Reveals the incoming image in horizontal strips. Lower speeds use fewer, broader strips.",
             )
             .small()
             .weak(),
         );
         return changed;
     }
-
-    changed |= crate::ui_theme::labeled_slider(ui, "Duration", |ui| {
-        ui.add(crate::ui_theme::BorderedSlider::new(
-            egui::Slider::new(duration_ms, 100..=3000).suffix(" ms"),
-        ))
-    })
-    .changed();
 
     match effect {
         "slide" => {
@@ -101,20 +103,20 @@ fn render_effect_parameters(
         "dissolve-blocks" => {
             changed |= crate::ui_theme::labeled_slider(ui, "Largest block size", |ui| {
                 ui.add(crate::ui_theme::BorderedSlider::new(
-                    egui::Slider::new(block_size, 8..=160),
+                    egui::Slider::new(block_size, 4..=16),
                 ))
             })
             .changed();
             ui.label(
                 egui::RichText::new(
-                    "Reveals nested large, medium and small squares. Higher values allow a wider range of larger outer blocks while retaining fine square details.",
+                    "Uses 1–16 pixel blocks. The slider sets the largest block; smaller blocks are mixed in for fine detail.",
                 )
                 .small()
                 .weak(),
             );
         }
         "dither-gradient" => {
-            changed |= crate::ui_theme::labeled_slider(ui, "Circle size", |ui| {
+            changed |= crate::ui_theme::labeled_slider(ui, "Cell size", |ui| {
                 ui.add(crate::ui_theme::BorderedSlider::new(
                     egui::Slider::new(dither_size, 4..=32),
                 ))
@@ -122,7 +124,7 @@ fn render_effect_parameters(
             .changed();
             ui.label(
                 egui::RichText::new(
-                    "Reveals the incoming image through circular dither cells. Smaller values create finer circles; larger values create larger circles.",
+                    "Each circle grows from a 1px dot to beyond its cell, overlapping neighbouring circles to close gaps. Cell size controls the pattern density.",
                 )
                 .small()
                 .weak(),
@@ -160,9 +162,23 @@ fn render_effect_parameters(
                     .weak(),
             );
         }
-        // Fade and Random use the duration control. Random chooses a stable
-        // effect for each image, so its specific controls are shared with the
-        // individual effect options rather than introducing a second profile.
+        "book-page-flip" => {
+            ui.label(
+                egui::RichText::new(
+                    "Next turns the page around the left edge; Previous mirrors the turn around the right edge.",
+                )
+                    .small()
+                    .weak(),
+            );
+        }
+        "glass-shatter" => {
+            ui.label(
+                egui::RichText::new("Breaks the outgoing image into triangular shards that fly outward.")
+                    .small()
+                    .weak(),
+            );
+        }
+        // Fade and Random use the common duration control without extra parameters.
         _ => {}
     }
 
@@ -250,20 +266,20 @@ fn render_transition_profile(app: &mut ViewerApp, ui: &mut egui::Ui, slideshow: 
         let _ = app.settings_manager.update(|settings| {
             if slideshow {
                 settings.slideshow_transition = effect.clone();
-                settings.slideshow_transition_duration_ms = duration.clamp(100, 3000);
+                settings.slideshow_transition_duration_ms = duration.clamp(50, 2000);
                 settings.slideshow_transition_direction = direction.clone();
                 settings.slideshow_transition_dither_direction = dither_direction.clone();
                 settings.slideshow_transition_glitch_strength = glitch.clamp(10.0, 100.0);
-                settings.slideshow_transition_block_size = block.clamp(8, 160);
+                settings.slideshow_transition_block_size = block.clamp(4, 16);
                 settings.slideshow_transition_dither_size = dither.clamp(4, 32);
                 settings.slideshow_transition_dialup_kbps = dialup.clamp(1, 56);
             } else {
                 settings.main_view_transition = effect.clone();
-                settings.main_view_transition_duration_ms = duration.clamp(100, 3000);
+                settings.main_view_transition_duration_ms = duration.clamp(50, 2000);
                 settings.main_view_transition_direction = direction.clone();
                 settings.main_view_transition_dither_direction = dither_direction.clone();
                 settings.main_view_transition_glitch_strength = glitch.clamp(10.0, 100.0);
-                settings.main_view_transition_block_size = block.clamp(8, 160);
+                settings.main_view_transition_block_size = block.clamp(4, 16);
                 settings.main_view_transition_dither_size = dither.clamp(4, 32);
                 settings.main_view_transition_dialup_kbps = dialup.clamp(1, 56);
             }

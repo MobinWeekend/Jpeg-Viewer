@@ -4,10 +4,7 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn transition_parameter_values(
-    prefix: &str,
-    settings: &AppSettings,
-) -> [(String, String); 7] {
+fn transition_parameter_values(prefix: &str, settings: &AppSettings) -> [(String, String); 7] {
     let (duration, direction, dither_direction, glitch, block, dither, dialup) =
         if prefix == "main_view_transition" {
             (
@@ -31,14 +28,20 @@ fn transition_parameter_values(
             )
         };
     [
-        (format!("{prefix}_duration_ms"), duration.to_string()),
+        (
+            format!("{prefix}_duration_ms"),
+            duration.clamp(50, 2000).to_string(),
+        ),
         (format!("{prefix}_direction"), direction.to_owned()),
         (
             format!("{prefix}_dither_direction"),
             dither_direction.to_owned(),
         ),
         (format!("{prefix}_glitch_strength"), glitch.to_string()),
-        (format!("{prefix}_block_size"), block.to_string()),
+        (
+            format!("{prefix}_block_size"),
+            block.clamp(4, 16).to_string(),
+        ),
         (format!("{prefix}_dither_size"), dither.to_string()),
         (format!("{prefix}_dialup_kbps"), dialup.to_string()),
     ]
@@ -192,11 +195,20 @@ impl SettingsManager {
                 "false"
             },
         );
-        section.set("main_view_transition", settings.main_view_transition.clone());
-        section.set("slideshow_transition", settings.slideshow_transition.clone());
+        section.set(
+            "main_view_transition",
+            settings.main_view_transition.clone(),
+        );
+        section.set(
+            "slideshow_transition",
+            settings.slideshow_transition.clone(),
+        );
         for (key, value) in transition_parameter_values("main_view_transition", settings)
             .into_iter()
-            .chain(transition_parameter_values("slideshow_transition", settings))
+            .chain(transition_parameter_values(
+                "slideshow_transition",
+                settings,
+            ))
         {
             section.set(key, value);
         }
@@ -264,11 +276,19 @@ impl SettingsManager {
         );
         section.set(
             "workspace_tabs_in_titlebar",
-            if settings.workspace_tabs_in_titlebar { "true" } else { "false" },
+            if settings.workspace_tabs_in_titlebar {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "workspace_tabs_in_titlebar_preference_configured",
-            if settings.workspace_tabs_in_titlebar_preference_configured { "true" } else { "false" },
+            if settings.workspace_tabs_in_titlebar_preference_configured {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "custom_titlebar_navigation_preference_configured",
@@ -281,22 +301,34 @@ impl SettingsManager {
         section.set("title_bar_color_mode", &settings.title_bar_color_mode);
         section.set(
             "title_bar_color_mode_preference_configured",
-            if settings.title_bar_color_mode_preference_configured { "true" } else { "false" },
+            if settings.title_bar_color_mode_preference_configured {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "custom_window_frame_thickness",
             settings
                 .custom_window_frame_thickness
-                .clamp(2.0, 8.0)
+                .clamp(4.0, 16.0)
                 .to_string(),
         );
         section.set(
             "center_custom_window_title",
-            if settings.center_custom_window_title { "true" } else { "false" },
+            if settings.center_custom_window_title {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "center_custom_window_title_preference_configured",
-            if settings.center_custom_window_title_preference_configured { "true" } else { "false" },
+            if settings.center_custom_window_title_preference_configured {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "rename_file_from_titlebar",
@@ -308,11 +340,19 @@ impl SettingsManager {
         );
         section.set(
             "native_window_rounding",
-            if settings.native_window_rounding { "true" } else { "false" },
+            if settings.native_window_rounding {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "native_window_rounding_preference_configured",
-            if settings.native_window_rounding_preference_configured { "true" } else { "false" },
+            if settings.native_window_rounding_preference_configured {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set("theme_preference", &settings.theme_preference);
         section.set("external_theme_id", &settings.external_theme_id);
@@ -353,19 +393,35 @@ impl SettingsManager {
         );
         section.set(
             "navigation_ui_show_metadata",
-            if settings.navigation_ui_show_metadata { "true" } else { "false" },
+            if settings.navigation_ui_show_metadata {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "navigation_ui_show_metadata_preference_configured",
-            if settings.navigation_ui_show_metadata_preference_configured { "true" } else { "false" },
+            if settings.navigation_ui_show_metadata_preference_configured {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "navigation_ui_show_image_counter",
-            if settings.navigation_ui_show_image_counter { "true" } else { "false" },
+            if settings.navigation_ui_show_image_counter {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "navigation_ui_show_image_counter_preference_configured",
-            if settings.navigation_ui_show_image_counter_preference_configured { "true" } else { "false" },
+            if settings.navigation_ui_show_image_counter_preference_configured {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set(
             "os_background_blur",
@@ -397,11 +453,17 @@ impl SettingsManager {
         section.set("favorite_icon_style", &settings.favorite_icon_style);
         section.set(
             "theme_corner_radius_subtle_override",
-            settings.theme_corner_radius_subtle_override.map(|value| value.to_string()).unwrap_or_else(|| "theme".to_owned()),
+            settings
+                .theme_corner_radius_subtle_override
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "theme".to_owned()),
         );
         section.set(
             "theme_corner_radius_rounded_override",
-            settings.theme_corner_radius_rounded_override.map(|value| value.to_string()).unwrap_or_else(|| "theme".to_owned()),
+            settings
+                .theme_corner_radius_rounded_override
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "theme".to_owned()),
         );
         section.set("main_view_background", &settings.main_view_background);
         section.set(
@@ -410,7 +472,11 @@ impl SettingsManager {
         );
         section.set(
             "main_view_background_opacity_preference_configured",
-            if settings.main_view_background_opacity_preference_configured { "true" } else { "false" },
+            if settings.main_view_background_opacity_preference_configured {
+                "true"
+            } else {
+                "false"
+            },
         );
         section.set("switch_style_preference", &settings.switch_style_preference);
         section.set(
@@ -604,7 +670,10 @@ impl SettingsManager {
             .unwrap_or([0.0; 4]);
         section.set(
             "view_padding_fine_tune_native",
-            format!("{},{},{},{}", native_values[0], native_values[1], native_values[2], native_values[3]),
+            format!(
+                "{},{},{},{}",
+                native_values[0], native_values[1], native_values[2], native_values[3]
+            ),
         );
         section.set(
             "view_padding_custom",

@@ -9,7 +9,7 @@
 ### Improved
 - Slide transitions now offer Horizontal and Vertical axes. The entry side follows navigation: Next enters from the right/bottom and Previous enters from the left/top, including wrapped next/previous navigation.
 - Cyberpunk glitch intensity now scales row displacement, chromatic ghost fragments, scanline accents, and glitch animation speed so the slider has a clear visual effect.
-- Dissolve block size and dithering cell size now scale the image-adaptive baseline proportionally; their full slider ranges change the visible pattern instead of being hidden by the old adaptive minimum. Renamed the controls to remove the misleading “minimum” wording.
+- Dissolve to blocks now uses 1–16px blocks, with the largest-block slider limited to 4–16px. Dithering circles grow from 1px dots to slightly beyond each holding cell so the final reveal has no gaps.
 - Migrated legacy fixed Slide directions (left/right/up/down) to the new horizontal/vertical axis setting and advanced the settings schema to 22.
 
 - Fixed mutable-borrow arguments when loading main-view and slideshow navigation-transition parameters.
@@ -17,13 +17,13 @@
 
 ### Added
 - Added a dedicated Settings → Navigation transitions category with independent transition selectors for manual main-view navigation and automatic slideshow playback.
-- Added Fade, Slide, the existing jittered Windows 98 Dial-up reveal, Cyberpunk glitch, Dissolve to blocks, and Dithering gradient fade effects, plus Instant and Random choices.
-- Added effect-specific controls for transition duration, slide direction, dial-up connection speed, glitch intensity, dissolve block size, and dither cell size/gradient direction. Main-view and slideshow parameters are saved independently, including separate Slide and Dithering directions.
+- Added Fade, Slide, the jittered Windows 98 Dial-up reveal, Cyberpunk glitch, Dissolve to blocks, Dithering gradient fade, Book page flip, and Glass shatter effects, plus Instant and Random choices.
+- Added effect-specific controls for 50–2000ms transition duration, slide direction, dial-up strip density, glitch intensity, 4–16px largest dissolve blocks, and dither cell size/gradient direction. Main-view and slideshow parameters are saved independently, including separate Slide and Dithering directions.
 - Added deterministic effect selection for Random mode and regression coverage for transition setting persistence and effect resolution.
 
 ### Improved
 - Manual next/previous navigation now uses its own selected transition profile, while automatic slideshow advances use the separate slideshow profile. The source of an in-flight transition is retained even if slideshow playback is toggled during its animation.
-- Moved the former theme-gated Dial-up reveal into the Navigation transitions category. Its row timing retains the original Windows 98 high-variance scanline jitter, and legacy connection-speed settings migrate into the two new profiles.
+- Moved navigation transition rendering out of `slideshow.rs` into `transition.rs`. The Dial-up reveal retains its Windows 98 high-variance scanline jitter; kbps now controls strip density and the shared duration control limits its runtime like every other effect.
 - Large virtual-texture images use an immediate transition fallback because their tile renderer does not expose a single outgoing texture for the shared compositor.
 
 ### Fixed

@@ -1,31 +1,31 @@
 //! Shared geometry and label layout helpers for queue-related thumbnail grids.
 use eframe::egui;
 
-/// Maximum side length of each thumbnail cell.
+/// Maximum preferred side length exposed by the sidebar entry-size controls.
 pub(super) const CELL_MAX: f32 = 240.0;
 /// Minimum side length of each thumbnail cell.
 pub(in crate::app::queues) const CELL_MIN: f32 = 64.0;
 /// Gap between grid cells (both axes).
-pub(in crate::app::queues) const GAP: f32 = 10.0;
+pub(in crate::app::queues) const GAP: f32 = 4.0;
+/// Entry-size preference below which sidebar cards use compact row layout.
+pub(in crate::app::queues) const COMPACT_ENTRY_SIZE_THRESHOLD: f32 = 92.0;
 
-/// Choose the number of columns and the card size.
+/// Choose a responsive column count and the width each card should occupy.
 ///
-/// Cards stay between CELL_MIN and CELL_MAX whenever the available width
-/// permits it. The layout uses the fewest columns that can fill the width
-/// without exceeding CELL_MAX.
+/// The selected entry size is treated as the target cell size. Column count is
+/// rounded to the closest fit, then the cards share the full available width;
+/// this avoids unused strips at the right edge while still responding to both
+/// sidebar resizing and changes to the user's entry-size preference. Compact
+/// entries deliberately remain a single full-width row.
 pub(in crate::app::queues) fn fit_cards(available: f32, preferred_size: f32) -> (usize, f32) {
     let available = available.max(1.0);
     let preferred_size = preferred_size.clamp(CELL_MIN, CELL_MAX);
-    if preferred_size < 112.0 {
+    if preferred_size < COMPACT_ENTRY_SIZE_THRESHOLD {
         return (1, available.min(2048.0));
     }
-    let columns = (((available + GAP) / (preferred_size + GAP)).floor() as usize)
-        .max(1)
-        .min(24);
-    let cell_min = CELL_MIN.min(available);
-    let card_size = ((available - GAP * (columns as f32 - 1.0)) / columns as f32)
-        .min(preferred_size)
-        .clamp(cell_min, CELL_MAX);
+
+    let columns = (((available + GAP) / (preferred_size + GAP)).round() as usize).clamp(1, 24);
+    let card_size = ((available - GAP * (columns as f32 - 1.0)) / columns as f32).max(1.0);
     (columns, card_size)
 }
 
@@ -71,4 +71,36 @@ pub(in crate::app::queues) fn middle_ellipsis_to_width(
         }
     }
     "...".to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_cards;
+
+    #[test]
+    fn compact_entries_remain_single_full_width_rows() {
+        assert_eq!(fit_cards(360.0, 96.0), (1, 360.0));
+    }
+
+    #[test]
+    fn regular_entries_choose_columns_near_the_preferred_size() {
+        let (columns, card_size) = fit_cards(600.0, 176.0);
+        assert_eq!(columns, 3);
+        assert!((card_size - (580.0 / 3.0)).abs() < 0.001);
+    }
+
+    #[test]
+    fn changing_preferred_size_changes_the_column_count() {
+        let small = fit_cards(720.0, 128.0).0;
+        let large = fit_cards(720.0, 224.0).0;
+        assert!(small > large);
+    }
+
+    #[test]
+    fn regular_cards_fill_the_available_width() {
+        let available = 540.0;
+        let (columns, card_size) = fit_cards(available, 176.0);
+        let used_width = columns as f32 * card_size + (columns as f32 - 1.0) * super::GAP;
+        assert!((used_width - available).abs() < 0.001);
+    }
 }

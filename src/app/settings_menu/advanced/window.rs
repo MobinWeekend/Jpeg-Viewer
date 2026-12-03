@@ -38,7 +38,7 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     });
                 if response.changed() {
                     let _ = app.settings_manager.update(|settings| {
-                        settings.custom_window_frame_thickness = thickness.clamp(2.0, 8.0);
+                        settings.custom_window_frame_thickness = thickness.clamp(4.0, 16.0);
                     });
                     ctx.request_repaint();
                 }
@@ -46,7 +46,8 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             ui.label(egui::RichText::new("The invisible custom frame spans the full window edge and provides the resize hit area when native window decorations are disabled. Thickness: 2–8 px.").small().weak());
 
             let settings = app.settings_manager.get().clone();
-            let mut tabs_in_titlebar = crate::ui_theme::workspace_tabs_in_titlebar_enabled(&settings, ctx);
+            let mut tabs_in_titlebar =
+                crate::ui_theme::workspace_tabs_in_titlebar_enabled(&settings, ctx);
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!settings.show_titlebar, |ui| {
                     if crate::ui_theme::switch(
@@ -73,7 +74,8 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             ui.label(egui::RichText::new("When enabled, workspace tabs share the custom title bar row. Native window decorations keep tabs in the main content area. The active theme supplies the default.").small().weak());
 
             let settings = app.settings_manager.get().clone();
-            let mut center_title = crate::ui_theme::center_custom_window_title_enabled(&settings, ctx);
+            let mut center_title =
+                crate::ui_theme::center_custom_window_title_enabled(&settings, ctx);
             ui.horizontal(|ui| {
                 if crate::ui_theme::switch(
                     ui,
@@ -113,7 +115,8 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     || input.viewport().fullscreen.unwrap_or(false)
             });
             let settings = app.settings_manager.get().clone();
-            let mut native_rounding = crate::ui_theme::native_window_rounding_enabled(&settings, ctx);
+            let mut native_rounding =
+                crate::ui_theme::native_window_rounding_enabled(&settings, ctx);
             ui.horizontal(|ui| {
                 if crate::ui_theme::switch(
                     ui,

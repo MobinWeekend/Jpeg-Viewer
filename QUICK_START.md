@@ -98,7 +98,7 @@ Open **Settings → Look** to choose how the app is presented:
 - **JPEG Viewer:** the original application design.
 - **COSMIC design:** COSMIC-style surfaces and controls.
 - **GNOME / Adwaita design:** Adwaita-style surfaces and spacing.
-- **Windows 98 classic:** gray classic controls, a full-width menu bar, and a toolbar between the sidebars. The optional **Dial-up!** effect reveals images in strips; its 1–56 kbps setting changes the reveal speed and timing jitter.
+- **Windows 98 classic:** gray classic controls, a full-width menu bar, and a toolbar between the sidebars. The optional **Dial-up!** transition reveals images in horizontal strips; its 1–56 kbps setting changes strip density, while the Duration setting under **Settings → Navigation transitions** controls the total runtime.
 
 You can also adjust toolbar placement, desktop menu bar, navigation auto-hide, OS/desktop blur or glass, fullscreen blur behavior, and main-view opacity where supported. Themes can provide defaults for these options and for navigation metadata/counters, custom-titlebar layout, native corner rounding, and title-bar color; each can be overridden independently and reset with **Use theme default**. Switch appearance can be set to Standard, Square, Japanese O/X, or Checkbox. Actual native blur and corner rounding depend on the OS and compositor. In **Advanced → Window**, disable native decorations to use the custom frame and its resize edges/corners. In **External themes**, the theme editor can save over a user theme, save a new one, and delete user themes.
 
@@ -115,7 +115,7 @@ Other useful settings:
 ## GIFs and slideshows
 
 - **Space:** play/pause a GIF; **[** slows it to 0.5×, **]** speeds it up to 2×, **P** resets to 1×.
-- **L:** toggle slideshow. Use Settings to choose interval, looping, transitions, motion effects, and motion strength.
+- **L:** toggle slideshow. Use **Settings → Navigation transitions** to configure separate manual-navigation and slideshow effects and their duration; Slideshow settings control interval, looping, motion effects, and motion strength.
 - **, / .:** decrease/increase slideshow speed.
 - **Prevent system sleep:** enabled by default during slideshow playback. Slideshow playback is not restored automatically after restarting the app.
 

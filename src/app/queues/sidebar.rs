@@ -1,5 +1,5 @@
 //! Resizable file and image-information sidebar.
-use super::ui::{GAP, fit_cards};
+use super::ui::{COMPACT_ENTRY_SIZE_THRESHOLD, GAP, fit_cards};
 use crate::app::types::ViewerApp;
 use crate::imaging::entry::ImageEntry;
 use eframe::egui;
@@ -217,6 +217,19 @@ fn paint_image_tab_controls(
         egui::Color32::WHITE,
     );
     close_response.clicked()
+}
+
+fn blend_sidebar_color(from: egui::Color32, to: egui::Color32, amount: f32) -> egui::Color32 {
+    let t = amount.clamp(0.0, 1.0);
+    let [fr, fg, fb, fa] = from.to_srgba_unmultiplied();
+    let [tr, tg, tb, ta] = to.to_srgba_unmultiplied();
+    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    egui::Color32::from_rgba_unmultiplied(
+        mix(fr, tr),
+        mix(fg, tg),
+        mix(fb, tb),
+        mix(fa, ta),
+    )
 }
 
 pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -497,7 +510,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                     if ui.add(crate::ui_theme::BorderedSlider::new(egui::Slider::new(&mut entry_size, 64.0..=240.0).show_value(false).step_by(8.0))).changed() {
                         let _ = app.settings_manager.update(|settings| settings.browse_entry_size = entry_size);
                     }
-                    ui.label(if entry_size < 104.0 { "Compact" } else if entry_size < 176.0 { "Medium" } else { "Large" });
+                    ui.label(if entry_size < COMPACT_ENTRY_SIZE_THRESHOLD { "Compact" } else if entry_size < 176.0 { "Medium" } else { "Large" });
                 });
 
                 // Sorting can change tile order in the header above, so refresh
@@ -536,7 +549,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                     // don't build thumbnail widgets for rows outside the viewport.
                                     // This is a lightweight form of virtualization: it preserves
                                     // scrolling geometry while avoiding per-card work off-screen.
-                                    let compact_entry = app.settings_manager.get().browse_entry_size < 112.0;
+                                    let compact_entry = app.settings_manager.get().browse_entry_size < COMPACT_ENTRY_SIZE_THRESHOLD;
                                     // Match render_thumbnail_card's actual compact
                                     // row height so Grid virtualization, hit testing,
                                     // and the tab controls share the same geometry.
@@ -580,7 +593,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                             let card_output = ui.allocate_ui_with_layout(
                                                 egui::vec2(
                                                     card_size,
-                                                    if entry_size < 112.0 { (card_size / 7.0).max(24.0) } else { card_size },
+                                                    if entry_size < COMPACT_ENTRY_SIZE_THRESHOLD { (card_size / 7.0).max(24.0) } else { card_size },
                                                 ),
                                                 egui::Layout::centered_and_justified(
                                                     egui::Direction::TopDown,
@@ -744,16 +757,31 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                     let pointer_over_label = ctx.input(|input| {
                                                         input.pointer.hover_pos().is_some_and(|pos| label_rect.contains(pos))
                                                     });
-                                                    // Select a readable foreground from the actual interaction
-                                                    // surface. This is a generic contrast rule, not a classic-theme branch.
+                                                    // Use a stable per-entry animation ID so the hover highlight
+                                                    // reverses smoothly when the pointer leaves either the image
+                                                    // or its filename label.
+                                                    let hover_t = ctx.animate_bool_with_time(
+                                                        egui::Id::unique(("archive-sidebar-hover", key.as_str())),
+                                                        response.hovered() || pointer_over_label,
+                                                        0.18,
+                                                    );
                                                     let visuals = ui.visuals();
-                                                    let label_fill = if label_selected {
+                                                    let base_fill = if label_selected {
                                                         visuals.selection.bg_fill
-                                                    } else if pointer_over_label {
-                                                        visuals.widgets.hovered.bg_fill
                                                     } else {
                                                         visuals.widgets.inactive.bg_fill
                                                     };
+                                                    let hover_fill = if label_selected {
+                                                        visuals.selection.bg_fill
+                                                    } else {
+                                                        visuals.widgets.hovered.bg_fill
+                                                    };
+                                                    let label_fill = blend_sidebar_color(base_fill, hover_fill, hover_t);
+                                                    ui.painter().rect_filled(
+                                                        label_rect,
+                                                        crate::ui_theme::widget_corner_radius(ui.ctx()),
+                                                        label_fill,
+                                                    );
                                                     let label_text_color =
                                                         crate::ui_theme::contrast_foreground(label_fill);
                                                     let label_font = egui::TextStyle::Button.resolve(ui.style());
@@ -772,7 +800,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                                                         ui.add_sized(
                                                             [card_size, label_h],
-                                                            egui::Button::selectable(label_selected, label),
+                                                            egui::Button::selectable(label_selected, label).frame(false),
                                                         )
                                                     }).inner;
 
@@ -848,7 +876,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                     prefetch_rows.sort_unstable();
                     prefetch_rows.dedup();
 
-                    let compact_prefetch = entry_size < 112.0;
+                    let compact_prefetch = entry_size < COMPACT_ENTRY_SIZE_THRESHOLD;
                     let prefetch_side = if compact_prefetch {
                         (card_size / 7.0 - 4.0).clamp(12.0, 58.0)
                     } else {
