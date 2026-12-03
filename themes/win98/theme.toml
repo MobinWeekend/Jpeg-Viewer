@@ -45,7 +45,7 @@ link = "#0000EE"
 density = "compact"
 corner_style = "square"
 window_corner_style = "square"
-image_viewport_padding = [76.0, 12.0, 12.0, 12.0]
+image_viewport_padding = [8.0, 8.0, 8.0, 8.0]
 fit_window_padding = "top_only"
 
 [light.geometry.corner_radii]
@@ -196,7 +196,7 @@ accent = "#2E6BBD"
 density = "compact"
 corner_style = "square"
 window_corner_style = "square"
-image_viewport_padding = [76.0, 12.0, 12.0, 12.0]
+image_viewport_padding = [8.0, 8.0, 8.0, 8.0]
 fit_window_padding = "top_only"
 
 [dark.geometry.corner_radii]

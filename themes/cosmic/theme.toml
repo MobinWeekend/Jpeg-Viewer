@@ -44,7 +44,7 @@ accent = "#3584E4"
 density = "comfortable"
 corner_style = "rounded"
 window_corner_style = "rounded"
-image_viewport_padding = [64.0, 12.0, 12.0, 12.0]
+image_viewport_padding = [8.0, 8.0, 8.0, 8.0]
 fit_window_padding = "top_only"
 
 [light.geometry.corner_radii]
@@ -186,7 +186,7 @@ accent = "#78AEF5"
 density = "comfortable"
 corner_style = "rounded"
 window_corner_style = "rounded"
-image_viewport_padding = [64.0, 12.0, 12.0, 12.0]
+image_viewport_padding = [8.0, 8.0, 8.0, 8.0]
 fit_window_padding = "top_only"
 
 [dark.geometry.corner_radii]
