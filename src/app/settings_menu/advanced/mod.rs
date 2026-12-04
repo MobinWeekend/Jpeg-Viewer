@@ -1,5 +1,6 @@
 mod cache;
 mod frame_limiter;
+mod renderer;
 pub(super) mod reset_all;
 mod virtual_texture;
 pub(super) mod window;
@@ -9,6 +10,11 @@ use eframe::egui;
 
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.vertical(|ui| {
+        ui.add_space(4.0);
+        crate::app::settings_menu::settings_search_anchor(ui, "advanced_graphics_renderer", |ui| {
+            renderer::render(app, ui);
+        });
+        ui.separator();
         ui.add_space(4.0);
         crate::app::settings_menu::settings_search_anchor(ui, "advanced_virtual_texture", |ui| {
             virtual_texture::render(app, ui);

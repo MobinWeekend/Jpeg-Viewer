@@ -57,5 +57,27 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui) {
             app.load_current_image_with_cache();
         }
     }
+    if app.active_graphics_renderer == "wgpu" {
+        let configured = app.settings_manager.get().virtual_texture_threshold;
+        let effective = app.effective_virtual_texture_threshold();
+        if effective < configured {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "WGPU device limit: {} px. This runtime automatically uses {} px as the effective threshold; your saved preference remains {} px.",
+                        app.wgpu_graphics_diagnostics
+                            .as_ref()
+                            .map(|diagnostics| diagnostics.max_texture_dimension_2d())
+                            .unwrap_or(effective),
+                        effective,
+                        configured,
+                    ))
+                    .small()
+                    .weak(),
+                );
+            });
+        }
+    }
     ui.add_space(8.0);
 }

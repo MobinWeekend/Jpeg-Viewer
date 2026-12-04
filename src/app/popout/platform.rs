@@ -7,7 +7,7 @@ pub(super) fn enable_popout_dwm_transparency(tab_id: u64, generation: u64) -> bo
     use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject};
     use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 
-    // eframe 0.33's glow backend can clear the transparent attribute while
+    // eframe 0.37's native renderer can clear the transparent attribute while
     // finalizing child viewports on Windows. Register this top-level HWND with
     // DWM's alpha-compositing path after it has been created and shown. An empty
     // blur region enables per-pixel alpha without adding the dark blur effect.
@@ -20,6 +20,9 @@ pub(super) fn enable_popout_dwm_transparency(tab_id: u64, generation: u64) -> bo
         let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(title_wide.as_ptr())) else {
             return false;
         };
+        if hwnd.is_invalid() {
+            return false;
+        }
         let region = CreateRectRgn(0, 0, -1, -1);
         if region.is_invalid() {
             return false;
@@ -64,6 +67,9 @@ pub(super) fn apply_popout_native_window_effects(
         let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(title_wide.as_ptr())) else {
             return false;
         };
+        if hwnd.is_invalid() {
+            return false;
+        }
 
         let corner: DWM_WINDOW_CORNER_PREFERENCE = if remove_effects {
             DWMWCP_DONOTROUND
@@ -136,7 +142,12 @@ pub(super) fn detach_popout_owner(tab_id: u64, generation: u64) -> bool {
         let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(title_wide.as_ptr())) else {
             return false;
         };
-        let owner_is_detached = || GetWindow(hwnd, GW_OWNER).is_ok_and(|owner| owner.0.is_null());
+        if hwnd.is_invalid() {
+            return false;
+        }
+        let owner_is_detached = || {
+            GetWindow(hwnd, GW_OWNER).is_ok_and(|owner| owner.is_invalid())
+        };
         if owner_is_detached() {
             return true;
         }
@@ -166,15 +177,17 @@ pub(super) fn enforce_bottom_z_order(tab_id: u64, generation: u64) {
         .collect::<Vec<_>>();
     unsafe {
         if let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(title_wide.as_ptr())) {
-            let _ = SetWindowPos(
-                hwnd,
-                Some(HWND_BOTTOM),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
-            );
+            if !hwnd.is_invalid() {
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_BOTTOM),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+                );
+            }
         }
     }
 }

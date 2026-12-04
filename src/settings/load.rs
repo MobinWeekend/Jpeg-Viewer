@@ -222,6 +222,12 @@ impl SettingsManager {
                     {
                         settings.texture_filter = value.to_string();
                     }
+                    // Read preferred graphics renderer. Older settings files default to WGPU.
+                    if let Some(value) = section.get("graphics_renderer")
+                        && matches!(value, "wgpu" | "glow")
+                    {
+                        settings.graphics_renderer = value.to_string();
+                    }
                     // Read preload_throttle_ms
                     if let Some(value) = section.get("preload_throttle_ms")
                         && let Ok(throttle) = value.parse::<u64>()

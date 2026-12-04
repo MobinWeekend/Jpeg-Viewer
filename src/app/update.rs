@@ -771,7 +771,7 @@ impl eframe::App for ViewerApp {
         self.prepare_next_cached_mipmap(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
         // A hidden root UI pass exists only to keep deferred child viewport
@@ -929,6 +929,11 @@ impl eframe::App for ViewerApp {
         }
 
         self.popouts.render_viewports(&ctx);
+
+        // WGPU mip uploads are processed after the visible image and tile
+        // callbacks have registered their TextureIds, but before eframe locks
+        // its renderer to upload egui's paint jobs.
+        super::texture_mipmap::process_wgpu_frame_uploads(frame.wgpu_render_state());
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {

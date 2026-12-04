@@ -117,7 +117,7 @@ impl crate::app::types::ViewerApp {
         // exceed common GPU texture limits or consume hundreds of MiB per tile.
         // The main viewer's configured tile size is not changed.
         let tile_size = settings.tile_size.clamp(128, 2048);
-        let virtual_texture_threshold = settings.virtual_texture_threshold;
+        let virtual_texture_threshold = self.effective_virtual_texture_threshold();
         rayon::spawn(move || {
             let result = (|| -> Result<VirtualTexture, String> {
                 // Use the same entry loader as the primary viewer. This preserves

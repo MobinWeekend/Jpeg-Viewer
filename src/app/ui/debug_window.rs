@@ -1567,7 +1567,7 @@ fn render_history_graph(
     }
 }
 
-fn render_graphics(_app: &AppReportSnapshot, ui: &mut egui::Ui) {
+fn render_graphics(app: &AppReportSnapshot, ui: &mut egui::Ui) {
     let diagnostics = snapshot();
 
     ui.label(
@@ -1580,7 +1580,20 @@ fn render_graphics(_app: &AppReportSnapshot, ui: &mut egui::Ui) {
         .striped(true)
         .spacing([18.0, 6.0])
         .show(ui, |ui| {
-            metric_row(ui, "Renderer", "Glow / OpenGL".to_owned());
+            let renderer_label = match app.active_graphics_renderer.as_str() {
+                "wgpu" => "WGPU".to_owned(),
+                "glow" => "Glow / OpenGL".to_owned(),
+                other => format!("Unknown ({other})"),
+            };
+            metric_row(ui, "Preferred renderer", app.preferred_graphics_renderer.clone());
+            metric_row(ui, "Active renderer", renderer_label);
+            metric_row(
+                ui,
+                "Renderer fallback",
+                app.graphics_renderer_fallback_reason
+                    .clone()
+                    .unwrap_or_else(|| "Not used".to_owned()),
+            );
             metric_row(
                 ui,
                 "GPU model",
@@ -1588,7 +1601,8 @@ fn render_graphics(_app: &AppReportSnapshot, ui: &mut egui::Ui) {
                     .gpu
                     .as_ref()
                     .map(|gpu| gpu.name.clone())
-                    .unwrap_or_else(|| "NVIDIA telemetry unavailable".to_owned()),
+                    .or_else(|| app.wgpu_diagnostics.as_ref().map(|gpu| gpu.adapter_name.clone()))
+                    .unwrap_or_else(|| "GPU telemetry unavailable".to_owned()),
             );
             metric_row(
                 ui,
@@ -1597,9 +1611,12 @@ fn render_graphics(_app: &AppReportSnapshot, ui: &mut egui::Ui) {
                     .gpu
                     .as_ref()
                     .map(|gpu| gpu.driver_version.clone())
-                    .unwrap_or_else(|| {
-                        "Not exposed by the current renderer integration".to_owned()
-                    }),
+                    .or_else(|| {
+                        app.wgpu_diagnostics
+                            .as_ref()
+                            .map(|gpu| nonempty_or_unavailable(&gpu.driver))
+                    })
+                    .unwrap_or_else(|| "Unavailable from the active renderer".to_owned()),
             );
             metric_row(
                 ui,
@@ -1633,10 +1650,169 @@ fn render_graphics(_app: &AppReportSnapshot, ui: &mut egui::Ui) {
             );
             ui.end_row();
         });
+
+    if let Some(wgpu) = &app.wgpu_diagnostics {
+        ui.add_space(10.0);
+        ui.label(
+            egui::RichText::new("WGPU adapter and device")
+                .strong()
+                .size(15.0),
+        );
+        egui::Grid::new("jpeg_viewer_debug_wgpu_grid")
+            .num_columns(2)
+            .striped(true)
+            .spacing([18.0, 6.0])
+            .show(ui, |ui| {
+                metric_row(ui, "Adapter", wgpu.adapter_name.clone());
+                metric_row(ui, "WGPU backend", wgpu.adapter_backend.clone());
+                metric_row(ui, "Adapter type", wgpu.adapter_type.clone());
+                metric_row(
+                    ui,
+                    "Vendor / device ID",
+                    format!("{} / {}", wgpu.vendor_id, wgpu.device_id),
+                );
+                metric_row(ui, "Driver", nonempty_or_unavailable(&wgpu.driver));
+                metric_row(ui, "Driver details", nonempty_or_unavailable(&wgpu.driver_info));
+                metric_row(ui, "Surface format", wgpu.target_format.clone());
+                metric_row(
+                    ui,
+                    "Maximum 2D texture dimension",
+                    format!("{} px per dimension", wgpu.max_texture_dimension_2d),
+                );
+                metric_row(ui, "Maximum buffer size", format_bytes(wgpu.max_buffer_size));
+                metric_row(
+                    ui,
+                    "Maximum storage binding",
+                    format_bytes(wgpu.max_storage_buffer_binding_size),
+                );
+                let device_status = if let Some(details) = &wgpu.device_lost {
+                    format!("Lost — {details}")
+                } else if let Some(details) = &wgpu.fatal_error {
+                    format!("Fatal GPU error — {details}")
+                } else if wgpu.uncaptured_error_count > 0 {
+                    format!("Available · {} uncaptured error(s)", wgpu.uncaptured_error_count)
+                } else {
+                    "Available · no uncaptured errors".to_owned()
+                };
+                metric_row(ui, "Device status", device_status);
+                metric_row(
+                    ui,
+                    "Uncaptured errors",
+                    wgpu.uncaptured_error_count.to_string(),
+                );
+                metric_row(
+                    ui,
+                    "WGPU allocator",
+                    match (wgpu.allocator_allocated_bytes, wgpu.allocator_reserved_bytes) {
+                        (Some(allocated), Some(reserved)) => format!(
+                            "{} allocated / {} reserved",
+                            format_bytes(allocated),
+                            format_bytes(reserved)
+                        ),
+                        _ => "Not exposed by this backend".to_owned(),
+                    },
+                );
+                metric_row(
+                    ui,
+                    "Allocator allocations / blocks",
+                    match (wgpu.allocator_allocation_count, wgpu.allocator_block_count) {
+                        (Some(allocations), Some(blocks)) => format!("{allocations} / {blocks}"),
+                        _ => "Unavailable".to_owned(),
+                    },
+                );
+            });
+
+        egui::CollapsingHeader::new(format!(
+            "Available WGPU adapters ({})",
+            wgpu.available_adapters.len()
+        ))
+            .default_open(false)
+            .show(ui, |details| {
+                if wgpu.available_adapters.is_empty() {
+                    details.label("Adapter enumeration is unavailable on this target.");
+                } else {
+                    for adapter in &wgpu.available_adapters {
+                        details.label(adapter);
+                    }
+                }
+            });
+        egui::CollapsingHeader::new("Enabled WGPU device features")
+            .default_open(false)
+            .show(ui, |details| {
+                details.label(egui::RichText::new(&wgpu.enabled_features).monospace().small());
+            });
+        if !wgpu.recent_uncaptured_errors.is_empty() {
+            egui::CollapsingHeader::new(format!(
+                "Recent uncaptured WGPU errors ({})",
+                wgpu.recent_uncaptured_errors.len()
+            ))
+                .default_open(true)
+                .show(ui, |details| {
+                    let error_color = details.visuals().error_fg_color;
+                    for error in &wgpu.recent_uncaptured_errors {
+                        details.colored_label(error_color, error);
+                    }
+                });
+        }
+        if wgpu.device_lost.is_some() || wgpu.uncaptured_error_count > 0 {
+            let error_color = ui.visuals().error_fg_color;
+            ui.colored_label(
+                error_color,
+                "A device-loss event or uncaptured WGPU error was recorded. JPEG Viewer is closing this WGPU session and will restart with Glow automatically. The renderer preference is saved as Glow to prevent the same failure on the next launch.",
+            );
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    {
+        if app.active_graphics_renderer == "wgpu"
+            || app.wgpu_upload_performance.total_upload_bytes > 0
+            || app.wgpu_upload_performance.tile_requests > 0
+        {
+            render_wgpu_upload_performance(
+                &app.wgpu_upload_performance,
+                app.active_graphics_renderer == "wgpu",
+                ui,
+            );
+        }
+    }
+
+    #[cfg(not(debug_assertions))]
+    if app.active_graphics_renderer == "wgpu" {
+        ui.add_space(10.0);
+        ui.label(
+            egui::RichText::new(
+                "Detailed WGPU performance measurements are disabled in release builds. Run `cargo run` to collect upload, mipmap and virtual-texture metrics.",
+            )
+            .small()
+            .weak(),
+        );
+    }
+
+    if app.active_graphics_renderer == "glow" && app.wgpu_diagnostics.is_none() {
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(
+                "WGPU adapter details are unavailable in this session because the active renderer is Glow.",
+            )
+            .weak()
+            .small(),
+        );
+    }
+
+    if let Some(reason) = &app.graphics_renderer_fallback_reason {
+        ui.add_space(6.0);
+        let warning_color = ui.visuals().warn_fg_color;
+        ui.colored_label(
+            warning_color,
+            format!("WGPU failed during startup; this session is running on Glow. Reason: {reason}"),
+        );
+    }
+
     ui.add_space(8.0);
     ui.label(
         egui::RichText::new(
-            "Renderer and GPU telemetry only. Application and egui texture allocations are shown in the dedicated Texture allocations tab.",
+            "Driver utilization, temperature, and total VRAM are supplied by available vendor telemetry. WGPU adapter capabilities and allocator figures are shown separately; allocator reports are backend-dependent.",
         )
         .small()
         .weak(),
@@ -1736,6 +1912,138 @@ fn render_loading(app: &AppReportSnapshot, ui: &mut egui::Ui) {
     }
 }
 
+#[cfg(debug_assertions)]
+fn format_optional_ms(value: Option<f64>) -> String {
+    value
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .map(|value| format!("{value:.2} ms"))
+        .unwrap_or_else(|| "—".to_owned())
+}
+
+#[cfg(debug_assertions)]
+fn render_wgpu_upload_performance(
+    performance: &crate::app::texture_mipmap::WgpuUploadPerformanceSnapshot,
+    active: bool,
+    ui: &mut egui::Ui,
+) {
+    ui.add_space(10.0);
+    let title = if active {
+        "WGPU upload performance (current session)"
+    } else {
+        "WGPU upload performance (last session before fallback)"
+    };
+    ui.label(egui::RichText::new(title).strong().size(15.0));
+    egui::Grid::new("jpeg_viewer_debug_wgpu_upload_performance")
+        .num_columns(2)
+        .striped(true)
+        .spacing([18.0, 6.0])
+        .show(ui, |ui| {
+            metric_row(
+                ui,
+                "Last frame supplemental uploads",
+                format_bytes(performance.last_frame_upload_bytes),
+            );
+            metric_row(
+                ui,
+                "WGPU writes in last frame",
+                performance.last_frame_upload_calls.to_string(),
+            );
+            metric_row(
+                ui,
+                "Average / peak (last 120 frames)",
+                format!(
+                    "{} / {}",
+                    format_bytes(performance.average_frame_upload_bytes),
+                    format_bytes(performance.peak_frame_upload_bytes)
+                ),
+            );
+            metric_row(
+                ui,
+                "Total supplemental upload bytes",
+                format_bytes(performance.total_upload_bytes),
+            );
+            metric_row(
+                ui,
+                "Queue write calls",
+                performance.total_upload_calls.to_string(),
+            );
+            metric_row(
+                ui,
+                "Image mipmaps completed / failed",
+                format!(
+                    "{} / {}",
+                    performance.image_mipmap_completed,
+                    performance.image_mipmap_failed
+                ),
+            );
+            metric_row(
+                ui,
+                "Image mipmap time (last / average)",
+                format!(
+                    "{} / {}",
+                    format_optional_ms(performance.last_image_mipmap_ms),
+                    format_optional_ms(performance.average_image_mipmap_ms)
+                ),
+            );
+            metric_row(
+                ui,
+                "Virtual tile requests / ready / failed",
+                format!(
+                    "{} / {} / {}",
+                    performance.tile_requests,
+                    performance.tile_ready,
+                    performance.tile_failed
+                ),
+            );
+            metric_row(
+                ui,
+                "Tile preparation (last / avg / p95)",
+                format!(
+                    "{} / {} / {}",
+                    format_optional_ms(performance.last_tile_ready_ms),
+                    format_optional_ms(performance.average_tile_ready_ms),
+                    format_optional_ms(performance.p95_tile_ready_ms)
+                ),
+            );
+            metric_row(
+                ui,
+                "Tile mipmaps completed / failed",
+                format!(
+                    "{} / {}",
+                    performance.tile_mipmap_completed,
+                    performance.tile_mipmap_failed
+                ),
+            );
+            metric_row(
+                ui,
+                "Tile request → mipmap complete (last / avg / p95)",
+                format!(
+                    "{} / {} / {}",
+                    format_optional_ms(performance.last_tile_mipmap_ms),
+                    format_optional_ms(performance.average_tile_mipmap_ms),
+                    format_optional_ms(performance.p95_tile_mipmap_ms)
+                ),
+            );
+            metric_row(
+                ui,
+                "Virtual-tile evictions (total / last minute)",
+                format!(
+                    "{} / {}",
+                    performance.tile_evictions_total,
+                    performance.tile_evictions_last_minute
+                ),
+            );
+            ui.end_row();
+        });
+    ui.label(
+        egui::RichText::new(
+            "Upload bytes count JPEG Viewer queue.write_texture calls for progressive mipmap textures only; egui's own managed texture uploads and other renderer traffic are excluded. Tile preparation time ends when the egui texture is queued, while tile mipmap completion includes extraction, mip generation and supplemental WGPU uploads.",
+        )
+        .small()
+        .weak(),
+    );
+}
+
 fn render_cache(app: &AppReportSnapshot, ui: &mut egui::Ui) {
     ui.label(
         egui::RichText::new("Cache inventory and background work")
@@ -1754,8 +2062,13 @@ fn render_cache(app: &AppReportSnapshot, ui: &mut egui::Ui) {
             );
             metric_row(
                 ui,
-                "Estimated image cache bytes",
+                "Estimated image cache bytes (including mipmaps)",
                 format_bytes(app.estimated_image_texture_bytes),
+            );
+            metric_row(
+                ui,
+                "Estimated resident virtual-tile bytes",
+                format_bytes(app.virtual_texture_estimated_bytes),
             );
             metric_row(
                 ui,
@@ -1915,7 +2228,15 @@ fn render_egui_ui(
             metric_row(ui, "egui version", "0.37.0 (Cargo.lock)".to_owned());
             metric_row(ui, "eframe version", "0.37.0 (Cargo.lock)".to_owned());
             metric_row(ui, "winit version", "0.30.13 (Cargo.lock)".to_owned());
-            metric_row(ui, "Renderer", "Glow".to_owned());
+            metric_row(
+                ui,
+                "Renderer",
+                match app.active_graphics_renderer.as_str() {
+                    "wgpu" => "WGPU".to_owned(),
+                    "glow" => "Glow / OpenGL".to_owned(),
+                    other => format!("Unknown ({other})"),
+                },
+            );
             metric_row(
                 ui,
                 "Application theme profile",
@@ -2307,7 +2628,7 @@ fn render_texture_allocations(app: &AppReportSnapshot, ui: &mut egui::Ui, app_ct
                 );
             });
             details.add_space(8.0);
-            details.columns(3, |columns| {
+            details.columns(4, |columns| {
                 metric_card(
                     &mut columns[0],
                     "Active image estimate",
@@ -2324,6 +2645,11 @@ fn render_texture_allocations(app: &AppReportSnapshot, ui: &mut egui::Ui, app_ct
                     &mut columns[2],
                     "Thumbnail estimate",
                     format_bytes(thumbnail_bytes),
+                );
+                metric_card(
+                    &mut columns[3],
+                    "Resident virtual tiles",
+                    format_bytes(app.virtual_texture_estimated_bytes),
                 );
             });
         });
@@ -2731,11 +3057,15 @@ fn metric_row(ui: &mut egui::Ui, label: &str, value: String) {
 fn estimated_image_texture_bytes(app: &ViewerApp) -> u64 {
     app.image_cache.iter().fold(0_u64, |total, (_, cached)| {
         let [width, height] = cached.texture.size();
-        total.saturating_add(
-            (width as u64)
-                .saturating_mul(height as u64)
-                .saturating_mul(4),
-        )
+        let base_bytes = (width as u64)
+            .saturating_mul(height as u64)
+            .saturating_mul(4);
+        let mip_bytes = cached
+            .mipmap_state
+            .as_ref()
+            .map(crate::app::texture_mipmap::estimated_additional_gpu_bytes)
+            .unwrap_or(0);
+        total.saturating_add(base_bytes).saturating_add(mip_bytes)
     })
 }
 
@@ -2750,6 +3080,14 @@ fn estimated_sidebar_texture_bytes(app: &ViewerApp) -> u64 {
                     .saturating_mul(4),
             )
         })
+}
+
+fn nonempty_or_unavailable(value: &str) -> String {
+    if value.trim().is_empty() {
+        "Unavailable".to_owned()
+    } else {
+        value.to_owned()
+    }
 }
 
 fn dimensions_text(dimensions: Option<[usize; 2]>) -> String {
@@ -3092,11 +3430,17 @@ struct AppReportSnapshot {
     active_texture_size: Option<[usize; 2]>,
     active_texture_id: String,
     active_texture_estimated_bytes: u64,
+    preferred_graphics_renderer: String,
+    active_graphics_renderer: String,
+    graphics_renderer_fallback_reason: Option<String>,
+    wgpu_diagnostics: Option<crate::app::graphics_diagnostics::WgpuRuntimeSnapshot>,
+    wgpu_upload_performance: crate::app::texture_mipmap::WgpuUploadPerformanceSnapshot,
     image_cache_textures: usize,
     estimated_image_texture_bytes: u64,
     sidebar_thumbnail_textures: usize,
     estimated_thumbnail_texture_bytes: u64,
     virtual_texture_active: bool,
+    virtual_texture_estimated_bytes: u64,
     virtual_texture_progress: Option<(usize, usize)>,
     file_metadata_name: String,
     file_format: String,
@@ -3168,9 +3512,15 @@ fn capture_debug_app_snapshot(app: &ViewerApp, ctx: &egui::Context) -> AppReport
     let active_texture_size = app.texture.as_ref().map(|texture| texture.size());
     let active_texture_estimated_bytes = active_texture_size
         .map(|[width, height]| {
-            (width as u64)
+            let base_bytes = (width as u64)
                 .saturating_mul(height as u64)
-                .saturating_mul(4)
+                .saturating_mul(4);
+            let mip_bytes = app
+                .current_mipmap_state
+                .as_ref()
+                .map(crate::app::texture_mipmap::estimated_additional_gpu_bytes)
+                .unwrap_or(0);
+            base_bytes.saturating_add(mip_bytes)
         })
         .unwrap_or(0);
     AppReportSnapshot {
@@ -3201,11 +3551,27 @@ fn capture_debug_app_snapshot(app: &ViewerApp, ctx: &egui::Context) -> AppReport
             .map(|texture| format!("{:?}", texture.id()))
             .unwrap_or_else(|| "No active texture".to_owned()),
         active_texture_estimated_bytes,
+        preferred_graphics_renderer: match app.settings_manager.get().graphics_renderer.as_str() {
+            "glow" => "Glow / OpenGL".to_owned(),
+            _ => "WGPU".to_owned(),
+        },
+        active_graphics_renderer: app.active_graphics_renderer.clone(),
+        graphics_renderer_fallback_reason: app.graphics_renderer_fallback_reason.clone(),
+        wgpu_diagnostics: app
+            .wgpu_graphics_diagnostics
+            .as_ref()
+            .map(|diagnostics| diagnostics.snapshot()),
+        wgpu_upload_performance: crate::app::texture_mipmap::wgpu_upload_performance_snapshot(),
         image_cache_textures: app.image_cache.len(),
         estimated_image_texture_bytes: estimated_image_texture_bytes(app),
         sidebar_thumbnail_textures: app.sidebar_thumbnails.len(),
         estimated_thumbnail_texture_bytes: estimated_sidebar_texture_bytes(app),
         virtual_texture_active: app.virtual_texture.is_some(),
+        virtual_texture_estimated_bytes: app
+            .virtual_texture
+            .as_ref()
+            .map(|texture| texture.estimated_gpu_texture_bytes())
+            .unwrap_or(0),
         virtual_texture_progress: app
             .vt_progress
             .map(|progress| (progress.prepared_tiles, progress.total_tiles)),
@@ -3446,7 +3812,95 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
     let _ = writeln!(report);
 
     let _ = writeln!(report, "[Graphics / rendering]");
-    let _ = writeln!(report, "Renderer: eframe Glow / OpenGL");
+    let renderer_label = match app.active_graphics_renderer.as_str() {
+        "wgpu" => "WGPU",
+        "glow" => "Glow / OpenGL",
+        _ => "Unknown",
+    };
+    let _ = writeln!(report, "Preferred renderer: {}", app.preferred_graphics_renderer);
+    let _ = writeln!(report, "Active renderer: {renderer_label}");
+    if let Some(reason) = &app.graphics_renderer_fallback_reason {
+        let _ = writeln!(report, "WGPU fallback reason: {reason}");
+    }
+    if let Some(wgpu) = &app.wgpu_diagnostics {
+        let _ = writeln!(report, "WGPU adapter: {}", wgpu.adapter_name);
+        let _ = writeln!(report, "WGPU backend: {}", wgpu.adapter_backend);
+        let _ = writeln!(report, "WGPU adapter type: {}", wgpu.adapter_type);
+        let _ = writeln!(
+            report,
+            "WGPU vendor/device ID: {} / {}",
+            wgpu.vendor_id,
+            wgpu.device_id
+        );
+        let _ = writeln!(report, "WGPU driver: {}", wgpu.driver);
+        let _ = writeln!(report, "WGPU driver details: {}", wgpu.driver_info);
+        let _ = writeln!(report, "WGPU surface format: {}", wgpu.target_format);
+        let _ = writeln!(
+            report,
+            "WGPU max 2D texture dimension: {}",
+            wgpu.max_texture_dimension_2d
+        );
+        let _ = writeln!(
+            report,
+            "WGPU max buffer size: {}",
+            format_bytes(wgpu.max_buffer_size)
+        );
+        let _ = writeln!(
+            report,
+            "WGPU max storage binding: {}",
+            format_bytes(wgpu.max_storage_buffer_binding_size)
+        );
+        let _ = writeln!(report, "WGPU enabled features: {}", wgpu.enabled_features.replace('\n', ", "));
+        let _ = writeln!(report, "WGPU device lost: {}", wgpu.device_lost.as_deref().unwrap_or("No"));
+        let _ = writeln!(report, "WGPU fatal error: {}", wgpu.fatal_error.as_deref().unwrap_or("No"));
+        let _ = writeln!(report, "WGPU uncaptured error count: {}", wgpu.uncaptured_error_count);
+        let _ = writeln!(
+            report,
+            "WGPU allocator allocated bytes: {}",
+            wgpu.allocator_allocated_bytes
+                .map(format_bytes)
+                .unwrap_or_else(|| "Unavailable".to_owned())
+        );
+        let _ = writeln!(
+            report,
+            "WGPU allocator reserved bytes: {}",
+            wgpu.allocator_reserved_bytes
+                .map(format_bytes)
+                .unwrap_or_else(|| "Unavailable".to_owned())
+        );
+        let _ = writeln!(
+            report,
+            "WGPU allocator allocations / blocks: {} / {}",
+            wgpu.allocator_allocation_count
+                .map(|count| count.to_string())
+                .unwrap_or_else(|| "Unavailable".to_owned()),
+            wgpu.allocator_block_count
+                .map(|count| count.to_string())
+                .unwrap_or_else(|| "Unavailable".to_owned())
+        );
+        for (index, adapter) in wgpu.available_adapters.iter().enumerate() {
+            let _ = writeln!(report, "WGPU available adapter {}: {}", index + 1, adapter);
+        }
+        for error in &wgpu.recent_uncaptured_errors {
+            let _ = writeln!(report, "WGPU uncaptured error: {error}");
+        }
+    }
+    #[cfg(debug_assertions)]
+    {
+        let performance = &app.wgpu_upload_performance;
+        let _ = writeln!(report, "WGPU last-frame supplemental upload bytes / writes: {} / {}", format_bytes(performance.last_frame_upload_bytes), performance.last_frame_upload_calls);
+        let _ = writeln!(report, "WGPU average / peak upload bytes (last 120 frames): {} / {}", format_bytes(performance.average_frame_upload_bytes), format_bytes(performance.peak_frame_upload_bytes));
+        let _ = writeln!(report, "WGPU total supplemental upload bytes / queue writes: {} / {}", format_bytes(performance.total_upload_bytes), performance.total_upload_calls);
+        let _ = writeln!(report, "WGPU image mipmaps completed / failed: {} / {}", performance.image_mipmap_completed, performance.image_mipmap_failed);
+        let _ = writeln!(report, "WGPU image mipmap last / average ms: {} / {}", format_optional_ms(performance.last_image_mipmap_ms), format_optional_ms(performance.average_image_mipmap_ms));
+        let _ = writeln!(report, "WGPU virtual tile requests / ready / failed: {} / {} / {}", performance.tile_requests, performance.tile_ready, performance.tile_failed);
+        let _ = writeln!(report, "WGPU tile preparation last / average / p95 ms: {} / {} / {}", format_optional_ms(performance.last_tile_ready_ms), format_optional_ms(performance.average_tile_ready_ms), format_optional_ms(performance.p95_tile_ready_ms));
+        let _ = writeln!(report, "WGPU tile mipmaps completed / failed: {} / {}", performance.tile_mipmap_completed, performance.tile_mipmap_failed);
+        let _ = writeln!(report, "WGPU tile mipmap completion last / average / p95 ms: {} / {} / {}", format_optional_ms(performance.last_tile_mipmap_ms), format_optional_ms(performance.average_tile_mipmap_ms), format_optional_ms(performance.p95_tile_mipmap_ms));
+        let _ = writeln!(report, "WGPU virtual-tile evictions total / last minute: {} / {}", performance.tile_evictions_total, performance.tile_evictions_last_minute);
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = writeln!(report, "WGPU performance measurements: disabled in release builds (debug_assertions is off).");
     let _ = writeln!(
         report,
         "Current texture: {}",
@@ -3455,7 +3909,7 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
     let _ = writeln!(report, "Image cache textures: {}", app.image_cache_textures);
     let _ = writeln!(
         report,
-        "Estimated image texture memory: {}",
+        "Estimated image cache texture memory (including mipmaps): {}",
         format_bytes(app.estimated_image_texture_bytes)
     );
     let _ = writeln!(
@@ -3472,6 +3926,11 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
         report,
         "Virtual texture active: {}",
         app.virtual_texture_active
+    );
+    let _ = writeln!(
+        report,
+        "Estimated resident virtual-tile texture memory: {}",
+        format_bytes(app.virtual_texture_estimated_bytes)
     );
     if let Some((prepared, total)) = app.virtual_texture_progress {
         let _ = writeln!(
