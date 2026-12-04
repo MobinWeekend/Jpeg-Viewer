@@ -42,7 +42,7 @@ impl eframe::App for ViewerApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
 
-        // In eframe 0.37, logic can run without a UI pass while the root
+        // In eframe 0.38, logic can run without a UI pass while the root
         // viewport is hidden. Only viewport state is fresh in that path; do not
         // inspect raw events, keys, pointer deltas, or other last-frame input.
         // Deferred child viewports are rendered from ui(), so request a bounded

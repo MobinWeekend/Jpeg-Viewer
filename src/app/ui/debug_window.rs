@@ -2225,8 +2225,8 @@ fn render_egui_ui(
         .show(ui, |ui| {
             metric_row(ui, "Selected window", target_label.to_owned());
             metric_row(ui, "Viewport ID", format!("{target_viewport_id:?}"));
-            metric_row(ui, "egui version", "0.37.0 (Cargo.lock)".to_owned());
-            metric_row(ui, "eframe version", "0.37.0 (Cargo.lock)".to_owned());
+            metric_row(ui, "egui version", "0.38.0 (Cargo.lock)".to_owned());
+            metric_row(ui, "eframe version", "0.38.0 (Cargo.lock)".to_owned());
             metric_row(ui, "winit version", "0.30.13 (Cargo.lock)".to_owned());
             metric_row(
                 ui,
@@ -3056,7 +3056,7 @@ fn metric_row(ui: &mut egui::Ui, label: &str, value: String) {
 
 fn estimated_image_texture_bytes(app: &ViewerApp) -> u64 {
     app.image_cache.iter().fold(0_u64, |total, (_, cached)| {
-        let [width, height] = cached.texture.size();
+        let [width, height] = cached.texture.resolution();
         let base_bytes = (width as u64)
             .saturating_mul(height as u64)
             .saturating_mul(4);
@@ -3073,7 +3073,7 @@ fn estimated_sidebar_texture_bytes(app: &ViewerApp) -> u64 {
     app.sidebar_thumbnails
         .iter()
         .fold(0_u64, |total, (_, texture)| {
-            let [width, height] = texture.size();
+            let [width, height] = texture.resolution();
             total.saturating_add(
                 (width as u64)
                     .saturating_mul(height as u64)
@@ -3509,7 +3509,7 @@ struct DebugReportSnapshot {
 
 fn capture_debug_app_snapshot(app: &ViewerApp, ctx: &egui::Context) -> AppReportSnapshot {
     let file_metadata = app.file_metadata.as_ref();
-    let active_texture_size = app.texture.as_ref().map(|texture| texture.size());
+    let active_texture_size = app.texture.as_ref().map(|texture| texture.resolution());
     let active_texture_estimated_bytes = active_texture_size
         .map(|[width, height]| {
             let base_bytes = (width as u64)
@@ -4058,7 +4058,7 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
     let _ = writeln!(report);
 
     let _ = writeln!(report, "[egui / selected window]");
-    let _ = writeln!(report, "egui: 0.37.0; eframe: 0.37.0; winit: 0.30.13");
+    let _ = writeln!(report, "egui: 0.38.0; eframe: 0.38.0; winit: 0.30.13");
     let _ = writeln!(
         report,
         "Selected window: {} ({})",

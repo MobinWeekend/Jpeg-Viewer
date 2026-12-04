@@ -968,7 +968,7 @@ fn render_new_tab_card(
         visuals.extreme_bg_color,
     );
     if let Some(texture) = &card.thumbnail {
-        let size = texture.size_vec2();
+        let size = texture.resolution_vec2();
         if size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0 {
             let image_rect = crate::app::queues::thumbnail_fit_rect(preview_rect, size.x / size.y);
             painter.image(

@@ -128,7 +128,7 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
         visuals.window_fill = alpha(visuals.window_fill, 250);
         visuals.extreme_bg_color = alpha(visuals.extreme_bg_color, 250);
         visuals.faint_bg_color = alpha(visuals.faint_bg_color, 232);
-        visuals.code_bg_color = alpha(visuals.code_bg_color, 238);
+        visuals.code.bg_color = alpha(visuals.code.bg_color, 238);
         visuals.text_edit_bg_color = Some(alpha(visuals.text_edit_bg_color(), 250));
         visuals.widgets.noninteractive.bg_fill = alpha(visuals.widgets.noninteractive.bg_fill, 228);
         visuals.widgets.inactive.bg_fill = alpha(visuals.widgets.inactive.bg_fill, 246);
@@ -180,7 +180,7 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
         visuals.window_fill = face;
         visuals.extreme_bg_color = inner;
         visuals.faint_bg_color = sunken;
-        visuals.code_bg_color = inner;
+        visuals.code.bg_color = inner;
         visuals.text_edit_bg_color = Some(inner);
         visuals.widgets.noninteractive.bg_fill = face;
         visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, border);

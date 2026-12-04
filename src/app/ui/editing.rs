@@ -255,7 +255,7 @@ impl ViewerApp {
         let Some(session) = self.edit_session.as_mut() else {
             return;
         };
-        let old_size = self.texture.as_ref().map(|texture| texture.size_vec2());
+        let old_size = self.texture.as_ref().map(|texture| texture.resolution_vec2());
         let image = if downsample {
             session.preview_image(ADJUSTMENT_PREVIEW_PIXELS)
         } else {

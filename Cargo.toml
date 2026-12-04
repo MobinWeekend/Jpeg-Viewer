@@ -12,7 +12,7 @@ categories = ["multimedia::images"]
 
 [dependencies]
 # GUI / rendering
-eframe = { version = "0.37.0", default-features = false, features = [
+eframe = { version = "0.38.0", default-features = false, features = [
     "accesskit",
     "clipboard",
     "default_fonts",
@@ -26,9 +26,9 @@ eframe = { version = "0.37.0", default-features = false, features = [
 ] }
 # Keep egui aligned with eframe. Cargo features apply to both profiles, so do not
 # enable egui's optional hover-callstack diagnostics in the release build graph.
-egui = "0.37.0"
+egui = "0.38.0"
 # Direct access to the WGPU renderer for progressive mipmapped texture uploads.
-egui-wgpu = { version = "0.37.0", default-features = false }
+egui-wgpu = { version = "0.38.0", default-features = false }
 # Direct handle access for optional native window backdrop effects.
 raw-window-handle = "0.6.2"
 
@@ -166,7 +166,7 @@ lto = true
 codegen-units = 1
 strip = true
 
-# eframe 0.37 uses winit 0.30.13, whose upstream Wayland backend does not
+# eframe 0.38 uses winit 0.30.13, whose upstream Wayland backend does not
 # emit native file-drop events yet. This pinned compatible fork adds inbound
 # wl_data_device support so Wayland file-manager drops reach egui without
 # switching the application to XWayland. Remove this override once upstream

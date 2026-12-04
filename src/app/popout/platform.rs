@@ -7,7 +7,7 @@ pub(super) fn enable_popout_dwm_transparency(tab_id: u64, generation: u64) -> bo
     use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject};
     use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 
-    // eframe 0.37's native renderer can clear the transparent attribute while
+    // eframe 0.38's native renderer can clear the transparent attribute while
     // finalizing child viewports on Windows. Register this top-level HWND with
     // DWM's alpha-compositing path after it has been created and shown. An empty
     // blur region enables per-pixel alpha without adding the dark blur effect.

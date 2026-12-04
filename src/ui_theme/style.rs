@@ -162,7 +162,7 @@ pub fn apply_polished_style_with_options(
     } else {
         egui::Color32::from_rgb(238, 238, 238)
     };
-    visuals.code_bg_color = if dark {
+    visuals.code.bg_color = if dark {
         egui::Color32::from_rgb(23, 25, 27)
     } else {
         egui::Color32::from_rgb(238, 239, 240)
@@ -246,7 +246,7 @@ pub fn apply_polished_style_with_options(
         visuals.window_fill = with_alpha(visuals.window_fill, 250);
         visuals.extreme_bg_color = with_alpha(visuals.extreme_bg_color, 250);
         visuals.faint_bg_color = with_alpha(visuals.faint_bg_color, 232);
-        visuals.code_bg_color = with_alpha(visuals.code_bg_color, 242);
+        visuals.code.bg_color = with_alpha(visuals.code.bg_color, 242);
         if let Some(text_edit_bg) = visuals.text_edit_bg_color {
             visuals.text_edit_bg_color = Some(with_alpha(text_edit_bg, 250));
         }

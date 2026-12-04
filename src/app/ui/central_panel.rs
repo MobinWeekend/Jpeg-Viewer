@@ -498,7 +498,7 @@ impl ViewerApp {
                     .filter(|_| self.inspect_mode)
                     .or(self.texture.as_ref())
                 {
-                    (texture.size_vec2(), texture.id(), texture.clone())
+                    (texture.resolution_vec2(), texture.id(), texture.clone())
                 } else {
                     // No texture available
                     ui.centered_and_justified(|ui| {
@@ -598,7 +598,7 @@ impl ViewerApp {
                     let elapsed = started.elapsed();
                     if elapsed < duration {
                         let t = (elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
-                        let old_size = previous.size_vec2();
+                        let old_size = previous.resolution_vec2();
                         let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
                             .min(image_viewport_rect.height() / old_size.y.max(1.0));
                         let old_rect = self.slideshow_previous_rect.unwrap_or_else(|| {
@@ -647,7 +647,7 @@ impl ViewerApp {
                 let elapsed = started.elapsed();
                 if elapsed < duration {
                     let t = (elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
-                    let old_size = previous.size_vec2();
+                    let old_size = previous.resolution_vec2();
                     let old_scale = (image_viewport_rect.width() / old_size.x.max(1.0))
                         .min(image_viewport_rect.height() / old_size.y.max(1.0));
                     let old_rect = self.main_view_previous_rect.unwrap_or_else(|| {
