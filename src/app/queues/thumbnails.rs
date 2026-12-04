@@ -3335,7 +3335,7 @@ impl ViewerApp {
                         .sidebar_thumbnails
                         .iter()
                         .map(|(_, texture)| {
-                            let [width, height] = texture.size();
+                            let [width, height] = texture.resolution();
                             width.saturating_mul(height).saturating_mul(4)
                         })
                         .sum::<usize>();
@@ -3345,7 +3345,7 @@ impl ViewerApp {
                         if let Some((evicted_key, evicted_texture)) =
                             self.sidebar_thumbnails.pop_lru()
                         {
-                            let [width, height] = evicted_texture.size();
+                            let [width, height] = evicted_texture.resolution();
                             texture_bytes = texture_bytes
                                 .saturating_sub(width.saturating_mul(height).saturating_mul(4));
                             remove_attempts_for_cached_source(

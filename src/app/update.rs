@@ -42,7 +42,7 @@ impl eframe::App for ViewerApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
 
-        // In eframe 0.37, logic can run without a UI pass while the root
+        // In eframe 0.38, logic can run without a UI pass while the root
         // viewport is hidden. Only viewport state is fresh in that path; do not
         // inspect raw events, keys, pointer deltas, or other last-frame input.
         // Deferred child viewports are rendered from ui(), so request a bounded
@@ -771,7 +771,7 @@ impl eframe::App for ViewerApp {
         self.prepare_next_cached_mipmap(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
         // A hidden root UI pass exists only to keep deferred child viewport
@@ -929,6 +929,11 @@ impl eframe::App for ViewerApp {
         }
 
         self.popouts.render_viewports(&ctx);
+
+        // WGPU mip uploads are processed after the visible image and tile
+        // callbacks have registered their TextureIds, but before eframe locks
+        // its renderer to upload egui's paint jobs.
+        super::texture_mipmap::process_wgpu_frame_uploads(frame.wgpu_render_state());
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {

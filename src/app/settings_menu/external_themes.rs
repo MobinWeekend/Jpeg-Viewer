@@ -388,7 +388,7 @@ fn render_theme_preview_image(ui: &mut egui::Ui, ctx: &egui::Context) {
     let Some(texture) = crate::ui_theme::active_theme_preview_texture(ctx) else {
         return;
     };
-    let source_size = texture.size_vec2();
+    let source_size = texture.resolution_vec2();
     if source_size.x <= 0.0 || source_size.y <= 0.0 {
         return;
     }

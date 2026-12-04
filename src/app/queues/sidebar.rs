@@ -696,7 +696,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                         );
                                                     }
                                                     if let Some(texture) = app.get_shared_thumbnail(&key, target_thumbnail_size) {
-                                                        let size = texture.size_vec2();
+                                                        let size = texture.resolution_vec2();
                                                         if size.x > 0.0 && size.y > 0.0 {
                                                             let draw = crate::app::queues::thumbnail_fit_rect(
                                                                 rect,

@@ -3,7 +3,13 @@
 
 use crate::app::constants::MAX_TILE_SIZE;
 use crate::app::texture_mipmap::{
-    SharedMipmapState, append_mipmap_upload_callback, start_mipmap_upload,
+    SharedMipmapState, append_mipmap_upload_callback, estimated_additional_gpu_bytes,
+    start_virtual_tile_mipmap_upload, uses_wgpu_mipmap_textures,
+};
+#[cfg(debug_assertions)]
+use crate::app::texture_mipmap::{
+    record_virtual_tile_evictions, record_virtual_tile_failed, record_virtual_tile_ready,
+    record_virtual_tile_request,
 };
 use crate::imaging::core::DecodedImage;
 use eframe::egui;
@@ -11,6 +17,8 @@ use rayon::spawn;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+#[cfg(debug_assertions)]
+use std::time::Instant;
 
 // Atomic state constants
 const STATE_NOT_STARTED: u8 = 0;
@@ -40,6 +48,8 @@ struct Tile {
     pending: Option<Receiver<Result<Vec<u8>, String>>>,
     failed: bool,
     last_used_frame: u64,
+    #[cfg(debug_assertions)]
+    request_started_at: Option<Instant>,
 }
 
 /// Virtual texture manager – holds the full image and generates tiles on demand.
@@ -56,6 +66,33 @@ pub struct VirtualTexture {
     prepared_tiles: AtomicUsize,
     state: AtomicU8,
     frame_index: u64,
+}
+
+/// Clamp a user-selected threshold to the active renderer's maximum texture
+/// dimension. `None` means the backend does not expose a device-specific limit.
+pub(crate) fn effective_virtual_texture_threshold(
+    configured_threshold: u32,
+    max_texture_dimension_2d: Option<u32>,
+) -> u32 {
+    max_texture_dimension_2d
+        .filter(|limit| *limit > 0)
+        .map_or(configured_threshold, |limit| configured_threshold.min(limit))
+}
+
+/// Estimate the GPU storage associated with one resident tile. Under WGPU the
+/// managed egui texture remains allocated after its bind group is replaced, so
+/// a mipmapped tile owns both that base texture and a separate native mip chain.
+fn estimated_tile_gpu_bytes(base_tile_bytes: usize, mipmaps: bool, wgpu: bool) -> usize {
+    if !mipmaps {
+        return base_tile_bytes;
+    }
+
+    let native_mip_chain = base_tile_bytes.saturating_add(base_tile_bytes / 3);
+    if wgpu {
+        base_tile_bytes.saturating_add(native_mip_chain)
+    } else {
+        native_mip_chain
+    }
 }
 
 impl VirtualTexture {
@@ -124,6 +161,8 @@ impl VirtualTexture {
                     pending: None,
                     failed: false,
                     last_used_frame: 0,
+                    #[cfg(debug_assertions)]
+                    request_started_at: None,
                 });
             }
         }
@@ -181,6 +220,16 @@ impl VirtualTexture {
         let tile_size = tile_size as usize;
         let (sender, receiver) = mpsc::channel();
         tile.pending = Some(receiver);
+        #[cfg(debug_assertions)]
+        let requested_at = uses_wgpu_mipmap_textures().then(Instant::now);
+        #[cfg(debug_assertions)]
+        {
+            tile.request_started_at = requested_at;
+        }
+        #[cfg(debug_assertions)]
+        if uses_wgpu_mipmap_textures() {
+            record_virtual_tile_request();
+        }
         let repaint = ctx.clone();
 
         spawn(move || {
@@ -238,6 +287,8 @@ impl VirtualTexture {
         match receiver.try_recv() {
             Ok(Ok(pixels)) => {
                 let pixels = Arc::new(pixels);
+                #[cfg(debug_assertions)]
+                let requested_at = tile.request_started_at.take();
                 let color_image = egui::ColorImage::from_rgba_unmultiplied(
                     [tile.width as usize, tile.height as usize],
                     pixels.as_slice(),
@@ -250,19 +301,52 @@ impl VirtualTexture {
                     color_image,
                     base_options,
                 ));
+                #[cfg(debug_assertions)]
+                if let Some(requested_at) = requested_at {
+                    if uses_wgpu_mipmap_textures() {
+                        record_virtual_tile_ready(requested_at.elapsed());
+                    }
+                }
                 tile.mipmap_state = if wants_mipmaps {
-                    Some(start_mipmap_upload(
+                    let mipmap_started_at = {
+                        #[cfg(debug_assertions)]
+                        {
+                            requested_at
+                        }
+                        #[cfg(not(debug_assertions))]
+                        {
+                            None
+                        }
+                    };
+                    Some(start_virtual_tile_mipmap_upload(
                         tile.width,
                         tile.height,
                         Arc::clone(&pixels),
+                        mipmap_started_at,
                     ))
                 } else {
                     None
                 };
             }
-            Ok(Err(_error)) => tile.failed = true,
+            Ok(Err(_error)) => {
+                #[cfg(debug_assertions)]
+                {
+                    tile.request_started_at = None;
+                }
+                tile.failed = true;
+                #[cfg(debug_assertions)]
+                record_virtual_tile_failed();
+            }
             Err(TryRecvError::Empty) => tile.pending = Some(receiver),
-            Err(TryRecvError::Disconnected) => tile.failed = true,
+            Err(TryRecvError::Disconnected) => {
+                #[cfg(debug_assertions)]
+                {
+                    tile.request_started_at = None;
+                }
+                tile.failed = true;
+                #[cfg(debug_assertions)]
+                record_virtual_tile_failed();
+            }
         }
     }
 
@@ -387,13 +471,13 @@ impl VirtualTexture {
             .saturating_mul(4)
             .max(1);
         // A complete RGBA mip chain adds approximately one third to the base
-        // level's GPU storage. Include that overhead so the resident budget
-        // remains meaningful when Mipmap filtering is enabled.
-        let tile_bytes = if options.mipmap_mode.is_some() {
-            base_tile_bytes.saturating_add(base_tile_bytes / 3)
-        } else {
-            base_tile_bytes
-        };
+        // level's storage. WGPU also retains egui's original managed texture,
+        // so include both allocations when enforcing the virtual-tile budget.
+        let tile_bytes = estimated_tile_gpu_bytes(
+            base_tile_bytes,
+            options.mipmap_mode.is_some(),
+            uses_wgpu_mipmap_textures(),
+        );
         let resident_limit = (GPU_TILE_BUDGET_BYTES / tile_bytes).clamp(1, MAX_RESIDENT_TILES);
         let resident_count = self
             .tiles
@@ -410,14 +494,26 @@ impl VirtualTexture {
                 .collect::<Vec<_>>();
             eviction_candidates.sort_unstable_by_key(|(_, last_used)| *last_used);
             let mut to_evict = resident_count.saturating_sub(resident_limit);
+            #[cfg(debug_assertions)]
+            let mut evicted_count = 0_usize;
             for (index, _) in eviction_candidates {
                 if to_evict == 0 {
                     break;
                 }
                 self.tiles[index].texture = None;
                 self.tiles[index].mipmap_state = None;
+                #[cfg(debug_assertions)]
+                {
+                    self.tiles[index].request_started_at = None;
+                }
                 to_evict -= 1;
+                #[cfg(debug_assertions)]
+                {
+                    evicted_count += 1;
+                }
             }
+            #[cfg(debug_assertions)]
+            record_virtual_tile_evictions(evicted_count);
         }
     }
 
@@ -527,13 +623,13 @@ impl VirtualTexture {
             .saturating_mul(4)
             .max(1);
         // A complete RGBA mip chain adds approximately one third to the base
-        // level's GPU storage. Include that overhead so the resident budget
-        // remains meaningful when Mipmap filtering is enabled.
-        let tile_bytes = if options.mipmap_mode.is_some() {
-            base_tile_bytes.saturating_add(base_tile_bytes / 3)
-        } else {
-            base_tile_bytes
-        };
+        // level's storage. WGPU also retains egui's original managed texture,
+        // so include both allocations when enforcing the virtual-tile budget.
+        let tile_bytes = estimated_tile_gpu_bytes(
+            base_tile_bytes,
+            options.mipmap_mode.is_some(),
+            uses_wgpu_mipmap_textures(),
+        );
         let resident_limit = (GPU_TILE_BUDGET_BYTES / tile_bytes).clamp(1, MAX_RESIDENT_TILES);
         let resident_count = self
             .tiles
@@ -550,19 +646,74 @@ impl VirtualTexture {
                 .collect::<Vec<_>>();
             candidates.sort_unstable_by_key(|(_, last_used)| *last_used);
             let mut remaining = resident_count.saturating_sub(resident_limit);
+            #[cfg(debug_assertions)]
+            let mut evicted_count = 0_usize;
             for (index, _) in candidates {
                 if remaining == 0 {
                     break;
                 }
                 self.tiles[index].texture = None;
                 self.tiles[index].mipmap_state = None;
+                #[cfg(debug_assertions)]
+                {
+                    self.tiles[index].request_started_at = None;
+                }
                 remaining -= 1;
+                #[cfg(debug_assertions)]
+                {
+                    evicted_count += 1;
+                }
             }
+            #[cfg(debug_assertions)]
+            record_virtual_tile_evictions(evicted_count);
         }
+    }
+
+    /// Approximate currently resident tile texture storage, including mipmap
+    /// allocations that have already been created by the active renderer.
+    pub(crate) fn estimated_gpu_texture_bytes(&self) -> u64 {
+        self.tiles.iter().fold(0_u64, |total, tile| {
+            let Some(_texture) = tile.texture.as_ref() else {
+                return total;
+            };
+            let base_bytes = (tile.width as u64)
+                .saturating_mul(tile.height as u64)
+                .saturating_mul(4);
+            let mip_bytes = tile
+                .mipmap_state
+                .as_ref()
+                .map(estimated_additional_gpu_bytes)
+                .unwrap_or(0);
+            total.saturating_add(base_bytes).saturating_add(mip_bytes)
+        })
     }
 
     /// Get the dimensions of the image.
     pub fn dimensions(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{effective_virtual_texture_threshold, estimated_tile_gpu_bytes};
+
+    #[test]
+    fn effective_threshold_never_exceeds_the_active_device_limit() {
+        assert_eq!(effective_virtual_texture_threshold(16_384, Some(8_192)), 8_192);
+        assert_eq!(effective_virtual_texture_threshold(8_192, Some(16_384)), 8_192);
+        assert_eq!(effective_virtual_texture_threshold(4_096, Some(8_192)), 4_096);
+        assert_eq!(effective_virtual_texture_threshold(16_384, None), 16_384);
+        assert_eq!(effective_virtual_texture_threshold(16_384, Some(0)), 16_384);
+    }
+
+    #[test]
+    fn tile_budget_includes_mip_chain_and_wgpu_managed_texture_copy() {
+        let base = 1_048_576;
+        let mip_chain = base + base / 3;
+
+        assert_eq!(estimated_tile_gpu_bytes(base, false, false), base);
+        assert_eq!(estimated_tile_gpu_bytes(base, true, false), mip_chain);
+        assert_eq!(estimated_tile_gpu_bytes(base, true, true), base + mip_chain);
     }
 }

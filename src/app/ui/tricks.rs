@@ -591,7 +591,7 @@ impl ViewerApp {
         let opacity = settings.tricks_watermark_opacity.clamp(0.05, 1.0);
         let max_size = settings.tricks_watermark_size.clamp(32.0, 512.0);
         let logo_size = logo.map(|texture| {
-            let source = texture.size_vec2();
+            let source = texture.resolution_vec2();
             let scale = max_size / source.x.max(source.y).max(1.0);
             source * scale
         });
@@ -668,7 +668,7 @@ fn paint_backdrop_texture(
     if alpha <= 0.001 {
         return;
     }
-    let texture_size = texture.size_vec2();
+    let texture_size = texture.resolution_vec2();
     let source_aspect = texture_size.x / texture_size.y.max(1.0);
     let target_aspect = rect.width() / rect.height().max(1.0);
     // Crop the wider dimension so the backdrop covers the viewport without stretching.

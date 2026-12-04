@@ -207,7 +207,7 @@ mod windows_shell {
     use std::mem::size_of;
     use std::os::windows::ffi::OsStrExt;
     use std::sync::OnceLock;
-    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Foundation::{PROPERTYKEY, SIZE};
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC,
         GetDIBits, GetObjectW, ReleaseDC,
@@ -265,9 +265,9 @@ mod windows_shell {
             let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
         }
 
-        // windows 0.62 exposes CoInitializeEx as a raw HRESULT, not
-        // Result<()>. S_FALSE is also a successful initialization and must be
-        // balanced with CoUninitialize just like S_OK.
+        // CoInitializeEx returns an HRESULT. S_FALSE is also a successful
+        // initialization and must be balanced with CoUninitialize just like
+        // S_OK.
         let result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         if result.is_ok() {
             COM_INITIALIZED.with(|initialized| initialized.set(true));
@@ -487,7 +487,7 @@ mod windows_shell {
     fn get_image_dimension(
         path: &Path,
         store: &IPropertyStore,
-        key: &windows::Win32::Foundation::PROPERTYKEY,
+        key: &PROPERTYKEY,
         property_name: &str,
     ) -> Option<u32> {
         let mut value = unsafe { store.GetValue(key) }

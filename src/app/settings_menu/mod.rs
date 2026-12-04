@@ -488,6 +488,11 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "background blur tint transparency radius",
     },
     SettingsSearchEntry {
+        label: "Graphics renderer",
+        page: SettingsPage::Advanced,
+        keywords: "wgpu glow OpenGL GPU rendering backend graphics renderer",
+    },
+    SettingsSearchEntry {
         label: "Virtual texture",
         page: SettingsPage::Advanced,
         keywords: "large image tiled rendering texture size",
@@ -784,6 +789,9 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
         "Blurred photo backdrop" | "Blur radius and tint" => "tricks_backdrop",
 
         // Advanced.
+        "Graphics renderer" | "Preferred renderer" | "WGPU" | "WGPU (Experimental)" | "Glow" => {
+            "advanced_graphics_renderer"
+        }
         "Virtual texture" | "Virtual texture tile size" | "Virtual texture threshold" => {
             "advanced_virtual_texture"
         }

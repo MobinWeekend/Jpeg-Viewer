@@ -215,8 +215,7 @@ impl ViewerApp {
             self.current_image_path = Some(path.clone());
         }
 
-        let settings = self.settings_manager.get();
-        let threshold = settings.virtual_texture_threshold;
+        let threshold = self.effective_virtual_texture_threshold();
 
         self.set_loading_state(LoadingState::Loading);
         self.b_fit_to_window = true;
@@ -279,8 +278,7 @@ impl ViewerApp {
         };
 
         self.update_current_image_path();
-        let settings = self.settings_manager.get();
-        let threshold = settings.virtual_texture_threshold;
+        let threshold = self.effective_virtual_texture_threshold();
 
         self.set_loading_state(LoadingState::Loading);
         self.b_fit_to_window = true;

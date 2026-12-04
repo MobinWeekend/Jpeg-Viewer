@@ -323,7 +323,7 @@ impl ViewerApp {
         let generation = self.preload_generation;
 
         // Capture settings on the UI thread.
-        let virtual_texture_threshold = self.settings_manager.get().virtual_texture_threshold;
+        let virtual_texture_threshold = self.effective_virtual_texture_threshold();
 
         let (tx, rx) = channel();
         let cancellation = Arc::new(AtomicBool::new(false));
@@ -479,7 +479,7 @@ impl ViewerApp {
                 } else {
                     start_mipmap_upload_from_entry(
                         entry,
-                        self.settings_manager.get().virtual_texture_threshold,
+                        self.effective_virtual_texture_threshold(),
                     )
                 };
                 if let Some(cached) = self.image_cache.get_mut(&image_id) {
@@ -534,7 +534,7 @@ impl ViewerApp {
                 } else {
                     start_mipmap_upload_from_entry(
                         entry,
-                        self.settings_manager.get().virtual_texture_threshold,
+                        self.effective_virtual_texture_threshold(),
                     )
                 };
                 if let Some(cached) = self.image_cache.get_mut(&image_id) {

@@ -147,7 +147,7 @@ impl ViewerApp {
                 card_text_color,
             );
         } else if let Some(texture) = cached_thumbnail.as_ref() {
-            let size = texture.size_vec2();
+            let size = texture.resolution_vec2();
             if size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0 {
                 let draw_rect = crate::app::queues::thumbnail_fit_rect(image_rect, size.x / size.y);
                 egui::Image::from_texture((texture.id(), draw_rect.size()))

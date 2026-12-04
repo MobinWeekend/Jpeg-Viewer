@@ -149,6 +149,14 @@ impl SettingsManager {
         );
         section.set("texture_filter", &settings.texture_filter);
         section.set(
+            "graphics_renderer",
+            if settings.graphics_renderer == "glow" {
+                "glow"
+            } else {
+                "wgpu"
+            },
+        );
+        section.set(
             "preload_throttle_ms",
             settings.preload_throttle_ms.to_string(),
         );

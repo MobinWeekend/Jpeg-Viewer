@@ -272,9 +272,9 @@ mod tests {
             </svg>
         "##;
         let image = rasterize_svg(svg, 64).expect("valid SVG should rasterize");
-        assert_eq!(image.size, [64, 64]);
-        assert_eq!(image.pixels.len(), 64 * 64);
-        assert!(image.pixels.iter().any(|pixel| pixel.a() > 0));
+        assert_eq!(image.resolution(), [64, 64]);
+        assert_eq!(image.pixels().len(), 64 * 64);
+        assert!(image.pixels().iter().any(|pixel| pixel.a() > 0));
     }
 
     #[test]

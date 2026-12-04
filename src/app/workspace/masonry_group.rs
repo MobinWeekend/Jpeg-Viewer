@@ -256,7 +256,7 @@ impl crate::app::types::ViewerApp {
             }
 
             if let Some(texture) = texture {
-                let preview_size = texture.size_vec2();
+                let preview_size = texture.resolution_vec2();
                 // The source image remains authoritative for Masonry's layout.
                 // The shared thumbnail pipeline also normalizes preview pixels
                 // to this ratio so the same cached texture looks correct in

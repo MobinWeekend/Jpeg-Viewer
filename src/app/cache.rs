@@ -487,7 +487,7 @@ impl ViewerApp {
     }
 
     fn is_virtual_texture_size(&self, width: u32, height: u32) -> bool {
-        let threshold = self.settings_manager.get().virtual_texture_threshold;
+        let threshold = self.effective_virtual_texture_threshold();
         width > threshold || height > threshold || width > MAX_TILE_SIZE || height > MAX_TILE_SIZE
     }
 }

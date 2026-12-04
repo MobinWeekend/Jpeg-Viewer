@@ -17,6 +17,7 @@ mod ui_theme;
 use app::ViewerApp;
 use eframe::egui;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use std::sync::{Arc, Mutex};
 
 fn open_startup_paths(
     app: &mut ViewerApp,
@@ -51,6 +52,142 @@ pub(crate) fn application_window_icon_data() -> egui::IconData {
         }
     })
     .clone()
+}
+
+fn native_options(
+    viewport: egui::ViewportBuilder,
+    renderer: eframe::Renderer,
+) -> eframe::NativeOptions {
+    eframe::NativeOptions {
+        viewport,
+        // Progressive mipmaps use GL callbacks under Glow and native multi-level
+        // textures under WGPU; both paths share the same per-frame upload budget.
+        renderer,
+        // Keep the native event loop reusable so a fatal WGPU runtime error can
+        // close the failed session and restart the app with Glow.
+        run_and_return: true,
+        // Geometry is persisted in settings.ini by save_window_state(), which
+        // normalizes egui's zoom-scaled viewport coordinates before saving. Disable
+        // eframe's separate persistence path to avoid competing geometry restorations.
+        persist_window: false,
+        ..Default::default()
+    }
+}
+
+fn app_creator(
+    startup_paths: Vec<std::path::PathBuf>,
+    settings_manager: Arc<Mutex<Option<settings::SettingsManager>>>,
+    instance_server: Arc<Mutex<Option<crate::platform::instance::InstanceServer>>>,
+    initial_font_definitions: egui::FontDefinitions,
+    active_graphics_renderer: &'static str,
+    fallback_reason: Option<String>,
+    runtime_fallback_signal: Arc<Mutex<Option<String>>>,
+) -> impl FnOnce(
+    &eframe::CreationContext<'_>,
+) -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
+    move |cc| {
+        cc.egui_ctx.set_fonts(initial_font_definitions);
+        let raw_display_handle = cc.display_handle().ok().map(|display| display.as_raw());
+        #[cfg(target_os = "linux")]
+        crate::platform::wayland_pointer_recovery::initialize(raw_display_handle.clone());
+
+        crate::ui_theme::platform_backdrop::initialize(
+            cc.window_handle().ok().map(|window| window.as_raw()),
+            raw_display_handle,
+        );
+
+        let settings_manager = settings_manager
+            .lock()
+            .ok()
+            .and_then(|mut manager| manager.take())
+            .unwrap_or_else(settings::SettingsManager::new);
+
+        crate::ui_theme::platform_backdrop::set_native_window_shape(
+            settings_manager.get().native_window_rounding,
+        );
+
+        let mut app = ViewerApp::new(settings_manager);
+        app.active_graphics_renderer = active_graphics_renderer.to_owned();
+        app.graphics_renderer_fallback_reason = fallback_reason;
+        app.wgpu_graphics_diagnostics = cc.wgpu_render_state.as_ref().map(|render_state| {
+            crate::app::capture_wgpu_graphics_diagnostics(
+                render_state,
+                cc.egui_ctx.clone(),
+                Arc::clone(&runtime_fallback_signal),
+            )
+        });
+
+        app.instance_server = instance_server
+            .lock()
+            .ok()
+            .and_then(|mut server| server.take());
+        // Reacquire the single-instance lock if a renderer startup attempt reached
+        // app creation but subsequently failed before the event loop became active.
+        if app.instance_server.is_none()
+            && app.settings_manager.get().single_instance_enabled
+        {
+            match crate::platform::instance::launch_or_forward(
+                app.settings_manager.path(),
+                Vec::new(),
+            ) {
+                Ok(crate::platform::instance::LaunchOutcome::Primary(server)) => {
+                    app.instance_server = Some(server);
+                }
+                Ok(crate::platform::instance::LaunchOutcome::Forwarded) => {
+                    eprintln!(
+                        "Could not reacquire the single-instance lock after renderer startup failure"
+                    );
+                }
+                Err(error) => {
+                    eprintln!("Could not reacquire the single-instance lock: {error}");
+                }
+            }
+        }
+
+        if let Some(server) = app.instance_server.as_ref() {
+            // Wake the event loop when another process forwards an open request.
+            server.set_repaint_context(cc.egui_ctx.clone());
+        }
+        if app.instance_server.is_some() {
+            // Delay startup processing slightly so separate file-manager
+            // activations can be combined with this process's first path.
+            app.enqueue_external_open_paths(startup_paths, &cc.egui_ctx);
+        } else {
+            open_startup_paths(&mut app, startup_paths, &cc.egui_ctx);
+        }
+
+        // Apply saved theme.
+        let saved_settings = app.settings_manager.get().clone();
+        let theme_pref = crate::ui_theme::effective_theme_preference(
+            &saved_settings.theme_preference,
+            &saved_settings.look_preference,
+        );
+        cc.egui_ctx.set_theme(theme_pref);
+        {
+            let settings = app.settings_manager.get().clone();
+            crate::ui_theme::set_look_profile(&cc.egui_ctx, &settings.look_preference);
+            // Apply the master setting first to avoid briefly enabling a backdrop
+            // for users who have explicitly disabled it in their saved preferences.
+            crate::ui_theme::set_os_background_blur_preference(&cc.egui_ctx, &settings);
+            crate::ui_theme::set_disable_os_background_blur_in_fullscreen(
+                &cc.egui_ctx,
+                settings.disable_os_background_blur_in_fullscreen,
+            );
+            crate::app::ui::set_desktop_menu_bar_preference(
+                &cc.egui_ctx,
+                &settings.desktop_menu_bar_preference,
+            );
+            crate::ui_theme::apply_polished_style_with_options(
+                &cc.egui_ctx,
+                &settings.ui_accent_color,
+                settings.ui_scale,
+                settings.ui_text_scale,
+            );
+            app.apply_external_theme_from_settings(&cc.egui_ctx, &settings);
+        }
+
+        Ok(Box::new(app))
+    }
 }
 
 fn main() -> eframe::Result<()> {
@@ -134,84 +271,93 @@ fn main() -> eframe::Result<()> {
         viewport = viewport.with_maximized(true);
     }
 
-    let options = eframe::NativeOptions {
-        viewport,
-        // The custom progressive mipmap path uses egui_glow callbacks and GL textures.
-        renderer: eframe::Renderer::Glow,
-        // Geometry is persisted in settings.ini by save_window_state(), which
-        // normalizes egui's zoom-scaled viewport coordinates before saving. Disable
-        // eframe's separate persistence path to avoid competing geometry restorations.
-        persist_window: false,
-        ..Default::default()
-    };
     // Build fonts once before starting the event loop. Desktop font discovery is
     // runtime-only and silently falls back to egui defaults when unavailable.
-    let initial_font_definitions =
-        crate::ui_theme::font_definitions_for_platform();
+    let initial_font_definitions = crate::ui_theme::font_definitions_for_platform();
 
-    eframe::run_native(
-        "JPEG Viewer",
-        options,
-        Box::new(move |cc| {
-            cc.egui_ctx.set_fonts(initial_font_definitions);
-            let raw_display_handle = cc.display_handle().ok().map(|display| display.as_raw());
-            #[cfg(target_os = "linux")]
-            crate::platform::wayland_pointer_recovery::initialize(raw_display_handle.clone());
+    // Keep move-only startup resources available for a second run_native call
+    // after either WGPU initialization failure or an uncaptured runtime WGPU error.
+    let settings_manager_slot = Arc::new(Mutex::new(Some(settings_manager)));
+    let instance_server_slot = Arc::new(Mutex::new(instance_server));
 
-            crate::ui_theme::platform_backdrop::initialize(
-                cc.window_handle().ok().map(|window| window.as_raw()),
-                raw_display_handle,
+    let runtime_fallback_signal = Arc::new(Mutex::new(None::<String>));
+    let run_with_renderer = |renderer: eframe::Renderer, fallback_reason: Option<String>| {
+        let renderer_name = match &renderer {
+            eframe::Renderer::Glow => "glow",
+            eframe::Renderer::Wgpu => "wgpu",
+        };
+        crate::app::set_mipmap_backend(renderer_name);
+
+        eframe::run_native(
+            "JPEG Viewer",
+            native_options(viewport.clone(), renderer),
+            Box::new(app_creator(
+                startup_paths.clone(),
+                Arc::clone(&settings_manager_slot),
+                Arc::clone(&instance_server_slot),
+                initial_font_definitions.clone(),
+                renderer_name,
+                fallback_reason,
+                Arc::clone(&runtime_fallback_signal),
+            )),
+        )
+    };
+
+    if app_settings.graphics_renderer == "glow" {
+        return run_with_renderer(eframe::Renderer::Glow, None);
+    }
+
+    match run_with_renderer(eframe::Renderer::Wgpu, None) {
+        Err(wgpu_error) => {
+            eprintln!(
+                "WGPU renderer initialization failed; retrying with Glow: {wgpu_error}"
             );
-
-            crate::ui_theme::platform_backdrop::set_native_window_shape(
-                app_settings.native_window_rounding,
-            );
-
-            let mut app = ViewerApp::new(settings_manager);
-            app.instance_server = instance_server;
-            if let Some(server) = app.instance_server.as_ref() {
-                // Wake the event loop when another process forwards an open request.
-                server.set_repaint_context(cc.egui_ctx.clone());
+            match run_with_renderer(eframe::Renderer::Glow, Some(wgpu_error.to_string())) {
+                Ok(()) => Ok(()),
+                Err(glow_error) => {
+                    eprintln!("Glow fallback also failed to start: {glow_error}");
+                    Err(glow_error)
+                }
             }
-            if app.instance_server.is_some() {
-                // Delay startup processing slightly so separate file-manager
-                // activations can be combined with this process's first path.
-                app.enqueue_external_open_paths(startup_paths, &cc.egui_ctx);
-            } else {
-                open_startup_paths(&mut app, startup_paths, &cc.egui_ctx);
-            }
+        }
+        Ok(()) => {
+            let runtime_failure = runtime_fallback_signal
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
 
-            // Apply saved theme
-            let saved_settings = app.settings_manager.get().clone();
-            let theme_pref = crate::ui_theme::effective_theme_preference(
-                &saved_settings.theme_preference,
-                &saved_settings.look_preference,
-            );
-            cc.egui_ctx.set_theme(theme_pref);
-            {
-                let settings = app.settings_manager.get().clone();
-                crate::ui_theme::set_look_profile(&cc.egui_ctx, &settings.look_preference);
-                // Apply the master setting first to avoid briefly enabling a backdrop
-                // for users who have explicitly disabled it in their saved preferences.
-                crate::ui_theme::set_os_background_blur_preference(&cc.egui_ctx, &settings);
-                crate::ui_theme::set_disable_os_background_blur_in_fullscreen(
-                    &cc.egui_ctx,
-                    settings.disable_os_background_blur_in_fullscreen,
-                );
-                crate::app::ui::set_desktop_menu_bar_preference(
-                    &cc.egui_ctx,
-                    &settings.desktop_menu_bar_preference,
-                );
-                crate::ui_theme::apply_polished_style_with_options(
-                    &cc.egui_ctx,
-                    &settings.ui_accent_color,
-                    settings.ui_scale,
-                    settings.ui_text_scale,
-                );
-                app.apply_external_theme_from_settings(&cc.egui_ctx, &settings);
-            }
+            let Some(reason) = runtime_failure else {
+                return Ok(());
+            };
 
-            Ok(Box::new(app))
-        }),
-    )
+            eprintln!("WGPU failed at runtime; restarting JPEG Viewer with Glow: {reason}");
+
+            // Persist Glow as the new preference to prevent a failing WGPU backend
+            // from causing the same failure on every subsequent launch. The
+            // user can switch back to WGPU in Settings -> Advanced.
+            let mut manager = settings::SettingsManager::new();
+            if let Err(error) = manager.update(|settings| {
+                settings.graphics_renderer = "glow".to_owned();
+            }) {
+                eprintln!("Could not update renderer preference after WGPU failure: {error}");
+            }
+            if let Err(error) = manager.save_if_dirty() {
+                eprintln!("Could not persist Glow fallback preference: {error}");
+            }
+            *settings_manager_slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(manager);
+
+            match run_with_renderer(
+                eframe::Renderer::Glow,
+                Some(format!("WGPU runtime failure: {reason}")),
+            ) {
+                Ok(()) => Ok(()),
+                Err(glow_error) => {
+                    eprintln!("Glow fallback also failed to start: {glow_error}");
+                    Err(glow_error)
+                }
+            }
+        }
+    }
 }

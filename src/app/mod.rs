@@ -7,6 +7,7 @@ mod external_open;
 mod file_detection;
 mod file_ops;
 mod frame_limiter;
+mod graphics_diagnostics;
 mod hardcoded_input;
 mod home_thumbnail_cache;
 mod image_metadata;
@@ -32,3 +33,20 @@ mod window_sizing;
 pub(crate) mod workspace;
 
 pub use types::ViewerApp;
+
+pub(crate) fn set_mipmap_backend(renderer: &str) {
+    texture_mipmap::set_mipmap_backend(renderer);
+}
+
+/// Capture WGPU diagnostics and install runtime error/fallback handlers.
+pub(crate) fn capture_wgpu_graphics_diagnostics(
+    render_state: &egui_wgpu::RenderState,
+    ctx: eframe::egui::Context,
+    runtime_fallback_signal: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+) -> graphics_diagnostics::WgpuRuntimeDiagnostics {
+    graphics_diagnostics::WgpuRuntimeDiagnostics::capture(
+        render_state,
+        ctx,
+        runtime_fallback_signal,
+    )
+}

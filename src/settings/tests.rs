@@ -34,13 +34,61 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
     assert!((loaded.zoom_step_keyboard - 1.2).abs() < f32::EPSILON);
     assert_eq!(loaded.cache_radius, 12);
     assert_eq!(loaded.tile_size, AppSettings::default().tile_size);
+    assert_eq!(loaded.graphics_renderer, "glow");
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=23"));
+    assert!(saved.contains("schema_version=25"));
     let _ = fs::remove_file(path);
 }
 
+
+
+#[test]
+fn graphics_renderer_preference_round_trips_and_invalid_values_default_to_glow() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-renderer-settings-{unique}.ini"));
+
+    let defaults = AppSettings::default();
+    assert_eq!(defaults.graphics_renderer, "glow");
+
+    let mut settings = defaults.clone();
+    settings.graphics_renderer = "glow".to_owned();
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.graphics_renderer, "glow");
+
+    // An explicitly saved WGPU preference remains supported.
+    settings.graphics_renderer = "wgpu".to_owned();
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.graphics_renderer, "wgpu");
+
+    // A WGPU value written by the previous schema represented the old default.
+    // Migrate it to Glow once; after schema 25, explicit WGPU selection persists.
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=24\ngraphics_renderer=wgpu\n",
+    )
+    .unwrap();
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.graphics_renderer, "glow");
+
+    fs::write(&path, "[Settings]\ngraphics_renderer=unknown\n").unwrap();
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.graphics_renderer, "glow");
+
+    let _ = fs::remove_file(path);
+}
 
 #[test]
 fn navigation_transition_settings_round_trip_independently() {

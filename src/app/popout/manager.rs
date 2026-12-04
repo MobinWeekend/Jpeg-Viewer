@@ -83,7 +83,7 @@ impl PopoutManager {
         self.next_viewport_generation = self.next_viewport_generation.wrapping_add(1);
         let viewport_id =
             egui::ViewportId::from_hash_of(("jpeg_viewer_popout", tab_id, generation));
-        let image_size = texture.size_vec2().max(egui::vec2(1.0, 1.0));
+        let image_size = texture.resolution_vec2().max(egui::vec2(1.0, 1.0));
         let aspect_ratio = (image_size.x / image_size.y).clamp(0.03, 32.0);
         let base_size = fit_aspect_size(aspect_ratio, DEFAULT_SIZE);
         let main_rect = ctx.input(|input| input.viewport().outer_rect);

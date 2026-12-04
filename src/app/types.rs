@@ -292,6 +292,12 @@ pub struct ViewerApp {
 
     // ====== SETTINGS ======
     pub settings_manager: SettingsManager,
+    /// Graphics backend used by the current native window ("wgpu" or "glow").
+    pub(crate) active_graphics_renderer: String,
+    /// WGPU initialization error when the application had to fall back to Glow.
+    pub(crate) graphics_renderer_fallback_reason: Option<String>,
+    /// Adapter/device capabilities and runtime error state when WGPU is active.
+    pub(crate) wgpu_graphics_diagnostics: Option<super::graphics_diagnostics::WgpuRuntimeDiagnostics>,
     /// Discovered and validated external themes. Theme files are read only at
     /// startup or in response to explicit theme-management actions.
     pub(crate) theme_registry: crate::ui_theme::external::ThemeRegistry,
@@ -702,6 +708,9 @@ impl ViewerApp {
 
             // ====== SETTINGS ======
             settings_manager,
+            active_graphics_renderer: "glow".to_owned(),
+            graphics_renderer_fallback_reason: None,
+            wgpu_graphics_diagnostics: None,
             theme_registry,
             theme_editor: crate::app::theme_editor::ThemeEditorState::default(),
             theme_auto_reload: crate::app::theme_watcher::ThemeAutoReload::default(),
@@ -864,6 +873,24 @@ impl ViewerApp {
 }
 
 impl ViewerApp {
+    /// User threshold constrained by the active WGPU device's actual 2D texture
+    /// limit. The saved preference is left untouched so switching to another
+    /// adapter or to Glow restores the user's chosen value automatically.
+    pub(crate) fn effective_virtual_texture_threshold(&self) -> u32 {
+        let configured_threshold = self.settings_manager.get().virtual_texture_threshold;
+        let max_texture_dimension_2d = if self.active_graphics_renderer == "wgpu" {
+            self.wgpu_graphics_diagnostics
+                .as_ref()
+                .map(|diagnostics| diagnostics.max_texture_dimension_2d())
+        } else {
+            None
+        };
+        super::virtual_texture::effective_virtual_texture_threshold(
+            configured_threshold,
+            max_texture_dimension_2d,
+        )
+    }
+
     // ====== LOADING STATE ======
 
     pub fn set_loading_state(&mut self, state: LoadingState) {
@@ -991,6 +1018,9 @@ impl ViewerApp {
             "mipmap" => egui::TextureOptions {
                 magnification: egui::TextureFilter::Linear,
                 minification: egui::TextureFilter::Linear,
+                // The base egui texture is initially one level on both backends.
+                // The progressive uploader later replaces it with a native full-mip
+                // WGPU texture (or extends the managed GL texture) using this sampler.
                 mipmap_mode: Some(egui::TextureFilter::Linear),
                 ..Default::default()
             },
@@ -1000,7 +1030,7 @@ impl ViewerApp {
     }
 
     /// Texture options for the base upload. Mipmap levels are added later by
-    /// the progressive Glow callback, never by egui's synchronous generate_mipmap.
+    /// the progressive backend uploader, never by egui's synchronous generator.
     pub fn get_texture_base_options(&self) -> egui::TextureOptions {
         let mut options = self.get_texture_options();
         options.mipmap_mode = None;

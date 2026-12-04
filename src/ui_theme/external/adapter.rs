@@ -569,7 +569,7 @@ fn build_style(
     visuals.window_fill = palette.window;
     visuals.extreme_bg_color = palette.surface_sunken;
     visuals.faint_bg_color = palette.surface_alt;
-    visuals.code_bg_color = palette.code_background;
+    visuals.code.bg_color = palette.code_background;
     visuals.text_edit_bg_color = Some(palette.surface_sunken);
     visuals.override_text_color = None;
 
