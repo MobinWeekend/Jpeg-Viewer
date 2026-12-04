@@ -789,7 +789,7 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
         "Blurred photo backdrop" | "Blur radius and tint" => "tricks_backdrop",
 
         // Advanced.
-        "Graphics renderer" | "Preferred renderer" | "WGPU" | "Glow" => {
+        "Graphics renderer" | "Preferred renderer" | "WGPU" | "WGPU (Experimental)" | "Glow" => {
             "advanced_graphics_renderer"
         }
         "Virtual texture" | "Virtual texture tile size" | "Virtual texture threshold" => {

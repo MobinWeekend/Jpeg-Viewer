@@ -708,7 +708,7 @@ impl ViewerApp {
 
             // ====== SETTINGS ======
             settings_manager,
-            active_graphics_renderer: "wgpu".to_owned(),
+            active_graphics_renderer: "glow".to_owned(),
             graphics_renderer_fallback_reason: None,
             wgpu_graphics_diagnostics: None,
             theme_registry,

@@ -18,7 +18,7 @@ These areas fundamentally cross a native ABI, manipulate native handles/pointers
 
 ## Renderer notes
 
-JPEG Viewer supports both WGPU and Glow. WGPU is preferred by default; Glow is retained as a startup and runtime fallback and can be selected under Settings → Advanced → Graphics renderer. Progressive mipmap uploads use native multi-level WGPU textures under WGPU and the existing OpenGL callback under Glow. Virtual-texture tiles use the same backend-specific upload paths. On WGPU device loss or any uncaptured WGPU error (validation, out-of-memory, or internal), the application closes the failed WGPU session and starts a fresh Glow session on the reusable native event loop. Glow is persisted as the preferred renderer after any uncaptured runtime error or device loss to prevent repeated failures; users can select WGPU again manually.
+JPEG Viewer supports both WGPU and Glow. Glow is preferred by default. Experimental WGPU remains available under Settings → Advanced → Graphics renderer; Glow is retained as the startup and runtime fallback. Progressive mipmap uploads use native multi-level WGPU textures under WGPU and the existing OpenGL callback under Glow. Virtual-texture tiles use the same backend-specific upload paths. On WGPU device loss or any uncaptured WGPU error (validation, out-of-memory, or internal), the application closes the failed WGPU session and starts a fresh Glow session on the reusable native event loop. Glow is persisted as the preferred renderer after any uncaptured runtime error or device loss to prevent repeated failures; users can opt back into experimental WGPU manually.
 
 ## Recommendation
 

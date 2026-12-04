@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 24;
+const SETTINGS_SCHEMA_VERSION: u32 = 25;
 // These preference markers were introduced in schema 20. Keep their one-time
 // migration boundary stable when later settings schemas are added.
 const THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA: u32 = 20;
@@ -74,7 +74,7 @@ pub struct AppSettings {
     /// Small validated release reference, retained until a later check confirms the app is current.
     pub update_available_release_json: String,
     pub texture_filter: String,   // "nearest", "linear", "mipmap"
-    /// Preferred native graphics renderer: "wgpu" (default) or "glow".
+    /// Preferred native graphics renderer: "glow" (default) or experimental "wgpu".
     pub graphics_renderer: String,
     pub preload_throttle_ms: u64, // Delay between preload batches
     // Frame limiter settings
@@ -307,7 +307,7 @@ impl Default for AppSettings {
             update_check_last_attempt_unix: 0,
             update_available_release_json: String::new(),
             texture_filter: "mipmap".to_string(),
-            graphics_renderer: "wgpu".to_string(),
+            graphics_renderer: "glow".to_string(),
             preload_throttle_ms: 100,
             max_fps: 30.0,
             idle_fps_limit: 0.0,

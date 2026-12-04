@@ -17,10 +17,14 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui) {
         egui::ComboBox::from_id_salt("graphics_renderer_preference")
             .selected_text(match preference.as_str() {
                 "glow" => "Glow (OpenGL)",
-                _ => "WGPU",
+                _ => "WGPU (Experimental)",
             })
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut preference, "wgpu".to_owned(), "WGPU");
+                ui.selectable_value(
+                    &mut preference,
+                    "wgpu".to_owned(),
+                    "WGPU (Experimental)",
+                );
                 ui.selectable_value(&mut preference, "glow".to_owned(), "Glow (OpenGL)");
             });
     });

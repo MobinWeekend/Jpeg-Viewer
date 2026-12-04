@@ -3,7 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/MobinWeekend/Jpeg-Viewer?label=release)](https://github.com/MobinWeekend/Jpeg-Viewer/releases)
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE)
 
-A GPU-accelerated image viewer written in Rust using `egui`, with WGPU as the default renderer and Glow/OpenGL retained as a fallback. Browse image collections, inspect large images, organize queues and favorites, run slideshows, and make basic edits.
+A GPU-accelerated image viewer written in Rust using `egui`, with Glow/OpenGL as the default renderer and experimental WGPU available as an option. Browse image collections, inspect large images, organize queues and favorites, run slideshows, and make basic edits.
 
 ![JPEG Viewer screenshot](https://github.com/user-attachments/assets/8dd722cc-7994-40a5-84d2-474e1ee332f6)
 
@@ -108,7 +108,7 @@ The common `DecodedImage` representation keeps individual decoder implementation
 
 Large images can use virtual texturing, loading individual tiles on demand instead of keeping the entire decoded image in memory. Tile size and activation thresholds are configurable.
 
-Background workers decode and preload nearby images. Cache size, preload radius, concurrency, and timing can be adjusted in Advanced settings. WGPU is the default renderer; select Glow under **Settings → Advanced → Graphics renderer** to use OpenGL instead. Changes apply after restarting. The Debug window reports the active renderer, WGPU adapter/backend and device limits, recent WGPU errors, and available allocator statistics. If WGPU fails during startup, reports any uncaptured runtime GPU error, or loses its device, JPEG Viewer retries with Glow; an uncaptured runtime error or device loss also saves Glow as the new preference to avoid a crash loop.
+Background workers decode and preload nearby images. Cache size, preload radius, concurrency, and timing can be adjusted in Advanced settings. Glow/OpenGL is the default renderer. Experimental WGPU can be selected under **Settings → Advanced → Graphics renderer**. Changes apply after restarting. The Debug window reports the active renderer, WGPU adapter/backend and device limits, recent WGPU errors, and available allocator statistics. If WGPU fails during startup, reports any uncaptured runtime GPU error, or loses its device, JPEG Viewer retries with Glow; an uncaptured runtime error or device loss also saves Glow as the new preference to avoid a crash loop.
 
 ### Native thumbnails
 

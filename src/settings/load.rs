@@ -222,11 +222,17 @@ impl SettingsManager {
                     {
                         settings.texture_filter = value.to_string();
                     }
-                    // Read preferred graphics renderer. Older settings files default to WGPU.
+                    // Read preferred graphics renderer. Missing or invalid values keep the Glow default.
                     if let Some(value) = section.get("graphics_renderer")
                         && matches!(value, "wgpu" | "glow")
                     {
                         settings.graphics_renderer = value.to_string();
+                    }
+                    // WGPU was the previous default. Migrate pre-v25 settings to
+                    // Glow once so existing installations also receive the new
+                    // default. Users can opt back into WGPU (Experimental) in Settings.
+                    if loaded_schema_version < 25 && settings.graphics_renderer == "wgpu" {
+                        settings.graphics_renderer = "glow".to_owned();
                     }
                     // Read preload_throttle_ms
                     if let Some(value) = section.get("preload_throttle_ms")
