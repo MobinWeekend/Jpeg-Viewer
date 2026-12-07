@@ -1420,8 +1420,6 @@ jobs:
             --jq '.body')"
 
           cat > release-notes.md <<EOF
-          # JPEG Viewer ${RELEASE_TAG}
-
           GPU-accelerated desktop image viewer for Windows, Linux, and macOS.
 
           ## Downloads
