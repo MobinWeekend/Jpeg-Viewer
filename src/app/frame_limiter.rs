@@ -173,14 +173,10 @@ impl ViewerApp {
     // ─── Animation state ─────────────────────────────────────────
 
     pub fn set_animating(&mut self, animating: bool) {
-        if animating != self.is_animating {
-            self.is_animating = animating;
-
-            if animating {
-                self.last_interaction_time = Instant::now();
-                self.is_idle = false;
-            }
-        }
+        // Animation is background activity, not user input. In particular,
+        // slideshow transitions and GIF playback must not restart the
+        // navigation overlay's auto-hide timer.
+        self.is_animating = animating;
     }
 
     // ─── Settings ────────────────────────────────────────────────

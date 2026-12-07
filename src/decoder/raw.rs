@@ -5,6 +5,7 @@
 
 use crate::imaging::core::{DecodeOptions, DecodedImage, ImageDecoder, ImageError, ImageFormat};
 use enough::Unstoppable;
+use image::GenericImageView;
 use zenraw::{DemosaicMethod, OutputMode, OutputPrimaries, RawDecodeConfig};
 
 /// Decoder for digital-camera RAW formats.
@@ -31,12 +32,18 @@ impl CameraRawDecoder {
             .with_demosaic(DemosaicMethod::MalvarHeCutler)
             .with_output(OutputMode::Develop)
             .with_target(OutputPrimaries::Srgb)
+            // Resolve orientation below from the file's EXIF metadata first,
+            // falling back to zenraw's parsed RAW metadata. This also covers
+            // RAW variants where the backend does not expose the primary EXIF
+            // orientation consistently.
+            .with_orientation(false)
             .with_max_pixels(200_000_000);
         let output = zenraw::decode(bytes, &config, &Unstoppable)
             .map_err(|error| ImageError::Decode(format!("camera RAW decode failed: {error}")))?;
 
         let width = output.pixels.width();
         let height = output.pixels.height();
+        let raw_orientation = output.info.orientation;
         if width != output.info.width || height != output.info.height {
             return Err(ImageError::InvalidData(format!(
                 "RAW decoder returned a {width}x{height} pixel buffer, but its decode metadata reports {}x{}",
@@ -79,12 +86,87 @@ impl CameraRawDecoder {
             destination[2] = ((b * 255 + 32_767) / 65_535) as u8;
         }
 
+        let rgba_image = image::RgbaImage::from_raw(width, height, rgba).ok_or_else(|| {
+            ImageError::InvalidData(format!(
+                "RAW decoder returned an invalid RGBA buffer for a {width}x{height} image"
+            ))
+        })?;
+        let mut display_image = image::DynamicImage::ImageRgba8(rgba_image);
+        display_image.apply_orientation(raw_display_orientation(bytes, raw_orientation));
+        let (width, height) = display_image.dimensions();
+
         Ok(DecodedImage {
             width,
             height,
-            data: rgba,
+            data: display_image.into_rgba8().into_raw(),
         })
     }
+}
+
+/// Read a valid EXIF Orientation tag from a RAW file or embedded JPEG.
+fn exif_orientation(bytes: &[u8]) -> Option<u8> {
+    let mut cursor = std::io::Cursor::new(bytes);
+    exif::Reader::new()
+        .read_from_container(&mut cursor)
+        .ok()
+        .and_then(|metadata| {
+            metadata
+                .get_field(exif::Tag::Orientation, exif::In::PRIMARY)
+                .and_then(|field| field.value.get_uint(0))
+        })
+        .and_then(|value| u8::try_from(value).ok())
+        .filter(|value| (1..=8).contains(value))
+}
+
+/// Resolve the RAW file's display orientation. The EXIF Orientation tag is
+/// authoritative when present; `RawInfo::orientation` is the fallback.
+fn raw_display_orientation(bytes: &[u8], raw_orientation: u16) -> image::metadata::Orientation {
+    let orientation = exif_orientation(bytes)
+        .or_else(|| {
+            u8::try_from(raw_orientation)
+                .ok()
+                .filter(|value| (1..=8).contains(value))
+        })
+        .unwrap_or(1);
+
+    image::metadata::Orientation::from_exif(orientation)
+        .unwrap_or(image::metadata::Orientation::NoTransforms)
+}
+
+/// Supply the RAW container's orientation to an extracted preview when the
+/// embedded JPEG has no Orientation tag of its own. The preview pixels remain
+/// unchanged; the viewer's JPEG decoder applies the injected EXIF transform.
+fn ensure_raw_preview_orientation(raw_bytes: &[u8], preview: Vec<u8>) -> Vec<u8> {
+    if !preview.starts_with(&[0xFF, 0xD8]) || exif_orientation(&preview).is_some() {
+        return preview;
+    }
+
+    let orientation = exif_orientation(raw_bytes).or_else(|| {
+        zenraw::probe(raw_bytes, &Unstoppable)
+            .ok()
+            .and_then(|info| {
+                u8::try_from(info.orientation)
+                    .ok()
+                    .filter(|value| (1..=8).contains(value))
+            })
+    });
+    let Some(orientation) = orientation else {
+        return preview;
+    };
+    if orientation == 1 {
+        return preview;
+    }
+
+    // Minimal big-endian EXIF APP1 segment containing IFD0 Orientation (tag
+    // 0x0112). Inserting it immediately after SOI lets all existing JPEG
+    // decoding paths apply the same orientation as the RAW container.
+    let mut oriented_preview = Vec::with_capacity(preview.len() + 36);
+    oriented_preview.extend_from_slice(&preview[..2]);
+    oriented_preview.extend_from_slice(&[0xFF, 0xE1, 0x00, 0x22]);
+    oriented_preview.extend_from_slice(b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01");
+    oriented_preview.extend_from_slice(&[0x00, orientation, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    oriented_preview.extend_from_slice(&preview[2..]);
+    oriented_preview
 }
 
 /// Extract an embedded JPEG directly from the RAW byte stream.
@@ -115,11 +197,13 @@ pub fn extract_raw_preview_diagnostic(
             "[RAW preview] embedded JPEG scanner extracted largest candidate ({} bytes)",
             jpeg.len()
         );
-        return Ok(Some(jpeg));
+        return Ok(Some(ensure_raw_preview_orientation(bytes, jpeg)));
     }
 
     eprintln!("[RAW preview] no valid embedded JPEG found by scanner; trying Rawler");
-    extract_raw_preview_with_rawler(bytes)
+    extract_raw_preview_with_rawler(bytes).map(|preview| {
+        preview.map(|jpeg| ensure_raw_preview_orientation(bytes, jpeg))
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -400,11 +484,12 @@ pub fn extract_raw_thumbnail(
             "[RAW thumbnail] embedded JPEG scanner extracted smallest candidate ({} bytes)",
             jpeg.len()
         );
-        return Some(jpeg);
+        return Some(ensure_raw_preview_orientation(bytes, jpeg));
     }
 
     eprintln!("[RAW thumbnail] no valid embedded JPEG found by scanner; trying Rawler");
     extract_raw_thumbnail_with_rawler(bytes)
+        .map(|jpeg| ensure_raw_preview_orientation(bytes, jpeg))
 }
 
 fn extract_raw_thumbnail_with_rawler(bytes: &[u8]) -> Option<Vec<u8>> {
@@ -481,7 +566,35 @@ impl ImageDecoder for CameraRawDecoder {
 
 #[cfg(test)]
 mod preview_tests {
-    use super::{extract_raw_preview, extract_raw_thumbnail};
+    use super::{ensure_raw_preview_orientation, extract_raw_preview, extract_raw_thumbnail};
+
+    #[test]
+    fn copies_raw_orientation_to_unoriented_embedded_jpeg() {
+        use image::ImageDecoder as _;
+
+        // A minimal big-endian TIFF IFD0 carrying EXIF Orientation = 6.
+        let raw_metadata = [
+            0x4D, 0x4D, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08, 0x00, 0x01, 0x01, 0x12, 0x00, 0x03,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(3, 2)
+            .write_to(&mut encoded, image::ImageFormat::Jpeg)
+            .expect("test JPEG should encode");
+
+        let preview = ensure_raw_preview_orientation(&raw_metadata, encoded.into_inner());
+        let mut decoder = image::ImageReader::with_format(
+            std::io::Cursor::new(preview),
+            image::ImageFormat::Jpeg,
+        )
+        .into_decoder()
+        .expect("preview JPEG should remain decodable");
+
+        assert_eq!(
+            decoder.orientation().expect("EXIF orientation should parse"),
+            image::metadata::Orientation::Rotate90
+        );
+    }
 
     #[test]
     fn rejects_empty_or_unrecognized_data() {

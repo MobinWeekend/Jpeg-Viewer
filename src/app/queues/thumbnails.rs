@@ -1729,11 +1729,25 @@ fn decode_checked_sidebar_image(
     known_format: Option<crate::imaging::core::ImageFormat>,
 ) -> Result<image::RgbaImage, String> {
     if is_raw {
+        use image::ImageDecoder as _;
+
         let thumbnail = crate::decoder::extract_raw_thumbnail(bytes, source_path)
             .ok_or_else(|| format!("No embedded RAW thumbnail found in {name}"))?;
-        let image = image::load_from_memory(&thumbnail).map_err(|error| {
+        let mut decoder = image::ImageReader::with_format(
+            std::io::Cursor::new(thumbnail.as_slice()),
+            image::ImageFormat::Jpeg,
+        )
+        .into_decoder()
+        .map_err(|error| {
+            format!("Failed to create embedded RAW thumbnail decoder in {name}: {error}")
+        })?;
+        let orientation = decoder.orientation().ok();
+        let mut image = image::DynamicImage::from_decoder(decoder).map_err(|error| {
             format!("Failed to decode embedded RAW thumbnail in {name}: {error}")
         })?;
+        if let Some(orientation) = orientation {
+            image.apply_orientation(orientation);
+        }
         return Ok(image.to_rgba8());
     }
 
