@@ -306,9 +306,17 @@ impl crate::app::types::ViewerApp {
                 Some("This playlist contains no available supported images.".into());
             return;
         }
-        if !self
-            .prepare_for_image_change("Save or discard unsaved edits before opening this playlist.")
-        {
+        self.open_playlist_image_paths(image_paths, ctx);
+    }
+
+    fn open_playlist_image_paths(&mut self, image_paths: Vec<PathBuf>, ctx: &egui::Context) {
+        if !self.prepare_for_image_change_with_action(
+            "Opening this playlist will replace the current image collection.",
+            {
+                let deferred_paths = image_paths.clone();
+                move |app, ctx| app.open_playlist_image_paths(deferred_paths, ctx)
+            },
+        ) {
             return;
         }
         let entries = image_paths
@@ -379,6 +387,11 @@ impl crate::app::types::ViewerApp {
         self.crop_tool_active = false;
         self.crop_drag_start_image = None;
         self.crop_selection = None;
+        self.crop_rotation_deg = 0.0;
+        self.crop_drag_state = None;
+        self.perspective_tool_active = false;
+        self.perspective_corners = None;
+        self.perspective_drag_state = None;
     }
 
     pub(crate) fn active_workspace_hides_image_navigation(&self) -> bool {

@@ -2,6 +2,7 @@
 
 use super::helpers::*;
 use super::*;
+use crate::app::types::ViewerApp;
 
 /// Draw the compact, clickable Pop-out state pill that lives inside every
 /// Image tab. Keeping the state text in the tab makes it readable without
@@ -270,6 +271,23 @@ impl crate::app::types::ViewerApp {
         self.open_masonry_collection(entries, "Masonry · Browse".to_owned(), directory);
     }
 
+    pub(crate) fn request_activate_workspace_tab(&mut self, id: u64, ctx: &egui::Context) {
+        if !self.workspace.tabs.iter().any(|tab| tab.id == id)
+            || self.workspace.active_tab().is_some_and(|tab| tab.id == id)
+        {
+            return;
+        }
+        if !self.prepare_for_image_change_with_action(
+            "Switching workspace tabs will leave the current editing view.",
+            move |app, _ctx| app.activate_workspace_tab(id),
+        ) {
+            ctx.request_repaint();
+            return;
+        }
+        self.activate_workspace_tab(id);
+        ctx.request_repaint();
+    }
+
     pub(crate) fn activate_workspace_tab(&mut self, id: u64) {
         let Some(target_index) = self.workspace.tabs.iter().position(|tab| tab.id == id) else {
             return;
@@ -331,7 +349,69 @@ impl crate::app::types::ViewerApp {
 
     /// Open an entry in its own one-image tab. If that exact entry already has
     /// an Image tab, focus the existing tab rather than creating a duplicate.
-    pub(crate) fn open_entry_in_image_tab(&mut self, entry: ImageEntry, activate: bool) {
+    pub(crate) fn open_entry_in_image_tab(
+        &mut self,
+        entry: ImageEntry,
+        activate: bool,
+        ctx: &egui::Context,
+    ) {
+        self.open_entry_in_image_tab_with_after(entry, activate, ctx, |_, _| {});
+    }
+
+    /// Open an image and run a follow-up action only after the requested tab is
+    /// actually active. This keeps pop-out presets attached to the intended
+    /// image when the open operation is deferred for an edit-save decision.
+    pub(crate) fn open_entry_in_image_tab_with_after<F>(
+        &mut self,
+        entry: ImageEntry,
+        activate: bool,
+        ctx: &egui::Context,
+        after: F,
+    ) where
+        F: FnOnce(&mut ViewerApp, &egui::Context) + 'static,
+    {
+        let entry_id = entry.get_id();
+        let already_active = self
+            .workspace
+            .active_tab()
+            .filter(|tab| tab.kind == WorkspaceTabKind::Image)
+            .and_then(|tab| tab.entries.first())
+            .is_some_and(|active| active.get_id() == entry_id);
+
+        if activate && !already_active {
+            let dirty = self
+                .edit_session
+                .as_ref()
+                .is_some_and(|session| session.dirty);
+            if dirty {
+                let deferred_entry = entry.clone();
+                if !self.prepare_for_image_change_with_action(
+                    "Opening another image will replace the current editing view.",
+                    move |app, ctx| {
+                        app.open_entry_in_image_tab_now(deferred_entry, true);
+                        after(app, ctx);
+                    },
+                ) {
+                    return;
+                }
+                return;
+            }
+
+            // Also respect an already-open decision dialog even when the edit
+            // session is not dirty; never let a second action replace the first.
+            if !self.prepare_for_image_change_with_action(
+                "Opening another image will replace the current editing view.",
+                |_, _| {},
+            ) {
+                return;
+            }
+        }
+
+        self.open_entry_in_image_tab_now(entry, activate);
+        after(self, ctx);
+    }
+
+    fn open_entry_in_image_tab_now(&mut self, entry: ImageEntry, activate: bool) {
         let entry_id = entry.get_id();
 
         // An image that already has a dedicated tab resolves to that tab instead
@@ -883,13 +963,16 @@ impl crate::app::types::ViewerApp {
         if let Some(id) = close {
             self.close_workspace_tab(id);
         } else if let Some(id) = activate {
-            self.activate_workspace_tab(id);
+            self.request_activate_workspace_tab(id, ctx);
         }
         if let Some(tab_id) = toggle_popout_sidebar {
             if !self.popouts.settings_sidebar_open(tab_id) {
                 self.show_edit_menu = false;
                 self.crop_tool_active = false;
                 self.crop_drag_start_image = None;
+                self.crop_drag_state = None;
+                self.perspective_tool_active = false;
+                self.perspective_drag_state = None;
             }
             self.popouts.toggle_settings_sidebar(tab_id);
         }
@@ -947,7 +1030,7 @@ impl crate::app::types::ViewerApp {
                         (self.workspace.active_index + 1).min(count - 1)
                     };
                     if let Some(id) = self.workspace.tabs.get(next).map(|tab| tab.id) {
-                        self.activate_workspace_tab(id);
+                        self.request_activate_workspace_tab(id, ctx);
                     }
                 }
             }
@@ -1322,13 +1405,16 @@ impl crate::app::types::ViewerApp {
         if let Some(id) = close {
             self.close_workspace_tab(id);
         } else if let Some(id) = activate {
-            self.activate_workspace_tab(id);
+            self.request_activate_workspace_tab(id, ctx);
         }
         if let Some(tab_id) = toggle_popout_sidebar {
             if !self.popouts.settings_sidebar_open(tab_id) {
                 self.show_edit_menu = false;
                 self.crop_tool_active = false;
                 self.crop_drag_start_image = None;
+                self.crop_drag_state = None;
+                self.perspective_tool_active = false;
+                self.perspective_drag_state = None;
             }
             self.popouts.toggle_settings_sidebar(tab_id);
         }

@@ -356,6 +356,23 @@ impl ViewerApp {
                 self.handle_drag_drop(ctx);
                 return;
             }
+
+            // Image-editor history shortcuts are handled before the viewer's
+            // normal bindings. Text widgets retain their own Ctrl+Z because this
+            // entire block is skipped while egui reports keyboard focus.
+            if self.show_edit_menu && self.edit_session.is_some() {
+                let history_shortcut = ctx.input(|input| {
+                    (input.modifiers.ctrl && !input.modifiers.alt && input.key_pressed(egui::Key::Z))
+                        .then_some(input.modifiers.shift)
+                });
+                if let Some(redo) = history_shortcut {
+                    self.handle_edit_history_shortcut(ctx, redo);
+                    self.delete_key_was_pressed = false;
+                    self.handle_drag_drop(ctx);
+                    return;
+                }
+            }
+
             // Escape first stops playback and consumes the key; it must not also
             // toggle fullscreen or close the application on the same keypress.
             if self.handle_escape_key(ctx) {
@@ -445,7 +462,7 @@ impl ViewerApp {
         if delete_pressed {
             self.delete_key_was_pressed = true;
         } else if delete_released && self.delete_key_was_pressed {
-            self.delete_current_image();
+            self.delete_current_image(ctx);
             self.delete_key_was_pressed = false;
         }
     }

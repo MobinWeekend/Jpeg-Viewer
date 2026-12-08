@@ -237,6 +237,7 @@ impl egui::Widget for AppButton {
         if let Some(accessible_name) = self.accessible_name {
             response = response.accessible_name(accessible_name);
         }
+        response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         if let Some(tooltip) = self.tooltip {
             response = response.on_hover_text(tooltip);
         }

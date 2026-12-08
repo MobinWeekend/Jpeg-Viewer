@@ -25,19 +25,17 @@ impl ViewerApp {
                 .as_str(),
             "zip" | "7z" | "rar"
         );
+        if !self.prepare_for_image_change_with_action(
+            "Save or discard the unsaved working copy before opening another path.",
+            {
+                let deferred_path = path.clone();
+                move |app, _ctx| app.open_path(deferred_path)
+            },
+        ) {
+            return;
+        }
         if path.is_dir() || is_archive {
             self.record_welcome_recent_path(path.clone());
-        }
-        if self
-            .edit_session
-            .as_ref()
-            .is_some_and(|session| session.dirty)
-        {
-            self.edit_status = Some(
-                "Save or discard the unsaved working copy before opening another path.".into(),
-            );
-            self.show_edit_menu = true;
-            return;
         }
         // File-open actions always target the primary collection Viewer, not a
         // background Image/Masonry/Compare workspace left active from the session.
@@ -50,6 +48,11 @@ impl ViewerApp {
             self.crop_tool_active = false;
             self.crop_drag_start_image = None;
             self.crop_selection = None;
+            self.crop_rotation_deg = 0.0;
+            self.crop_drag_state = None;
+            self.perspective_tool_active = false;
+            self.perspective_corners = None;
+            self.perspective_drag_state = None;
         }
         self.b_zoom_used = false;
         self.b_fit_to_window = true;
@@ -144,9 +147,17 @@ impl ViewerApp {
         self.dialog_open = false;
 
         let Some(folder) = folder else { return };
-        if !self
-            .prepare_for_image_change("Save or discard unsaved edits before opening this folder.")
-        {
+        self.open_folder_recursively(folder);
+    }
+
+    fn open_folder_recursively(&mut self, folder: PathBuf) {
+        if !self.prepare_for_image_change_with_action(
+            "Save or discard unsaved edits before opening this folder.",
+            {
+                let deferred_folder = folder.clone();
+                move |app, _ctx| app.open_folder_recursively(deferred_folder)
+            },
+        ) {
             return;
         }
         let paths = crate::app::queues::collect_folder_images(&folder);
@@ -255,7 +266,13 @@ impl ViewerApp {
         }
     }
 
-    pub fn delete_current_image(&mut self) {
+    pub fn delete_current_image(&mut self, _ctx: &egui::Context) {
+        if !self.prepare_for_image_change_with_action(
+            "Save or discard the unsaved working copy before deleting the current image.",
+            |app, ctx| app.delete_current_image(ctx),
+        ) {
+            return;
+        }
         if self.is_home_surface_active() {
             return;
         }
@@ -328,25 +345,16 @@ impl ViewerApp {
     }
 
     pub fn load_dropped_files(&mut self, paths: Vec<PathBuf>) {
-        if self
-            .edit_session
-            .as_ref()
-            .is_some_and(|session| session.dirty)
-        {
-            self.edit_status = Some(
-                "Save or discard the unsaved working copy before opening dropped files.".into(),
-            );
-            self.show_edit_menu = true;
+        if paths.is_empty() {
             return;
         }
-        if self.edit_session.is_some() {
-            self.edit_session = None;
-            self.show_edit_menu = false;
-            self.crop_tool_active = false;
-            self.crop_drag_start_image = None;
-            self.crop_selection = None;
-        }
-        if paths.is_empty() {
+        if !self.prepare_for_image_change_with_action(
+            "Save or discard the unsaved working copy before opening dropped files.",
+            {
+                let deferred_paths = paths.clone();
+                move |app, _ctx| app.load_dropped_files(deferred_paths)
+            },
+        ) {
             return;
         }
 

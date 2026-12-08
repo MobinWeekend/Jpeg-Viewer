@@ -5,37 +5,32 @@ use std::time::Instant;
 
 impl ViewerApp {
     pub fn handle_command(&mut self, ctx: &egui::Context, command: ViewerCommand) {
-        let is_navigation_command = matches!(
+        let opens_picker = matches!(
             command,
-            ViewerCommand::NextImage
-                | ViewerCommand::PreviousImage
-                | ViewerCommand::JumpToFirst
-                | ViewerCommand::JumpToLast
-                | ViewerCommand::OpenFile
-                | ViewerCommand::OpenFolder
-                | ViewerCommand::OpenFolderTree
+            ViewerCommand::OpenFile | ViewerCommand::OpenFolder | ViewerCommand::OpenFolderTree
         );
-        if is_navigation_command
+        if opens_picker
+            && (self.confirm_pending_edit_change || self.confirm_overwrite_path.is_some())
+        {
+            return;
+        }
+        if opens_picker
             && self
                 .edit_session
                 .as_ref()
                 .is_some_and(|session| session.dirty)
         {
-            self.edit_status = Some(
-                "Save or discard the unsaved working copy before navigating or opening another file."
-                    .into(),
+            self.pending_edit_change = Some(Box::new(move |app, ctx| {
+                app.handle_command(ctx, command);
+            }));
+            self.pending_edit_change_message = Some(
+                "Opening a file or folder will replace the current image collection.".into(),
             );
-            self.show_edit_menu = true;
+            self.confirm_pending_edit_change = true;
+            self.confirm_discard_edits = false;
+            self.slideshow_enabled = false;
+            self.update_window_title(ctx);
             return;
-        }
-        if is_navigation_command && self.edit_session.is_some() {
-            // A clean session can be dropped without user confirmation when
-            // the viewer moves to another image.
-            self.edit_session = None;
-            self.show_edit_menu = false;
-            self.crop_tool_active = false;
-            self.crop_drag_start_image = None;
-            self.crop_selection = None;
         }
 
         match command {

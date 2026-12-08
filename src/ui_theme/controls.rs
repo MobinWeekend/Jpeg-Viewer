@@ -39,7 +39,8 @@ impl egui::Widget for BorderedSlider<'_> {
                 }
                 egui::Widget::ui(self.slider, ui)
             })
-            .inner;
+            .inner
+            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
 
         // `Slider` allocates its rail first; optional numeric and text controls are
         // appended to the right. Its final response retains the rail's left edge and

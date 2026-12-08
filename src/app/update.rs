@@ -540,9 +540,7 @@ impl eframe::App for ViewerApp {
                     if self.workspace.should_preload() {
                         self.preload_adjacent_images();
                     }
-                    // Finishing an asynchronous image load is not user input.
-                    // The initiating click/key already updated the inactivity
-                    // timer; slideshow advances must never reveal hidden UI.
+                    self.mark_interaction();
 
                     // Now spawn the full GIF loading if needed
                     if should_spawn_full_gif {
@@ -592,6 +590,7 @@ impl eframe::App for ViewerApp {
                 self.vt_progress = Some(progress);
                 self.vt_total_tiles = vt.total_tiles();
                 ctx.request_repaint_after(std::time::Duration::from_millis(160));
+                self.mark_interaction();
             }
 
             if let Some(handle) = self.virtual_texture_thread.take() {
@@ -667,8 +666,8 @@ impl eframe::App for ViewerApp {
                 self.detect_current_file_type();
 
                 self.update_window_title(ctx);
-                // Replacing a preview with its full-resolution decode is also
-                // background work, not a new user interaction.
+                self.mark_interaction();
+                // flag here
                 ctx.request_repaint();
                 self.set_loading_state(LoadingState::Idle);
             } else {
@@ -710,6 +709,7 @@ impl eframe::App for ViewerApp {
                                     self.update_window_title(ctx);
                                     self.update_gif_texture(ctx);
                                     self.detect_current_file_type();
+                                    self.mark_interaction();
                                     self.set_loading_state(LoadingState::Idle);
 
                                     if let Some(gif) = &self.gif_animation {
@@ -919,7 +919,7 @@ impl eframe::App for ViewerApp {
                     ui.horizontal(|ui| {
                         if crate::app::ui::button(ui, "Yes").clicked() {
                             self.show_delete_confirmation = false;
-                            self.delete_current_image();
+                            self.delete_current_image(&ctx);
                         }
                         if crate::app::ui::button(ui, "No").clicked() {
                             self.show_delete_confirmation = false;

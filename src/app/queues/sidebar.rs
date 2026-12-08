@@ -639,15 +639,14 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                     crate::app::ui::AppMenu::context_menu(&response, |ui| {
                                                         if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                                                             if let Some((tab_id, _)) = tab_meta {
-                                                                app.activate_workspace_tab(tab_id);
+                                                                app.request_activate_workspace_tab(tab_id, ctx);
                                                             } else if let Some(browse_index) = browse_index {
-                                                                app.activate_primary_viewer_tab();
-                                                                app.navigate_to_index(ctx, browse_index);
+                                                                app.open_primary_viewer_at_index(ctx, browse_index);
                                                             }
                                                             ui.close();
                                                         }
                                                         if crate::app::ui::AppMenu::item(ui, "Open in New Tab").clicked() {
-                                                            app.open_entry_in_image_tab(entry.clone(), true);
+                                                            app.open_entry_in_image_tab(entry.clone(), true, ctx);
                                                             ui.close();
                                                         }
                                                         if crate::app::ui::AppMenu::item(ui, "Share…").clicked() {
@@ -906,13 +905,12 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                     && let Some(item) = browse_items.get(index)
                 {
                     if let Some((tab_id, _)) = item.image_tab {
-                        app.activate_workspace_tab(tab_id);
+                        app.request_activate_workspace_tab(tab_id, ctx);
                     } else if let Some(browse_index) = item.browse_index {
                         // A normal Browse tile activates the primary collection
                         // before navigating; the active Image tab is never used
                         // as the index source for the Browse grid.
-                        app.activate_primary_viewer_tab();
-                        app.navigate_to_index(ctx, browse_index);
+                        app.open_primary_viewer_at_index(ctx, browse_index);
                     }
                 }
 

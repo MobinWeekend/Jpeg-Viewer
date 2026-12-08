@@ -3,7 +3,6 @@ mod central_panel;
 #[cfg(debug_assertions)]
 pub(crate) mod debug_window;
 mod desktop_menu_bar;
-mod editing;
 mod error_ui;
 mod hamburger_ui;
 mod help_window;

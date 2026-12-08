@@ -2,7 +2,7 @@ mod aspect_ratio;
 mod cache;
 mod commands;
 pub(crate) mod constants;
-mod editing;
+pub(crate) mod edit;
 mod external_open;
 mod file_detection;
 mod file_ops;

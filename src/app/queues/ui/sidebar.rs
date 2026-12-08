@@ -1,7 +1,6 @@
 //! Queue and favorites tab content.
 use super::layout::{COMPACT_ENTRY_SIZE_THRESHOLD, GAP, entry_card_height, fit_cards};
-use crate::app::queues::actions;
-use crate::app::queues::storage::{absolute_path, paths_equal};
+use crate::app::queues::storage::absolute_path;
 use crate::app::types::ViewerApp;
 use crate::app::ui::SvgIcon;
 use crate::imaging::helpers::is_supported_image;
@@ -476,71 +475,7 @@ impl ViewerApp {
                                 if path.is_dir() {
                                     self.show_folder_contents(path, ctx);
                                 } else if path.is_file() {
-                                    if self.prepare_for_image_change(
-                                        "Save or discard unsaved edits before opening favorites.",
-                                    ) {
-                                        let mut favorite_entries = Vec::new();
-                                        let mut selected_index = 0usize;
-                                        for favorite in &self.favorite_paths {
-                                            if paths_equal(favorite, path) {
-                                                selected_index = favorite_entries.len();
-                                            }
-                                            if favorite.is_dir() {
-                                                favorite_entries.extend(
-                                                    actions::collect_folder_images(favorite)
-                                                        .into_iter()
-                                                        .map(
-                                                            crate::imaging::entry::ImageEntry::File,
-                                                        ),
-                                                );
-                                            } else {
-                                                favorite_entries.push(
-                                                    crate::imaging::entry::ImageEntry::File(
-                                                        favorite.clone(),
-                                                    ),
-                                                );
-                                            }
-                                        }
-                                        if !favorite_entries.is_empty() {
-                                            // Selecting a favorite is an explicit request to
-                                            // open it in the main Viewer. Home is hosted by the
-                                            // primary Viewer tab, so make that tab active and
-                                            // hide Home before replacing its collection.
-                                            self.activate_primary_viewer_tab();
-                                            self.queue_mode = false;
-                                            self.current_directory = path
-                                                .parent()
-                                                .map(std::path::Path::to_path_buf);
-                                            self.zoom = 1.0;
-                                            self.pan = egui::Vec2::ZERO;
-                                            self.b_fit_to_window = true;
-                                            self.b_zoom_used = false;
-                                            self.set_image_entries(
-                                                favorite_entries,
-                                                selected_index,
-                                            );
-
-                                            // Keep the primary tab snapshot aligned with the
-                                            // collection displayed by the shared Viewer renderer.
-                                            if let Some(viewer_tab) = self.workspace.active_tab_mut()
-                                                && viewer_tab.kind
-                                                    == crate::app::workspace::WorkspaceTabKind::Viewer
-                                            {
-                                                viewer_tab.entries = self.image_entries.clone();
-                                                viewer_tab.current_index = self.current_index;
-                                                viewer_tab.directory =
-                                                    self.current_directory.clone();
-                                                viewer_tab.zoom = 1.0;
-                                                viewer_tab.pan = egui::Vec2::ZERO;
-                                                viewer_tab.fit_to_window = true;
-                                                viewer_tab.zoom_used = false;
-                                            }
-
-                                            self.sync_current_entry_after_collection_change(ctx);
-                                            self.queue_status =
-                                                Some("Opened favorites in the viewer.".into());
-                                        }
-                                    }
+                                    self.open_favorites_in_viewer(path.to_path_buf(), ctx);
                                 } else {
                                     self.queue_status =
                                         Some("This favorite item is unavailable.".into());

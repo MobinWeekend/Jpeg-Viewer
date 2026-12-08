@@ -2,18 +2,8 @@ use super::types::{LoadingState, ViewerApp};
 use eframe::egui;
 
 impl ViewerApp {
-    /// Reject image/collection changes while a working copy has unsaved edits;
-    /// otherwise close the current edit session and clear its crop interaction state.
-    pub fn prepare_for_image_change(&mut self, dirty_message: &str) -> bool {
-        if self
-            .edit_session
-            .as_ref()
-            .is_some_and(|session| session.dirty)
-        {
-            self.edit_status = Some(dirty_message.to_owned());
-            self.show_edit_menu = true;
-            return false;
-        }
+    /// Close a clean edit session before replacing the current image/collection.
+    fn clear_edit_session_for_image_change(&mut self) {
         self.zoom_animation = None;
         self.view_transform_animation = None;
         self.pending_fit_animation = false;
@@ -23,8 +13,81 @@ impl ViewerApp {
             self.crop_tool_active = false;
             self.crop_drag_start_image = None;
             self.crop_selection = None;
+            self.crop_rotation_deg = 0.0;
+            self.crop_drag_state = None;
+            self.perspective_tool_active = false;
+            self.perspective_corners = None;
+            self.perspective_drag_state = None;
         }
+    }
+
+    /// Check whether an image-changing operation can proceed. If the working copy
+    /// is dirty, retain the requested operation and show a decision dialog instead
+    /// of dropping the operation or merely displaying an informational notice.
+    pub fn prepare_for_image_change_with_action<F>(
+        &mut self,
+        _dirty_message: &str,
+        action: F,
+    ) -> bool
+    where
+        F: FnOnce(&mut ViewerApp, &egui::Context) + 'static,
+    {
+        // Do not replace an operation already waiting on the user's decision.
+        // This also prevents repeated keyboard/menu input from silently swapping
+        // which navigation or file operation will run after Discard/Save.
+        if self.confirm_pending_edit_change || self.confirm_overwrite_path.is_some() {
+            return false;
+        }
+        if self
+            .edit_session
+            .as_ref()
+            .is_some_and(|session| session.dirty)
+        {
+            self.pending_edit_change = Some(Box::new(action));
+            self.pending_edit_change_message = Some(_dirty_message.to_owned());
+            self.confirm_pending_edit_change = true;
+            self.confirm_discard_edits = false;
+            self.slideshow_enabled = false;
+            return false;
+        }
+        self.pending_edit_change = None;
+        self.pending_edit_change_message = None;
+        self.confirm_pending_edit_change = false;
+        self.clear_edit_session_for_image_change();
         true
+    }
+
+    /// Continue the operation that was waiting for a save or discard decision.
+    pub(crate) fn continue_pending_edit_change(&mut self, ctx: &egui::Context) {
+        self.confirm_pending_edit_change = false;
+        self.pending_edit_change_message = None;
+        self.confirm_discard_edits = false;
+        self.confirm_overwrite_path = None;
+        self.overwrite_is_save_as = false;
+        self.clear_edit_session_for_image_change();
+        if let Some(action) = self.pending_edit_change.take() {
+            action(self, ctx);
+        }
+        ctx.request_repaint();
+    }
+
+    pub(crate) fn cancel_pending_edit_change(&mut self) {
+        self.pending_edit_change = None;
+        self.pending_edit_change_message = None;
+        self.confirm_pending_edit_change = false;
+    }
+
+    /// Activate the primary Viewer collection and open the selected item as one
+    /// deferred operation, so the collection cannot switch before an edit decision.
+    pub(crate) fn open_primary_viewer_at_index(&mut self, ctx: &egui::Context, index: usize) {
+        if !self.prepare_for_image_change_with_action(
+            "Opening another image will replace the current editing view.",
+            move |app, ctx| app.open_primary_viewer_at_index(ctx, index),
+        ) {
+            return;
+        }
+        self.activate_primary_viewer_tab();
+        self.navigate_to_index(ctx, index);
     }
 
     /// Navigate relative to the current image.
@@ -100,8 +163,11 @@ impl ViewerApp {
             return;
         }
 
-        if !self.prepare_for_image_change(
+        if !self.prepare_for_image_change_with_action(
             "Save or discard the unsaved working copy before changing images.",
+            move |app, ctx| {
+                app.navigate_to_index_with_source(ctx, new_index, from_slideshow, forward);
+            },
         ) {
             return;
         }
@@ -271,7 +337,7 @@ impl ViewerApp {
                 self.slideshow_transition_started = Some(std::time::Instant::now());
             }
         } else {
-            // Navigation can be rejected (for example, an unsaved edit session).
+            // Navigation may be deferred until the user saves or discards edits.
             // Do not leave an outgoing texture queued for a transition that never ran.
             self.slideshow_previous_texture = None;
             self.slideshow_previous_rect = None;

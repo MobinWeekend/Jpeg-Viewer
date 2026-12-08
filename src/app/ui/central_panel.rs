@@ -29,6 +29,128 @@ impl ViewerApp {
         }
     }
 
+    /// Keep the active crop widget inside the visible canvas. This covers both
+    /// the rotated rectangular selection (including its rotation handle) and the
+    /// four-corner perspective selection. Geometry is stored in full-resolution
+    /// crop-source coordinates, while the displayed preview may be downsampled.
+    fn keep_crop_selection_in_viewport(
+        &mut self,
+        viewport: egui::Rect,
+        texture_size: egui::Vec2,
+        ctx: &egui::Context,
+    ) {
+        if !self.show_edit_menu
+            || !self.crop_tool_active
+            || self.crop_drag_state.is_some()
+            || self.perspective_drag_state.is_some()
+        {
+            return;
+        }
+        let Some((source_width, source_height)) = self
+            .edit_session
+            .as_ref()
+            .map(|session| session.crop_source_dimensions())
+        else {
+            return;
+        };
+        if source_width == 0
+            || source_height == 0
+            || texture_size.x <= 0.0
+            || texture_size.y <= 0.0
+        {
+            return;
+        }
+
+        // The perspective quad is allowed to extend outside the source image
+        // when out-of-bounds cropping is enabled. Its screen-space bounds must
+        // participate in exactly the same fit calculation as the crop rectangle.
+        let source_points = if self.perspective_tool_active {
+            let Some(quad) = self.perspective_corners else {
+                return;
+            };
+            quad.points
+        } else {
+            let Some([x, y, width, height]) = self.crop_selection else {
+                return;
+            };
+            crate::app::edit::crop::CropSpec::new(
+                x,
+                y,
+                width,
+                height,
+                self.crop_rotation_deg,
+            )
+            .corners()
+        };
+
+        let image_rect = self.get_image_rect(texture_size, viewport.center());
+        let screen_points = source_points.map(|point| {
+            egui::pos2(
+                image_rect.left() + point[0] / source_width as f32 * image_rect.width(),
+                image_rect.top() + point[1] / source_height as f32 * image_rect.height(),
+            )
+        });
+        let bounds = egui::Rect::from_min_max(
+            egui::pos2(
+                screen_points
+                    .iter()
+                    .map(|point| point.x)
+                    .fold(f32::INFINITY, f32::min),
+                screen_points
+                    .iter()
+                    .map(|point| point.y)
+                    .fold(f32::INFINITY, f32::min),
+            ),
+            egui::pos2(
+                screen_points
+                    .iter()
+                    .map(|point| point.x)
+                    .fold(f32::NEG_INFINITY, f32::max),
+                screen_points
+                    .iter()
+                    .map(|point| point.y)
+                    .fold(f32::NEG_INFINITY, f32::max),
+            ),
+        );
+
+        // Leave room for the resize handles and rotation gizmo. The larger
+        // margin is also useful for the perspective corner handles.
+        let margin = 38.0_f32.min(viewport.width().min(viewport.height()) * 0.4);
+        let safe_rect = viewport.shrink(margin);
+        if safe_rect.width() <= 1.0
+            || safe_rect.height() <= 1.0
+            || safe_rect.contains_rect(bounds)
+        {
+            return;
+        }
+
+        let fit_scale = (safe_rect.width() / bounds.width().max(1.0))
+            .min(safe_rect.height() / bounds.height().max(1.0))
+            .clamp(0.01, 1.0);
+        // A small additional step gives the widget breathing room instead of
+        // leaving its handles exactly tangent to the safe viewport boundary.
+        let zoom_scale = fit_scale.min(0.92);
+        self.zoom = (self.zoom * zoom_scale).max(0.01);
+        self.zoom_animation = None;
+        self.view_transform_animation = None;
+        self.pending_fit_animation = false;
+        self.b_fit_to_window = false;
+
+        // Center the selection's four-corner average beneath the viewport center.
+        // For a rotated rectangle this is its center; for a perspective quad it
+        // is the arithmetic center of the four draggable document corners.
+        let crop_center = egui::vec2(
+            source_points.iter().map(|point| point[0]).sum::<f32>() * 0.25,
+            source_points.iter().map(|point| point[1]).sum::<f32>() * 0.25,
+        );
+        let crop_center_in_texture = egui::vec2(
+            crop_center.x * texture_size.x / source_width as f32,
+            crop_center.y * texture_size.y / source_height as f32,
+        );
+        self.pan = texture_size * 0.5 - crop_center_in_texture;
+        ctx.request_repaint();
+    }
+
     /// Available horizontal space for main-view overlays and workspace strips.
     /// This is the only supported width source for controls that belong to the
     /// central view; callers must not subtract the configured sidebar widths.
@@ -526,9 +648,14 @@ impl ViewerApp {
                 }
                 self.b_fit_to_window = false;
             }
-            if self.view_transform_animation.is_none() {
+            let crop_selection_owns_view = self.show_edit_menu
+                && self.crop_tool_active
+                && (self.crop_selection.is_some()
+                    || (self.perspective_tool_active && self.perspective_corners.is_some()));
+            if self.view_transform_animation.is_none() && !crop_selection_owns_view {
                 self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
             }
+            self.keep_crop_selection_in_viewport(image_viewport_rect, texture_size, ctx);
 
             let base_image_rect = self.get_image_rect(texture_size, image_viewport_rect.center());
             let mut image_rect = base_image_rect;
@@ -789,7 +916,11 @@ impl ViewerApp {
             // mouse bindings remain available when the crop tool is inactive.
             if self.show_edit_menu && self.edit_session.is_some() {
                 if self.crop_tool_active {
-                    self.handle_crop_mouse_input(ctx, &response, image_rect);
+                    if self.perspective_tool_active {
+                        self.handle_perspective_mouse_input(ctx, &response, image_rect);
+                    } else {
+                        self.handle_crop_mouse_input(ctx, &response, image_rect);
+                    }
                 } else {
                     self.handle_image_mouse_input(
                         ctx,
@@ -798,7 +929,7 @@ impl ViewerApp {
                         Some(image_viewport_rect),
                     );
                 }
-                if self.crop_tool_active || self.crop_selection.is_some() {
+                if self.crop_tool_active {
                     self.paint_crop_selection(ui.painter(), image_rect);
                 }
             } else {
@@ -826,15 +957,16 @@ impl ViewerApp {
         });
 
         if let Some((entry, preset)) = self.popouts.take_pending_image_open() {
-            self.open_entry_in_image_tab(entry, true);
-            if let Some(tab_id) = self
-                .workspace
-                .active_tab()
-                .filter(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Image)
-                .map(|tab| tab.id)
-            {
-                self.popouts.assign_preset(tab_id, preset, ctx);
-            }
+            self.open_entry_in_image_tab_with_after(entry, true, ctx, move |app, ctx| {
+                if let Some(tab_id) = app
+                    .workspace
+                    .active_tab()
+                    .filter(|tab| tab.kind == crate::app::workspace::WorkspaceTabKind::Image)
+                    .map(|tab| tab.id)
+                {
+                    app.popouts.assign_preset(tab_id, preset, ctx);
+                }
+            });
         }
         if let Some(message) = self.popouts.take_status_message() {
             self.queue_status = Some(message);

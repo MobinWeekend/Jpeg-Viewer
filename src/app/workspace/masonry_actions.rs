@@ -24,8 +24,14 @@ impl crate::app::types::ViewerApp {
             .directory
             .clone()
             .or_else(|| entry_parent(entry));
-        if !self.prepare_for_image_change(
-            "Save or discard unsaved edits before opening this Masonry collection.",
+        if !self.prepare_for_image_change_with_action(
+            "Opening this Masonry entry will change the current image.",
+            {
+                let deferred_entry = entry.clone();
+                move |app, ctx| {
+                    app.open_masonry_entry_in_viewer(masonry_tab_index, &deferred_entry, ctx);
+                }
+            },
         ) {
             return;
         }
@@ -84,6 +90,46 @@ impl crate::app::types::ViewerApp {
         self.sync_current_entry_after_collection_change(ctx);
     }
 
+    fn view_selected_masonry_entries(
+        &mut self,
+        tab_index: usize,
+        selected_entries: Vec<ImageEntry>,
+        ctx: &egui::Context,
+    ) {
+        if selected_entries.is_empty()
+            || !self.prepare_for_image_change_with_action(
+                "Opening the selected Masonry collection will replace the current image.",
+                {
+                    let deferred_entries = selected_entries.clone();
+                    move |app, ctx| {
+                        app.view_selected_masonry_entries(tab_index, deferred_entries, ctx);
+                    }
+                },
+            )
+        {
+            return;
+        }
+        self.snapshot_active_viewer_tab();
+        self.sidebar_queue_tab = false;
+        self.sidebar_favorites_tab = false;
+        self.sidebar_info_tab = false;
+        self.queue_mode = false;
+        let id = self.workspace.allocate_id();
+        let directory = self.workspace.tabs.get(tab_index).and_then(|tab| tab.directory.clone());
+        let mut tab = WorkspaceTab::new(
+            id,
+            format!("Selected ({})", selected_entries.len()),
+            WorkspaceTabKind::Viewer,
+        );
+        tab.entries = selected_entries;
+        tab.directory = directory;
+        tab.current_index = 0;
+        self.workspace.tabs.push(tab);
+        self.workspace.home_page_visible = false;
+        self.activate_workspace_tab(id);
+        self.sync_current_entry_after_collection_change(ctx);
+    }
+
     pub(super) fn handle_masonry_action(
         &mut self,
         tab_index: usize,
@@ -100,7 +146,7 @@ impl crate::app::types::ViewerApp {
         };
         match action {
             MasonryAction::Open(entry) => self.open_masonry_entry_in_viewer(tab_index, &entry, ctx),
-            MasonryAction::OpenNewTab(entry) => self.open_entry_in_image_tab(entry, true),
+            MasonryAction::OpenNewTab(entry) => self.open_entry_in_image_tab(entry, true, ctx),
             MasonryAction::Share(entry) => self.share_entry(&entry),
             MasonryAction::ToggleSelection(entry_id) => {
                 let tab = &mut self.workspace.tabs[tab_index];
@@ -165,37 +211,12 @@ impl crate::app::types::ViewerApp {
             }
             MasonryAction::OpenSelected => {
                 for entry in selected_entries {
-                    self.open_entry_in_image_tab(entry, false);
+                    self.open_entry_in_image_tab(entry, false, ctx);
                 }
                 self.queue_status = Some("Selected images opened in background tabs.".into());
             }
             MasonryAction::ViewSelected => {
-                if selected_entries.is_empty()
-                    || !self.prepare_for_image_change(
-                        "Save or discard unsaved edits before opening the selected collection.",
-                    )
-                {
-                    return;
-                }
-                self.snapshot_active_viewer_tab();
-                self.sidebar_queue_tab = false;
-                self.sidebar_favorites_tab = false;
-                self.sidebar_info_tab = false;
-                self.queue_mode = false;
-                let id = self.workspace.allocate_id();
-                let directory = self.workspace.tabs[tab_index].directory.clone();
-                let mut tab = WorkspaceTab::new(
-                    id,
-                    format!("Selected ({})", selected_entries.len()),
-                    WorkspaceTabKind::Viewer,
-                );
-                tab.entries = selected_entries;
-                tab.directory = directory;
-                tab.current_index = 0;
-                self.workspace.tabs.push(tab);
-                self.workspace.home_page_visible = false;
-                self.activate_workspace_tab(id);
-                self.sync_current_entry_after_collection_change(ctx);
+                self.view_selected_masonry_entries(tab_index, selected_entries, ctx);
             }
             MasonryAction::Compare => self.compare_entries_from_masonry(selected_entries),
             MasonryAction::Copy => self.copy_or_move_selected(selected_entries, false),

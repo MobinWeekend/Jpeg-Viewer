@@ -52,9 +52,13 @@ impl ViewerApp {
             ));
             return;
         }
-        if !self
-            .prepare_for_image_change("Save or discard unsaved edits before opening this folder.")
-        {
+        if !self.prepare_for_image_change_with_action(
+            "Opening this folder will replace the current image collection.",
+            {
+                let deferred_folder = folder.to_path_buf();
+                move |app, ctx| app.show_folder_contents(&deferred_folder, ctx)
+            },
+        ) {
             return;
         }
         self.sidebar_queue_tab = false;
@@ -71,6 +75,65 @@ impl ViewerApp {
             folder.display()
         ));
         ctx.request_repaint();
+    }
+
+    pub(crate) fn open_favorites_in_viewer(&mut self, selected_path: PathBuf, ctx: &egui::Context) {
+        if !self.prepare_for_image_change_with_action(
+            "Opening favorites will replace the current image collection.",
+            {
+                let deferred_path = selected_path.clone();
+                move |app, ctx| app.open_favorites_in_viewer(deferred_path, ctx)
+            },
+        ) {
+            return;
+        }
+        let mut entries = Vec::new();
+        let mut selected_index = 0usize;
+        for favorite in &self.favorite_paths {
+            if paths_equal(favorite, &selected_path) {
+                selected_index = entries.len();
+            }
+            if favorite.is_dir() {
+                entries.extend(
+                    collect_folder_images(favorite)
+                        .into_iter()
+                        .map(ImageEntry::File),
+                );
+            } else {
+                entries.push(ImageEntry::File(favorite.clone()));
+            }
+        }
+        if entries.is_empty() {
+            self.queue_status = Some("Favorites contain no available images.".into());
+            return;
+        }
+        let selected_index = selected_index.min(entries.len().saturating_sub(1));
+        self.queue_mode = false;
+        self.activate_primary_viewer_tab();
+        let directory = if selected_path.is_dir() {
+            Some(selected_path.clone())
+        } else {
+            selected_path.parent().map(Path::to_path_buf)
+        };
+        self.current_directory = directory.clone();
+        self.zoom = 1.0;
+        self.pan = egui::Vec2::ZERO;
+        self.b_fit_to_window = true;
+        self.b_zoom_used = false;
+        self.set_image_entries(entries, selected_index);
+        if let Some(viewer_tab) = self.workspace.active_tab_mut()
+            && viewer_tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer
+        {
+            viewer_tab.entries = self.image_entries.clone();
+            viewer_tab.current_index = self.current_index;
+            viewer_tab.directory = directory;
+            viewer_tab.zoom = 1.0;
+            viewer_tab.pan = egui::Vec2::ZERO;
+            viewer_tab.fit_to_window = true;
+            viewer_tab.zoom_used = false;
+        }
+        self.sync_current_entry_after_collection_change(ctx);
+        self.queue_status = Some("Opened favorites in the viewer.".into());
     }
 
     pub fn begin_rename(&mut self, path: &Path) {
@@ -293,7 +356,10 @@ impl ViewerApp {
             );
             return false;
         }
-        if !self.prepare_for_image_change("Save or discard unsaved edits before opening a queue.") {
+        if !self.prepare_for_image_change_with_action(
+            "Opening the queue will replace the current image collection.",
+            move |app, ctx| { app.open_queue_in_viewer_at(ctx, index); },
+        ) {
             return false;
         }
         if !self.queue_mode {
@@ -313,8 +379,9 @@ impl ViewerApp {
     }
 
     pub fn return_to_previous_view(&mut self, ctx: &egui::Context) -> bool {
-        if !self.prepare_for_image_change(
-            "Save or discard unsaved edits before returning to the previous view.",
+        if !self.prepare_for_image_change_with_action(
+            "Returning to the previous view will change the current image collection.",
+            |app, ctx| { app.return_to_previous_view(ctx); },
         ) {
             return false;
         }

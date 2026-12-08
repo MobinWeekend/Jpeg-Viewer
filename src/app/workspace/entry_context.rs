@@ -53,7 +53,7 @@ impl<'a> EntryContextMenu<'a> {
     }
     fn open_in_new_tab(&mut self, menu: &mut egui::Ui) {
         if self.item(menu, SvgIcon::ContextNewTab, "Open in New Tab") {
-            self.app.open_entry_in_image_tab(self.entry.clone(), true);
+            self.app.open_entry_in_image_tab(self.entry.clone(), true, self.ctx);
             menu.close();
         }
     }

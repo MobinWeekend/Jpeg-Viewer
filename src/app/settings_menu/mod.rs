@@ -877,6 +877,9 @@ pub fn toggle_settings_menu(app: &mut ViewerApp, ctx: &egui::Context) {
     app.show_edit_menu = false;
     app.crop_tool_active = false;
     app.crop_drag_start_image = None;
+    app.crop_drag_state = None;
+    app.perspective_tool_active = false;
+    app.perspective_drag_state = None;
     ctx.request_repaint();
 }
 

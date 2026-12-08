@@ -322,6 +322,7 @@ impl ViewerApp {
                     self.open_entry_in_image_tab(
                         crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
                         true,
+                        ctx,
                     );
                     ui.close();
                 }
@@ -364,10 +365,9 @@ impl ViewerApp {
                         self.show_folder_contents(path, ctx);
                     } else if context_mode == 0 {
                         if let Some(tab_id) = browse_tab_id {
-                            self.activate_workspace_tab(tab_id);
+                            self.request_activate_workspace_tab(tab_id, ctx);
                         } else if let Some(index) = context_index {
-                            self.activate_primary_viewer_tab();
-                            self.navigate_to_index(ctx, index);
+                            self.open_primary_viewer_at_index(ctx, index);
                         }
                     } else if context_mode == 1 {
                         if let Some(index) = self
@@ -383,37 +383,7 @@ impl ViewerApp {
                         .position(|p| crate::app::queues::storage::paths_equal(p, path))
                         .is_some()
                     {
-                        if !self.prepare_for_image_change(
-                            "Save or discard unsaved edits before opening favorites.",
-                        ) {
-                            ui.close();
-                            return;
-                        }
-                        let mut entries = Vec::new();
-                        let mut selected_index = 0usize;
-                        for favorite in &self.favorite_paths {
-                            if crate::app::queues::storage::paths_equal(favorite, path) {
-                                selected_index = entries.len();
-                            }
-                            if favorite.is_dir() {
-                                entries.extend(
-                                    crate::app::queues::actions::collect_folder_images(favorite)
-                                        .into_iter()
-                                        .map(crate::imaging::entry::ImageEntry::File),
-                                );
-                            } else {
-                                entries.push(crate::imaging::entry::ImageEntry::File(
-                                    favorite.clone(),
-                                ));
-                            }
-                        }
-                        if !entries.is_empty() {
-                            let selected_index =
-                                selected_index.min(entries.len().saturating_sub(1));
-                            self.queue_mode = false;
-                            self.set_image_entries(entries, selected_index);
-                            self.sync_current_entry_after_collection_change(ctx);
-                        }
+                        self.open_favorites_in_viewer(path.to_path_buf(), ctx);
                     }
                     ui.close();
                 }
@@ -468,7 +438,7 @@ impl ViewerApp {
             crate::app::ui::AppMenu::context_menu(&response, |ui| {
                 if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                     if let Some(tab_id) = browse_tab_id {
-                        self.activate_workspace_tab(tab_id);
+                        self.request_activate_workspace_tab(tab_id, ctx);
                     }
                     ui.close();
                 }
@@ -643,10 +613,9 @@ impl ViewerApp {
                     }
                     if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                         if let Some(tab_id) = browse_tab_id {
-                            self.activate_workspace_tab(tab_id);
+                            self.request_activate_workspace_tab(tab_id, ctx);
                         } else {
-                            self.activate_primary_viewer_tab();
-                            self.navigate_to_index(ctx, index);
+                            self.open_primary_viewer_at_index(ctx, index);
                         }
                         ui.close();
                     }
@@ -656,6 +625,7 @@ impl ViewerApp {
                         self.open_entry_in_image_tab(
                             crate::imaging::entry::ImageEntry::File(path.to_path_buf()),
                             true,
+                            ctx,
                         );
                         ui.close();
                     }
