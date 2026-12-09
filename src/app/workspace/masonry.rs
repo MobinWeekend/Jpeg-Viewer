@@ -693,6 +693,11 @@ impl crate::app::types::ViewerApp {
                                             }
                                             if crate::app::ui::button(actions, "Clear").clicked() { tab.selected.clear(); }
                                             if crate::app::ui::button(actions, "View selected").clicked() { action = Some(MasonryAction::ViewSelected); }
+                                            if actions.add(crate::app::ui::AppButton::new("Print selected")
+                                                .icon(crate::app::ui::SvgIcon::Printer)
+                                                .enabled(!tab.selected.is_empty())).clicked() {
+                                                action = Some(MasonryAction::Print);
+                                            }
                                             if crate::app::ui::button(actions, "Open in new tabs").clicked() { action = Some(MasonryAction::OpenSelected); }
                                             let compare_minimum = if has_pending_compare_target { 1 } else { 2 };
                                             let compare_label = if has_pending_compare_target { "Add to Compare" } else { "Compare" };

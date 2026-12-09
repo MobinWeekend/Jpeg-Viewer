@@ -16,6 +16,7 @@ mod loading;
 mod navigation;
 pub(crate) mod popout;
 mod preload;
+mod printing;
 pub(crate) mod queues;
 pub(crate) mod settings_menu;
 mod sharing;

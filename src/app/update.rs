@@ -58,6 +58,7 @@ impl eframe::App for ViewerApp {
             && (self.popouts.has_active_popouts()
                 || self.show_settings_menu
                 || self.show_help_menu
+                || self.print_window_open
                 || {
                     #[cfg(debug_assertions)]
                     {
@@ -175,6 +176,7 @@ impl eframe::App for ViewerApp {
 
         // Indexing process so ui would load fast
         self.process_indexing();
+        self.process_printing(ctx);
         // Initialize logo texture
         if self.logo_texture.is_none() {
             match image::load_from_memory(include_bytes!("../../assets/icons/icon.ico")) {
@@ -788,6 +790,7 @@ impl eframe::App for ViewerApp {
             #[cfg(debug_assertions)]
             self.render_debug_window(&ctx);
             crate::app::ui::render_settings_viewport(self, &ctx);
+            self.render_print_window(&ctx);
             self.popouts.render_viewports(&ctx);
             return;
         }
@@ -849,6 +852,7 @@ impl eframe::App for ViewerApp {
         self.render_file_conflict_dialog(&ctx);
         self.render_workspace_session_prompt(&ctx);
         crate::app::ui::render_overlay_ui(self, &ctx);
+        self.render_print_window(&ctx);
 
         // Cached-neighbour mip uploads run after visible image/tile callbacks so
         // current-image rendering always gets first claim on the shared budget.

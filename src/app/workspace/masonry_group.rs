@@ -443,6 +443,18 @@ impl crate::app::types::ViewerApp {
                     *action = Some(MasonryAction::Share(entry_for_menu.clone()));
                     menu.close();
                 }
+                if crate::app::ui::AppMenu::item(menu, "Print…").clicked() {
+                    let print_entries = if is_selected {
+                        selected_entries_for_menu
+                            .iter()
+                            .map(|selected_entry| (**selected_entry).clone())
+                            .collect::<Vec<_>>()
+                    } else {
+                        vec![entry_for_menu.clone()]
+                    };
+                    *action = Some(MasonryAction::PrintEntries(print_entries));
+                    menu.close();
+                }
                 crate::app::ui::AppMenu::separator(menu);
                 if crate::app::ui::AppMenu::item_selected(
                     menu,

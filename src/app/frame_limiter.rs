@@ -99,6 +99,7 @@ impl ViewerApp {
         if !crate::ui_theme::navigation_auto_hide_enabled(settings, ctx)
             || !self.overlay_visible
             || self.hamburger_menu_open
+            || egui::Popup::is_any_open(ctx)
             || self.image_entries.is_empty()
         {
             return None;

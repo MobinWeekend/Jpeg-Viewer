@@ -68,6 +68,13 @@ impl<'a> EntryContextMenu<'a> {
         }
     }
 
+    fn print(&mut self, menu: &mut egui::Ui) {
+        if self.item(menu, SvgIcon::Printer, "Print…") {
+            self.app.print_entries(vec![self.entry.clone()], self.ctx);
+            menu.close();
+        }
+    }
+
     fn share(&mut self, menu: &mut egui::Ui) {
         if self.item(menu, SvgIcon::ContextShare, "Share…") {
             self.app.share_entry(&self.entry);
@@ -321,6 +328,7 @@ impl ViewerApp {
             c.compare(menu);
             c.open_in_new_tab(menu);
             c.edit_image(menu);
+            c.print(menu);
 
             if c.path.is_some() {
                 crate::app::ui::AppMenu::separator(menu);

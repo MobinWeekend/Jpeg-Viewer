@@ -580,6 +580,29 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             app.open_folder_recursively_dialog();
             ui.close();
         }
+        let masonry_active =
+            app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Masonry;
+        let can_print_current = if masonry_active {
+            app.workspace
+                .active_tab()
+                .is_some_and(|tab| !tab.selected.is_empty())
+        } else {
+            matches!(
+                app.workspace.active_kind(),
+                crate::app::workspace::WorkspaceTabKind::Viewer
+                    | crate::app::workspace::WorkspaceTabKind::Image
+            ) && !app.is_home_surface_active()
+                && app.image_entries.get(app.current_index).is_some()
+        };
+        let print_label = if masonry_active {
+            "Print selected…  Ctrl+P"
+        } else {
+            "Print…  Ctrl+P"
+        };
+        if crate::app::ui::AppMenu::item_enabled(ui, can_print_current, print_label).clicked() {
+            app.print_current_image(ctx);
+            ui.close();
+        }
         let can_share_current =
             !app.is_home_surface_active() && app.image_entries.get(app.current_index).is_some();
         if crate::app::ui::AppMenu::item_enabled(ui, can_share_current, "Share…").clicked() {

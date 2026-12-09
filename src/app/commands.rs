@@ -110,6 +110,9 @@ impl ViewerApp {
                     self.request_wrap_window_around_image(ctx);
                 }
             }
+            ViewerCommand::Print => {
+                self.print_current_image(ctx);
+            }
             ViewerCommand::OpenFile => {
                 self.update_window_title(ctx);
                 self.open_file_dialog();

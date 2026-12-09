@@ -20,6 +20,13 @@ This guide covers the common workflows. For the supported formats, build instruc
 
 Select several supported images in your file manager and open them with JPEG Viewer. To keep the selection in one existing window when the file manager starts separate application processes, enable **Run only one instance** under **Settings → General → Startup**, then restart JPEG Viewer. Later launches are forwarded to the running window, which is restored/focused and displays the selected files as a collection rather than scanning neighboring files in the same folder. This option is disabled by default.
 
+## Print images
+
+- In the image viewer, use **File → Print**, **Ctrl+P**, or **Print…** in the image context menu.
+- In **Masonry**, select the images to print and choose **Print selected** in the selection toolbar, **File → Print selected**, or **Ctrl+P**. Right-clicking a selected Masonry image and choosing **Print…** prints the full selection; right-clicking an unselected image prints only that image.
+- The print job contains one image per page. Images are centered and kept proportional; transparent pixels are printed as white. Full-resolution source pixels are used rather than the viewer's reduced preview.
+- Printer, paper, copies, and other available settings are provided by the operating system's print interface. On Linux, this requires a desktop environment with the XDG Print portal.
+
 ## Essential controls
 
 | Action | Control |
@@ -36,6 +43,7 @@ Select several supported images in your file manager and open them with JPEG Vie
 | Toggle sidebar | **T** or **F3** |
 | Toggle compact mode / slideshow | **F4** / **L** |
 | Copy image / copy path | **Ctrl+C** / **Ctrl+Shift+C** |
+| Print current image / selected Masonry images | **Ctrl+P** |
 | Move current image to Trash / Recycle Bin | **Delete** |
 | Exit fullscreen / close | **Escape** |
 
