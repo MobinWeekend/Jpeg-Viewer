@@ -3,9 +3,11 @@
 //! The shared layout pipeline prepares a print-ready multipage document before
 //! handing it to the native Windows, XDG portal, or macOS print interface.
 
-use super::loading::load_entry_content_with_metadata;
+use super::loading::{load_entry_content_with_metadata, read_entry_bytes_cancellable};
 use super::types::{LoadedImage, ViewerApp};
 use crate::imaging::entry::ImageEntry;
+use crate::decoder::ImageRsDecoder;
+use crate::imaging::core::ImageFormat;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
 use image::imageops::{FilterType, overlay, resize};
@@ -24,8 +26,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const PRINT_DPI: f32 = 300.0;
 const A4_WIDTH_MM: f32 = 210.0;
 const A4_HEIGHT_MM: f32 = 297.0;
-const PREVIEW_DPI: f32 = 96.0;
-const PREVIEW_SOURCE_MAX_EDGE: u32 = 2_048;
+const PREVIEW_DPI: f32 = 24.0;
+const PREVIEW_SOURCE_MAX_EDGE: u32 = 640;
 const PREVIEW_SOURCE_CACHE_BUDGET: usize = 384 * 1024 * 1024;
 const RESIZED_IMAGE_CACHE_BUDGET: usize = 128 * 1024 * 1024;
 const PREVIEW_JPEG_QUALITY: u8 = 88;
@@ -59,6 +61,7 @@ pub(crate) enum PrintLayoutPreset {
     FourPerPage,
     ContactSheet,
     Custom,
+    BestFit,
 }
 
 impl PrintLayoutPreset {
@@ -69,6 +72,7 @@ impl PrintLayoutPreset {
             Self::FourPerPage => "Four photos per page",
             Self::ContactSheet => "Contact sheet (20 per page)",
             Self::Custom => "Custom grid",
+            Self::BestFit => "Best fit (automatic grouping)",
         }
     }
 }
@@ -110,6 +114,9 @@ pub(crate) struct PrintLayoutSettings {
     pub(crate) gap_mm: f32,
     pub(crate) borderless: bool,
     pub(crate) actual_size: bool,
+    /// Rotate an image by 90 degrees when that gives it a larger fitted area
+    /// inside its assigned cell.
+    pub(crate) auto_rotate_images: bool,
     /// Per-source placement. These settings affect printed output only and do
     /// not modify or persist changes to the original image.
     pub(crate) selected_image: usize,
@@ -132,6 +139,7 @@ impl Default for PrintLayoutSettings {
             gap_mm: 4.0,
             borderless: false,
             actual_size: false,
+            auto_rotate_images: false,
             selected_image: 0,
             image_placements: Vec::new(),
             show_filenames: false,
@@ -155,6 +163,8 @@ impl PrintLayoutSettings {
                 self.columns.clamp(1, 8) as usize,
                 self.rows.clamp(1, 8) as usize,
             ),
+            // BestFit uses per-page row packing and doesn't use a fixed grid.
+            PrintLayoutPreset::BestFit => (1, 1),
         }
     }
 
@@ -176,15 +186,44 @@ struct PrintSourceImage {
     is_edited: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct PrintLayoutCell {
+    /// Position relative to the printable area's top-left corner, in mm.
+    x_mm: f32,
+    y_mm: f32,
+    width_mm: f32,
+    height_mm: f32,
+}
+
+#[derive(Clone, Debug)]
+struct PrintPagePlan {
+    start: usize,
+    end: usize,
+    /// `None` means use the selected fixed grid. `Some` contains one variable
+    /// rectangle per source image for BestFit pages.
+    cells: Option<Vec<PrintLayoutCell>>,
+}
+
+#[derive(Clone, Debug)]
+struct BestFitRow {
+    start_offset: usize,
+    count: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+struct BestFitState {
+    rows: Vec<BestFitRow>,
+}
+
 #[derive(Default)]
 struct PrintResizeCache {
-    entries: HashMap<(usize, u32, u32), (Arc<RgbImage>, u64)>,
+    entries: HashMap<(usize, u32, u32, bool), (Arc<RgbImage>, u64)>,
     bytes: usize,
     clock: u64,
 }
 
 impl PrintResizeCache {
-    fn get(&mut self, key: (usize, u32, u32)) -> Option<Arc<RgbImage>> {
+    fn get(&mut self, key: (usize, u32, u32, bool)) -> Option<Arc<RgbImage>> {
         self.clock = self.clock.wrapping_add(1);
         let stamp = self.clock;
         self.entries.get_mut(&key).map(|(image, used)| {
@@ -193,7 +232,7 @@ impl PrintResizeCache {
         })
     }
 
-    fn insert(&mut self, key: (usize, u32, u32), image: RgbImage) -> Arc<RgbImage> {
+    fn insert(&mut self, key: (usize, u32, u32, bool), image: RgbImage) -> Arc<RgbImage> {
         let image = Arc::new(image);
         let image_bytes = image.as_raw().len();
         if image_bytes > RESIZED_IMAGE_CACHE_BUDGET {
@@ -201,6 +240,11 @@ impl PrintResizeCache {
         }
 
         self.clock = self.clock.wrapping_add(1);
+        // Replacing an existing entry must first release its accounting; this
+        // can happen when parallel page renders race to populate the same key.
+        if let Some((old_image, _)) = self.entries.remove(&key) {
+            self.bytes = self.bytes.saturating_sub(old_image.as_raw().len());
+        }
         while self.bytes.saturating_add(image_bytes) > RESIZED_IMAGE_CACHE_BUDGET {
             let Some(oldest_key) = self
                 .entries
@@ -225,7 +269,7 @@ pub(crate) struct PreparedPrintJob {
     pub(crate) page_count: usize,
     #[cfg(target_os = "windows")]
     pub(crate) page_paths: Vec<PathBuf>,
-    /// JPEG-compressed 96-DPI preview pages. These are never used as print output.
+    /// JPEG-compressed 24-DPI preview pages. These are never used as print output.
     pub(crate) preview_paths: Vec<PathBuf>,
     /// Preview-resolution images and original source entries, retained in RAM.
     source_images: Vec<PrintSourceImage>,
@@ -655,6 +699,7 @@ impl ViewerApp {
                                             ui.selectable_value(&mut self.print_layout_settings.preset, PrintLayoutPreset::FourPerPage, PrintLayoutPreset::FourPerPage.label());
                                             ui.selectable_value(&mut self.print_layout_settings.preset, PrintLayoutPreset::ContactSheet, PrintLayoutPreset::ContactSheet.label());
                                             ui.selectable_value(&mut self.print_layout_settings.preset, PrintLayoutPreset::Custom, PrintLayoutPreset::Custom.label());
+                                            ui.selectable_value(&mut self.print_layout_settings.preset, PrintLayoutPreset::BestFit, PrintLayoutPreset::BestFit.label());
                                         });
                                     egui::ComboBox::from_id_salt("jpeg_viewer_print_orientation")
                                         .selected_text(match self.print_layout_settings.orientation {
@@ -667,6 +712,18 @@ impl ViewerApp {
                                             ui.selectable_value(&mut self.print_layout_settings.orientation, PrintOrientation::Portrait, "Portrait");
                                             ui.selectable_value(&mut self.print_layout_settings.orientation, PrintOrientation::Landscape, "Landscape");
                                         });
+                                    if self.print_layout_settings.preset == PrintLayoutPreset::BestFit {
+                                        ui.label(egui::RichText::new("Keeps each photo's natural orientation, stacks wide photos as full-width rows, and places portrait photos side-by-side when they fit. Up to 8 rows and 8 photos per row.").small().weak());
+                                    }
+                                    ui.add_enabled_ui(self.print_layout_settings.preset != PrintLayoutPreset::BestFit, |ui| {
+                                        ui.checkbox(
+                                            &mut self.print_layout_settings.auto_rotate_images,
+                                            "Auto-rotate images to fit their cells",
+                                        );
+                                    });
+                                    if self.print_layout_settings.preset == PrintLayoutPreset::BestFit {
+                                        ui.label(egui::RichText::new("Best fit creates cells using each photo's natural orientation; fixed-grid auto-rotation is not needed in this mode.").small().weak());
+                                    }
                                     if self.print_layout_settings.preset == PrintLayoutPreset::Custom {
                                         ui.horizontal(|ui| {
                                             ui.label("Columns");
@@ -675,7 +732,16 @@ impl ViewerApp {
                                             ui.add(egui::DragValue::new(&mut self.print_layout_settings.rows).range(1..=8));
                                         });
                                     }
-                                    ui.label(format!("{} page(s) at the current layout", estimated_page_count(image_count, &self.print_layout_settings)));
+                                    if self.print_layout_settings.preset == PrintLayoutPreset::BestFit {
+                                        let preview_matches = self.print_preview_settings.as_ref() == Some(&self.print_layout_settings);
+                                        if preview_matches {
+                                            ui.label(format!("{} page(s) at the current layout", page_count));
+                                        } else {
+                                            ui.label("Page count is calculated when the preview updates.");
+                                        }
+                                    } else {
+                                        ui.label(format!("{} page(s) at the current layout", estimated_page_count(image_count, &self.print_layout_settings)));
+                                    }
                                     ui.separator();
 
                                     ui.heading("Margins and spacing");
@@ -895,6 +961,238 @@ impl ViewerApp {
     }
 }
 
+const BEST_FIT_MAX_COLUMNS: usize = 8;
+const BEST_FIT_MAX_ROWS: usize = 8;
+const BEST_FIT_MIN_CELL_HEIGHT_MM: f32 = 24.0;
+const BEST_FIT_HEIGHT_STEP_MM: f32 = 0.5;
+
+fn automatic_landscape_for_images(images: &[PrintSourceImage]) -> bool {
+    let landscape_count = images.iter().filter(|image| image.width > image.height).count();
+    landscape_count > images.len().saturating_sub(landscape_count)
+}
+
+fn effective_layout_aspect(image: &PrintSourceImage) -> f32 {
+    // BestFit builds each cell around the source's native display orientation.
+    // Fixed-grid layouts use auto-rotation during cell rendering when the
+    // assigned cell benefits from a quarter-turn.
+    image.width.max(1) as f32 / image.height.max(1) as f32
+}
+
+fn build_print_page_plans(
+    images: &[PrintSourceImage],
+    settings: &PrintLayoutSettings,
+    landscape: bool,
+) -> Vec<PrintPagePlan> {
+    if images.is_empty() {
+        return Vec::new();
+    }
+    if settings.preset == PrintLayoutPreset::BestFit {
+        return build_best_fit_page_plans(images, settings, landscape);
+    }
+
+    let capacity = settings.photos_per_page().max(1);
+    (0..images.len())
+        .step_by(capacity)
+        .map(|start| PrintPagePlan {
+            start,
+            end: (start + capacity).min(images.len()),
+            cells: None,
+        })
+        .collect()
+}
+
+/// Pack consecutive images into variable-width rows. A row is sized so every
+/// image preserves its aspect ratio and the images collectively span the
+/// printable width. Dynamic programming chooses up to eight rows per page to
+/// maximize used page height; ties prefer more photos on the page.
+fn build_best_fit_page_plans(
+    images: &[PrintSourceImage],
+    settings: &PrintLayoutSettings,
+    landscape: bool,
+) -> Vec<PrintPagePlan> {
+    let page_width_mm = if landscape { A4_HEIGHT_MM } else { A4_WIDTH_MM };
+    let page_height_mm = if landscape { A4_WIDTH_MM } else { A4_HEIGHT_MM };
+    let margins = if settings.borderless {
+        (0.0, 0.0, 0.0, 0.0)
+    } else {
+        (
+            settings.margin_left_mm.clamp(0.0, 50.0),
+            settings.margin_top_mm.clamp(0.0, 50.0),
+            settings.margin_right_mm.clamp(0.0, 50.0),
+            settings.margin_bottom_mm.clamp(0.0, 50.0),
+        )
+    };
+    let content_width = (page_width_mm - margins.0 - margins.2).max(1.0);
+    let content_height = (page_height_mm - margins.1 - margins.3).max(1.0);
+    let gap = settings.gap_mm.clamp(0.0, 20.0);
+    let caption_lines = (settings.show_filenames as usize)
+        + ((!settings.caption.trim().is_empty()) as usize);
+    // Match the smallest caption font used by the renderer at both 24-DPI
+    // preview and 300-DPI output. The font has a 7.5 px preview minimum and
+    // padding scales with DPI, so captions need about 20 mm per line block.
+    let caption_height = if caption_lines == 0 {
+        0.0
+    } else {
+        (7.5 * 1.42 * caption_lines as f32 + 8.0)
+            / (PREVIEW_DPI / 25.4)
+    };
+    let min_image_height = 8.0 / (PREVIEW_DPI / 25.4);
+    let minimum_row_height = BEST_FIT_MIN_CELL_HEIGHT_MM.max(caption_height + min_image_height);
+    let max_height_units = (content_height / BEST_FIT_HEIGHT_STEP_MM).floor() as usize;
+    let mut pages = Vec::new();
+    let mut page_start = 0usize;
+
+    while page_start < images.len() {
+        let max_items = BEST_FIT_MAX_COLUMNS
+            .saturating_mul(BEST_FIT_MAX_ROWS)
+            .min(images.len() - page_start);
+        let mut states: Vec<Vec<Option<BestFitState>>> = (0..=max_items)
+            .map(|_| vec![None; max_height_units + 1])
+            .collect();
+        states[0][0] = Some(BestFitState::default());
+
+        for consumed in 0..max_items {
+            for used_units in 0..=max_height_units {
+                let Some(state) = states[consumed][used_units].clone() else {
+                    continue;
+                };
+                if state.rows.len() >= BEST_FIT_MAX_ROWS {
+                    continue;
+                }
+
+                let mut aspect_sum = 0.0f32;
+                let first_aspect = effective_layout_aspect(&images[page_start + consumed]);
+                // Wide photographs use the full printable width and stack as
+                // separate rows on portrait pages. Narrow/portrait images can
+                // share a row, which avoids wasting the page width.
+                let max_row_images = if first_aspect >= 1.2 {
+                    1
+                } else {
+                    BEST_FIT_MAX_COLUMNS.min(max_items - consumed)
+                };
+                for count in 1..=max_row_images {
+                    let image = &images[page_start + consumed + count - 1];
+                    let image_aspect = effective_layout_aspect(image);
+                    if count > 1 && image_aspect >= 1.2 {
+                        break;
+                    }
+                    aspect_sum += image_aspect;
+                    let row_gaps = gap * count.saturating_sub(1) as f32;
+                    let row_width = (content_width - row_gaps).max(1.0);
+                    let image_height = row_width / aspect_sum.max(0.01);
+                    let cell_height = image_height + caption_height;
+                    if cell_height < minimum_row_height {
+                        break;
+                    }
+                    if cell_height > content_height {
+                        continue;
+                    }
+
+                    let vertical_gap = if state.rows.is_empty() { 0.0 } else { gap };
+                    let required_units = ((cell_height + vertical_gap)
+                        / BEST_FIT_HEIGHT_STEP_MM)
+                        .ceil() as usize;
+                    let next_units = used_units.saturating_add(required_units);
+                    if next_units > max_height_units {
+                        continue;
+                    }
+
+                    let mut candidate = state.clone();
+                    candidate.rows.push(BestFitRow {
+                        start_offset: consumed,
+                        count,
+                    });
+                    let slot = &mut states[consumed + count][next_units];
+                    let replace = slot
+                        .as_ref()
+                        .is_none_or(|existing| candidate.rows.len() < existing.rows.len());
+                    if replace {
+                        *slot = Some(candidate);
+                    }
+                }
+            }
+        }
+
+        let mut best: Option<(usize, usize, BestFitState)> = None;
+        for consumed in 1..=max_items {
+            for used_units in 1..=max_height_units {
+                let Some(state) = states[consumed][used_units].as_ref() else {
+                    continue;
+                };
+                let replace = best.as_ref().is_none_or(|(best_used, best_count, best_state)| {
+                    used_units > *best_used
+                        || (used_units == *best_used && consumed > *best_count)
+                        || (used_units == *best_used
+                            && consumed == *best_count
+                            && state.rows.len() < best_state.rows.len())
+                });
+                if replace {
+                    best = Some((used_units, consumed, state.clone()));
+                }
+            }
+        }
+
+        let Some((_used_units, consumed, best_state)) = best else {
+            // An extreme aspect ratio or unusually large margins can make the
+            // minimum cell-height constraint impossible. Still include the
+            // image on a page instead of silently dropping it.
+            let image = &images[page_start];
+            let cell = PrintLayoutCell {
+                x_mm: 0.0,
+                y_mm: 0.0,
+                width_mm: content_width,
+                height_mm: content_height,
+            };
+            let _ = image;
+            pages.push(PrintPagePlan {
+                start: page_start,
+                end: page_start + 1,
+                cells: Some(vec![cell]),
+            });
+            page_start += 1;
+            continue;
+        };
+
+        let mut cells = Vec::with_capacity(consumed);
+        let mut current_y = 0.0f32;
+        for row in &best_state.rows {
+            let row_images = &images[page_start + row.start_offset
+                ..page_start + row.start_offset + row.count];
+            let aspect_sum = row_images
+                .iter()
+                .map(|image| effective_layout_aspect(image))
+                .sum::<f32>()
+                .max(0.01);
+            let row_width = (content_width - gap * row.count.saturating_sub(1) as f32).max(1.0);
+            let image_height = row_width / aspect_sum;
+            let cell_height = image_height + caption_height;
+            let mut current_x = 0.0f32;
+
+            for image in row_images {
+                let aspect = effective_layout_aspect(image);
+                let width = image_height * aspect;
+                cells.push(PrintLayoutCell {
+                    x_mm: current_x,
+                    y_mm: current_y,
+                    width_mm: width,
+                    height_mm: cell_height,
+                });
+                current_x += width + gap;
+            }
+            current_y += cell_height + gap;
+        }
+
+        pages.push(PrintPagePlan {
+            start: page_start,
+            end: page_start + consumed,
+            cells: Some(cells),
+        });
+        page_start += consumed;
+    }
+
+    pages
+}
+
 fn estimated_page_count(image_count: usize, settings: &PrintLayoutSettings) -> usize {
     image_count.div_ceil(settings.photos_per_page())
 }
@@ -932,9 +1230,15 @@ fn prepare_print_sources(
                         image.height(),
                         make_bounded_preview(image, max_preview_edge),
                     )
+                } else if let Some((width, height, preview)) =
+                    decode_jpeg_preview_for_print(&entry, max_preview_edge)?
+                {
+                    (width, height, preview)
                 } else {
-                    let rgba = decode_for_print(entry.clone(), index, false)?;
-                    let (width, height) = rgba.dimensions();
+                    let (rgba, probed_dimensions) = decode_for_print(entry.clone(), index, false)?;
+                    // Metadata-only probes retain the sensor dimensions for RAW
+                    // files even when the preview pixels come from an embedded JPEG.
+                    let (width, height) = probed_dimensions.unwrap_or_else(|| rgba.dimensions());
                     let preview = make_bounded_preview(&rgba, max_preview_edge);
                     (width, height, preview)
                 };
@@ -1000,27 +1304,23 @@ fn build_print_preview_inner(
         return Err("there are no decoded images to place on the page.".to_owned());
     }
 
-    let capacity = settings.photos_per_page();
-    let landscape_count = job
-        .source_images
-        .iter()
-        .filter(|image| image.width > image.height)
-        .count();
-    let automatic_landscape = landscape_count > job.source_images.len().saturating_sub(landscape_count);
-    let page_count = estimated_page_count(job.source_images.len(), settings);
+    let landscape = resolve_page_orientation(
+        settings.orientation,
+        automatic_landscape_for_images(&job.source_images),
+    );
+    let page_plans = build_print_page_plans(&job.source_images, settings, landscape);
+    let page_count = page_plans.len();
     let rendered_pages = print_render_pool().install(|| {
-        (0..page_count)
-            .into_par_iter()
-            .map(|page_index| {
-                let start = page_index * capacity;
-                let end = (start + capacity).min(job.source_images.len());
-                let images = &job.source_images[start..end];
-                let landscape = resolve_page_orientation(settings.orientation, automatic_landscape);
+        page_plans
+            .par_iter()
+            .enumerate()
+            .map(|(page_index, plan)| {
+                let images = &job.source_images[plan.start..plan.end];
                 let (page_width, page_height) = a4_pixel_dimensions_at_dpi(landscape, PREVIEW_DPI);
                 let (columns, rows) = settings.grid(landscape);
                 let page = render_layout_page(
                     images,
-                    start,
+                    plan.start,
                     settings,
                     page_width,
                     page_height,
@@ -1030,6 +1330,7 @@ fn build_print_preview_inner(
                     PrintRenderMode::Preview,
                     job.edited_image.as_ref(),
                     Some(&job.resized_cache),
+                    plan.cells.as_deref(),
                 )?;
                 let path = job
                     ._temporary_directory
@@ -1080,28 +1381,23 @@ fn build_final_print_layout_inner(
         return Err("there are no decoded images to place on the page.".to_owned());
     }
 
-    let capacity = settings.photos_per_page();
-    let landscape_count = job
-        .source_images
-        .iter()
-        .filter(|image| image.width > image.height)
-        .count();
-    let automatic_landscape = landscape_count > job.source_images.len().saturating_sub(landscape_count);
-    let page_count = estimated_page_count(job.source_images.len(), settings);
-
+    let landscape = resolve_page_orientation(
+        settings.orientation,
+        automatic_landscape_for_images(&job.source_images),
+    );
+    let page_plans = build_print_page_plans(&job.source_images, settings, landscape);
+    let page_count = page_plans.len();
     let rendered_pages = print_render_pool().install(|| {
-        (0..page_count)
-            .into_par_iter()
-            .map(|page_index| {
-                let start = page_index * capacity;
-                let end = (start + capacity).min(job.source_images.len());
-                let images = &job.source_images[start..end];
-                let landscape = resolve_page_orientation(settings.orientation, automatic_landscape);
+        page_plans
+            .par_iter()
+            .enumerate()
+            .map(|(page_index, plan)| {
+                let images = &job.source_images[plan.start..plan.end];
                 let (page_width, page_height) = a4_pixel_dimensions_at_dpi(landscape, PRINT_DPI);
                 let (columns, rows) = settings.grid(landscape);
                 let page = render_layout_page(
                     images,
-                    start,
+                    plan.start,
                     settings,
                     page_width,
                     page_height,
@@ -1111,6 +1407,7 @@ fn build_final_print_layout_inner(
                     PrintRenderMode::Final,
                     job.edited_image.as_ref(),
                     None,
+                    plan.cells.as_deref(),
                 )?;
                 let path = job
                     ._temporary_directory
@@ -1201,6 +1498,7 @@ fn render_layout_page(
     mode: PrintRenderMode,
     edited_image: Option<&(PathBuf, Arc<RgbaImage>)>,
     resized_cache: Option<&Arc<Mutex<PrintResizeCache>>>,
+    layout_cells: Option<&[PrintLayoutCell]>,
 ) -> Result<RgbImage, String> {
     let margins = if settings.borderless {
         (0, 0, 0, 0)
@@ -1218,9 +1516,9 @@ fn render_layout_page(
     let usable_height = page_height.saturating_sub(margins.1.saturating_add(margins.3));
     let total_gap_width = gap_x.saturating_mul(columns.saturating_sub(1) as u32);
     let total_gap_height = gap_y.saturating_mul(rows.saturating_sub(1) as u32);
-    let cell_width = usable_width.saturating_sub(total_gap_width) / columns.max(1) as u32;
-    let cell_height = usable_height.saturating_sub(total_gap_height) / rows.max(1) as u32;
-    if cell_width < 8 || cell_height < 8 {
+    let grid_cell_width = usable_width.saturating_sub(total_gap_width) / columns.max(1) as u32;
+    let grid_cell_height = usable_height.saturating_sub(total_gap_height) / rows.max(1) as u32;
+    if usable_width < 8 || usable_height < 8 || (layout_cells.is_none() && (grid_cell_width < 8 || grid_cell_height < 8)) {
         return Err("the selected margins and spacing leave no usable photo area.".to_owned());
     }
 
@@ -1229,13 +1527,30 @@ fn render_layout_page(
 
     for (local_index, source) in images.iter().enumerate() {
         let source_index = source_index_start + local_index;
-        let column = local_index % columns;
-        let row = local_index / columns;
-        if row >= rows {
-            break;
-        }
-        let cell_x = margins.0 + column as u32 * (cell_width + gap_x);
-        let cell_y = margins.1 + row as u32 * (cell_height + gap_y);
+        let (cell_x, cell_y, cell_width, cell_height) = if let Some(layout_cells) = layout_cells {
+            let Some(layout_cell) = layout_cells.get(local_index) else {
+                return Err("the automatic page layout did not contain a cell for every image.".to_owned());
+            };
+            (
+                margins.0.saturating_add(mm_to_pixels_at_dpi(layout_cell.x_mm, dpi)),
+                margins.1.saturating_add(mm_to_pixels_at_dpi(layout_cell.y_mm, dpi)),
+                mm_to_pixels_at_dpi(layout_cell.width_mm, dpi).max(1),
+                mm_to_pixels_at_dpi(layout_cell.height_mm, dpi).max(1),
+            )
+        } else {
+            let column = local_index % columns.max(1);
+            let row = local_index / columns.max(1);
+            if row >= rows {
+                break;
+            }
+            (
+                margins.0 + column as u32 * (grid_cell_width + gap_x),
+                margins.1 + row as u32 * (grid_cell_height + gap_y),
+                grid_cell_width,
+                grid_cell_height,
+            )
+        };
+
         let font_size = ((cell_width.min(cell_height) as f32) * 0.045)
             .clamp(7.5 * dpi / PREVIEW_DPI, 15.0 * dpi / PREVIEW_DPI);
         let mut labels = Vec::new();
@@ -1269,6 +1584,7 @@ fn render_layout_page(
                 } else {
                     decode_for_print(source.entry.clone(), source_index, true)
                         .map_err(|error| format!("{}: {error}", source.label))?
+                        .0
                 };
                 Arc::new(flatten_alpha_on_white(&rgba))
             }
@@ -1294,7 +1610,16 @@ fn render_layout_page(
             source_index,
             matches!(mode, PrintRenderMode::Preview).then_some(resized_cache).flatten(),
         )?;
-        overlay(&mut page, &cell_canvas, i64::from(cell_x), i64::from(cell_y));
+        // Clip the cell to the page bounds. This is relevant for borderless
+        // layouts and floating-point to pixel rounding in BestFit page plans.
+        if cell_x < page_width && cell_y < page_height {
+            let visible_width = cell_width.min(page_width - cell_x);
+            let visible_height = cell_canvas.height().min(page_height - cell_y);
+            if visible_width > 0 && visible_height > 0 {
+                let clipped = image::imageops::crop_imm(&cell_canvas, 0, 0, visible_width, visible_height).to_image();
+                overlay(&mut page, &clipped, i64::from(cell_x), i64::from(cell_y));
+            }
+        }
 
         if !labels.is_empty() {
             let max_chars = ((cell_width as f32 / (font_size * 0.58)).floor() as usize).max(4);
@@ -1315,6 +1640,46 @@ fn render_layout_page(
     Ok(page)
 }
 
+fn should_rotate_to_fit(source: (u32, u32), cell: (u32, u32)) -> bool {
+    let (source_width, source_height) = source;
+    let (cell_width, cell_height) = cell;
+    if source_width == 0 || source_height == 0 || cell_width == 0 || cell_height == 0 {
+        return false;
+    }
+    // Printing does not enlarge an image by default. Keep the same cap here so
+    // low-resolution sources are not rotated merely because a large page could
+    // theoretically upscale them in one direction more than the other.
+    let normal_scale = (cell_width as f64 / source_width as f64)
+        .min(cell_height as f64 / source_height as f64)
+        .min(1.0);
+    let rotated_scale = (cell_width as f64 / source_height as f64)
+        .min(cell_height as f64 / source_width as f64)
+        .min(1.0);
+    rotated_scale > normal_scale * 1.01
+}
+
+fn calculate_image_draw_scale(
+    physical_dimensions: (u32, u32),
+    preview_dimensions: (u32, u32),
+    cell_dimensions: (u32, u32),
+    dpi: f32,
+    actual_size: bool,
+    placement_scale_percent: f32,
+) -> f32 {
+    let dpi_scale = dpi / PRINT_DPI;
+    let preview_to_source = physical_dimensions.0 as f32 / preview_dimensions.0.max(1) as f32;
+    if actual_size {
+        return dpi_scale * preview_to_source;
+    }
+
+    let cell_width_at_print_dpi = cell_dimensions.0 as f32 / dpi_scale;
+    let cell_height_at_print_dpi = cell_dimensions.1 as f32 / dpi_scale;
+    let fit_scale = (cell_width_at_print_dpi / physical_dimensions.0 as f32)
+        .min(cell_height_at_print_dpi / physical_dimensions.1 as f32)
+        .min(1.0);
+    fit_scale * dpi_scale * preview_to_source * placement_scale_percent.clamp(25.0, 200.0) / 100.0
+}
+
 fn draw_source_in_cell(
     cell: &mut RgbImage,
     source: &RgbImage,
@@ -1330,38 +1695,72 @@ fn draw_source_in_cell(
         return Ok(());
     }
 
+    let dpi_scale = PRINT_DPI / dpi;
+    let cell_at_print_dpi = (
+        (cell.width() as f32 * dpi_scale).round().max(1.0) as u32,
+        (cell.height() as f32 * dpi_scale).round().max(1.0) as u32,
+    );
+    let rotate = settings.auto_rotate_images
+        && should_rotate_to_fit(original_dimensions, cell_at_print_dpi);
+    // Rotation swaps dimensions. Delay the actual pixel rotation until after
+    // the resized-image cache lookup so repeated preview updates can reuse the
+    // cached rotated rendition without rotating the full source again.
+    let (draw_input_width, draw_input_height) = if rotate {
+        (source_height, source_width)
+    } else {
+        (source_width, source_height)
+    };
+    let physical_dimensions = if rotate {
+        (original_dimensions.1, original_dimensions.0)
+    } else {
+        original_dimensions
+    };
+
     // A reduced preview source still represents the original physical pixel
     // dimensions. Convert its dimensions to the current page DPI for actual-size
     // placement; normal fit placement uses the preview source aspect ratio.
-    let scale = if settings.actual_size {
-        (dpi / PRINT_DPI)
-            * (original_dimensions.0 as f32 / source_width as f32)
-    } else {
-        let fit_scale = (cell.width() as f32 / source_width as f32)
-            .min(cell.height() as f32 / source_height as f32)
-            .min(1.0);
-        fit_scale * placement.scale_percent.clamp(25.0, 200.0) / 100.0
-    };
+    let scale = calculate_image_draw_scale(
+        physical_dimensions,
+        (draw_input_width, draw_input_height),
+        cell.dimensions(),
+        dpi,
+        settings.actual_size,
+        placement.scale_percent,
+    );
     if !scale.is_finite() || scale <= 0.0 {
         return Err("the requested image scale is invalid.".to_owned());
     }
 
-    let draw_width = (source_width as f32 * scale).round().max(1.0) as u32;
-    let draw_height = (source_height as f32 * scale).round().max(1.0) as u32;
-    let resized = if draw_width == source_width && draw_height == source_height {
+    let draw_width = (draw_input_width as f32 * scale).round().max(1.0) as u32;
+    let draw_height = (draw_input_height as f32 * scale).round().max(1.0) as u32;
+    let needs_resize = draw_width != draw_input_width || draw_height != draw_input_height;
+    let resized = if !rotate && !needs_resize {
         None
-    } else if let Some(cache) = resized_cache {
-        let key = (source_index, draw_width, draw_height);
-        let cached = cache.lock().ok().and_then(|mut cache| cache.get(key));
-        Some(cached.unwrap_or_else(|| {
-            let image = resize(source, draw_width, draw_height, FilterType::Lanczos3);
-            cache
-                .lock()
-                .map(|mut cache| cache.insert(key, image))
-                .unwrap_or_else(|_| Arc::new(resize(source, draw_width, draw_height, FilterType::Triangle)))
-        }))
     } else {
-        Some(Arc::new(resize(source, draw_width, draw_height, FilterType::Lanczos3)))
+        let key = (source_index, draw_width, draw_height, rotate);
+        let cached = resized_cache
+            .and_then(|cache| cache.lock().ok().and_then(|mut cache| cache.get(key)));
+        if let Some(cached) = cached {
+            Some(cached)
+        } else {
+            // Construct a rotated source only on a cache miss. The common
+            // repeated-preview path reuses the fully transformed image.
+            let rotated = rotate.then(|| image::imageops::rotate90(source));
+            let draw_input = rotated.as_ref().unwrap_or(source);
+            let image = if needs_resize {
+                resize(draw_input, draw_width, draw_height, FilterType::Lanczos3)
+            } else {
+                (*draw_input).clone()
+            };
+            let image = match resized_cache {
+                Some(cache) => match cache.lock() {
+                    Ok(mut cache) => cache.insert(key, image),
+                    Err(_) => Arc::new(image),
+                },
+                None => Arc::new(image),
+            };
+            Some(image)
+        }
     };
     let draw_source = resized.as_deref().unwrap_or(source);
 
@@ -1561,21 +1960,65 @@ fn entry_label(entry: &ImageEntry) -> String {
     }
 }
 
-fn decode_for_print(entry: ImageEntry, index: usize, develop_raw: bool) -> Result<RgbaImage, String> {
+fn decode_jpeg_preview_for_print(
+    entry: &ImageEntry,
+    max_edge: u32,
+) -> Result<Option<(u32, u32, RgbImage)>, String> {
+    let label = entry_label(entry);
+    let is_jpeg_name = std::path::Path::new(&label)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "jpg" | "jpeg" | "jpe" | "jfif"
+            )
+        });
+    if !is_jpeg_name {
+        return Ok(None);
+    }
+
+    let bytes = read_entry_bytes_cancellable(entry, None)?;
+    if crate::decoder::format_detection::detect_format(bytes.as_slice()) != Some(ImageFormat::Jpeg) {
+        return Ok(None);
+    }
+    let Some((decoded, original_dimensions)) =
+        ImageRsDecoder::decode_jpeg_reduced(bytes.as_slice(), max_edge)
+            .map_err(|error| error.to_string())?
+    else {
+        return Ok(None);
+    };
+    let rgba = RgbaImage::from_raw(decoded.width, decoded.height, decoded.data)
+        .ok_or_else(|| format!("{label}: the reduced JPEG decoder returned an invalid buffer."))?;
+    Ok(Some((
+        original_dimensions.0,
+        original_dimensions.1,
+        flatten_alpha_on_white(&rgba),
+    )))
+}
+
+fn decode_for_print(
+    entry: ImageEntry,
+    index: usize,
+    develop_raw: bool,
+) -> Result<(RgbaImage, Option<(u32, u32)>), String> {
     // The preview path prefers embedded RAW previews; final printing explicitly
-    // develops sensor data at full resolution.
+    // develops sensor data at full resolution. Metadata dimensions are retained
+    // separately because a RAW embedded preview may be smaller than the sensor.
     let loaded = load_entry_content_with_metadata(entry, 0, develop_raw, index, 0)?;
-    match loaded.image {
+    let source_dimensions = loaded.metadata.dimensions;
+    let image = match loaded.image {
         LoadedImage::Static(image) => RgbaImage::from_raw(image.width, image.height, image.data)
-            .ok_or_else(|| "decoded pixel data had an invalid size.".to_owned()),
+            .ok_or_else(|| "decoded pixel data had an invalid size.".to_owned())?,
         LoadedImage::Animated(animation, _) => animation
             .get_current_frame_ref()
             .cloned()
-            .ok_or_else(|| "the animated image has no printable frame.".to_owned()),
-        LoadedImage::VirtualPending(_, _, _) => Err(
-            "the decoder returned a preview instead of a full-resolution image.".to_owned(),
-        ),
-    }
+            .ok_or_else(|| "the animated image has no printable frame.".to_owned())?,
+        LoadedImage::VirtualPending(_, _, _) => {
+            return Err("the decoder returned a preview instead of a full-resolution image.".to_owned());
+        }
+    };
+    Ok((image, source_dimensions))
 }
 
 /// Build only the bounded RGB buffer retained by the preview pipeline.
@@ -1832,9 +2275,114 @@ mod tests {
     }
 
     #[test]
-    fn preview_pages_use_screen_resolution_not_print_resolution() {
-        assert_eq!(a4_pixel_dimensions_at_dpi(false, PREVIEW_DPI), (794, 1123));
+    fn preview_pages_use_24_dpi_not_print_resolution() {
+        assert_eq!(a4_pixel_dimensions_at_dpi(false, PREVIEW_DPI), (198, 281));
         assert_eq!(a4_pixel_dimensions_at_dpi(false, PRINT_DPI), (2480, 3508));
+    }
+
+    fn synthetic_print_source(width: u32, height: u32, index: usize) -> PrintSourceImage {
+        PrintSourceImage {
+            entry: ImageEntry::File(PathBuf::from(format!("synthetic-{index}.jpg"))),
+            label: format!("synthetic-{index}.jpg"),
+            width,
+            height,
+            preview: Arc::new(RgbImage::from_pixel(width.min(32), height.min(32), image::Rgb([30, 60, 90]))),
+            is_edited: false,
+        }
+    }
+
+    #[test]
+    fn best_fit_stacks_wide_images_as_full_width_rows_on_portrait_pages() {
+        let images = (0..5)
+            .map(|index| synthetic_print_source(1600, 900, index))
+            .collect::<Vec<_>>();
+        let mut settings = PrintLayoutSettings::default();
+        settings.preset = PrintLayoutPreset::BestFit;
+        settings.orientation = PrintOrientation::Portrait;
+
+        let plans = build_print_page_plans(&images, &settings, false);
+        assert_eq!(plans.len(), 3);
+        assert_eq!(plans[0].end - plans[0].start, 2);
+        let first_cells = plans[0].cells.as_ref().expect("BestFit should use custom cells");
+        assert_eq!(first_cells.len(), 2);
+        assert!((first_cells[0].x_mm - first_cells[1].x_mm).abs() < 0.01);
+        assert!(first_cells[1].y_mm > first_cells[0].y_mm);
+        assert!(first_cells[0].width_mm > 180.0);
+    }
+
+    #[test]
+    fn best_fit_page_plans_include_every_image_without_exceeding_page_bounds() {
+        let images = (0..17)
+            .map(|index| synthetic_print_source(900, 1400, index))
+            .collect::<Vec<_>>();
+        let mut settings = PrintLayoutSettings::default();
+        settings.preset = PrintLayoutPreset::BestFit;
+        settings.orientation = PrintOrientation::Portrait;
+
+        let plans = build_print_page_plans(&images, &settings, false);
+        assert_eq!(plans.first().map(|plan| plan.start), Some(0));
+        assert_eq!(plans.last().map(|plan| plan.end), Some(images.len()));
+        for pair in plans.windows(2) {
+            assert_eq!(pair[0].end, pair[1].start);
+        }
+        for plan in plans {
+            let cells = plan.cells.expect("BestFit should include page cells");
+            assert_eq!(cells.len(), plan.end - plan.start);
+            for cell in cells {
+                assert!(cell.x_mm >= 0.0 && cell.y_mm >= 0.0);
+                assert!(cell.x_mm + cell.width_mm <= 190.1);
+                assert!(cell.y_mm + cell.height_mm <= 277.1);
+            }
+        }
+    }
+
+    #[test]
+    fn auto_rotation_only_rotates_when_it_improves_fit() {
+        assert!(should_rotate_to_fit((1600, 900), (500, 700)));
+        assert!(!should_rotate_to_fit((900, 1600), (500, 700)));
+        assert!(!should_rotate_to_fit((1000, 1000), (500, 700)));
+        assert!(!should_rotate_to_fit((400, 300), (2_480, 3_508)));
+    }
+
+    #[test]
+    fn preview_and_final_image_fit_scales_match_at_their_respective_dpi() {
+        let small_preview = calculate_image_draw_scale(
+            (400, 300),
+            (400, 300),
+            (198, 281),
+            PREVIEW_DPI,
+            false,
+            100.0,
+        );
+        let small_final = calculate_image_draw_scale(
+            (400, 300),
+            (400, 300),
+            (2_475, 3_512),
+            PRINT_DPI,
+            false,
+            100.0,
+        );
+        assert!((400.0 * small_preview * 12.5 - 400.0 * small_final).abs() < 0.1);
+        assert!((300.0 * small_preview * 12.5 - 300.0 * small_final).abs() < 0.1);
+
+        let large_preview = calculate_image_draw_scale(
+            (4_000, 3_000),
+            (640, 480),
+            (198, 281),
+            PREVIEW_DPI,
+            false,
+            100.0,
+        );
+        let large_final = calculate_image_draw_scale(
+            (4_000, 3_000),
+            (4_000, 3_000),
+            (2_475, 3_512),
+            PRINT_DPI,
+            false,
+            100.0,
+        );
+        assert!((640.0 * large_preview * 12.5 - 4_000.0 * large_final).abs() < 0.1);
+        assert!((480.0 * large_preview * 12.5 - 3_000.0 * large_final).abs() < 0.1);
     }
 
     #[test]
@@ -1843,6 +2391,23 @@ mod tests {
         let preview = make_bounded_preview(&source, 256);
         assert_eq!(preview.dimensions(), (128, 256));
         assert_eq!(*preview.get_pixel(0, 0), image::Rgb([137, 147, 157]));
+    }
+
+    #[test]
+    fn resized_cache_replacement_keeps_memory_accounting_consistent() {
+        let mut cache = PrintResizeCache::default();
+        cache.insert(
+            (0, 10, 10, false),
+            RgbImage::from_pixel(10, 10, image::Rgb([1, 2, 3])),
+        );
+        assert_eq!(cache.bytes, 300);
+
+        cache.insert(
+            (0, 10, 10, false),
+            RgbImage::from_pixel(10, 10, image::Rgb([4, 5, 6])),
+        );
+        assert_eq!(cache.bytes, 300);
+        assert_eq!(cache.entries.len(), 1);
     }
 
     #[test]

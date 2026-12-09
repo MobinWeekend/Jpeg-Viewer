@@ -423,7 +423,7 @@ impl ViewerApp {
 /// Read one entry's source bytes. Files and archive members share this helper
 /// so format detection, metadata extraction, and decoding can consume the same
 /// allocation instead of independently reopening/re-extracting the source.
-fn read_entry_bytes_cancellable(
+pub(crate) fn read_entry_bytes_cancellable(
     entry: &ImageEntry,
     cancellation: Option<&AtomicBool>,
 ) -> Result<std::sync::Arc<Vec<u8>>, String> {
