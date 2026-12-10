@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub(super) fn effective_layout_aspect(image: &PrintSourceImage) -> f32 {
     // BestFit, Masonry and Nesting build variable cells around the source's native
     // display orientation. Fixed-grid layouts can use auto-rotation when the
@@ -42,7 +41,11 @@ pub(super) fn build_print_page_plans(
 }
 
 /// Fit an aspect-ratio-preserving rectangle inside a maximum cell size.
-pub(super) fn fit_layout_aspect_in_box(aspect: f32, maximum_width: f32, maximum_height: f32) -> (f32, f32) {
+pub(super) fn fit_layout_aspect_in_box(
+    aspect: f32,
+    maximum_width: f32,
+    maximum_height: f32,
+) -> (f32, f32) {
     let aspect = aspect.max(0.001);
     let width = maximum_width.min(maximum_height * aspect).max(1.0);
     let height = (width / aspect).min(maximum_height).max(1.0);
@@ -107,8 +110,8 @@ pub(super) fn build_masonry_page_plans(
     let caption_height = if caption_lines == 0 {
         0.0
     } else {
-        (settings.caption_size_pt.clamp(5.0, 48.0) * 1.42 * caption_lines as f32 + 5.0)
-            * 25.4 / 72.0
+        (settings.caption_size_pt.clamp(5.0, 48.0) * 1.42 * caption_lines as f32 + 5.0) * 25.4
+            / 72.0
     };
     let available_image_height = (content_height - caption_height).max(1.0);
     let track_count = settings.masonry_count.clamp(1, 8) as usize;
@@ -142,7 +145,11 @@ pub(super) fn build_masonry_page_plans(
                         .iter()
                         .enumerate()
                         .filter_map(|(column, used_height)| {
-                            let y = if *used_height > 0.0 { *used_height + gap } else { 0.0 };
+                            let y = if *used_height > 0.0 {
+                                *used_height + gap
+                            } else {
+                                0.0
+                            };
                             (y + cell_height <= content_height + 0.01)
                                 .then_some((column, *used_height))
                         })
@@ -199,9 +206,12 @@ pub(super) fn build_masonry_page_plans(
                         .iter()
                         .enumerate()
                         .filter_map(|(row, used_width)| {
-                            let x = if *used_width > 0.0 { *used_width + gap } else { 0.0 };
-                            (x + fitted_width <= content_width + 0.01)
-                                .then_some((row, *used_width))
+                            let x = if *used_width > 0.0 {
+                                *used_width + gap
+                            } else {
+                                0.0
+                            };
+                            (x + fitted_width <= content_width + 0.01).then_some((row, *used_width))
                         })
                         .min_by(|left, right| left.1.total_cmp(&right.1))
                         .map(|(row, _)| row);
@@ -319,8 +329,7 @@ pub(super) fn build_nesting_page_plans(
     let caption_height = if caption_lines == 0 {
         0.0
     } else {
-        (settings.caption_size_pt.clamp(5.0, 48.0) * 1.42 * caption_lines as f32 + 5.0)
-            * 25.4
+        (settings.caption_size_pt.clamp(5.0, 48.0) * 1.42 * caption_lines as f32 + 5.0) * 25.4
             / 72.0
     };
     let available_image_height = (content_height - caption_height).max(1.0);
@@ -603,7 +612,8 @@ pub(super) fn pack_nesting_items(
                                 fit_scale > *best_scale + 0.001
                                     || ((fit_scale - *best_scale).abs() <= 0.001
                                         && (short_side < *best_short
-                                            || (short_side == *best_short && long_side < *best_long)))
+                                            || (short_side == *best_short
+                                                && long_side < *best_long)))
                             },
                         );
                         if replace {
@@ -619,7 +629,16 @@ pub(super) fn pack_nesting_items(
                         }
                     }
                 }
-                if let Some((rect_index, fit_scale, short_side, long_side, placed_width, cell_height, rotated)) = best_rect {
+                if let Some((
+                    rect_index,
+                    fit_scale,
+                    short_side,
+                    long_side,
+                    placed_width,
+                    cell_height,
+                    rotated,
+                )) = best_rect
+                {
                     let candidate = (
                         item_index,
                         rect_index,
@@ -809,8 +828,8 @@ pub(super) fn build_best_fit_page_plans(
     let caption_height = if caption_lines == 0 {
         0.0
     } else {
-        (settings.caption_size_pt.clamp(5.0, 48.0) * 1.42 * caption_lines as f32 + 5.0)
-            * 25.4 / 72.0
+        (settings.caption_size_pt.clamp(5.0, 48.0) * 1.42 * caption_lines as f32 + 5.0) * 25.4
+            / 72.0
     };
     let min_image_height = 8.0 * 25.4 / PREVIEW_DPI;
     let minimum_row_height = BEST_FIT_MIN_CELL_HEIGHT_MM.max(caption_height + min_image_height);
@@ -867,7 +886,9 @@ pub(super) fn build_best_fit_page_plans(
                     };
                     for rotation_mask in 0..rotation_variants {
                         let rotations = (0..count)
-                            .map(|offset| settings.auto_rotate_images && (rotation_mask & (1 << offset)) != 0)
+                            .map(|offset| {
+                                settings.auto_rotate_images && (rotation_mask & (1 << offset)) != 0
+                            })
                             .collect::<Vec<_>>();
                         let mut aspect_sum = 0.0f32;
                         let mut invalid_wide_row = false;
@@ -932,13 +953,15 @@ pub(super) fn build_best_fit_page_plans(
                 let Some(state) = states[consumed][used_units].as_ref() else {
                     continue;
                 };
-                let replace = best.as_ref().is_none_or(|(best_used, best_count, best_state)| {
-                    used_units > *best_used
-                        || (used_units == *best_used && consumed > *best_count)
-                        || (used_units == *best_used
-                            && consumed == *best_count
-                            && state.rows.len() < best_state.rows.len())
-                });
+                let replace = best
+                    .as_ref()
+                    .is_none_or(|(best_used, best_count, best_state)| {
+                        used_units > *best_used
+                            || (used_units == *best_used && consumed > *best_count)
+                            || (used_units == *best_used
+                                && consumed == *best_count
+                                && state.rows.len() < best_state.rows.len())
+                    });
                 if replace {
                     best = Some((used_units, consumed, state.clone()));
                 }
@@ -968,27 +991,30 @@ pub(super) fn build_best_fit_page_plans(
             .rows
             .iter()
             .map(|row| {
-                let row_order = &image_order[page_start + row.start_offset
-                    ..page_start + row.start_offset + row.count];
+                let row_order = &image_order
+                    [page_start + row.start_offset..page_start + row.start_offset + row.count];
                 let aspect_sum = row_order
                     .iter()
                     .zip(row.rotations.iter())
                     .map(|(source_index, rotated)| {
                         let aspect = effective_layout_aspect(&images[*source_index]);
-                        if *rotated { 1.0 / aspect.max(0.001) } else { aspect }
+                        if *rotated {
+                            1.0 / aspect.max(0.001)
+                        } else {
+                            aspect
+                        }
                     })
                     .sum::<f32>()
                     .max(0.01);
-                let row_width = (content_width - gap * row.count.saturating_sub(1) as f32)
-                    .max(1.0);
+                let row_width = (content_width - gap * row.count.saturating_sub(1) as f32).max(1.0);
                 row_width / aspect_sum
             })
             .collect::<Vec<_>>();
         let mut cells = Vec::with_capacity(consumed);
         let mut current_y = 0.0f32;
         for (row_index, row) in best_state.rows.iter().enumerate() {
-            let row_order = &image_order[page_start + row.start_offset
-                ..page_start + row.start_offset + row.count];
+            let row_order = &image_order
+                [page_start + row.start_offset..page_start + row.start_offset + row.count];
             let image_height = base_row_heights[row_index];
             let cell_height = image_height + caption_height;
             let mut current_x = 0.0f32;
@@ -996,7 +1022,11 @@ pub(super) fn build_best_fit_page_plans(
             for (source_index, rotated) in row_order.iter().zip(row.rotations.iter().copied()) {
                 let aspect = {
                     let aspect = effective_layout_aspect(&images[*source_index]);
-                    if rotated { 1.0 / aspect.max(0.001) } else { aspect }
+                    if rotated {
+                        1.0 / aspect.max(0.001)
+                    } else {
+                        aspect
+                    }
                 };
                 let width = image_height * aspect;
                 cells.push(PrintLayoutCell {
@@ -1054,7 +1084,9 @@ pub(super) fn prepare_print_sources(
                     let image = edited_image
                         .as_ref()
                         .map(|(_, image)| image.as_ref())
-                        .ok_or_else(|| "the edited image buffer is no longer available.".to_owned())?;
+                        .ok_or_else(|| {
+                            "the edited image buffer is no longer available.".to_owned()
+                        })?;
                     (
                         image.width(),
                         image.height(),
@@ -1147,12 +1179,16 @@ pub(super) fn build_print_preview_inner(
             .par_iter()
             .enumerate()
             .map(|(page_index, plan)| {
-                let source_indices = plan.source_indices.clone().unwrap_or_else(|| (plan.start..plan.end).collect());
+                let source_indices = plan
+                    .source_indices
+                    .clone()
+                    .unwrap_or_else(|| (plan.start..plan.end).collect());
                 let images = source_indices
                     .iter()
                     .map(|source_index| &job.source_images[*source_index])
                     .collect::<Vec<_>>();
-                let (page_width, page_height) = page_pixel_dimensions_at_dpi(settings, landscape, preview_dpi);
+                let (page_width, page_height) =
+                    page_pixel_dimensions_at_dpi(settings, landscape, preview_dpi);
                 let (columns, rows) = settings.grid(landscape);
                 let page = render_layout_page(
                     &images,
@@ -1168,11 +1204,15 @@ pub(super) fn build_print_preview_inner(
                     Some(&job.resized_cache),
                     plan.cells.as_deref(),
                 )?;
-                let preview_extension = if settings.halftone_enabled { "png" } else { "jpg" };
-                let path = job
-                    ._temporary_directory
-                    .0
-                    .join(format!("preview-page-{:05}.{preview_extension}", page_index + 1));
+                let preview_extension = if settings.halftone_enabled {
+                    "png"
+                } else {
+                    "jpg"
+                };
+                let path = job._temporary_directory.0.join(format!(
+                    "preview-page-{:05}.{preview_extension}",
+                    page_index + 1
+                ));
                 if settings.halftone_enabled {
                     save_preview_png(&path, &page)?;
                 } else {
@@ -1231,12 +1271,16 @@ pub(super) fn build_final_print_layout_inner(
             .par_iter()
             .enumerate()
             .map(|(page_index, plan)| {
-                let source_indices = plan.source_indices.clone().unwrap_or_else(|| (plan.start..plan.end).collect());
+                let source_indices = plan
+                    .source_indices
+                    .clone()
+                    .unwrap_or_else(|| (plan.start..plan.end).collect());
                 let images = source_indices
                     .iter()
                     .map(|source_index| &job.source_images[*source_index])
                     .collect::<Vec<_>>();
-                let (page_width, page_height) = page_pixel_dimensions_at_dpi(settings, landscape, settings.output_dpi as f32);
+                let (page_width, page_height) =
+                    page_pixel_dimensions_at_dpi(settings, landscape, settings.output_dpi as f32);
                 let (columns, rows) = settings.grid(landscape);
                 let page = render_layout_page(
                     &images,
@@ -1252,11 +1296,15 @@ pub(super) fn build_final_print_layout_inner(
                     None,
                     plan.cells.as_deref(),
                 )?;
-                let output_extension = if settings.halftone_enabled { "png" } else { "jpg" };
-                let path = job
-                    ._temporary_directory
-                    .0
-                    .join(format!("output-page-{:05}.{output_extension}", page_index + 1));
+                let output_extension = if settings.halftone_enabled {
+                    "png"
+                } else {
+                    "jpg"
+                };
+                let path = job._temporary_directory.0.join(format!(
+                    "output-page-{:05}.{output_extension}",
+                    page_index + 1
+                ));
                 if settings.halftone_enabled {
                     save_final_png(&path, &page)?;
                 } else {
@@ -1282,7 +1330,8 @@ pub(super) fn build_final_print_layout_inner(
 
     let landscape = resolve_page_orientation(settings.orientation);
     let paper_dimensions_mm = selected_page_dimensions_mm(settings, landscape);
-    if let Err(error) = write_multipage_pdf(&output_page_paths, &job.pdf_path, paper_dimensions_mm) {
+    if let Err(error) = write_multipage_pdf(&output_page_paths, &job.pdf_path, paper_dimensions_mm)
+    {
         for path in output_page_paths {
             let _ = fs::remove_file(path);
         }
@@ -1303,10 +1352,7 @@ pub(super) fn build_final_print_layout_inner(
     job.page_count = page_count;
     job.actual_size = settings.actual_size;
     job.output_dpi = settings.output_dpi.clamp(72, 1200);
-    job.paper_dimensions_mm = selected_page_dimensions_mm(
-        settings,
-        resolve_page_orientation(settings.orientation),
-    );
+    job.paper_dimensions_mm =
+        selected_page_dimensions_mm(settings, resolve_page_orientation(settings.orientation));
     Ok(())
 }
-

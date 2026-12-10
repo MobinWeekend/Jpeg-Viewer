@@ -86,9 +86,21 @@ pub(super) fn apply_halftone_pattern_at(
                         }
                     }
 
-                    let red = if screened[0] || screened[3] { 0.0 } else { 255.0 };
-                    let green = if screened[1] || screened[3] { 0.0 } else { 255.0 };
-                    let blue = if screened[2] || screened[3] { 0.0 } else { 255.0 };
+                    let red = if screened[0] || screened[3] {
+                        0.0
+                    } else {
+                        255.0
+                    };
+                    let green = if screened[1] || screened[3] {
+                        0.0
+                    } else {
+                        255.0
+                    };
+                    let blue = if screened[2] || screened[3] {
+                        0.0
+                    } else {
+                        255.0
+                    };
                     accumulated[0] += red;
                     accumulated[1] += green;
                     accumulated[2] += blue;
@@ -111,12 +123,8 @@ pub(super) fn apply_halftone_pattern_at(
 /// For dot shapes with a principal axis, the CMK screens use 60-degree spacing.
 fn screen_angles(pattern: PrintHalftonePattern) -> [f32; 4] {
     match pattern {
-        PrintHalftonePattern::Round | PrintHalftonePattern::Square => {
-            [15.0, 75.0, 0.0, 45.0]
-        }
-        PrintHalftonePattern::Diamond | PrintHalftonePattern::Line => {
-            [15.0, 75.0, 0.0, 135.0]
-        }
+        PrintHalftonePattern::Round | PrintHalftonePattern::Square => [15.0, 75.0, 0.0, 45.0],
+        PrintHalftonePattern::Diamond | PrintHalftonePattern::Line => [15.0, 75.0, 0.0, 135.0],
     }
 }
 
@@ -193,7 +201,9 @@ fn circle_square_coverage(radius: f32) -> f32 {
         return 1.0;
     }
     let square_half = 0.5;
-    let root = (radius * radius - square_half * square_half).max(0.0).sqrt();
+    let root = (radius * radius - square_half * square_half)
+        .max(0.0)
+        .sqrt();
     let cap = radius * radius * (square_half / radius).acos() - square_half * root;
     (std::f32::consts::PI * radius * radius - 4.0 * cap).clamp(0.0, 1.0)
 }
@@ -243,11 +253,8 @@ pub(super) fn build_halftone_probe_patch(
     }
 
     let landscape = resolve_page_orientation(settings.orientation);
-    let (page_width, page_height) = page_pixel_dimensions_at_dpi(
-        settings,
-        landscape,
-        settings.output_dpi as f32,
-    );
+    let (page_width, page_height) =
+        page_pixel_dimensions_at_dpi(settings, landscape, settings.output_dpi as f32);
     if page_width == 0 || page_height == 0 {
         return Err("the selected paper size has no printable pixels.".to_owned());
     }
@@ -283,9 +290,7 @@ pub(super) fn build_halftone_probe_patch(
         .saturating_sub(gap.saturating_mul(rows.saturating_sub(1) as u32))
         / rows.max(1) as u32;
 
-    let font_size = settings.caption_size_pt.clamp(5.0, 48.0)
-        * settings.output_dpi as f32
-        / 72.0;
+    let font_size = settings.caption_size_pt.clamp(5.0, 48.0) * settings.output_dpi as f32 / 72.0;
     let caption_gap = mm_to_pixels_at_dpi(1.5, settings.output_dpi as f32);
 
     let mut selected: Option<(usize, usize, u32, u32, u32, u32, bool)> = None;
@@ -300,7 +305,8 @@ pub(super) fn build_halftone_probe_patch(
         };
         let caption_lines = (settings.show_filenames as usize)
             + ((settings.show_modified_date
-                && entry_modified_date_label(&source_for_caption.entry).is_some()) as usize)
+                && entry_modified_date_label(&source_for_caption.entry).is_some())
+                as usize)
             + (settings.show_file_location as usize)
             + ((!settings.caption.trim().is_empty()) as usize);
         let caption_height = if caption_lines == 0 {
@@ -359,8 +365,12 @@ pub(super) fn build_halftone_probe_patch(
         }
     }
 
-    let Some((local_index, source_index, cell_x, cell_y, cell_width, cell_height, layout_rotate)) = selected else {
-        return Err("click inside a photo area, not on the page margin, gap, or caption.".to_owned());
+    let Some((local_index, source_index, cell_x, cell_y, cell_width, cell_height, layout_rotate)) =
+        selected
+    else {
+        return Err(
+            "click inside a photo area, not on the page margin, gap, or caption.".to_owned(),
+        );
     };
     let source = job
         .source_images
@@ -409,8 +419,7 @@ pub(super) fn build_halftone_probe_patch(
         && !settings.actual_size
         && !settings.fill_cells_crop;
     let nesting_physical_size = nesting_layout
-        && (settings.actual_size
-            || (placement.physical_size_enabled && !settings.fill_cells_crop));
+        && (settings.actual_size || (placement.physical_size_enabled && !settings.fill_cells_crop));
 
     let (draw_width, draw_height) = if nesting_physical_size {
         (cell_width.max(1), cell_height.max(1))
@@ -450,10 +459,9 @@ pub(super) fn build_halftone_probe_patch(
         )
     };
 
-    let destination_x = ((cell_width as f32 - draw_width as f32)
-        * placement.position_x.clamp(0.0, 100.0)
-        / 100.0)
-        .round() as i64;
+    let destination_x =
+        ((cell_width as f32 - draw_width as f32) * placement.position_x.clamp(0.0, 100.0) / 100.0)
+            .round() as i64;
     let destination_y = ((cell_height as f32 - draw_height as f32)
         * placement.position_y.clamp(0.0, 100.0)
         / 100.0)
@@ -465,7 +473,10 @@ pub(super) fn build_halftone_probe_patch(
         || local_draw_x >= draw_width as f32
         || local_draw_y >= draw_height as f32
     {
-        return Err("the selected point is outside the visible photo. Click on the image itself.".to_owned());
+        return Err(
+            "the selected point is outside the visible photo. Click on the image itself."
+                .to_owned(),
+        );
     }
 
     const PROOF_SIDE: u32 = 64;
@@ -489,20 +500,11 @@ pub(super) fn build_halftone_probe_patch(
     let crop_top = source_center_y
         .saturating_sub(crop_height / 2)
         .min(draw_input_height - crop_height);
-    let source_patch = image::imageops::crop_imm(
-        draw_input,
-        crop_left,
-        crop_top,
-        crop_width,
-        crop_height,
-    )
-    .to_image();
-    let mut proof = image::imageops::resize(
-        &source_patch,
-        PROOF_SIDE,
-        PROOF_SIDE,
-        FilterType::Lanczos3,
-    );
+    let source_patch =
+        image::imageops::crop_imm(draw_input, crop_left, crop_top, crop_width, crop_height)
+            .to_image();
+    let mut proof =
+        image::imageops::resize(&source_patch, PROOF_SIDE, PROOF_SIDE, FilterType::Lanczos3);
     let (brightness, contrast) = effective_print_adjustments(settings, placement);
     apply_print_image_effects_at(
         &mut proof,
@@ -540,9 +542,21 @@ mod halftone_tests {
             false,
             (0, 0),
         );
-        assert!(image.pixels().any(|pixel| pixel[0] != pixel[1] || pixel[1] != pixel[2]));
-        assert!(image.pixels().any(|pixel| pixel[0] == 255 && pixel[1] == 255 && pixel[2] == 255));
-        assert!(image.pixels().any(|pixel| pixel[0] == 0 || pixel[1] == 0 || pixel[2] == 0));
+        assert!(
+            image
+                .pixels()
+                .any(|pixel| pixel[0] != pixel[1] || pixel[1] != pixel[2])
+        );
+        assert!(
+            image
+                .pixels()
+                .any(|pixel| pixel[0] == 255 && pixel[1] == 255 && pixel[2] == 255)
+        );
+        assert!(
+            image
+                .pixels()
+                .any(|pixel| pixel[0] == 0 || pixel[1] == 0 || pixel[2] == 0)
+        );
     }
 
     #[test]
@@ -556,7 +570,11 @@ mod halftone_tests {
             true,
             (0, 0),
         );
-        assert!(image.pixels().all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]));
+        assert!(
+            image
+                .pixels()
+                .all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2])
+        );
         assert!(image.pixels().any(|pixel| pixel[0] == 0));
         assert!(image.pixels().any(|pixel| pixel[0] == 255));
     }
@@ -599,17 +617,21 @@ mod halftone_tests {
         let colour_patch = build_halftone_probe_patch(&job, &settings, 0, (0.5, 0.5))
             .expect("clicking inside the photo should produce a halftone proof");
         assert_eq!(colour_patch.dimensions(), (64, 64));
-        assert!(colour_patch
-            .pixels()
-            .any(|pixel| pixel[0] != pixel[1] || pixel[1] != pixel[2]));
+        assert!(
+            colour_patch
+                .pixels()
+                .any(|pixel| pixel[0] != pixel[1] || pixel[1] != pixel[2])
+        );
 
         settings.grayscale = true;
         let grayscale_patch = build_halftone_probe_patch(&job, &settings, 0, (0.5, 0.5))
             .expect("the grayscale option should produce a K-only halftone proof");
         assert_eq!(grayscale_patch.dimensions(), (64, 64));
-        assert!(grayscale_patch
-            .pixels()
-            .all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]));
+        assert!(
+            grayscale_patch
+                .pixels()
+                .all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2])
+        );
     }
 
     #[test]
@@ -703,9 +725,15 @@ mod halftone_tests {
     #[test]
     fn circle_screen_area_is_monotonic_and_fills_square_cell() {
         let values = (0..=50)
-            .map(|index| circle_square_coverage(index as f32 / 50.0 * std::f32::consts::FRAC_1_SQRT_2))
+            .map(|index| {
+                circle_square_coverage(index as f32 / 50.0 * std::f32::consts::FRAC_1_SQRT_2)
+            })
             .collect::<Vec<_>>();
-        assert!(values.windows(2).all(|pair| pair[0] <= pair[1] + f32::EPSILON));
+        assert!(
+            values
+                .windows(2)
+                .all(|pair| pair[0] <= pair[1] + f32::EPSILON)
+        );
         assert!((values[0]).abs() < f32::EPSILON);
         assert!((values[50] - 1.0).abs() < f32::EPSILON);
     }

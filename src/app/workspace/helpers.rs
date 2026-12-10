@@ -81,7 +81,6 @@ pub(super) fn entry_display_name(entry: &ImageEntry) -> String {
     }
 }
 
-
 /// IDs of Masonry entries matching the active text and extension filters.
 /// This is the selection universe for Ctrl+A and Ctrl+I, not just the cards
 /// currently intersecting the scroll viewport.
@@ -412,7 +411,10 @@ mod masonry_selection_tests {
         select_all_filtered_masonry_entries(&mut tab);
 
         assert!(tab.selection_mode);
-        assert!(tab.selected.contains(&ImageEntry::File("/images/dog.png".into()).get_id()));
+        assert!(
+            tab.selected
+                .contains(&ImageEntry::File("/images/dog.png".into()).get_id())
+        );
         assert!(tab.selected.contains(&previously_selected));
         assert_eq!(tab.selected.len(), 2);
     }
@@ -432,7 +434,10 @@ mod masonry_selection_tests {
         assert!(tab.selection_mode);
         assert!(!tab.selected.contains(&dog_id));
         assert!(tab.selected.contains(&cat_id));
-        assert!(tab.selected.contains(&ImageEntry::File("/images/bird.jpg".into()).get_id()));
+        assert!(
+            tab.selected
+                .contains(&ImageEntry::File("/images/bird.jpg".into()).get_id())
+        );
         assert!(tab.selected.contains(&outside_id));
         assert_eq!(tab.selected.len(), 3);
     }

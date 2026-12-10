@@ -461,7 +461,14 @@ impl crate::app::types::ViewerApp {
         if start {
             self.start_batch_convert();
         }
-        if close || (!open && !self.workspace.batch_convert_dialog.as_ref().is_some_and(|d| d.running)) {
+        if close
+            || (!open
+                && !self
+                    .workspace
+                    .batch_convert_dialog
+                    .as_ref()
+                    .is_some_and(|d| d.running))
+        {
             self.workspace.batch_convert_dialog = None;
         }
     }
@@ -687,8 +694,8 @@ fn convert_one_entry(
     options: &BatchConvertOptions,
     reserved_paths: &Mutex<HashSet<PathBuf>>,
 ) -> Result<PathBuf, String> {
-    let bytes = read_archive_entry(entry)
-        .map_err(|error| format!("Could not read source: {error}"))?;
+    let bytes =
+        read_archive_entry(entry).map_err(|error| format!("Could not read source: {error}"))?;
     let detected_format = crate::decoder::format_detection::detect_format(bytes.as_slice())
         .or_else(|| {
             let name = entry_display_name(entry);
@@ -704,11 +711,8 @@ fn convert_one_entry(
     let rgba = RgbaImage::from_raw(decoded.width, decoded.height, decoded.data)
         .ok_or_else(|| "The decoder returned an invalid RGBA pixel buffer.".to_owned())?;
 
-    let (converted_image, limited) = resize_with_maximum_dimensions(
-        rgba,
-        options.max_width,
-        options.max_height,
-    );
+    let (converted_image, limited) =
+        resize_with_maximum_dimensions(rgba, options.max_width, options.max_height);
     let output_directory = destination_directory(entry, &options.destination)?;
     std::fs::create_dir_all(&output_directory)
         .map_err(|error| format!("Could not create output folder: {error}"))?;
@@ -720,12 +724,8 @@ fn convert_one_entry(
         limited.then_some((converted_image.width(), converted_image.height())),
         reserved_paths,
     )?;
-    let save_result = save_image_safely_with_quality(
-        &converted_image,
-        &output_path,
-        false,
-        options.jpeg_quality,
-    );
+    let save_result =
+        save_image_safely_with_quality(&converted_image, &output_path, false, options.jpeg_quality);
     // Once the file is written, its existence protects the name. On failure,
     // release the reservation so a later job can retry the same candidate.
     if let Ok(mut reserved) = reserved_paths.lock() {
@@ -748,9 +748,7 @@ fn destination_directory(
                 Ok(path.clone())
             }
         }
-        BatchDestination::SameDirectorySubfolder(name) => {
-            Ok(source_parent(entry).join(name))
-        }
+        BatchDestination::SameDirectorySubfolder(name) => Ok(source_parent(entry).join(name)),
     }
 }
 
@@ -822,9 +820,10 @@ fn reserve_unique_conversion_path(
             continue;
         }
         let key = conversion_reservation_key(&candidate);
-        let mut reserved = reserved_paths
-            .lock()
-            .map_err(|_| "Could not reserve an output filename because the reservation lock was poisoned.".to_owned())?;
+        let mut reserved = reserved_paths.lock().map_err(|_| {
+            "Could not reserve an output filename because the reservation lock was poisoned."
+                .to_owned()
+        })?;
         if reserved.contains(&key) || candidate.exists() {
             continue;
         }
@@ -874,7 +873,10 @@ fn safe_output_stem(stem: &str) -> String {
             }
         })
         .collect::<String>();
-    safe = safe.trim().trim_end_matches(|character| character == ' ' || character == '.').to_owned();
+    safe = safe
+        .trim()
+        .trim_end_matches(|character| character == ' ' || character == '.')
+        .to_owned();
 
     let device_name = safe
         .split('.')
@@ -963,7 +965,6 @@ mod tests {
         assert_eq!(super::safe_output_stem("trailing. "), "trailing");
     }
 
-
     #[test]
     fn existing_output_names_receive_a_numbered_suffix() {
         let unique = std::time::SystemTime::now()
@@ -1042,5 +1043,4 @@ mod tests {
         let count = super::default_worker_count();
         assert!((1..=super::MAX_WORKER_THREADS).contains(&count));
     }
-
 }

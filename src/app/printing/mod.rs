@@ -5,18 +5,18 @@
 
 use super::loading::{load_entry_content_with_metadata, read_entry_bytes_cancellable};
 use super::types::{LoadedImage, ViewerApp};
-use crate::imaging::entry::ImageEntry;
 use crate::decoder::ImageRsDecoder;
 use crate::imaging::core::ImageFormat;
+use crate::imaging::entry::ImageEntry;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{FilterType, overlay, resize};
 use image::{ExtendedColorType, ImageEncoder, RgbImage, RgbaImage};
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
-use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -57,22 +57,22 @@ impl Drop for TemporaryPrintDirectory {
     }
 }
 
+mod halftone;
 mod layout;
 mod model;
-mod halftone;
 mod output;
 mod platform;
 mod render;
 mod settings;
-mod ui;
 #[cfg(test)]
 mod tests;
+mod ui;
 
 // Keep implementation details private to this module tree. The child modules
 // share these imports through `use super::*`; only the types consumed by the
 // broader app module are re-exported.
-use self::layout::*;
 use self::halftone::*;
+use self::layout::*;
 use self::model::{
     BestFitRow, BestFitState, PrintLayoutCell, PrintPagePlan, PrintResizeCache,
     PrintResizeCacheKey, PrintSourceImage,
@@ -80,14 +80,13 @@ use self::model::{
 use self::output::*;
 use self::render::*;
 use self::settings::{
-    current_print_preset_name, default_print_preset_name, load_print_preferences,
-    normalize_orientation_for_image_count, page_pixel_dimensions_at_dpi,
-    print_gap_size_ui, print_nesting_size_ui,
-    sanitize_print_layout_settings, save_last_used_paper_size, save_print_presets,
-    selected_page_dimensions_mm, set_print_dimension_unit, synchronize_print_dimension_units,
     CustomPaperUnit, PrintAdjustmentScope, PrintDimensionUnit, PrintHalftonePattern,
-    PrintImagePlacement, PrintLayoutPreset, PrintMasonryAxis, PrintOrientation,
-    PrintPaperKind, PrintPaperSize,
+    PrintImagePlacement, PrintLayoutPreset, PrintMasonryAxis, PrintOrientation, PrintPaperKind,
+    PrintPaperSize, current_print_preset_name, default_print_preset_name, load_print_preferences,
+    normalize_orientation_for_image_count, page_pixel_dimensions_at_dpi, print_gap_size_ui,
+    print_nesting_size_ui, sanitize_print_layout_settings, save_last_used_paper_size,
+    save_print_presets, selected_page_dimensions_mm, set_print_dimension_unit,
+    synchronize_print_dimension_units,
 };
 
 pub(crate) use self::model::{PreparedPrintJob, PrintBuildResult};

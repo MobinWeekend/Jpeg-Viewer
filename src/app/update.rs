@@ -339,8 +339,8 @@ impl eframe::App for ViewerApp {
         // A transition can be configured longer than the slideshow interval.
         // Finish the current outgoing/incoming pair before replacing it with a
         // second navigation, otherwise long effects (especially Dial-up) get cut off.
-        let slideshow_transition_pending = self.navigation_transition_from_slideshow
-            && self.slideshow_previous_texture.is_some();
+        let slideshow_transition_pending =
+            self.navigation_transition_from_slideshow && self.slideshow_previous_texture.is_some();
         if self.slideshow_enabled
             && !self.image_entries.is_empty()
             && !self.is_loading()

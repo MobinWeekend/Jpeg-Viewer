@@ -18,7 +18,11 @@ pub(super) fn reset_final_output(job: &mut PreparedPrintJob) {
     if let Ok(entries) = fs::read_dir(&job._temporary_directory.0) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("output-page-")) {
+            if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("output-page-"))
+            {
                 let _ = fs::remove_file(path);
             }
         }
@@ -52,7 +56,11 @@ pub(super) fn create_job_directory() -> Result<TemporaryPrintDirectory, String> 
         match fs::create_dir(&directory) {
             Ok(()) => return Ok(TemporaryPrintDirectory(directory)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("could not create a temporary print folder: {error}")),
+            Err(error) => {
+                return Err(format!(
+                    "could not create a temporary print folder: {error}"
+                ));
+            }
         }
     }
     Err("could not allocate a unique temporary print folder.".to_owned())
@@ -90,7 +98,8 @@ pub(super) fn decode_jpeg_preview_for_print(
     }
 
     let bytes = read_entry_bytes_cancellable(entry, None)?;
-    if crate::decoder::format_detection::detect_format(bytes.as_slice()) != Some(ImageFormat::Jpeg) {
+    if crate::decoder::format_detection::detect_format(bytes.as_slice()) != Some(ImageFormat::Jpeg)
+    {
         return Ok(None);
     }
     let Some((decoded, original_dimensions)) =
@@ -126,7 +135,9 @@ pub(super) fn decode_for_print(
             .cloned()
             .ok_or_else(|| "the animated image has no printable frame.".to_owned())?,
         LoadedImage::VirtualPending(_, _, _) => {
-            return Err("the decoder returned a preview instead of a full-resolution image.".to_owned());
+            return Err(
+                "the decoder returned a preview instead of a full-resolution image.".to_owned(),
+            );
         }
     };
     Ok((image, source_dimensions))
@@ -190,7 +201,12 @@ pub(super) fn write_multipage_pdf(
         let page_id = 3 + index * 3;
         kids.push_str(&format!("{page_id} 0 R "));
     }
-    write_pdf_object(&mut pdf, &mut offsets, 1, "<< /Type /Catalog /Pages 2 0 R >>".to_owned())?;
+    write_pdf_object(
+        &mut pdf,
+        &mut offsets,
+        1,
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+    )?;
     write_pdf_object(
         &mut pdf,
         &mut offsets,
@@ -199,13 +215,21 @@ pub(super) fn write_multipage_pdf(
     )?;
 
     for (index, page_path) in page_paths.iter().enumerate() {
-        let (width, height) = image::image_dimensions(page_path)
-            .map_err(|error| format!("could not inspect print page {}: {error}", page_path.display()))?;
+        let (width, height) = image::image_dimensions(page_path).map_err(|error| {
+            format!(
+                "could not inspect print page {}: {error}",
+                page_path.display()
+            )
+        })?;
         if width == 0 || height == 0 {
-            return Err(format!("temporary print page {} is empty.", page_path.display()));
+            return Err(format!(
+                "temporary print page {} is empty.",
+                page_path.display()
+            ));
         }
-        let page_bytes = fs::read(page_path)
-            .map_err(|error| format!("could not read print page {}: {error}", page_path.display()))?;
+        let page_bytes = fs::read(page_path).map_err(|error| {
+            format!("could not read print page {}: {error}", page_path.display())
+        })?;
         let is_png = page_bytes.starts_with(b"\x89PNG\r\n\x1a\n");
         let (image_stream, image_filter) = if is_png {
             let idat = extract_rgb_png_idat(&page_bytes, width, height)?;
@@ -251,9 +275,7 @@ pub(super) fn write_multipage_pdf(
             .and_then(|()| pdf.write_all(b"\nendstream\nendobj\n"))
             .map_err(|error| format!("could not write a print image stream: {error}"))?;
 
-        let content = format!(
-            "q\n{page_width:.4} 0 0 {page_height:.4} 0 0 cm\n/Im0 Do\nQ\n"
-        );
+        let content = format!("q\n{page_width:.4} 0 0 {page_height:.4} 0 0 cm\n/Im0 Do\nQ\n");
         begin_pdf_object(&mut pdf, &mut offsets, content_id)?;
         write!(pdf, "<< /Length {} >>\nstream\n", content.len())
             .and_then(|()| pdf.write_all(content.as_bytes()))
@@ -319,8 +341,14 @@ fn extract_rgb_png_idat(
             let height = u32::from_be_bytes(data[4..8].try_into().expect("IHDR height"));
             let rgb_8_bit = data[8] == 8 && data[9] == 2;
             let standard_filters = data[10] == 0 && data[11] == 0 && data[12] == 0;
-            if width != expected_width || height != expected_height || !rgb_8_bit || !standard_filters {
-                return Err("the halftone PNG must be an 8-bit, non-interlaced RGB raster.".to_owned());
+            if width != expected_width
+                || height != expected_height
+                || !rgb_8_bit
+                || !standard_filters
+            {
+                return Err(
+                    "the halftone PNG must be an 8-bit, non-interlaced RGB raster.".to_owned(),
+                );
             }
             header_valid = true;
         } else if chunk_type == b"IDAT" {
@@ -350,11 +378,14 @@ pub(super) fn write_pdf_object(
         .map_err(|error| format!("could not write a print PDF object: {error}"))
 }
 
-pub(super) fn begin_pdf_object(pdf: &mut fs::File, offsets: &mut [u64], id: usize) -> Result<(), String> {
+pub(super) fn begin_pdf_object(
+    pdf: &mut fs::File,
+    offsets: &mut [u64],
+    id: usize,
+) -> Result<(), String> {
     offsets[id] = pdf
         .stream_position()
         .map_err(|error| format!("could not write the print PDF index: {error}"))?;
     write!(pdf, "{id} 0 obj\n")
         .map_err(|error| format!("could not write a print PDF object: {error}"))
 }
-

@@ -13,6 +13,7 @@ enum HelpTab {
     Keyboard,
     Mouse,
     Tips,
+    PrintingConversion,
     CargoVersions,
     About,
 }
@@ -191,6 +192,18 @@ fn render_shortcut_label(ui: &mut egui::Ui, shortcut: &str, key_width: f32) {
     );
 }
 
+fn render_help_bullet(ui: &mut egui::Ui, text: &str) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            egui::RichText::new("•")
+                .strong()
+                .color(ui.visuals().hyperlink_color),
+        );
+        ui.label(egui::RichText::new(text).size(12.8));
+    });
+    ui.add_space(3.0);
+}
+
 fn help_nav_item(
     ui: &mut egui::Ui,
     active_tab: &mut HelpTab,
@@ -359,6 +372,7 @@ impl ViewerApp {
                                     help_nav_item(nav, &mut active_tab, HelpTab::Keyboard, crate::app::ui::SvgIcon::Input, "Keyboard");
                                     help_nav_item(nav, &mut active_tab, HelpTab::Mouse, crate::app::ui::SvgIcon::Inspect, "Mouse & touch");
                                     help_nav_item(nav, &mut active_tab, HelpTab::Tips, crate::app::ui::SvgIcon::Image, "Tips & workflows");
+                                    help_nav_item(nav, &mut active_tab, HelpTab::PrintingConversion, crate::app::ui::SvgIcon::Printer, "Printing & conversion");
                                     nav.add_space(7.0);
                                     nav.separator();
                                     nav.add_space(5.0);
@@ -388,6 +402,10 @@ impl ViewerApp {
                                     "Tips & workflows",
                                     "Settings and small workflow improvements for everyday use.",
                                 ),
+                                HelpTab::PrintingConversion => (
+                                    "Printing & batch conversion",
+                                    "Build print layouts, inspect halftone output, export PDFs, and convert Masonry selections.",
+                                ),
                                 HelpTab::CargoVersions => (
                                     "Cargo & build versions",
                                     "The pinned Rust toolchain and resolved GUI/windowing crate versions used by this build.",
@@ -414,6 +432,7 @@ impl ViewerApp {
                                             HelpTab::Keyboard => Self::render_keyboard_help(article),
                                             HelpTab::Mouse => Self::render_mouse_help(article),
                                             HelpTab::Tips => Self::render_help_tips(article),
+                                            HelpTab::PrintingConversion => Self::render_printing_conversion_help(article),
                                             HelpTab::CargoVersions => Self::render_cargo_versions(article),
                                             HelpTab::About => Self::render_about(article),
                                         });
@@ -488,6 +507,8 @@ impl ViewerApp {
             "Image-tab pop-outs with click-through, opacity, monitor-aware DVD and Ball movement, right-drag throws, hover controls, and looping GIF playback",
             "Local and Folder Masonry galleries with size-adaptive thumbnails, sorting, recursive folder sections, multi-select, and a centered eye marker on the current image",
             "Masonry Ctrl+click enters Select mode; plain clicks toggle entries while Select mode is active, with hover and selection feedback shown independently",
+            "Print images and Masonry selections with Best Fit, Masonry Grid, Nesting, physical sizing, halftone preview, and PDF export",
+            "Batch-convert Masonry selections to seven output formats with size limits, configurable worker threads, and destination choices",
             "Loaded Folder Masonry views update after file moves and deletes",
             "Compare from the desktop menu bar or hamburger; drop images or add multiple files with the picker",
             "Independent comparison workspaces with per-pane removal, synchronized pan/zoom, right-click anchor placement, split reordering, and anchor-based rotation/alignment",
@@ -888,6 +909,127 @@ impl ViewerApp {
             });
             ui.add_space(4.0);
         }
+    }
+
+    fn render_printing_conversion_help(ui: &mut egui::Ui) {
+        ui.add_space(2.0);
+        ui.label(
+            egui::RichText::new("PRINT IMAGES")
+                .small()
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        );
+        render_help_bullet(
+            ui,
+            "Open printing with File → Print, Ctrl+P, or Print… from an image context menu. In Masonry, use Print selected in the selection toolbar or right-click a selected tile and choose Print… to print the selection.",
+        );
+        render_help_bullet(
+            ui,
+            "The print window prepares a full-resolution, multipage layout. Choose One, Two, or Four photos per page, Contact sheet (20 per page), Custom grid, Best Fit, Masonry Grid, or Nesting.",
+        );
+        render_help_bullet(
+            ui,
+            "Best Fit groups photos into rows and cells to use page space efficiently. Masonry Grid distributes photos across a chosen number of rows or columns. Nesting packs variable-size photo cells using physical size limits and can target a maximum page count.",
+        );
+        render_help_bullet(
+            ui,
+            "Best Fit, Masonry Grid, and Nesting support automatic rotation. Their gap controls set the spacing between photos; fixed-grid layouts use the shared gap setting as well.",
+        );
+
+        ui.add_space(5.0);
+        ui.label(
+            egui::RichText::new("PAPER, MARGINS & PHYSICAL SIZE")
+                .small()
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        );
+        render_help_bullet(
+            ui,
+            "Choose A3, A4, A5, B5, US Letter, US Legal, Tabloid, Photo 4 × 6, Photo 5 × 7, or custom paper dimensions. Orientation is selected as Portrait or Landscape.",
+        );
+        render_help_bullet(
+            ui,
+            "The measurement selector switches paper dimensions, margins, gaps, and photo physical sizes between millimetres and inches. Borderless / full-bleed layout uses the entire page area; the printer and selected media must also support borderless output or hardware margins can clip the edges.",
+        );
+        render_help_bullet(
+            ui,
+            "Actual size for all photos places source pixels at the selected Output DPI (300 DPI by default). Change the switch and press Set. Per-photo physical sizing also has a Set button; dimensions can be locked to the source aspect ratio.",
+        );
+        render_help_bullet(
+            ui,
+            "Allow upscaling to fit enlarges small photos. Fill each photo cell completely (crop overflow) covers the cell and crops excess image content while keeping page margins and photo gaps. Position controls choose which part of a cropped image remains visible.",
+        );
+        render_help_bullet(
+            ui,
+            "Nesting can use minimum and maximum physical photo sizes and a maximum page count. If the requested page count cannot be met without violating the minimum size, the preview warns and keeps all photos. Actual Size takes precedence over Nesting size and page-limit scaling; the printable page area still constrains oversized cells.",
+        );
+
+        ui.add_space(5.0);
+        ui.label(
+            egui::RichText::new("COLOUR, HALFTONE & OUTPUT")
+                .small()
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        );
+        render_help_bullet(
+            ui,
+            "Brightness and contrast can apply to the whole document or only the selected photo. Grayscale is independent of Halftone AM screen: colour mode simulates separate C, M, Y, and K screens, while grayscale mode uses a single K screen.",
+        );
+        render_help_bullet(
+            ui,
+            "Choose Round, Square, Diamond, or Line dots. Screen cell spacing is measured in printer dots (3–128), not millimetres; the approximate lines-per-inch value depends on Output DPI. Click a photo in the preview to inspect a magnified 64 × 64 output-pixel halftone sample.",
+        );
+        render_help_bullet(
+            ui,
+            "The halftone proof is an RGB-simulated AM screen, not calibrated CMYK plate separation or a press-certified proof. For commercial production, use the print provider's RIP and ICC profile and agree on screen ruling, angles, dot shape, and dot-gain compensation.",
+        );
+        render_help_bullet(
+            ui,
+            "Output DPI is configurable from 72 to 1200. Non-halftone pages use JPEG with adjustable quality; halftone pages use lossless PNG to preserve dot edges. Choose Print… for the system print interface or Save as PDF… for a multipage PDF. For Actual Size, use matching paper and 100% / Actual Size scaling in the system print dialog.",
+        );
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.label(
+            egui::RichText::new("BATCH CONVERT FROM MASONRY")
+                .small()
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+        );
+        render_help_bullet(
+            ui,
+            "Open Masonry and enter selection mode with Select or Ctrl-click a tile. Select all adds every image matching the current search and extension filters; Invert selection toggles only those filtered images. Existing selections outside the active filters are preserved.",
+        );
+        Self::render_shortcut_group(
+            ui,
+            "Masonry selection shortcuts",
+            "help_masonry_batch_selection",
+            &[
+                ("Ctrl+A", "Select all images matching the current filters"),
+                ("Ctrl+I", "Invert selection within the current filters"),
+                ("Right-click", "Open the image context menu"),
+            ],
+        );
+        render_help_bullet(
+            ui,
+            "Right-click a selected tile and choose Batch Convert… to convert the selection. If the clicked tile is not selected, the dialog starts with that image only. You can include or exclude individual files before starting.",
+        );
+        render_help_bullet(
+            ui,
+            "Available formats are PNG, JPEG, WebP, TIFF, BMP, TGA, and QOI. JPEG has a quality control. Maximum width and height can be enabled independently; limits preserve aspect ratio and do not enlarge images that are already smaller.",
+        );
+        render_help_bullet(
+            ui,
+            "Choose 1–32 worker threads. Each worker converts one file at a time; active workers are capped by the number of selected files. More workers may improve throughput but increase memory use.",
+        );
+        render_help_bullet(
+            ui,
+            "Save beside each source, into one chosen target folder, or into a named subfolder beside each source. Archive entries are exported beside their containing archive. Existing files are never overwritten; conflicts receive a numbered suffix.",
+        );
+        render_help_bullet(
+            ui,
+            "Generated names include the conversion format, such as photo_topng.png. If the dimensions were limited, the resulting size is included, such as photo_topng_limited-1920x1080.png. Animated images are converted from their first decoded frame; keep the conversion window open until the batch finishes.",
+        );
     }
 
     fn render_shortcut_group(ui: &mut egui::Ui, title: &str, id: &str, rows: &[(&str, &str)]) {

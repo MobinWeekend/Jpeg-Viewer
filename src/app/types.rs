@@ -164,7 +164,8 @@ pub struct ViewerApp {
     pub(crate) current_decoded_pixels: Option<(String, u32, u32, Arc<Vec<u8>>)>,
     pub full_image_receiver: Option<Receiver<DecodedImage>>,
     /// Prepared print job waiting for the platform print backend.
-    pub(crate) printing_receiver: Option<Receiver<Result<super::printing::PreparedPrintJob, String>>>,
+    pub(crate) printing_receiver:
+        Option<Receiver<Result<super::printing::PreparedPrintJob, String>>>,
     /// Result from the asynchronous Linux desktop print portal request.
     pub(crate) printing_result_receiver: Option<Receiver<Result<bool, String>>>,
     /// Number of successfully prepared pages and skipped items for the active job.
@@ -341,7 +342,8 @@ pub struct ViewerApp {
     /// WGPU initialization error when the application had to fall back to Glow.
     pub(crate) graphics_renderer_fallback_reason: Option<String>,
     /// Adapter/device capabilities and runtime error state when WGPU is active.
-    pub(crate) wgpu_graphics_diagnostics: Option<super::graphics_diagnostics::WgpuRuntimeDiagnostics>,
+    pub(crate) wgpu_graphics_diagnostics:
+        Option<super::graphics_diagnostics::WgpuRuntimeDiagnostics>,
     /// Discovered and validated external themes. Theme files are read only at
     /// startup or in response to explicit theme-management actions.
     pub(crate) theme_registry: crate::ui_theme::external::ThemeRegistry,
@@ -1043,8 +1045,7 @@ impl ViewerApp {
     /// texture is installed. Cached entries may be ready synchronously, but a
     /// duplicate entry can legitimately resolve to the outgoing texture itself.
     pub fn mark_navigation_transition_texture_ready(&mut self, _force: bool) {
-        if self.main_view_previous_texture.is_none()
-            || self.main_view_transition_started.is_some()
+        if self.main_view_previous_texture.is_none() || self.main_view_transition_started.is_some()
         {
             return;
         }

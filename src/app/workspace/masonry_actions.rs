@@ -115,7 +115,11 @@ impl crate::app::types::ViewerApp {
         self.sidebar_info_tab = false;
         self.queue_mode = false;
         let id = self.workspace.allocate_id();
-        let directory = self.workspace.tabs.get(tab_index).and_then(|tab| tab.directory.clone());
+        let directory = self
+            .workspace
+            .tabs
+            .get(tab_index)
+            .and_then(|tab| tab.directory.clone());
         let mut tab = WorkspaceTab::new(
             id,
             format!("Selected ({})", selected_entries.len()),

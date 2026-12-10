@@ -2,7 +2,8 @@ use super::*;
 use crate::app::workspace::WorkspaceTabKind;
 
 const MAX_PRINT_PREVIEW_UPDATES: usize = 6;
-const PRINT_PREVIEW_UPDATE_LIMIT_ERROR: &str = "The preview exceeded 6 updates without stabilizing.";
+const PRINT_PREVIEW_UPDATE_LIMIT_ERROR: &str =
+    "The preview exceeded 6 updates without stabilizing.";
 
 /// Reserve one preview refresh. The initial render is not counted, and the
 /// caller reserves only when a worker is actually launched.
@@ -50,16 +51,15 @@ impl ViewerApp {
                     })
                     .unwrap_or_default();
                 if entries.is_empty() {
-                    self.queue_status = Some("Select one or more images in Masonry to print.".to_owned());
+                    self.queue_status =
+                        Some("Select one or more images in Masonry to print.".to_owned());
                 } else {
                     self.print_entries(entries, ctx);
                 }
                 return;
             }
-            WorkspaceTabKind::Viewer
-            | WorkspaceTabKind::Image => {}
-            WorkspaceTabKind::Compare
-            | WorkspaceTabKind::Welcome => {
+            WorkspaceTabKind::Viewer | WorkspaceTabKind::Image => {}
+            WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome => {
                 self.queue_status = Some("The active workspace has no printable image.".to_owned());
                 return;
             }
@@ -99,9 +99,12 @@ impl ViewerApp {
         }
 
         let edited_image = self.edit_session.as_ref().and_then(|session| {
-            session
-                .dirty
-                .then(|| (session.source_path.clone(), Arc::new(session.materialized_image())))
+            session.dirty.then(|| {
+                (
+                    session.source_path.clone(),
+                    Arc::new(session.materialized_image()),
+                )
+            })
         });
 
         let requested_count = entries.len();
@@ -152,27 +155,29 @@ impl ViewerApp {
     /// Poll source preparation, preview rendering, full-resolution rendering,
     /// and asynchronous platform print requests.
     pub(crate) fn process_printing(&mut self, ctx: &egui::Context) {
-        let completed_print = self.printing_result_receiver.as_ref().and_then(|receiver| {
-            match receiver.try_recv() {
-                Ok(result) => Some(result),
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => Some(Err(
-                    "The system print request stopped unexpectedly.".to_owned(),
-                )),
-            }
-        });
+        let completed_print =
+            self.printing_result_receiver
+                .as_ref()
+                .and_then(|receiver| match receiver.try_recv() {
+                    Ok(result) => Some(result),
+                    Err(mpsc::TryRecvError::Empty) => None,
+                    Err(mpsc::TryRecvError::Disconnected) => Some(Err(
+                        "The system print request stopped unexpectedly.".to_owned(),
+                    )),
+                });
         if let Some(result) = completed_print {
             self.printing_result_receiver = None;
             self.set_print_result_status(result);
         }
 
-        let completed_final = self.print_final_receiver.as_ref().and_then(|receiver| {
-            match receiver.try_recv() {
-                Ok(result) => Some(Some(result)),
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => Some(None),
-            }
-        });
+        let completed_final =
+            self.print_final_receiver
+                .as_ref()
+                .and_then(|receiver| match receiver.try_recv() {
+                    Ok(result) => Some(Some(result)),
+                    Err(mpsc::TryRecvError::Empty) => None,
+                    Err(mpsc::TryRecvError::Disconnected) => Some(None),
+                });
         if let Some(result) = completed_final {
             self.print_final_receiver = None;
             let pdf_export_path = self.print_pdf_export_path.take();
@@ -182,14 +187,17 @@ impl ViewerApp {
                         Some(Ok(job)) => {
                             self.print_preview_job = Some(job);
                             self.print_preview_texture = None;
-                            self.queue_status = Some(format!("Saved print layout as PDF: {}", path.display()));
+                            self.queue_status =
+                                Some(format!("Saved print layout as PDF: {}", path.display()));
                         }
                         Some(Err((job, error))) => {
                             self.print_preview_job = Some(job);
-                            self.queue_status = Some(format!("Could not save print layout as PDF: {error}"));
+                            self.queue_status =
+                                Some(format!("Could not save print layout as PDF: {error}"));
                         }
                         None => {
-                            self.queue_status = Some("The PDF export worker stopped unexpectedly.".to_owned());
+                            self.queue_status =
+                                Some("The PDF export worker stopped unexpectedly.".to_owned());
                         }
                     }
                 } else {
@@ -201,28 +209,33 @@ impl ViewerApp {
                             self.print_preview_job = None;
                             self.print_preview_settings = None;
                             self.print_preview_refresh_deadline = None;
-                                                self.print_preview_texture = None;
+                            self.print_preview_texture = None;
                             self.submit_prepared_print_job(job, ctx);
                         }
                         Some(Err((job, error))) => {
                             self.print_preview_job = Some(job);
-                            self.queue_status = Some(format!("Could not prepare full-resolution print pages: {error}"));
+                            self.queue_status = Some(format!(
+                                "Could not prepare full-resolution print pages: {error}"
+                            ));
                         }
                         None => {
-                            self.queue_status = Some("The full-resolution print worker stopped unexpectedly.".to_owned());
+                            self.queue_status = Some(
+                                "The full-resolution print worker stopped unexpectedly.".to_owned(),
+                            );
                         }
                     }
                 }
             }
         }
 
-        let completed_preview = self.print_build_receiver.as_ref().and_then(|receiver| {
-            match receiver.try_recv() {
-                Ok(result) => Some(Some(result)),
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => Some(None),
-            }
-        });
+        let completed_preview =
+            self.print_build_receiver
+                .as_ref()
+                .and_then(|receiver| match receiver.try_recv() {
+                    Ok(result) => Some(Some(result)),
+                    Err(mpsc::TryRecvError::Empty) => None,
+                    Err(mpsc::TryRecvError::Disconnected) => Some(None),
+                });
         if let Some(result) = completed_preview {
             self.print_build_receiver = None;
             if self.print_window_open {
@@ -241,10 +254,12 @@ impl ViewerApp {
                         self.print_layout_job = Some(job);
                         self.print_preview_settings = None;
                         self.print_preview_error = Some(error.clone());
-                        self.queue_status = Some(format!("Could not render print preview: {error}"));
+                        self.queue_status =
+                            Some(format!("Could not render print preview: {error}"));
                     }
                     None => {
-                        self.queue_status = Some("The print-preview worker stopped unexpectedly.".to_owned());
+                        self.queue_status =
+                            Some("The print-preview worker stopped unexpectedly.".to_owned());
                     }
                 }
             }
@@ -280,10 +295,8 @@ impl ViewerApp {
             }
             Ok(job) => {
                 self.print_layout_settings.selected_image = 0;
-                self.print_layout_settings.image_placements = vec![
-                    PrintImagePlacement::default();
-                    job.source_images.len()
-                ];
+                self.print_layout_settings.image_placements =
+                    vec![PrintImagePlacement::default(); job.source_images.len()];
                 self.print_preview_page = 0;
                 self.print_layout_job = Some(job);
                 self.print_preview_refresh_deadline = None;
@@ -308,7 +321,10 @@ impl ViewerApp {
         // generated. The busy indicator makes the pending refresh explicit.
         self.print_preview_error = None;
         self.print_preview_page = 0;
-        self.queue_status = Some(format!("Rendering print preview at {:.0} DPI…", preview_dpi));
+        self.queue_status = Some(format!(
+            "Rendering print preview at {:.0} DPI…",
+            preview_dpi
+        ));
         let (sender, receiver) = mpsc::channel();
         self.print_build_receiver = Some(receiver);
         let repaint = ctx.clone();
@@ -334,7 +350,12 @@ impl ViewerApp {
         });
     }
 
-    fn start_pdf_export_build(&mut self, job: PreparedPrintJob, output_path: PathBuf, ctx: &egui::Context) {
+    fn start_pdf_export_build(
+        &mut self,
+        job: PreparedPrintJob,
+        output_path: PathBuf,
+        ctx: &egui::Context,
+    ) {
         let mut settings = self.print_layout_settings.clone();
         sanitize_print_layout_settings(&mut settings);
         self.print_pdf_export_path = Some(output_path.clone());
@@ -346,7 +367,10 @@ impl ViewerApp {
             let result = match build_final_print_layout(job, settings) {
                 Ok(job) => match fs::copy(&job.pdf_path, &output_path) {
                     Ok(_) => Ok(job),
-                    Err(error) => Err((job, format!("could not write {}: {error}", output_path.display()))),
+                    Err(error) => Err((
+                        job,
+                        format!("could not write {}: {error}", output_path.display()),
+                    )),
                 },
                 Err(error) => Err(error),
             };
@@ -358,8 +382,11 @@ impl ViewerApp {
     fn persist_pending_print_paper_size(&mut self) {
         if self.print_paper_size_save_deadline.take().is_some() {
             let settings_path = self.settings_manager.path().to_path_buf();
-            if let Err(error) = save_last_used_paper_size(&settings_path, self.print_layout_settings.paper_size) {
-                self.queue_status = Some(format!("Could not remember the last paper size: {error}"));
+            if let Err(error) =
+                save_last_used_paper_size(&settings_path, self.print_layout_settings.paper_size)
+            {
+                self.queue_status =
+                    Some(format!("Could not remember the last paper size: {error}"));
             }
         }
     }
@@ -396,7 +423,8 @@ impl ViewerApp {
 
         sanitize_print_layout_settings(&mut self.print_layout_settings);
         let generation = self.print_window_generation;
-        let viewport_id = egui::ViewportId::from_hash_of(("jpeg_viewer_print_viewport", generation));
+        let viewport_id =
+            egui::ViewportId::from_hash_of(("jpeg_viewer_print_viewport", generation));
         let size = egui::vec2(1_220.0, 840.0);
         let mut builder = egui::ViewportBuilder::default()
             .with_app_id("com.jpegviewer.JpegViewer")
@@ -410,12 +438,17 @@ impl ViewerApp {
         if !self.print_window_initialized {
             builder = builder
                 .with_inner_size(size)
-                .with_position(crate::app::settings_menu::centered_on_main_monitor(ctx, size))
+                .with_position(crate::app::settings_menu::centered_on_main_monitor(
+                    ctx, size,
+                ))
                 .with_active(true);
             self.print_window_initialized = true;
         }
 
-        let active_job = self.print_preview_job.as_ref().or(self.print_layout_job.as_ref());
+        let active_job = self
+            .print_preview_job
+            .as_ref()
+            .or(self.print_layout_job.as_ref());
         // The preview worker temporarily owns the prepared job while it builds
         // a new raster. Retain the known source count from settings during that
         // interval; otherwise this becomes zero and the placement vector is
@@ -431,13 +464,24 @@ impl ViewerApp {
         normalize_orientation_for_image_count(&mut self.print_layout_settings, image_count);
         let skipped_count = active_job.map_or(0, |job| job.skipped.len());
         let source_labels = active_job
-            .map(|job| job.source_images.iter().map(|source| source.label.clone()).collect::<Vec<_>>())
+            .map(|job| {
+                job.source_images
+                    .iter()
+                    .map(|source| source.label.clone())
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         let source_dimensions = active_job
-            .map(|job| job.source_images.iter().map(|source| (source.width, source.height)).collect::<Vec<_>>())
+            .map(|job| {
+                job.source_images
+                    .iter()
+                    .map(|source| (source.width, source.height))
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         if self.print_layout_settings.image_placements.len() != image_count {
-            self.print_layout_settings.image_placements = vec![PrintImagePlacement::default(); image_count];
+            self.print_layout_settings.image_placements =
+                vec![PrintImagePlacement::default(); image_count];
         }
         self.print_layout_settings.selected_image = self
             .print_layout_settings
@@ -445,18 +489,20 @@ impl ViewerApp {
             .min(image_count.saturating_sub(1));
 
         let preview_landscape = resolve_page_orientation(self.print_layout_settings.orientation);
-        let (paper_width_mm, paper_height_mm) = selected_page_dimensions_mm(
-            &self.print_layout_settings,
-            preview_landscape,
-        );
+        let (paper_width_mm, paper_height_mm) =
+            selected_page_dimensions_mm(&self.print_layout_settings, preview_landscape);
         let page_aspect = paper_width_mm / paper_height_mm;
-        let page_count = self.print_preview_job.as_ref().map_or(0, |job| job.page_count);
+        let page_count = self
+            .print_preview_job
+            .as_ref()
+            .map_or(0, |job| job.page_count);
         if page_count > 0 {
             self.print_preview_page = self.print_preview_page.min(page_count - 1);
         }
-        let preview_path = self.print_preview_job.as_ref().and_then(|job| {
-            job.preview_paths.get(self.print_preview_page).cloned()
-        });
+        let preview_path = self
+            .print_preview_job
+            .as_ref()
+            .and_then(|job| job.preview_paths.get(self.print_preview_page).cloned());
         if self
             .print_preview_texture
             .as_ref()
@@ -483,13 +529,17 @@ impl ViewerApp {
                         ));
                     }
                     Err(error) => {
-                        self.print_preview_error = Some(format!("Could not load preview page: {error}"));
+                        self.print_preview_error =
+                            Some(format!("Could not load preview page: {error}"));
                     }
                 }
             }
         }
 
-        let preview_texture = self.print_preview_texture.as_ref().map(|(_, texture)| texture.clone());
+        let preview_texture = self
+            .print_preview_texture
+            .as_ref()
+            .map(|(_, texture)| texture.clone());
         let preview_error = self.print_preview_error.clone();
         let settings_before_ui = self.print_layout_settings.clone();
         let mut target_preview_dpi = self
@@ -1376,12 +1426,12 @@ impl ViewerApp {
                             [patch.width() as usize, patch.height() as usize],
                             patch.as_raw(),
                         );
-                        self.print_halftone_probe_serial = self.print_halftone_probe_serial.wrapping_add(1);
+                        self.print_halftone_probe_serial =
+                            self.print_halftone_probe_serial.wrapping_add(1);
                         let texture = ctx.load_texture(
                             format!(
                                 "jpeg_viewer_halftone_probe_{}_{}",
-                                self.print_preview_page,
-                                self.print_halftone_probe_serial,
+                                self.print_preview_page, self.print_halftone_probe_serial,
                             ),
                             color_image,
                             egui::TextureOptions::NEAREST,
@@ -1391,11 +1441,8 @@ impl ViewerApp {
                             self.print_halftone_probe_serial,
                             texture,
                         ));
-                        self.print_halftone_probe_position = Some((
-                            self.print_preview_page,
-                            position.0,
-                            position.1,
-                        ));
+                        self.print_halftone_probe_position =
+                            Some((self.print_preview_page, position.0, position.1));
                         self.print_halftone_probe_error = None;
                     }
                     Err(error) => {
@@ -1453,10 +1500,8 @@ impl ViewerApp {
             }
         }
 
-        let settings_changed = !preview_layout_settings_equal(
-            &settings_before_ui,
-            &self.print_layout_settings,
-        );
+        let settings_changed =
+            !preview_layout_settings_equal(&settings_before_ui, &self.print_layout_settings);
         if settings_changed {
             // A real, applied print-setting change is an explicit user retry.
             // Draft-only edits are excluded by preview_layout_settings_equal.
@@ -1476,22 +1521,24 @@ impl ViewerApp {
                     viewport_ctx.request_repaint_after(Duration::from_millis(520));
                 }
             }
-            self.print_preview_refresh_deadline = Some(
-                Instant::now() + Duration::from_millis(280),
-            );
+            self.print_preview_refresh_deadline = Some(Instant::now() + Duration::from_millis(280));
             ctx.request_repaint_after(Duration::from_millis(300));
             if let Some(viewport_ctx) = &print_viewport_ctx {
                 viewport_ctx.request_repaint_after(Duration::from_millis(300));
             }
         }
 
-        if self.print_paper_size_save_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        if self
+            .print_paper_size_save_deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
             self.persist_pending_print_paper_size();
         }
 
-        let preview_dpi_mismatch = self.print_preview_job.as_ref().is_some_and(|job| {
-            preview_dpi_requires_refresh(job.preview_dpi, target_preview_dpi)
-        });
+        let preview_dpi_mismatch = self
+            .print_preview_job
+            .as_ref()
+            .is_some_and(|job| preview_dpi_requires_refresh(job.preview_dpi, target_preview_dpi));
         if !self.print_preview_update_limit_reached
             && preview_dpi_mismatch
             && self.print_preview_refresh_deadline.is_none()
@@ -1499,9 +1546,7 @@ impl ViewerApp {
             // Refresh only when the completed raster is actually at least one
             // DPI away from the displayed page's target. Small point/scale jitter
             // must not repeatedly rebuild an already adequate preview.
-            self.print_preview_refresh_deadline = Some(
-                Instant::now() + Duration::from_millis(180),
-            );
+            self.print_preview_refresh_deadline = Some(Instant::now() + Duration::from_millis(180));
             ctx.request_repaint_after(Duration::from_millis(200));
             if let Some(viewport_ctx) = &print_viewport_ctx {
                 viewport_ctx.request_repaint_after(Duration::from_millis(200));
@@ -1528,7 +1573,11 @@ impl ViewerApp {
             let update_allowed = initial_preview_pending
                 || reserve_print_preview_update(&mut self.print_preview_update_count);
             if update_allowed {
-                if let Some(job) = self.print_preview_job.take().or_else(|| self.print_layout_job.take()) {
+                if let Some(job) = self
+                    .print_preview_job
+                    .take()
+                    .or_else(|| self.print_layout_job.take())
+                {
                     self.start_print_preview_build(job, target_preview_dpi, ctx);
                 }
             } else {
@@ -1582,11 +1631,16 @@ impl ViewerApp {
         match result {
             Ok(true) => {
                 self.queue_status = Some(if skipped_count == 0 {
-                    format!("Submitted {printed_pages} page{} to the printer.", if printed_pages == 1 { "" } else { "s" })
+                    format!(
+                        "Submitted {printed_pages} page{} to the printer.",
+                        if printed_pages == 1 { "" } else { "s" }
+                    )
                 } else {
-                    format!("Submitted {printed_pages} page{} to the printer. Skipped {skipped_count} image{} that could not be decoded.",
+                    format!(
+                        "Submitted {printed_pages} page{} to the printer. Skipped {skipped_count} image{} that could not be decoded.",
                         if printed_pages == 1 { "" } else { "s" },
-                        if skipped_count == 1 { "" } else { "s" })
+                        if skipped_count == 1 { "" } else { "s" }
+                    )
                 });
             }
             Ok(false) => self.queue_status = Some("Printing was cancelled.".to_owned()),
@@ -1594,4 +1648,3 @@ impl ViewerApp {
         }
     }
 }
-

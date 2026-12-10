@@ -137,6 +137,4 @@ pub(crate) struct PreparedPrintJob {
     pub(super) _temporary_directory: TemporaryPrintDirectory,
 }
 
-pub(crate) type PrintBuildResult =
-    Result<PreparedPrintJob, (PreparedPrintJob, String)>;
-
+pub(crate) type PrintBuildResult = Result<PreparedPrintJob, (PreparedPrintJob, String)>;
