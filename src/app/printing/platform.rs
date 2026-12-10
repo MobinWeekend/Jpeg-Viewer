@@ -429,7 +429,7 @@ mod platform_print {
 #[cfg(target_os = "macos")]
 mod platform_print {
     use super::PreparedPrintJob;
-    use objc2::{ClassType, MainThreadMarker};
+    use objc2::{AnyThread, MainThreadMarker};
     use objc2_app_kit::{NSPrintInfo, NSPrintPanelOptions};
     use objc2_foundation::{NSString, NSURL};
     use objc2_pdf_kit::{PDFDocument, PDFPrintScalingMode};
