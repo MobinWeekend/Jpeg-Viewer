@@ -64,6 +64,7 @@ pub(crate) enum PrintLayoutPreset {
     ContactSheet,
     Custom,
     BestFit,
+    MasonryGrid,
 }
 
 impl PrintLayoutPreset {
@@ -75,6 +76,23 @@ impl PrintLayoutPreset {
             Self::ContactSheet => "Contact sheet (20 per page)",
             Self::Custom => "Custom grid",
             Self::BestFit => "Best fit (automatic grouping)",
+            Self::MasonryGrid => "Masonry grid",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PrintMasonryAxis {
+    Columns,
+    Rows,
+}
+
+impl PrintMasonryAxis {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Columns => "Fixed columns",
+            Self::Rows => "Fixed rows",
         }
     }
 }
@@ -328,15 +346,23 @@ pub(crate) struct PrintLayoutSettings {
     /// Rotate an image by 90 degrees when that gives it a larger fitted area
     /// inside its assigned cell.
     pub(crate) auto_rotate_images: bool,
-    /// Permit Best Fit to enlarge images beyond their native pixel dimensions
-    /// so the generated cells can be filled more completely.
-    pub(crate) best_fit_allow_scaling: bool,
-    /// Fine adjustment around the calculated Best Fit scale. Negative values
-    /// leave breathing room; positive values enlarge/crop slightly.
-    pub(crate) best_fit_scale_adjustment_percent: f32,
+    /// Permit images in any page layout to be enlarged beyond their native
+    /// pixel dimensions when fitting them into their assigned cells.
+    #[serde(alias = "best_fit_allow_scaling")]
+    pub(crate) allow_scaling_to_fit: bool,
+    /// Fine adjustment around the calculated fit scale. Negative values leave
+    /// breathing room; positive values enlarge/crop slightly.
+    #[serde(alias = "best_fit_scale_adjustment_percent")]
+    pub(crate) fit_scale_adjustment_percent: f32,
+    /// Cover each cell completely by scaling until one image dimension reaches
+    /// the cell edge, clipping the overflow on the other dimension.
+    pub(crate) fill_cells_crop: bool,
     /// Reorder images by aspect ratio before Best Fit packing to improve page
     /// utilization. The original source order is preserved when disabled.
     pub(crate) best_fit_reorder_images: bool,
+    /// Masonry packing axis and the requested number of fixed rows or columns.
+    pub(crate) masonry_axis: PrintMasonryAxis,
+    pub(crate) masonry_count: u32,
     /// Per-source placement. These settings affect printed output only and do
     /// not modify or persist changes to the original image.
     #[serde(skip)]
@@ -377,9 +403,12 @@ impl Default for PrintLayoutSettings {
             borderless: false,
             actual_size: false,
             auto_rotate_images: false,
-            best_fit_allow_scaling: false,
-            best_fit_scale_adjustment_percent: 0.0,
+            allow_scaling_to_fit: false,
+            fit_scale_adjustment_percent: 0.0,
+            fill_cells_crop: false,
             best_fit_reorder_images: false,
+            masonry_axis: PrintMasonryAxis::Columns,
+            masonry_count: 3,
             image_placements: Vec::new(),
             show_filenames: false,
             show_modified_date: false,
@@ -407,14 +436,29 @@ impl PrintLayoutSettings {
                 self.columns.clamp(1, 8) as usize,
                 self.rows.clamp(1, 8) as usize,
             ),
-            // BestFit uses per-page row packing and doesn't use a fixed grid.
+            PrintLayoutPreset::MasonryGrid => match self.masonry_axis {
+                PrintMasonryAxis::Columns => (self.masonry_count.clamp(1, 8) as usize, 1),
+                PrintMasonryAxis::Rows => (1, self.masonry_count.clamp(1, 8) as usize),
+            },
+            // BestFit uses variable cell geometry; MasonryGrid is handled by
+            // its dedicated planner.
             PrintLayoutPreset::BestFit => (1, 1),
         }
     }
 
     fn photos_per_page(&self) -> usize {
-        let (columns, rows) = self.grid(false);
-        columns.saturating_mul(rows).max(1)
+        match self.preset {
+            // Rough estimate for the UI until variable-cell preview planning
+            // returns the exact number of pages.
+            PrintLayoutPreset::MasonryGrid => {
+                (self.masonry_count.clamp(1, 8) as usize).saturating_mul(3)
+            }
+            PrintLayoutPreset::BestFit => BEST_FIT_MAX_COLUMNS * 2,
+            _ => {
+                let (columns, rows) = self.grid(false);
+                columns.saturating_mul(rows).max(1)
+            }
+        }
     }
 }
 
@@ -533,8 +577,9 @@ fn sanitize_print_layout_settings(settings: &mut PrintLayoutSettings) {
     settings.margin_left_mm = settings.margin_left_mm.clamp(0.0, 50.0);
     settings.gap_mm = settings.gap_mm.clamp(0.0, 20.0);
     settings.caption_size_pt = settings.caption_size_pt.clamp(5.0, 48.0);
-    settings.best_fit_scale_adjustment_percent =
-        settings.best_fit_scale_adjustment_percent.clamp(-25.0, 25.0);
+    settings.fit_scale_adjustment_percent =
+        settings.fit_scale_adjustment_percent.clamp(-25.0, 25.0);
+    settings.masonry_count = settings.masonry_count.clamp(1, 8);
 
     if settings.paper_size.kind == PrintPaperKind::Custom {
         let (minimum, maximum) = if settings.paper_size.unit == CustomPaperUnit::Inches {
@@ -601,7 +646,7 @@ struct PrintPagePlan {
     /// `None` means the page uses the natural contiguous source order.
     source_indices: Option<Vec<usize>>,
     /// `None` means use the selected fixed grid. `Some` contains one variable
-    /// rectangle per source image for Best Fit pages.
+    /// rectangle per source image for Best Fit and Masonry pages.
     cells: Option<Vec<PrintLayoutCell>>,
 }
 
@@ -1301,6 +1346,7 @@ impl ViewerApp {
                                             ui.selectable_value(&mut self.print_layout_settings.preset, PrintLayoutPreset::ContactSheet, PrintLayoutPreset::ContactSheet.label());
                                             ui.selectable_value(&mut self.print_layout_settings.preset, PrintLayoutPreset::Custom, PrintLayoutPreset::Custom.label());
                                             ui.selectable_value(&mut self.print_layout_settings.preset, PrintLayoutPreset::BestFit, PrintLayoutPreset::BestFit.label());
+                                            ui.selectable_value(&mut self.print_layout_settings.preset, PrintLayoutPreset::MasonryGrid, PrintLayoutPreset::MasonryGrid.label());
                                         });
                                     egui::ComboBox::from_id_salt("jpeg_viewer_print_orientation")
                                         .selected_text(match self.print_layout_settings.orientation {
@@ -1317,46 +1363,26 @@ impl ViewerApp {
                                         });
                                     if self.print_layout_settings.preset == PrintLayoutPreset::BestFit {
                                         ui.label(egui::RichText::new("Stacks wide photos as full-width rows and groups portrait photos side-by-side. Up to 8 rows and 8 photos per row.").small().weak());
-                                        ui.checkbox(
+                                        crate::ui_theme::switch(
+                                            ui,
                                             &mut self.print_layout_settings.best_fit_reorder_images,
                                             "Reorder photos for better page fill",
                                         );
                                         ui.label(egui::RichText::new("Groups similarly shaped photos together. Printed order may differ from selection order.").small().weak());
-                                        ui.add_enabled_ui(!self.print_layout_settings.actual_size, |ui| {
-                                            ui.checkbox(
-                                                &mut self.print_layout_settings.best_fit_allow_scaling,
-                                                "Allow scaling to fill Best Fit cells",
-                                            );
-                                        });
-                                        if self.print_layout_settings.actual_size {
-                                            ui.label(egui::RichText::new("Actual-size printing overrides Best Fit scaling.").small().weak());
-                                        }
-                                        ui.add_enabled_ui(
-                                            self.print_layout_settings.best_fit_allow_scaling
-                                                && !self.print_layout_settings.actual_size,
-                                            |ui| {
-                                                ui.add(
-                                                    egui::Slider::new(
-                                                        &mut self.print_layout_settings.best_fit_scale_adjustment_percent,
-                                                        -25.0..=25.0,
-                                                    )
-                                                    .text("Scale adjustment")
-                                                    .suffix("%"),
-                                                );
-                                            },
-                                        );
-                                        if self.print_layout_settings.best_fit_allow_scaling {
-                                            ui.label(egui::RichText::new("Negative values leave more space around photos; positive values enlarge them slightly and may crop cell edges.").small().weak());
-                                        }
                                     }
-                                    ui.add_enabled_ui(self.print_layout_settings.preset != PrintLayoutPreset::BestFit, |ui| {
-                                        ui.checkbox(
+                                    let variable_cell_layout = matches!(
+                                        self.print_layout_settings.preset,
+                                        PrintLayoutPreset::BestFit | PrintLayoutPreset::MasonryGrid
+                                    );
+                                    ui.add_enabled_ui(!variable_cell_layout, |ui| {
+                                        crate::ui_theme::switch(
+                                            ui,
                                             &mut self.print_layout_settings.auto_rotate_images,
                                             "Auto-rotate images to fit their cells",
                                         );
                                     });
-                                    if self.print_layout_settings.preset == PrintLayoutPreset::BestFit {
-                                        ui.label(egui::RichText::new("Best fit creates cells using each photo's natural orientation; fixed-grid auto-rotation is not needed in this mode.").small().weak());
+                                    if variable_cell_layout {
+                                        ui.label(egui::RichText::new("This layout builds cells around each photo's natural aspect ratio, so automatic rotation is not needed.").small().weak());
                                     }
                                     if self.print_layout_settings.preset == PrintLayoutPreset::Custom {
                                         ui.horizontal(|ui| {
@@ -1366,7 +1392,24 @@ impl ViewerApp {
                                             ui.add(egui::DragValue::new(&mut self.print_layout_settings.rows).range(1..=8));
                                         });
                                     }
-                                    if self.print_layout_settings.preset == PrintLayoutPreset::BestFit {
+                                    if self.print_layout_settings.preset == PrintLayoutPreset::MasonryGrid {
+                                        ui.horizontal(|ui| {
+                                            ui.label("Masonry axis");
+                                            egui::ComboBox::from_id_salt("jpeg_viewer_print_masonry_axis")
+                                                .selected_text(self.print_layout_settings.masonry_axis.label())
+                                                .show_ui(ui, |ui| {
+                                                    ui.selectable_value(&mut self.print_layout_settings.masonry_axis, PrintMasonryAxis::Columns, PrintMasonryAxis::Columns.label());
+                                                    ui.selectable_value(&mut self.print_layout_settings.masonry_axis, PrintMasonryAxis::Rows, PrintMasonryAxis::Rows.label());
+                                                });
+                                        });
+                                        let count_label = match self.print_layout_settings.masonry_axis {
+                                            PrintMasonryAxis::Columns => "Columns",
+                                            PrintMasonryAxis::Rows => "Rows",
+                                        };
+                                        ui.add(egui::Slider::new(&mut self.print_layout_settings.masonry_count, 1..=8).text(count_label));
+                                        ui.label(egui::RichText::new("Photos keep their aspect ratio and are placed into the shortest available column or row. The selected count controls the masonry structure.").small().weak());
+                                    }
+                                    if matches!(self.print_layout_settings.preset, PrintLayoutPreset::BestFit | PrintLayoutPreset::MasonryGrid) {
                                         let preview_matches = self
                                             .print_preview_settings
                                             .as_ref()
@@ -1387,7 +1430,11 @@ impl ViewerApp {
                                     ui.separator();
 
                                     ui.heading("Margins and spacing");
-                                    ui.checkbox(&mut self.print_layout_settings.borderless, "Borderless / full-bleed layout");
+                                    crate::ui_theme::switch(
+                                        ui,
+                                        &mut self.print_layout_settings.borderless,
+                                        "Borderless / full-bleed layout",
+                                    );
                                     if self.print_layout_settings.borderless {
                                         ui.label(egui::RichText::new("Uses the full page area. A borderless paper size must also be selected in the printer driver; ordinary printers will clip content at their hardware margins.").small().weak());
                                     }
@@ -1409,11 +1456,44 @@ impl ViewerApp {
                                     ui.separator();
 
                                     ui.heading("Image sizing and position");
-                                    ui.checkbox(&mut self.print_layout_settings.actual_size, format!("Actual size for all photos ({} source pixels per inch)", self.print_layout_settings.output_dpi));
+                                    crate::ui_theme::switch(
+                                        ui,
+                                        &mut self.print_layout_settings.actual_size,
+                                        format!("Actual size for all photos ({} source pixels per inch)", self.print_layout_settings.output_dpi),
+                                    );
                                     if self.print_layout_settings.actual_size {
                                         ui.label(egui::RichText::new("Each image is placed at its selected output-DPI physical size. The scale control is disabled; images larger than their cell are cropped.").small().weak());
                                     } else {
-                                        ui.label(egui::RichText::new("Fit keeps the whole image visible and does not enlarge small source images before the placement scale is applied.").small().weak());
+                                        ui.label(egui::RichText::new("Fit keeps the whole image visible. Upscaling and fill/crop are configured below.").small().weak());
+                                    }
+                                    ui.add_enabled_ui(!self.print_layout_settings.actual_size, |ui| {
+                                        crate::ui_theme::switch(
+                                            ui,
+                                            &mut self.print_layout_settings.allow_scaling_to_fit,
+                                            "Allow upscaling to fit in all page layouts",
+                                        );
+                                        crate::ui_theme::switch(
+                                            ui,
+                                            &mut self.print_layout_settings.fill_cells_crop,
+                                            "Fill each photo cell completely (crop overflow)",
+                                        );
+                                        if self.print_layout_settings.allow_scaling_to_fit
+                                            && !self.print_layout_settings.fill_cells_crop
+                                        {
+                                            ui.add(
+                                                egui::Slider::new(
+                                                    &mut self.print_layout_settings.fit_scale_adjustment_percent,
+                                                    -25.0..=25.0,
+                                                )
+                                                .text("Fit scale adjustment")
+                                                .suffix("%"),
+                                            );
+                                        }
+                                    });
+                                    if self.print_layout_settings.fill_cells_crop {
+                                        ui.label(egui::RichText::new("Images are scaled proportionally until each photo cell is fully covered. The excess width or height is cropped; use image positioning to choose which part remains visible.").small().weak());
+                                    } else if self.print_layout_settings.allow_scaling_to_fit {
+                                        ui.label(egui::RichText::new("Small images may be enlarged in every page layout to fit their cells without cropping. Positive scale adjustments can extend beyond the cell.").small().weak());
                                     }
                                     egui::ComboBox::from_id_salt("jpeg_viewer_print_selected_image")
                                         .selected_text(format!(
@@ -1442,7 +1522,7 @@ impl ViewerApp {
                                         ui.add(egui::Slider::new(&mut placement.position_x, 0.0..=100.0).text("Horizontal position").suffix("%"));
                                         ui.add(egui::Slider::new(&mut placement.position_y, 0.0..=100.0).text("Vertical position").suffix("%"));
 
-                                        let size_changed = ui.checkbox(&mut placement.physical_size_enabled, "Set physical size for this photo").changed();
+                                        let size_changed = crate::ui_theme::switch(ui, &mut placement.physical_size_enabled, "Set physical size for this photo");
                                         if size_changed && placement.physical_size_enabled && !placement.physical_size_initialized {
                                             if let Some((source_width, source_height)) = source_dimensions.get(selected_image).copied() {
                                                 placement.physical_width_mm = (source_width as f32 / output_dpi * 25.4).clamp(1.0, 1000.0);
@@ -1505,7 +1585,7 @@ impl ViewerApp {
                                                     placement.physical_width_mm = (placement.physical_height_mm * source_ratio).clamp(1.0, 1000.0);
                                                 }
                                             }
-                                            ui.checkbox(&mut placement.lock_physical_aspect_ratio, "Lock image aspect ratio");
+                                            crate::ui_theme::switch(ui, &mut placement.lock_physical_aspect_ratio, "Lock image aspect ratio");
                                         }
 
                                         if crate::app::ui::button(ui, "Reset this photo's placement and adjustments").clicked() {
@@ -1539,9 +1619,15 @@ impl ViewerApp {
                                         }
                                     }
                                     ui.add_enabled_ui(!self.print_layout_settings.halftone_enabled, |ui| {
-                                        ui.checkbox(&mut self.print_layout_settings.grayscale, "Grayscale");
+                                        crate::ui_theme::switch(ui, &mut self.print_layout_settings.grayscale, "Grayscale");
                                     });
-                                    ui.checkbox(&mut self.print_layout_settings.halftone_enabled, "Halftone dot pattern (enables grayscale)");
+                                    if crate::ui_theme::switch(
+                                        ui,
+                                        &mut self.print_layout_settings.halftone_enabled,
+                                        "Halftone dot pattern (enables grayscale)",
+                                    ) && self.print_layout_settings.halftone_enabled {
+                                        self.print_layout_settings.grayscale = true;
+                                    }
                                     if self.print_layout_settings.halftone_enabled {
                                         self.print_layout_settings.grayscale = true;
                                         ui.indent("jpeg_viewer_print_halftone_options", |ui| {
@@ -1571,7 +1657,7 @@ impl ViewerApp {
                                                 });
                                         });
                                     }
-                                    ui.label(egui::RichText::new("Brightness and contrast affect photo pixels only; captions and the paper background remain unchanged. Halftone uses black dots on white and forces grayscale.").small().weak());
+                                    ui.label(egui::RichText::new("Brightness and contrast affect photo pixels only; captions and the paper background remain unchanged. Halftone uses tonal gray dots with softened edges and forces grayscale.").small().weak());
                                     ui.separator();
 
                                     ui.heading("Output quality");
@@ -1584,9 +1670,9 @@ impl ViewerApp {
                                     ui.separator();
 
                                     ui.heading("Captions");
-                                    ui.checkbox(&mut self.print_layout_settings.show_filenames, "Print image filenames");
-                                    ui.checkbox(&mut self.print_layout_settings.show_modified_date, "Print file modified date");
-                                    ui.checkbox(&mut self.print_layout_settings.show_file_location, "Print file location");
+                                    crate::ui_theme::switch(ui, &mut self.print_layout_settings.show_filenames, "Print image filenames");
+                                    crate::ui_theme::switch(ui, &mut self.print_layout_settings.show_modified_date, "Print file modified date");
+                                    crate::ui_theme::switch(ui, &mut self.print_layout_settings.show_file_location, "Print file location");
                                     ui.label("Caption (repeated below every photo)");
                                     ui.add(egui::TextEdit::singleline(&mut self.print_layout_settings.caption).desired_width(f32::INFINITY).hint_text("Optional caption"));
                                     ui.add(egui::Slider::new(&mut self.print_layout_settings.caption_size_pt, 5.0..=48.0).text("Caption size").suffix(" pt"));
@@ -1847,8 +1933,8 @@ fn automatic_landscape_for_images(images: &[PrintSourceImage]) -> bool {
 }
 
 fn effective_layout_aspect(image: &PrintSourceImage) -> f32 {
-    // BestFit builds each cell around the source's native display orientation.
-    // Fixed-grid layouts use auto-rotation during cell rendering when the
+    // BestFit and Masonry build variable cells around the source's native
+    // display orientation. Fixed-grid layouts can use auto-rotation when the
     // assigned cell benefits from a quarter-turn.
     image.width.max(1) as f32 / image.height.max(1) as f32
 }
@@ -1861,8 +1947,14 @@ fn build_print_page_plans(
     if images.is_empty() {
         return Vec::new();
     }
-    if settings.preset == PrintLayoutPreset::BestFit {
-        return build_best_fit_page_plans(images, settings, landscape);
+    match settings.preset {
+        PrintLayoutPreset::BestFit => {
+            return build_best_fit_page_plans(images, settings, landscape);
+        }
+        PrintLayoutPreset::MasonryGrid => {
+            return build_masonry_page_plans(images, settings, landscape);
+        }
+        _ => {}
     }
 
     let capacity = settings.photos_per_page().max(1);
@@ -1875,6 +1967,189 @@ fn build_print_page_plans(
             cells: None,
         })
         .collect()
+}
+
+/// Build a variable-cell masonry layout with either a fixed number of columns
+/// or a fixed number of rows. Items retain their source aspect ratio; the next
+/// item is placed into the shortest available column/row. A new page starts
+/// when the next item cannot fit in any track on the current page.
+fn build_masonry_page_plans(
+    images: &[PrintSourceImage],
+    settings: &PrintLayoutSettings,
+    landscape: bool,
+) -> Vec<PrintPagePlan> {
+    if images.is_empty() {
+        return Vec::new();
+    }
+
+    let (page_width_mm, page_height_mm) = selected_page_dimensions_mm(settings, landscape);
+    let (left, top, right, bottom) = if settings.borderless {
+        (0.0, 0.0, 0.0, 0.0)
+    } else {
+        (
+            settings.margin_left_mm.clamp(0.0, 50.0),
+            settings.margin_top_mm.clamp(0.0, 50.0),
+            settings.margin_right_mm.clamp(0.0, 50.0),
+            settings.margin_bottom_mm.clamp(0.0, 50.0),
+        )
+    };
+    let content_width = (page_width_mm - left - right).max(1.0);
+    let content_height = (page_height_mm - top - bottom).max(1.0);
+    let gap = settings.gap_mm.clamp(0.0, 20.0);
+    let caption_lines = (settings.show_filenames as usize)
+        + (settings.show_modified_date as usize)
+        + (settings.show_file_location as usize)
+        + ((!settings.caption.trim().is_empty()) as usize);
+    let caption_height = if caption_lines == 0 {
+        0.0
+    } else {
+        (settings.caption_size_pt.clamp(5.0, 48.0) * 1.42 * caption_lines as f32 + 5.0)
+            * 25.4 / 72.0
+    };
+    let available_image_height = (content_height - caption_height).max(1.0);
+    let track_count = settings.masonry_count.clamp(1, 8) as usize;
+    let mut pages = Vec::new();
+    let mut cursor = 0usize;
+
+    while cursor < images.len() {
+        let page_start = cursor;
+        let mut source_indices = Vec::new();
+        let mut cells = Vec::new();
+
+        match settings.masonry_axis {
+            PrintMasonryAxis::Columns => {
+                let track_width = (content_width - gap * track_count.saturating_sub(1) as f32)
+                    .max(1.0)
+                    / track_count as f32;
+                let mut column_bottoms = vec![0.0f32; track_count];
+
+                while cursor < images.len() {
+                    let image = &images[cursor];
+                    let aspect = effective_layout_aspect(image).max(0.001);
+                    let fitted_height = (track_width / aspect).min(available_image_height);
+                    let fitted_width = (fitted_height * aspect).min(track_width);
+                    let cell_height = fitted_height + caption_height;
+
+                    let target_column = column_bottoms
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(column, used_height)| {
+                            let y = if *used_height > 0.0 { *used_height + gap } else { 0.0 };
+                            (y + cell_height <= content_height + 0.01)
+                                .then_some((column, *used_height))
+                        })
+                        .min_by(|left, right| left.1.total_cmp(&right.1))
+                        .map(|(column, _)| column);
+
+                    let Some(column) = target_column else {
+                        if cells.is_empty() {
+                            // The image was reduced to the available track height,
+                            // so this is only a floating-point safety fallback.
+                            break;
+                        }
+                        break;
+                    };
+
+                    let y = if column_bottoms[column] > 0.0 {
+                        column_bottoms[column] + gap
+                    } else {
+                        0.0
+                    };
+                    let track_x = column as f32 * (track_width + gap);
+                    let x = track_x + (track_width - fitted_width) * 0.5;
+                    cells.push(PrintLayoutCell {
+                        x_mm: x,
+                        y_mm: y,
+                        width_mm: fitted_width.max(1.0),
+                        height_mm: cell_height.max(caption_height + 1.0),
+                    });
+                    source_indices.push(cursor);
+                    column_bottoms[column] = y + cell_height;
+                    cursor += 1;
+                }
+            }
+            PrintMasonryAxis::Rows => {
+                let track_height = (content_height - gap * track_count.saturating_sub(1) as f32)
+                    .max(1.0)
+                    / track_count as f32;
+                let row_image_height = (track_height - caption_height).max(1.0);
+                let mut row_widths = vec![0.0f32; track_count];
+
+                while cursor < images.len() {
+                    let image = &images[cursor];
+                    let aspect = effective_layout_aspect(image).max(0.001);
+                    let mut fitted_height = row_image_height;
+                    let mut fitted_width = fitted_height * aspect;
+                    if fitted_width > content_width {
+                        fitted_width = content_width;
+                        fitted_height = (fitted_width / aspect).min(row_image_height);
+                    }
+                    let cell_height = fitted_height + caption_height;
+
+                    let target_row = row_widths
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(row, used_width)| {
+                            let x = if *used_width > 0.0 { *used_width + gap } else { 0.0 };
+                            (x + fitted_width <= content_width + 0.01)
+                                .then_some((row, *used_width))
+                        })
+                        .min_by(|left, right| left.1.total_cmp(&right.1))
+                        .map(|(row, _)| row);
+
+                    let Some(row) = target_row else {
+                        if cells.is_empty() {
+                            break;
+                        }
+                        break;
+                    };
+
+                    let x = if row_widths[row] > 0.0 {
+                        row_widths[row] + gap
+                    } else {
+                        0.0
+                    };
+                    let track_y = row as f32 * (track_height + gap);
+                    let y = track_y + (track_height - cell_height).max(0.0) * 0.5;
+                    cells.push(PrintLayoutCell {
+                        x_mm: x,
+                        y_mm: y,
+                        width_mm: fitted_width.max(1.0),
+                        height_mm: cell_height.max(caption_height + 1.0),
+                    });
+                    source_indices.push(cursor);
+                    row_widths[row] = x + fitted_width;
+                    cursor += 1;
+                }
+            }
+        }
+
+        if source_indices.is_empty() {
+            // Never drop a photo because a very small custom page or unusual
+            // caption setting made the masonry tracks degenerate.
+            let image = &images[cursor];
+            let aspect = effective_layout_aspect(image).max(0.001);
+            let width = content_width.min(available_image_height * aspect).max(1.0);
+            let height = (width / aspect).min(available_image_height).max(1.0);
+            source_indices.push(cursor);
+            cells.push(PrintLayoutCell {
+                x_mm: (content_width - width) * 0.5,
+                y_mm: 0.0,
+                width_mm: width,
+                height_mm: height + caption_height,
+            });
+            cursor += 1;
+        }
+
+        pages.push(PrintPagePlan {
+            start: page_start,
+            end: cursor,
+            source_indices: Some(source_indices),
+            cells: Some(cells),
+        });
+    }
+
+    pages
 }
 
 /// Pack images into variable-width rows. When requested, a stable descending
@@ -2555,7 +2830,7 @@ fn render_layout_page(
             matches!(mode, PrintRenderMode::Preview).then_some(resized_cache).flatten(),
         )?;
         // Clip the cell to the page bounds. This is relevant for borderless
-        // layouts and floating-point to pixel rounding in BestFit page plans.
+        // layouts and floating-point to pixel rounding in variable-cell plans.
         if cell_x < page_width && cell_y < page_height {
             let visible_width = cell_width.min(page_width - cell_x);
             let visible_height = cell_canvas.height().min(page_height - cell_y);
@@ -2584,22 +2859,29 @@ fn render_layout_page(
     Ok(page)
 }
 
-fn should_rotate_to_fit(source: (u32, u32), cell: (u32, u32)) -> bool {
+fn should_rotate_to_fit(
+    source: (u32, u32),
+    cell: (u32, u32),
+    fill_cells_crop: bool,
+) -> bool {
     let (source_width, source_height) = source;
     let (cell_width, cell_height) = cell;
     if source_width == 0 || source_height == 0 || cell_width == 0 || cell_height == 0 {
         return false;
     }
-    // Printing does not enlarge an image by default. Keep the same cap here so
-    // low-resolution sources are not rotated merely because a large page could
-    // theoretically upscale them in one direction more than the other.
-    let normal_scale = (cell_width as f64 / source_width as f64)
-        .min(cell_height as f64 / source_height as f64)
-        .min(1.0);
-    let rotated_scale = (cell_width as f64 / source_height as f64)
-        .min(cell_height as f64 / source_width as f64)
-        .min(1.0);
-    rotated_scale > normal_scale * 1.01
+    let normal_x = cell_width as f64 / source_width as f64;
+    let normal_y = cell_height as f64 / source_height as f64;
+    let rotated_x = cell_width as f64 / source_height as f64;
+    let rotated_y = cell_height as f64 / source_width as f64;
+    if fill_cells_crop {
+        // Cover mode should choose the orientation requiring the least
+        // enlargement, which preserves the greatest source area.
+        rotated_x.max(rotated_y) < normal_x.max(normal_y) * 0.99
+    } else {
+        // Contain mode chooses the orientation that occupies more of the cell.
+        normal_x.min(normal_y).max(0.0).min(1.0)
+            < rotated_x.min(rotated_y).max(0.0).min(1.0) * 0.99
+    }
 }
 
 fn calculate_image_draw_scale(
@@ -2611,7 +2893,8 @@ fn calculate_image_draw_scale(
     actual_size: bool,
     placement_scale_percent: f32,
     allow_upscale: bool,
-    best_fit_scale_adjustment_percent: f32,
+    fill_cells_crop: bool,
+    fit_scale_adjustment_percent: f32,
 ) -> f32 {
     let dpi_scale = dpi / output_dpi.max(1.0);
     let preview_to_source = physical_dimensions.0 as f32 / preview_dimensions.0.max(1) as f32;
@@ -2621,11 +2904,22 @@ fn calculate_image_draw_scale(
 
     let cell_width_at_print_dpi = cell_dimensions.0 as f32 / dpi_scale;
     let cell_height_at_print_dpi = cell_dimensions.1 as f32 / dpi_scale;
-    let fit_scale = (cell_width_at_print_dpi / physical_dimensions.0 as f32)
-        .min(cell_height_at_print_dpi / physical_dimensions.1 as f32);
-    let fit_scale = if allow_upscale { fit_scale } else { fit_scale.min(1.0) };
-    let fit_adjustment = if allow_upscale {
-        (100.0 + best_fit_scale_adjustment_percent.clamp(-25.0, 25.0)) / 100.0
+    let scale_x = cell_width_at_print_dpi / physical_dimensions.0.max(1) as f32;
+    let scale_y = cell_height_at_print_dpi / physical_dimensions.1.max(1) as f32;
+    let fit_scale = if fill_cells_crop {
+        scale_x.max(scale_y)
+    } else {
+        scale_x.min(scale_y)
+    };
+    // Cover mode must be allowed to enlarge in order to remove empty cell
+    // areas. Contain mode only enlarges when the user explicitly enables it.
+    let fit_scale = if allow_upscale || fill_cells_crop {
+        fit_scale
+    } else {
+        fit_scale.min(1.0)
+    };
+    let fit_adjustment = if allow_upscale && !fill_cells_crop {
+        (100.0 + fit_scale_adjustment_percent.clamp(-25.0, 25.0)) / 100.0
     } else {
         1.0
     };
@@ -2657,9 +2951,19 @@ fn draw_source_in_cell(
         (cell.width() as f32 * dpi_scale).round().max(1.0) as u32,
         (cell.height() as f32 * dpi_scale).round().max(1.0) as u32,
     );
+    let variable_cell_layout = matches!(
+        settings.preset,
+        PrintLayoutPreset::BestFit | PrintLayoutPreset::MasonryGrid
+    );
     let rotate = settings.auto_rotate_images
+        && !variable_cell_layout
         && !placement.physical_size_enabled
-        && should_rotate_to_fit(original_dimensions, cell_at_print_dpi);
+        && !settings.actual_size
+        && should_rotate_to_fit(
+            original_dimensions,
+            cell_at_print_dpi,
+            settings.fill_cells_crop,
+        );
     // Rotation swaps dimensions. Delay the actual pixel rotation until after
     // the resized-image cache lookup so repeated preview updates can reuse the
     // cached rotated rendition without rotating the full source again.
@@ -2699,10 +3003,11 @@ fn draw_source_in_cell(
             cell.dimensions(),
             dpi,
             settings.output_dpi as f32,
-            settings.actual_size,
+            settings.actual_size || placement.physical_size_enabled,
             placement.scale_percent,
-            settings.preset == PrintLayoutPreset::BestFit && settings.best_fit_allow_scaling,
-            settings.best_fit_scale_adjustment_percent,
+            settings.allow_scaling_to_fit,
+            settings.fill_cells_crop,
+            settings.fit_scale_adjustment_percent,
         );
         if !scale.is_finite() || scale <= 0.0 {
             return Err("the requested image scale is invalid.".to_owned());
@@ -2897,29 +3202,41 @@ fn apply_halftone_pattern(
             let radius = max_radius * size_factor;
             let center_x = cell_x as f32 + half_pitch;
             let center_y = cell_y as f32 + half_pitch;
+            // Preserve a tone inside each dot rather than using pure black.
+            // Brighter source cells produce smaller, lighter dots; darker cells
+            // produce larger, darker dots. This adds continuous gray values to
+            // the screen and avoids the harsh binary appearance of the old pass.
+            let dot_gray = 255.0 * (1.0 - size_factor).clamp(0.0, 1.0);
+            // Scale the antialias band with the halftone pitch. Larger dots get a
+            // slightly wider tonal transition, while tiny preview dots retain a
+            // narrow edge so neighboring cells do not blur together.
+            let edge_softness = (pitch as f32 * 0.14).clamp(0.75, 1.6);
 
             // Each cell is averaged before any of its pixels are overwritten,
             // so the screen can be drawn in place without a second full-size
-            // raster allocation.
+            // raster allocation. Smoothstep coverage antialiases every shape.
             for y in cell_y..cell_bottom {
                 for x in cell_x..cell_right {
                     let dx = (x as f32 + 0.5 - center_x).abs();
                     let dy = (y as f32 + 0.5 - center_y).abs();
-                    let inside = darkness > 0.001 && (match pattern {
-                        PrintHalftonePattern::Round => dx * dx + dy * dy <= radius * radius,
-                        PrintHalftonePattern::Square => dx <= radius && dy <= radius,
-                        PrintHalftonePattern::Diamond => dx + dy <= radius * std::f32::consts::SQRT_2,
-                        PrintHalftonePattern::Line => dy <= radius,
-                    });
-                    image.put_pixel(
-                        x,
-                        y,
-                        if inside {
-                            image::Rgb([0, 0, 0])
-                        } else {
-                            image::Rgb([255, 255, 255])
-                        },
-                    );
+                    let distance = match pattern {
+                        PrintHalftonePattern::Round => (dx * dx + dy * dy).sqrt(),
+                        PrintHalftonePattern::Square => dx.max(dy),
+                        PrintHalftonePattern::Diamond => (dx + dy) * std::f32::consts::FRAC_1_SQRT_2,
+                        PrintHalftonePattern::Line => dy,
+                    };
+                    let coverage = if darkness <= 0.001 {
+                        0.0
+                    } else {
+                        let edge = ((radius + edge_softness - distance)
+                            / (2.0 * edge_softness))
+                            .clamp(0.0, 1.0);
+                        edge * edge * (3.0 - 2.0 * edge)
+                    };
+                    let value = (255.0 - coverage * (255.0 - dot_gray))
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                    image.put_pixel(x, y, image::Rgb([value, value, value]));
                 }
             }
         }
@@ -3535,6 +3852,110 @@ mod tests {
     }
 
     #[test]
+    fn masonry_columns_pack_every_image_inside_the_page() {
+        let images = (0..24)
+            .map(|index| {
+                if index % 3 == 0 {
+                    synthetic_print_source(1600, 900, index)
+                } else {
+                    synthetic_print_source(900, 1400, index)
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut settings = PrintLayoutSettings::default();
+        settings.preset = PrintLayoutPreset::MasonryGrid;
+        settings.masonry_axis = PrintMasonryAxis::Columns;
+        settings.masonry_count = 3;
+
+        let plans = build_print_page_plans(&images, &settings, false);
+        let ordered = plans
+            .iter()
+            .flat_map(|plan| plan.source_indices.as_ref().expect("masonry pages use source indices"))
+            .copied()
+            .collect::<Vec<_>>();
+        assert_eq!(ordered, (0..images.len()).collect::<Vec<_>>());
+        assert!(plans.iter().all(|plan| plan.cells.as_ref().unwrap().len() == plan.end - plan.start));
+        let first_page_x = plans[0]
+            .cells
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|cell| (cell.x_mm * 100.0).round() as i32)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(first_page_x.len(), 3, "fixed-column masonry should use all requested columns");
+        for plan in plans {
+            for cell in plan.cells.unwrap() {
+                assert!(cell.x_mm >= 0.0 && cell.y_mm >= 0.0);
+                assert!(cell.x_mm + cell.width_mm <= 190.1);
+                assert!(cell.y_mm + cell.height_mm <= 277.1);
+            }
+        }
+    }
+
+    #[test]
+    fn masonry_rows_pack_every_image_inside_the_page() {
+        let images = (0..24)
+            .map(|index| {
+                if index % 2 == 0 {
+                    synthetic_print_source(1800, 900, index)
+                } else {
+                    synthetic_print_source(800, 1300, index)
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut settings = PrintLayoutSettings::default();
+        settings.preset = PrintLayoutPreset::MasonryGrid;
+        settings.masonry_axis = PrintMasonryAxis::Rows;
+        settings.masonry_count = 2;
+
+        let plans = build_print_page_plans(&images, &settings, false);
+        let ordered = plans
+            .iter()
+            .flat_map(|plan| plan.source_indices.as_ref().expect("masonry pages use source indices"))
+            .copied()
+            .collect::<Vec<_>>();
+        assert_eq!(ordered, (0..images.len()).collect::<Vec<_>>());
+        for plan in plans {
+            for cell in plan.cells.unwrap() {
+                assert!(cell.x_mm >= 0.0 && cell.y_mm >= 0.0);
+                assert!(cell.x_mm + cell.width_mm <= 190.1);
+                assert!(cell.y_mm + cell.height_mm <= 277.1);
+            }
+        }
+    }
+
+    #[test]
+    fn masonry_fixed_rows_uses_the_requested_number_of_rows() {
+        let images = (0..12)
+            .map(|index| synthetic_print_source(800, 1300, index))
+            .collect::<Vec<_>>();
+        let mut settings = PrintLayoutSettings::default();
+        settings.preset = PrintLayoutPreset::MasonryGrid;
+        settings.masonry_axis = PrintMasonryAxis::Rows;
+        settings.masonry_count = 2;
+
+        let plans = build_print_page_plans(&images, &settings, false);
+        let first_page_y = plans[0]
+            .cells
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|cell| (cell.y_mm * 100.0).round() as i32)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(first_page_y.len(), 2, "fixed-row masonry should use both requested rows");
+    }
+
+    #[test]
+    fn old_best_fit_scaling_fields_are_accepted_when_loading_settings() {
+        let settings: PrintLayoutSettings = serde_json::from_str(
+            r#"{"best_fit_allow_scaling":true,"best_fit_scale_adjustment_percent":12.5}"#,
+        )
+        .expect("settings written by previous versions should still load");
+        assert!(settings.allow_scaling_to_fit);
+        assert_eq!(settings.fit_scale_adjustment_percent, 12.5);
+    }
+
+    #[test]
     fn best_fit_stacks_wide_images_as_full_width_rows_on_portrait_pages() {
         let images = (0..5)
             .map(|index| synthetic_print_source(1600, 900, index))
@@ -3583,10 +4004,12 @@ mod tests {
 
     #[test]
     fn auto_rotation_only_rotates_when_it_improves_fit() {
-        assert!(should_rotate_to_fit((1600, 900), (500, 700)));
-        assert!(!should_rotate_to_fit((900, 1600), (500, 700)));
-        assert!(!should_rotate_to_fit((1000, 1000), (500, 700)));
-        assert!(!should_rotate_to_fit((400, 300), (2_480, 3_508)));
+        assert!(should_rotate_to_fit((1600, 900), (500, 700), false));
+        assert!(!should_rotate_to_fit((900, 1600), (500, 700), false));
+        assert!(!should_rotate_to_fit((1000, 1000), (500, 700), false));
+        assert!(!should_rotate_to_fit((400, 300), (2_480, 3_508), false));
+        assert!(should_rotate_to_fit((1600, 900), (500, 700), true));
+        assert!(!should_rotate_to_fit((900, 1600), (500, 700), true));
     }
 
     #[test]
@@ -3600,6 +4023,7 @@ mod tests {
             false,
             100.0,
             false,
+            false,
             0.0,
         );
         let small_final = calculate_image_draw_scale(
@@ -3610,6 +4034,7 @@ mod tests {
             DEFAULT_OUTPUT_DPI as f32,
             false,
             100.0,
+            false,
             false,
             0.0,
         );
@@ -3625,6 +4050,7 @@ mod tests {
             false,
             100.0,
             false,
+            false,
             0.0,
         );
         let large_final = calculate_image_draw_scale(
@@ -3636,6 +4062,7 @@ mod tests {
             false,
             100.0,
             false,
+            false,
             0.0,
         );
         assert!((640.0 * large_preview * 12.5 - 4_000.0 * large_final).abs() < 0.1);
@@ -3643,23 +4070,112 @@ mod tests {
     }
 
     #[test]
-    fn best_fit_can_enlarge_small_images_and_adjust_scale_in_both_directions() {
+    fn allow_scaling_can_enlarge_small_images_and_adjust_scale_in_both_directions() {
         let fit_without_upscale = calculate_image_draw_scale(
-            (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, false, 0.0,
+            (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, false, false, 0.0,
         );
         let fit_with_upscale = calculate_image_draw_scale(
-            (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, true, 0.0,
+            (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, true, false, 0.0,
         );
         let smaller = calculate_image_draw_scale(
-            (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, true, -20.0,
+            (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, true, false, -20.0,
         );
         let larger = calculate_image_draw_scale(
-            (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, true, 20.0,
+            (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, true, false, 20.0,
         );
         assert!((fit_without_upscale - 1.0).abs() < 0.001);
         assert!((fit_with_upscale - 2.0).abs() < 0.001);
         assert!(smaller < fit_with_upscale);
         assert!(larger > fit_with_upscale);
+    }
+
+    #[test]
+    fn allow_scaling_to_fit_applies_to_every_page_layout() {
+        let source = RgbImage::from_pixel(10, 10, image::Rgb([240, 20, 20]));
+        let presets = [
+            PrintLayoutPreset::OnePerPage,
+            PrintLayoutPreset::TwoPerPage,
+            PrintLayoutPreset::FourPerPage,
+            PrintLayoutPreset::ContactSheet,
+            PrintLayoutPreset::Custom,
+            PrintLayoutPreset::BestFit,
+            PrintLayoutPreset::MasonryGrid,
+        ];
+
+        for preset in presets {
+            let mut settings = PrintLayoutSettings::default();
+            settings.preset = preset;
+            settings.allow_scaling_to_fit = true;
+            let mut fitted = RgbImage::from_pixel(100, 80, image::Rgb([255, 255, 255]));
+            draw_source_in_cell(
+                &mut fitted,
+                &source,
+                (10, 10),
+                &settings,
+                PrintImagePlacement::default(),
+                DEFAULT_OUTPUT_DPI as f32,
+                0,
+                None,
+            )
+            .expect("upscaling should work for every page layout");
+            assert_eq!(*fitted.get_pixel(15, 10), image::Rgb([240, 20, 20]), "preset: {preset:?}");
+
+            settings.allow_scaling_to_fit = false;
+            let mut native_size = RgbImage::from_pixel(100, 80, image::Rgb([255, 255, 255]));
+            draw_source_in_cell(
+                &mut native_size,
+                &source,
+                (10, 10),
+                &settings,
+                PrintImagePlacement::default(),
+                DEFAULT_OUTPUT_DPI as f32,
+                0,
+                None,
+            )
+            .expect("disabled upscaling should retain native image size");
+            assert_eq!(*native_size.get_pixel(15, 10), image::Rgb([255, 255, 255]), "preset: {preset:?}");
+            assert_eq!(*native_size.get_pixel(45, 35), image::Rgb([240, 20, 20]), "preset: {preset:?}");
+        }
+    }
+
+    #[test]
+    fn fill_cells_crop_uses_cover_scale_and_clips_overflow() {
+        let contain = calculate_image_draw_scale(
+            (400, 800), (400, 800), (800, 400),
+            DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32,
+            false, 100.0, false, false, 0.0,
+        );
+        let cover = calculate_image_draw_scale(
+            (400, 800), (400, 800), (800, 400),
+            DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32,
+            false, 100.0, false, true, 0.0,
+        );
+        assert!((contain - 0.5).abs() < 0.001);
+        assert!((cover - 2.0).abs() < 0.001);
+        let cover_with_contain_adjustment_enabled = calculate_image_draw_scale(
+            (400, 800), (400, 800), (800, 400),
+            DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32,
+            false, 100.0, true, true, -25.0,
+        );
+        assert!((cover_with_contain_adjustment_enabled - cover).abs() < 0.001);
+
+        let source = RgbImage::from_pixel(2, 4, image::Rgb([240, 20, 20]));
+        let mut cell = RgbImage::from_pixel(8, 4, image::Rgb([255, 255, 255]));
+        let mut settings = PrintLayoutSettings::default();
+        settings.preset = PrintLayoutPreset::FourPerPage;
+        settings.fill_cells_crop = true;
+        draw_source_in_cell(
+            &mut cell,
+            &source,
+            (2, 4),
+            &settings,
+            PrintImagePlacement::default(),
+            DEFAULT_OUTPUT_DPI as f32,
+            0,
+            None,
+        )
+        .expect("cover fit should clip overflow to the cell");
+        assert!(cell.pixels().all(|pixel| *pixel == image::Rgb([240, 20, 20])));
     }
 
     #[test]
@@ -3890,8 +4406,13 @@ mod tests {
         );
         assert_ne!(round.as_raw(), square.as_raw());
         assert!(round.pixels().all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]));
-        assert!(round.pixels().any(|pixel| pixel[0] == 0));
+        assert!(round.pixels().any(|pixel| pixel[0] > 0 && pixel[0] < 255));
         assert!(round.pixels().any(|pixel| pixel[0] == 255));
+        let tone_levels = round
+            .pixels()
+            .map(|pixel| pixel[0])
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(tone_levels.len() > 3, "halftone should retain intermediate gray values and antialiased edges");
     }
 
     #[test]
