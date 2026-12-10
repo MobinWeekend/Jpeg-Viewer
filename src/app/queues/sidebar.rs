@@ -224,12 +224,7 @@ fn blend_sidebar_color(from: egui::Color32, to: egui::Color32, amount: f32) -> e
     let [fr, fg, fb, fa] = from.to_srgba_unmultiplied();
     let [tr, tg, tb, ta] = to.to_srgba_unmultiplied();
     let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
-    egui::Color32::from_rgba_unmultiplied(
-        mix(fr, tr),
-        mix(fg, tg),
-        mix(fb, tb),
-        mix(fa, ta),
-    )
+    egui::Color32::from_rgba_unmultiplied(mix(fr, tr), mix(fg, tg), mix(fb, tb), mix(fa, ta))
 }
 
 pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {

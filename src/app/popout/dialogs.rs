@@ -14,9 +14,11 @@ impl PopoutManager {
                 .show(ctx, |ui| {
                     ui.label("Choose how the current image is stored in this preset:");
                     ui.label(
-                        egui::RichText::new("Bundling preserves the original file, including animation data.")
-                            .weak()
-                            .size(10.0),
+                        egui::RichText::new(
+                            "Bundling preserves the original file, including animation data.",
+                        )
+                        .weak()
+                        .size(10.0),
                     );
                     ui.add_enabled_ui(dialog.image_entry.is_some(), |ui| {
                         ui.radio_value(
@@ -36,7 +38,13 @@ impl PopoutManager {
                         "Save options only (no image)",
                     );
                     if dialog.image_entry.is_none() {
-                        ui.label(egui::RichText::new("No current image entry is available; only options can be saved.").weak().size(10.0));
+                        ui.label(
+                            egui::RichText::new(
+                                "No current image entry is available; only options can be saved.",
+                            )
+                            .weak()
+                            .size(10.0),
+                        );
                     }
                     ui.separator();
                     ui.horizontal(|ui| {
@@ -130,12 +138,14 @@ impl PopoutManager {
                         self.status_message = Some("Loaded pop-out options.".into());
                     }
                     Err(error) => {
-                        self.status_message = Some(format!("Could not load the preset image: {error}"));
+                        self.status_message =
+                            Some(format!("Could not load the preset image: {error}"));
                     }
                 }
             } else if options_only {
                 self.assign_preset(dialog.tab_id, dialog.document.preset(), ctx);
-                self.status_message = Some("Loaded pop-out options without changing the image.".into());
+                self.status_message =
+                    Some("Loaded pop-out options without changing the image.".into());
             } else if keep_open {
                 self.load_dialog = Some(dialog);
             }

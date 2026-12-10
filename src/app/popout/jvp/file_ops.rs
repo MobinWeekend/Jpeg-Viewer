@@ -1,9 +1,15 @@
 use super::*;
 
-pub(super) fn create_temporary_file(destination: &Path) -> Result<(PathBuf, std::fs::File), String> {
-    let parent = destination.parent().filter(|parent| !parent.as_os_str().is_empty())
+pub(super) fn create_temporary_file(
+    destination: &Path,
+) -> Result<(PathBuf, std::fs::File), String> {
+    let parent = destination
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let filename = destination.file_name().unwrap_or_else(|| std::ffi::OsStr::new("preset.jvp"));
+    let filename = destination
+        .file_name()
+        .unwrap_or_else(|| std::ffi::OsStr::new("preset.jvp"));
     let filename = filename.to_string_lossy();
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -29,21 +35,30 @@ pub(super) fn replace_file_atomically(temporary: &Path, destination: &Path) -> R
     if destination.exists() {
         if !destination.is_file() {
             let _ = fs::remove_file(temporary);
-            return Err(format!("The destination is not a regular file: {}", destination.display()));
+            return Err(format!(
+                "The destination is not a regular file: {}",
+                destination.display()
+            ));
         }
-        let parent = destination.parent().filter(|parent| !parent.as_os_str().is_empty())
+        let parent = destination
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        let filename = destination.file_name().unwrap_or_else(|| std::ffi::OsStr::new("preset.jvp"));
+        let filename = destination
+            .file_name()
+            .unwrap_or_else(|| std::ffi::OsStr::new("preset.jvp"));
         let filename = filename.to_string_lossy();
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
         let backup = (0..100_u32)
-            .map(|attempt| parent.join(format!(
-                ".{filename}.bak-{}-{timestamp}-{attempt}",
-                std::process::id()
-            )))
+            .map(|attempt| {
+                parent.join(format!(
+                    ".{filename}.bak-{}-{timestamp}-{attempt}",
+                    std::process::id()
+                ))
+            })
             .find(|path| !path.exists());
         let Some(backup) = backup else {
             let _ = fs::remove_file(temporary);
@@ -51,7 +66,9 @@ pub(super) fn replace_file_atomically(temporary: &Path, destination: &Path) -> R
         };
         if let Err(error) = fs::rename(destination, &backup) {
             let _ = fs::remove_file(temporary);
-            return Err(format!("Could not protect the existing JVP before saving: {error}"));
+            return Err(format!(
+                "Could not protect the existing JVP before saving: {error}"
+            ));
         }
         if let Err(error) = fs::rename(temporary, destination) {
             let restore_error = fs::rename(&backup, destination).err();
@@ -61,7 +78,9 @@ pub(super) fn replace_file_atomically(temporary: &Path, destination: &Path) -> R
                     "Could not replace the JVP ({error}); restoring the previous file also failed ({restore_error}). The previous file remains at {}.",
                     backup.display()
                 ),
-                None => format!("Could not replace the JVP; the previous file was restored: {error}"),
+                None => {
+                    format!("Could not replace the JVP; the previous file was restored: {error}")
+                }
             });
         }
         // The new preset is safely in place. A stale backup is harmless if the
@@ -69,11 +88,9 @@ pub(super) fn replace_file_atomically(temporary: &Path, destination: &Path) -> R
         let _ = fs::remove_file(backup);
         Ok(())
     } else {
-        fs::rename(temporary, destination)
-            .map_err(|error| {
-                let _ = fs::remove_file(temporary);
-                format!("Could not move the completed JVP into place: {error}")
-            })
+        fs::rename(temporary, destination).map_err(|error| {
+            let _ = fs::remove_file(temporary);
+            format!("Could not move the completed JVP into place: {error}")
+        })
     }
 }
-

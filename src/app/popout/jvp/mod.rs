@@ -19,8 +19,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-pub(super) use preset::{PopoutPreset, SaveImageChoice};
 pub(super) use load::load_jvp;
+pub(super) use preset::{PopoutPreset, SaveImageChoice};
 pub(super) use save::save_jvp;
 
 const JVP_FORMAT: &str = "jpeg-viewer-popout";
@@ -32,11 +32,25 @@ const MAX_BUNDLED_IMAGE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum JvpImage {
-    File { path: String },
-    Zip { archive_path: String, entry_index: usize, name: String },
-    SevenZip { archive_path: String, name: String },
-    Rar { archive_path: String, name: String },
-    Bundled { member_path: String },
+    File {
+        path: String,
+    },
+    Zip {
+        archive_path: String,
+        entry_index: usize,
+        name: String,
+    },
+    SevenZip {
+        archive_path: String,
+        name: String,
+    },
+    Rar {
+        archive_path: String,
+        name: String,
+    },
+    Bundled {
+        member_path: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

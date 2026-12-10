@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use toml_edit::{
-    value as edit_value, Array as EditArray, DocumentMut, Item as EditItem, Table as EditTable,
+    Array as EditArray, DocumentMut, Item as EditItem, Table as EditTable, value as edit_value,
 };
 
 use eframe::egui;
@@ -330,7 +330,10 @@ fn render_variant_property_controls(
         }
 
         ui.label("Subtle");
-        if ui.add(egui::DragValue::new(&mut subtle).range(0..=rounded)).changed() {
+        if ui
+            .add(egui::DragValue::new(&mut subtle).range(0..=rounded))
+            .changed()
+        {
             changes.push(ThemeEditorChange {
                 table_path: radius_path.clone(),
                 key: "subtle".to_owned(),
@@ -339,7 +342,10 @@ fn render_variant_property_controls(
         }
 
         ui.label("Rounded");
-        if ui.add(egui::DragValue::new(&mut rounded).range(subtle..=64)).changed() {
+        if ui
+            .add(egui::DragValue::new(&mut rounded).range(subtle..=64))
+            .changed()
+        {
             changes.push(ThemeEditorChange {
                 table_path: radius_path,
                 key: "rounded".to_owned(),
@@ -426,7 +432,11 @@ fn render_variant_property_controls(
         for index in 0..4 {
             ui.label(labels[index]);
             padding_changed |= ui
-                .add(egui::DragValue::new(&mut padding[index]).speed(0.5).range(0.0..=400.0))
+                .add(
+                    egui::DragValue::new(&mut padding[index])
+                        .speed(0.5)
+                        .range(0.0..=400.0),
+                )
                 .changed();
         }
     });
@@ -558,7 +568,11 @@ fn upgrade_legacy_theme_to_v2(source: &str) -> Result<String, String> {
         ("separator_stroke", 1.0),
     ];
     for variant_name in ["light", "dark"] {
-        if parsed.get(variant_name).and_then(toml::Value::as_table).is_none() {
+        if parsed
+            .get(variant_name)
+            .and_then(toml::Value::as_table)
+            .is_none()
+        {
             continue;
         }
         let geometry_path = format!("{variant_name}.geometry");
@@ -584,12 +598,8 @@ fn upgrade_legacy_theme_to_v2(source: &str) -> Result<String, String> {
         )?;
         let menu_path = format!("{variant_name}.menus");
         for (key, value) in menu_defaults {
-            updated = set_theme_editor_value(
-                &updated,
-                &menu_path,
-                key,
-                ThemeEditorValue::Number(value),
-            )?;
+            updated =
+                set_theme_editor_value(&updated, &menu_path, key, ThemeEditorValue::Number(value))?;
         }
         updated = set_theme_editor_value(
             &updated,
@@ -632,7 +642,12 @@ fn load_active_theme(app: &mut ViewerApp) {
                     Some(format!("Embedded source for '{name}' is unavailable."));
                 return;
             };
-            (source.to_owned(), None, format!("bundled theme '{id}'"), None)
+            (
+                source.to_owned(),
+                None,
+                format!("bundled theme '{id}'"),
+                None,
+            )
         }
     };
 
@@ -814,8 +829,11 @@ fn render_variant_preview(ui: &mut egui::Ui, label: &str, variant: &ResolvedThem
                 ui.vertical(|ui| {
                     let (rect, _) =
                         ui.allocate_exact_size(egui::vec2(34.0, 25.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(rect, crate::ui_theme::widget_corner_radius(ui.ctx()), color);
+                    ui.painter().rect_filled(
+                        rect,
+                        crate::ui_theme::widget_corner_radius(ui.ctx()),
+                        color,
+                    );
                     ui.painter().rect_stroke(
                         rect,
                         crate::ui_theme::widget_corner_radius(ui.ctx()),
@@ -845,8 +863,11 @@ fn render_variant_preview(ui: &mut egui::Ui, label: &str, variant: &ResolvedThem
             egui::vec2(ui.available_width().min(190.0), 34.0),
             egui::Sense::hover(),
         );
-        ui.painter()
-            .rect_filled(rect, crate::ui_theme::widget_corner_radius(ui.ctx()), background);
+        ui.painter().rect_filled(
+            rect,
+            crate::ui_theme::widget_corner_radius(ui.ctx()),
+            background,
+        );
         ui.painter().rect_stroke(
             rect,
             crate::ui_theme::widget_corner_radius(ui.ctx()),
@@ -869,25 +890,32 @@ fn render_variant_preview(ui: &mut egui::Ui, label: &str, variant: &ResolvedThem
             ui.add_space(4.0);
             ui.label(egui::RichText::new("Corner presets").small().strong());
             ui.horizontal(|ui| {
-                for (name, key) in [("Square", "square"), ("Subtle", "subtle"), ("Rounded", "rounded")] {
+                for (name, key) in [
+                    ("Square", "square"),
+                    ("Subtle", "subtle"),
+                    ("Rounded", "rounded"),
+                ] {
                     let radius = radii
                         .get(key)
                         .and_then(toml::Value::as_integer)
                         .unwrap_or(0)
                         .clamp(0, 64) as u8;
                     ui.vertical(|ui| {
-                        let (sample, _) = ui.allocate_exact_size(
-                            egui::vec2(34.0, 24.0),
-                            egui::Sense::hover(),
-                        );
-                        ui.painter().rect_filled(sample, egui::CornerRadius::same(radius), accent);
+                        let (sample, _) =
+                            ui.allocate_exact_size(egui::vec2(34.0, 24.0), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(sample, egui::CornerRadius::same(radius), accent);
                         ui.painter().rect_stroke(
                             sample,
                             egui::CornerRadius::same(radius),
                             egui::Stroke::new(1.0, foreground),
                             egui::StrokeKind::Inside,
                         );
-                        ui.label(egui::RichText::new(format!("{name} · {radius}")).small().weak());
+                        ui.label(
+                            egui::RichText::new(format!("{name} · {radius}"))
+                                .small()
+                                .weak(),
+                        );
                     });
                 }
             });
@@ -980,7 +1008,8 @@ fn save_working_copy_to_user_theme(app: &mut ViewerApp, ctx: &egui::Context) {
         return;
     };
     let Some(path) = app.theme_editor.target_file.clone() else {
-        app.theme_selection_error = Some("Load a user theme file before saving over it.".to_owned());
+        app.theme_selection_error =
+            Some("Load a user theme file before saving over it.".to_owned());
         return;
     };
     if !super::external_themes::is_user_theme_file(&path) {
@@ -996,17 +1025,21 @@ fn save_working_copy_to_user_theme(app: &mut ViewerApp, ctx: &egui::Context) {
     let previous_source = match read_theme_source(&path) {
         Ok(source) => source,
         Err(error) => {
-            app.theme_selection_error = Some(format!("Could not read the previous theme file: {error}"));
+            app.theme_selection_error =
+                Some(format!("Could not read the previous theme file: {error}"));
             return;
         }
     };
-    let previous_definition = match ThemeRegistry::validate_source(&previous_source, Some(asset_root)) {
-        Ok(definition) => definition,
-        Err(error) => {
-            app.theme_selection_error = Some(format!("The existing theme can no longer be validated: {error}"));
-            return;
-        }
-    };
+    let previous_definition =
+        match ThemeRegistry::validate_source(&previous_source, Some(asset_root)) {
+            Ok(definition) => definition,
+            Err(error) => {
+                app.theme_selection_error = Some(format!(
+                    "The existing theme can no longer be validated: {error}"
+                ));
+                return;
+            }
+        };
     if previous_definition.metadata.id != definition.metadata.id
         || asset_root.file_name().and_then(|name| name.to_str())
             != Some(definition.metadata.id.as_str())
@@ -1053,7 +1086,8 @@ fn save_working_copy_to_user_theme(app: &mut ViewerApp, ctx: &egui::Context) {
 
 fn save_working_copy_as_new_user_theme(app: &mut ViewerApp, ctx: &egui::Context) {
     let Some(definition) = app.theme_editor.validated.clone() else {
-        app.theme_selection_error = Some("Validate the working copy before saving it as a new theme.".to_owned());
+        app.theme_selection_error =
+            Some("Validate the working copy before saving it as a new theme.".to_owned());
         return;
     };
     let id = definition.metadata.id.clone();
@@ -1125,8 +1159,8 @@ fn save_working_copy_as_new_user_theme(app: &mut ViewerApp, ctx: &egui::Context)
     ctx.request_repaint();
 }
 
-
-const MODIFIED_THEME_OVERWRITE_CONFIRMATION_ID: &str = "jpeg_viewer_modified_theme_overwrite_confirmation";
+const MODIFIED_THEME_OVERWRITE_CONFIRMATION_ID: &str =
+    "jpeg_viewer_modified_theme_overwrite_confirmation";
 
 /// Whether the active user theme differs from the currently stored theme-owned
 /// settings because one or more user overrides are active.
@@ -1147,11 +1181,8 @@ pub(super) fn render_user_theme_changes(
     let Some((id, definition, path, mode)) = active_user_theme_context(app) else {
         return;
     };
-    let modified = theme_settings_are_modified(
-        definition.as_ref(),
-        app.settings_manager.get(),
-        mode,
-    );
+    let modified =
+        theme_settings_are_modified(definition.as_ref(), app.settings_manager.get(), mode);
     let display_name = if modified {
         format!("{} (modified)", definition.metadata.name)
     } else {
@@ -1181,7 +1212,9 @@ pub(super) fn render_user_theme_changes(
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add(crate::app::ui::AppButton::new("Overwrite this theme…"))
-                .on_hover_text("Replace this user theme's stored defaults with the current settings")
+                .on_hover_text(
+                    "Replace this user theme's stored defaults with the current settings",
+                )
                 .clicked()
             {
                 overwrite_requested = true;
@@ -1268,10 +1301,7 @@ fn theme_settings_are_modified(
         || settings
             .theme_corner_radius_rounded_override
             .is_some_and(|value| value != theme_rounded_radius);
-    let string_modified = |configured: bool,
-                           current: &str,
-                           theme: Option<&str>,
-                           default: &str| {
+    let string_modified = |configured: bool, current: &str, theme: Option<&str>, default: &str| {
         configured && current != theme.unwrap_or(default)
     };
 
@@ -1302,38 +1332,45 @@ fn theme_settings_are_modified(
             settings.workspace_tabs_in_titlebar,
             preferences.workspace_tabs_in_titlebar,
             defaults.workspace_tabs_in_titlebar,
-        ) || bool_modified(
+        )
+        || bool_modified(
             settings.center_custom_window_title_preference_configured,
             settings.center_custom_window_title,
             preferences.center_custom_window_title,
             defaults.center_custom_window_title,
-        ) || bool_modified(
+        )
+        || bool_modified(
             settings.native_window_rounding_preference_configured,
             settings.native_window_rounding,
             preferences.native_window_rounding,
             defaults.native_window_rounding,
-        ) || bool_modified(
+        )
+        || bool_modified(
             settings.custom_titlebar_navigation_preference_configured,
             settings.custom_titlebar_navigation,
             preferences.custom_titlebar_navigation,
             defaults.custom_titlebar_navigation,
-        ) || string_modified(
+        )
+        || string_modified(
             settings.title_bar_color_mode_preference_configured,
             &settings.title_bar_color_mode,
             preferences.title_bar_color_mode.as_deref(),
             &defaults.title_bar_color_mode,
-        ) || corner_radius_modified
+        )
+        || corner_radius_modified
         || (settings.switch_style_preference != "auto"
             && normalize_switch_style(&settings.switch_style_preference)
-                != normalize_switch_style(theme_switch_style(definition, mode).unwrap_or("standard")))
+                != normalize_switch_style(
+                    theme_switch_style(definition, mode).unwrap_or("standard"),
+                ))
 }
 
-fn theme_corner_radii_for_mode(
-    definition: &ThemeDefinition,
-    mode: ThemeMode,
-) -> Option<(u8, u8)> {
+fn theme_corner_radii_for_mode(definition: &ThemeDefinition, mode: ThemeMode) -> Option<(u8, u8)> {
     let resolved = definition.resolve_variant(mode).ok()?;
-    let radii = resolved.table("geometry")?.get("corner_radii")?.as_table()?;
+    let radii = resolved
+        .table("geometry")?
+        .get("corner_radii")?
+        .as_table()?;
     let subtle = u8::try_from(radii.get("subtle")?.as_integer()?).ok()?;
     let rounded = u8::try_from(radii.get("rounded")?.as_integer()?).ok()?;
     Some((subtle, rounded))
@@ -1410,11 +1447,13 @@ fn overwrite_modified_user_theme(app: &mut ViewerApp, ctx: &egui::Context, id: &
         return;
     };
     let ThemeOrigin::File(path) = &definition.origin else {
-        app.theme_selection_error = Some("Only user-created file themes can be overwritten.".to_owned());
+        app.theme_selection_error =
+            Some("Only user-created file themes can be overwritten.".to_owned());
         return;
     };
     if !super::external_themes::is_user_theme_file(path) {
-        app.theme_selection_error = Some("Only themes in the user theme folder can be overwritten.".to_owned());
+        app.theme_selection_error =
+            Some("Only themes in the user theme folder can be overwritten.".to_owned());
         return;
     }
     let Some(asset_root) = path.parent() else {
@@ -1429,17 +1468,14 @@ fn overwrite_modified_user_theme(app: &mut ViewerApp, ctx: &egui::Context, id: &
         }
     };
     let settings = app.settings_manager.get().clone();
-    let updated_source = match build_theme_source_with_settings(
-        definition.as_ref(),
-        &previous_source,
-        &settings,
-    ) {
-        Ok(source) => source,
-        Err(error) => {
-            app.theme_selection_error = Some(error);
-            return;
-        }
-    };
+    let updated_source =
+        match build_theme_source_with_settings(definition.as_ref(), &previous_source, &settings) {
+            Ok(source) => source,
+            Err(error) => {
+                app.theme_selection_error = Some(error);
+                return;
+            }
+        };
     if let Err(error) = ThemeRegistry::validate_source(&updated_source, Some(asset_root)) {
         app.theme_selection_error = Some(format!("The modified theme failed validation: {error}"));
         return;
@@ -1461,7 +1497,9 @@ fn overwrite_modified_user_theme(app: &mut ViewerApp, ctx: &egui::Context, id: &
             let rollback = replace_theme_source_atomic(path, &previous_source);
             let reload_rollback = app.reload_theme_file(ctx, path);
             let rollback_note = match (rollback, reload_rollback) {
-                (Ok(()), Ok(_)) => " The previous theme file and active appearance were restored.".to_owned(),
+                (Ok(()), Ok(_)) => {
+                    " The previous theme file and active appearance were restored.".to_owned()
+                }
                 (Err(file_error), reload_result) => format!(
                     " Restoring the previous theme file also failed: {file_error}. Reload status: {reload_result:?}."
                 ),
@@ -1485,39 +1523,50 @@ fn save_modified_settings_as_new_theme(
     new_id: &str,
 ) {
     if new_id.is_empty() {
-        app.theme_selection_error = Some("Enter a theme ID before saving the modified theme as new.".to_owned());
+        app.theme_selection_error =
+            Some("Enter a theme ID before saving the modified theme as new.".to_owned());
         return;
     }
     let Some(source_definition) = app.theme_registry.get(source_id).cloned() else {
-        app.theme_selection_error = Some(format!("User theme '{source_id}' is no longer installed."));
+        app.theme_selection_error =
+            Some(format!("User theme '{source_id}' is no longer installed."));
         return;
     };
     let ThemeOrigin::File(source_path) = &source_definition.origin else {
-        app.theme_selection_error = Some("Only user-created file themes can be copied this way.".to_owned());
+        app.theme_selection_error =
+            Some("Only user-created file themes can be copied this way.".to_owned());
         return;
     };
     if !super::external_themes::is_user_theme_file(source_path) {
-        app.theme_selection_error = Some("Only themes in the user theme folder can be copied this way.".to_owned());
+        app.theme_selection_error =
+            Some("Only themes in the user theme folder can be copied this way.".to_owned());
         return;
     }
     if app.theme_registry.get(new_id).is_some() {
-        app.theme_selection_error = Some(format!("Theme ID '{new_id}' is already installed. Choose another ID."));
+        app.theme_selection_error = Some(format!(
+            "Theme ID '{new_id}' is already installed. Choose another ID."
+        ));
         return;
     }
     let destination = super::external_themes::user_theme_directory().join(new_id);
     match path_entry_exists(&destination) {
         Ok(true) => {
-            app.theme_selection_error = Some(format!("A theme folder already exists for '{new_id}'. Choose another ID."));
+            app.theme_selection_error = Some(format!(
+                "A theme folder already exists for '{new_id}'. Choose another ID."
+            ));
             return;
         }
         Ok(false) => {}
         Err(error) => {
-            app.theme_selection_error = Some(format!("Could not inspect the new theme destination: {error}"));
+            app.theme_selection_error = Some(format!(
+                "Could not inspect the new theme destination: {error}"
+            ));
             return;
         }
     }
     let Some(asset_root) = source_path.parent() else {
-        app.theme_selection_error = Some("The source theme file has no parent directory.".to_owned());
+        app.theme_selection_error =
+            Some("The source theme file has no parent directory.".to_owned());
         return;
     };
     let old_source = match read_theme_source(source_path) {
@@ -1566,7 +1615,9 @@ fn save_modified_settings_as_new_theme(
         Ok(registered) => registered,
         Err(error) => {
             let _ = fs::remove_dir_all(&destination);
-            app.theme_selection_error = Some(format!("The new theme was written but could not be registered: {error}"));
+            app.theme_selection_error = Some(format!(
+                "The new theme was written but could not be registered: {error}"
+            ));
             return;
         }
     };
@@ -1595,7 +1646,10 @@ fn save_modified_settings_as_new_theme(
         registered.metadata.name
     ));
     ctx.data_mut(|data| {
-        data.remove::<String>(egui::Id::unique(("jpeg_viewer_modified_theme_new_id", source_id)));
+        data.remove::<String>(egui::Id::unique((
+            "jpeg_viewer_modified_theme_new_id",
+            source_id,
+        )));
     });
     ctx.request_repaint();
 }
@@ -1792,12 +1846,7 @@ fn set_theme_identity(source: &str, id: &str, name: &str) -> Result<String, Stri
     let mut document = source
         .parse::<DocumentMut>()
         .map_err(|error| format!("Cannot update theme identity: {error}"))?;
-    set_document_table_value(
-        &mut document,
-        &["theme"],
-        "id",
-        edit_value(id.to_owned()),
-    )?;
+    set_document_table_value(&mut document, &["theme"], "id", edit_value(id.to_owned()))?;
     set_document_table_value(
         &mut document,
         &["theme"],
@@ -1829,7 +1878,10 @@ fn append_document_array_string(
     let array = item
         .as_array_mut()
         .ok_or_else(|| format!("theme capability '{key}' must be an array"))?;
-    if !array.iter().any(|existing| existing.as_str() == Some(value)) {
+    if !array
+        .iter()
+        .any(|existing| existing.as_str() == Some(value))
+    {
         array.push(value);
     }
     Ok(())
@@ -1886,7 +1938,9 @@ fn replace_theme_source_atomic(path: &Path, source: &str) -> Result<(), String> 
                 .map_err(|error| format!("cannot stage the previous theme file: {error}"))?;
             if let Err(error) = fs::rename(&temporary, path) {
                 let _ = fs::rename(&backup, path);
-                return Err(format!("cannot install the replacement theme file: {error}"));
+                return Err(format!(
+                    "cannot install the replacement theme file: {error}"
+                ));
             }
             let _ = fs::remove_file(&backup);
         }
@@ -2197,8 +2251,8 @@ mod tests {
     #[test]
     fn modified_theme_detection_only_marks_overrides_that_differ_from_theme_defaults() {
         let source = new_theme_template();
-        let definition = ThemeRegistry::validate_source(&source, None)
-            .expect("new template should validate");
+        let definition =
+            ThemeRegistry::validate_source(&source, None).expect("new template should validate");
         let mut settings = AppSettings::default();
         let defaults = AppSettings::default();
 
@@ -2240,8 +2294,8 @@ mod tests {
     #[test]
     fn saving_modified_preferences_creates_valid_theme_defaults_and_switch_styles() {
         let source = new_theme_template();
-        let definition = ThemeRegistry::validate_source(&source, None)
-            .expect("new template should validate");
+        let definition =
+            ThemeRegistry::validate_source(&source, None).expect("new template should validate");
         let mut settings = AppSettings::default();
         settings.navigation_ui_show_metadata_preference_configured = true;
         settings.navigation_ui_show_metadata = false;
@@ -2269,34 +2323,74 @@ mod tests {
             .expect("modified settings should be written into theme TOML");
         let validated = ThemeRegistry::validate_source(&updated, None)
             .expect("saved theme preferences should pass theme validation");
-        assert!(validated.capabilities.features.contains("window_transparency"));
+        assert!(
+            validated
+                .capabilities
+                .features
+                .contains("window_transparency")
+        );
 
         let parsed: toml::Value = toml::from_str(&updated).expect("updated TOML should parse");
-        assert_eq!(parsed["preferences"]["navigation_ui_show_metadata"].as_bool(), Some(false));
-        assert_eq!(parsed["preferences"]["navigation_ui_show_image_counter"].as_bool(), Some(false));
-        assert_eq!(parsed["preferences"]["main_view_background_opacity"].as_float(), Some(0.63));
-        assert_eq!(parsed["preferences"]["title_bar_color_mode"].as_str(), Some("main_view"));
-        assert_eq!(parsed["light"]["widgets"]["switch_style"].as_str(), Some("japanese"));
-        assert_eq!(parsed["dark"]["widgets"]["switch_style"].as_str(), Some("japanese"));
-        assert_eq!(parsed["light"]["geometry"]["corner_radii"]["subtle"].as_integer(), Some(7));
-        assert_eq!(parsed["light"]["geometry"]["corner_radii"]["rounded"].as_integer(), Some(18));
-        assert_eq!(parsed["dark"]["geometry"]["corner_radii"]["subtle"].as_integer(), Some(7));
-        assert_eq!(parsed["dark"]["geometry"]["corner_radii"]["rounded"].as_integer(), Some(18));
+        assert_eq!(
+            parsed["preferences"]["navigation_ui_show_metadata"].as_bool(),
+            Some(false)
+        );
+        assert_eq!(
+            parsed["preferences"]["navigation_ui_show_image_counter"].as_bool(),
+            Some(false)
+        );
+        assert_eq!(
+            parsed["preferences"]["main_view_background_opacity"].as_float(),
+            Some(0.63)
+        );
+        assert_eq!(
+            parsed["preferences"]["title_bar_color_mode"].as_str(),
+            Some("main_view")
+        );
+        assert_eq!(
+            parsed["light"]["widgets"]["switch_style"].as_str(),
+            Some("japanese")
+        );
+        assert_eq!(
+            parsed["dark"]["widgets"]["switch_style"].as_str(),
+            Some("japanese")
+        );
+        assert_eq!(
+            parsed["light"]["geometry"]["corner_radii"]["subtle"].as_integer(),
+            Some(7)
+        );
+        assert_eq!(
+            parsed["light"]["geometry"]["corner_radii"]["rounded"].as_integer(),
+            Some(18)
+        );
+        assert_eq!(
+            parsed["dark"]["geometry"]["corner_radii"]["subtle"].as_integer(),
+            Some(7)
+        );
+        assert_eq!(
+            parsed["dark"]["geometry"]["corner_radii"]["rounded"].as_integer(),
+            Some(18)
+        );
         let saved_preferences = validated.feature_preferences();
-        assert_eq!(saved_preferences.title_bar_color_mode.as_deref(), Some("main_view"));
+        assert_eq!(
+            saved_preferences.title_bar_color_mode.as_deref(),
+            Some("main_view")
+        );
 
         let mut blur_only_settings = AppSettings::default();
         blur_only_settings.os_background_blur_preference_configured = true;
         blur_only_settings.os_background_blur = true;
-        let blur_only_source = build_theme_source_with_settings(
-            &definition,
-            &source,
-            &blur_only_settings,
-        )
-        .expect("OS/DE blur preference should be written");
+        let blur_only_source =
+            build_theme_source_with_settings(&definition, &source, &blur_only_settings)
+                .expect("OS/DE blur preference should be written");
         let blur_only_definition = ThemeRegistry::validate_source(&blur_only_source, None)
             .expect("OS/DE blur preference should be valid");
-        assert!(blur_only_definition.capabilities.features.contains("window_transparency"));
+        assert!(
+            blur_only_definition
+                .capabilities
+                .features
+                .contains("window_transparency")
+        );
     }
 
     #[test]
@@ -2400,7 +2494,8 @@ accent = "#00857B"
         .expect("structured field update should succeed");
         assert!(updated.contains("schema_version = 2 # keep this note"));
         assert!(updated.contains("subtle = 6 # subtle radius"));
-        let parsed: toml::Value = toml::from_str(&updated).expect("updated source remains valid TOML");
+        let parsed: toml::Value =
+            toml::from_str(&updated).expect("updated source remains valid TOML");
         assert_eq!(
             parsed["light"]["geometry"]["corner_radii"]["subtle"].as_integer(),
             Some(6)
@@ -2434,7 +2529,13 @@ accent = "#71cfc3"
             .expect("upgraded theme should pass the runtime schema");
         assert_eq!(definition.metadata.schema_version, 2);
         let parsed: toml::Value = toml::from_str(&upgraded).expect("upgraded TOML parses");
-        assert_eq!(parsed["light"]["geometry"]["corner_radii"]["rounded"].as_integer(), Some(10));
-        assert_eq!(parsed["dark"]["menus"]["icon_action_size"].as_float(), Some(34.0));
+        assert_eq!(
+            parsed["light"]["geometry"]["corner_radii"]["rounded"].as_integer(),
+            Some(10)
+        );
+        assert_eq!(
+            parsed["dark"]["menus"]["icon_action_size"].as_float(),
+            Some(34.0)
+        );
     }
 }

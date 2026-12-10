@@ -48,16 +48,17 @@ pub fn title_bar_surface_color(
         "main_color" => main_accent_color(ctx),
         _ => active_theme_paint_tokens(ctx)
             .and_then(|tokens| tokens.titlebar_background)
-            .unwrap_or_else(|| {
-                visuals.panel_fill
-            }),
+            .unwrap_or_else(|| visuals.panel_fill),
     };
     let effective_opacity = if effective_mode == "main_view" && os_background_blur_enabled(ctx) {
         effective_main_view_opacity(ctx, f32::from(opacity) / 255.0)
     } else {
         f32::from(opacity) / 255.0
     };
-    with_alpha(color, (effective_opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
+    with_alpha(
+        color,
+        (effective_opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
+    )
 }
 
 /// Return a solid RGB caption override for native window decorations. `None`
@@ -168,7 +169,9 @@ pub fn effective_title_bar_color_mode(ctx: &egui::Context, fallback: &str) -> St
     super::preferences::resolve_preference(
         None,
         explicitly_configured.then(|| saved_value.unwrap_or_else(|| fallback.to_owned())),
-        super::preferences::active_theme_feature_preferences(ctx).title_bar_color_mode.clone(),
+        super::preferences::active_theme_feature_preferences(ctx)
+            .title_bar_color_mode
+            .clone(),
         fallback.to_owned(),
     )
     .value

@@ -123,9 +123,7 @@ fn app_creator(
             .and_then(|mut server| server.take());
         // Reacquire the single-instance lock if a renderer startup attempt reached
         // app creation but subsequently failed before the event loop became active.
-        if app.instance_server.is_none()
-            && app.settings_manager.get().single_instance_enabled
-        {
+        if app.instance_server.is_none() && app.settings_manager.get().single_instance_enabled {
             match crate::platform::instance::launch_or_forward(
                 app.settings_manager.path(),
                 Vec::new(),
@@ -309,9 +307,7 @@ fn main() -> eframe::Result<()> {
 
     match run_with_renderer(eframe::Renderer::Wgpu, None) {
         Err(wgpu_error) => {
-            eprintln!(
-                "WGPU renderer initialization failed; retrying with Glow: {wgpu_error}"
-            );
+            eprintln!("WGPU renderer initialization failed; retrying with Glow: {wgpu_error}");
             match run_with_renderer(eframe::Renderer::Glow, Some(wgpu_error.to_string())) {
                 Ok(()) => Ok(()),
                 Err(glow_error) => {

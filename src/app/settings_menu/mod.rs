@@ -7,8 +7,8 @@ pub mod general;
 mod look;
 mod settings_file;
 mod slideshow;
-mod transitions;
 mod theme_editor;
+mod transitions;
 pub(crate) mod updater;
 pub(crate) mod viewing;
 
@@ -233,7 +233,9 @@ impl SettingsPage {
             Self::General => "Everyday behavior, input, browsing, and startup preferences.",
             Self::Viewing => "Image fit, zoom, padding, and window sizing.",
             Self::Slideshow => "Playback, timing, motion, and system sleep behavior.",
-            Self::Transitions => "Choose separate image transition effects for the main viewer and slideshow.",
+            Self::Transitions => {
+                "Choose separate image transition effects for the main viewer and slideshow."
+            }
             Self::Tricks => "Optional visual effects and decorative features.",
             Self::Advanced => "Performance, caching, frame limits, and low-level options.",
             Self::Updates => "Release checks and application updates.",
@@ -770,10 +772,7 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
 
         // Slideshow.
         "Prevent system sleep" => "slideshow_system_sleep",
-        "Enable slideshow"
-        | "Slideshow interval"
-        | "Loop slideshow"
-        | "Slideshow motion"
+        "Enable slideshow" | "Slideshow interval" | "Loop slideshow" | "Slideshow motion"
         | "Motion strength" => "slideshow_playback",
 
         // Navigation transitions.

@@ -31,7 +31,8 @@ impl EditSession {
 
     pub(super) fn restore_snapshot(&mut self, snapshot: EditSnapshot) {
         self.image = Arc::new(
-            Self::image_from_snapshot(&snapshot).unwrap_or_else(|_| (*snapshot.crop_source).clone()),
+            Self::image_from_snapshot(&snapshot)
+                .unwrap_or_else(|_| (*snapshot.crop_source).clone()),
         );
         self.crop_source = snapshot.crop_source;
         self.crop_spec = snapshot.crop_spec;
@@ -58,7 +59,11 @@ impl EditSession {
             .chain(self.redo.iter())
             .chain(self.warp_base.iter());
         for entry in snapshots {
-            for image in entry.image.iter().chain(std::iter::once(&entry.crop_source)) {
+            for image in entry
+                .image
+                .iter()
+                .chain(std::iter::once(&entry.crop_source))
+            {
                 let pointer = Arc::as_ptr(image) as usize;
                 if !live.contains(&pointer) && seen.insert(pointer) {
                     total = total.saturating_add(image.as_raw().len());
@@ -196,7 +201,7 @@ impl EditSession {
     }
 
     pub(super) fn update_dirty(&mut self) {
-        self.dirty = self.image.as_raw() != self.original.as_raw()
-            || !self.adjustments.is_default();
+        self.dirty =
+            self.image.as_raw() != self.original.as_raw() || !self.adjustments.is_default();
     }
 }

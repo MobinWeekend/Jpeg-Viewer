@@ -1,8 +1,11 @@
 //! Main Edit sidebar, adjustment controls, crop settings, and save dialogs.
-use super::controls::{EditAction, edit_button, edit_button_tooltip, edit_icon_button, edit_icon_only_button, edit_section_heading, edit_small_button};
+use super::controls::{
+    EditAction, edit_button, edit_button_tooltip, edit_icon_button, edit_icon_only_button,
+    edit_section_heading, edit_small_button,
+};
 use super::crop_geometry::*;
-use crate::app::edit::session::{EditOutputFormat, EditSession, ImageAdjustments};
 use crate::app::edit::crop::{CropSpec, PerspectiveQuad};
+use crate::app::edit::session::{EditOutputFormat, EditSession, ImageAdjustments};
 use crate::app::types::ViewerApp;
 use eframe::egui;
 
@@ -748,12 +751,12 @@ impl ViewerApp {
         self.perspective_tool_active = perspective_tool_active;
         self.perspective_corners = perspective_corners;
 
-        if action.is_none()
-            && self.crop_tool_active
-            && !ctx.egui_wants_keyboard_input()
-        {
+        if action.is_none() && self.crop_tool_active && !ctx.egui_wants_keyboard_input() {
             let (enter_pressed, escape_pressed) = ctx.input(|input| {
-                (input.key_pressed(egui::Key::Enter), input.key_pressed(egui::Key::Escape))
+                (
+                    input.key_pressed(egui::Key::Enter),
+                    input.key_pressed(egui::Key::Escape),
+                )
             });
             if escape_pressed {
                 if let Some(state) = self.crop_drag_state.take() {
@@ -885,7 +888,10 @@ impl ViewerApp {
                 }
                 EditAction::Crop => {
                     let [x, y, width, height] = self.crop_selection.unwrap_or([
-                        self.crop_x, self.crop_y, self.crop_width, self.crop_height,
+                        self.crop_x,
+                        self.crop_y,
+                        self.crop_width,
+                        self.crop_height,
                     ]);
                     let spec = CropSpec::new(x, y, width, height, self.crop_rotation_deg);
                     let background_color = match self.crop_background_preset {
@@ -933,7 +939,8 @@ impl ViewerApp {
                         blur_opacity: (self.crop_background_blur_opacity / 100.0).clamp(0.0, 1.0),
                     };
                     let result = self.edit_session.as_mut().map(|session| {
-                        let quad = quad.ok_or_else(|| "Set the four perspective corners first.".to_string())?;
+                        let quad = quad
+                            .ok_or_else(|| "Set the four perspective corners first.".to_string())?;
                         session.apply_warp_with_options(quad, ratio, options)
                     });
                     match result {
@@ -1079,5 +1086,4 @@ impl ViewerApp {
 
         self.render_edit_confirmation_dialogs(ctx);
     }
-
 }

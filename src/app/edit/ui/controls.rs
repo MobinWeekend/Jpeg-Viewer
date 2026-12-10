@@ -30,22 +30,32 @@ pub(super) fn edit_button_tooltip(label: &str) -> &'static str {
         "Undo" => "Undo the last edit (Ctrl+Z).",
         "Redo" => "Redo the last undone edit (Ctrl+Shift+Z).",
         "Reset All" => "Reset the image and all editing adjustments.",
-        "Restore to original size" => "Restore the original pixel dimensions while keeping colour adjustments.",
+        "Restore to original size" => {
+            "Restore the original pixel dimensions while keeping colour adjustments."
+        }
         "Rotate left" => "Rotate the image 90° counter-clockwise.",
         "Rotate right" => "Rotate the image 90° clockwise.",
         "Flip H" => "Flip the image horizontally.",
         "Flip V" => "Flip the image vertically.",
         "Apply resize" => "Apply the selected output dimensions.",
-        "Crop" => "Create or adjust a rectangular crop. Ctrl-drag a resize handle to keep its ratio.",
-        "Perspective document crop" => "Correct perspective by positioning the four document corners.",
+        "Crop" => {
+            "Create or adjust a rectangular crop. Ctrl-drag a resize handle to keep its ratio."
+        }
+        "Perspective document crop" => {
+            "Correct perspective by positioning the four document corners."
+        }
         "Apply crop" => "Apply the current rectangular crop to the working copy.",
         "Clear" => "Clear the rectangle selection. Starting Crop again selects the full image.",
         "Undo warp" => "Undo the perspective correction and restore the pre-warp image.",
         "New warp" => "Start another perspective correction from the pre-warp image.",
         "Apply perspective" => "Flatten the selected four-corner document region.",
-        "Reset colour adjustments" => "Reset brightness, contrast, saturation, hue and channel adjustments.",
+        "Reset colour adjustments" => {
+            "Reset brightness, contrast, saturation, hue and channel adjustments."
+        }
         "Save As…" => "Save the edited image to a new file without changing the source.",
-        "Overwrite original…" | "Overwrite original" => "Replace the source image with the edited result.",
+        "Overwrite original…" | "Overwrite original" => {
+            "Replace the source image with the edited result."
+        }
         "Discard working copy…" => "Discard all unsaved edits and restore the source image.",
         "Overwrite" => "Confirm replacing the existing file.",
         "Cancel" => "Cancel this operation and keep the working copy.",
@@ -107,4 +117,3 @@ pub(super) fn edit_section_heading(ui: &mut egui::Ui, icon: crate::app::ui::SvgI
         ui.label(egui::RichText::new(label).strong());
     });
 }
-

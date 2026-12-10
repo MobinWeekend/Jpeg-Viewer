@@ -286,7 +286,6 @@ fn apply_schema_defaults(target: &mut Table) {
     target.insert("menus".to_owned(), Value::Table(menus));
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,9 +307,15 @@ mod tests {
         assert_eq!(radii.get("square").and_then(Value::as_integer), Some(0));
         assert_eq!(radii.get("subtle").and_then(Value::as_integer), Some(4));
         assert_eq!(radii.get("rounded").and_then(Value::as_integer), Some(10));
-        assert_eq!(geometry.get("fit_window_padding").and_then(Value::as_str), Some("none"));
         assert_eq!(
-            geometry.get("image_viewport_padding").and_then(Value::as_array).map(Vec::len),
+            geometry.get("fit_window_padding").and_then(Value::as_str),
+            Some("none")
+        );
+        assert_eq!(
+            geometry
+                .get("image_viewport_padding")
+                .and_then(Value::as_array)
+                .map(Vec::len),
             Some(4)
         );
     }
@@ -348,16 +353,43 @@ mod tests {
             .get("menus")
             .and_then(Value::as_table)
             .expect("menu defaults should be present");
-        assert_eq!(menus.get("item_min_height").and_then(Value::as_float), Some(24.0));
-        assert_eq!(menus.get("horizontal_padding").and_then(Value::as_float), Some(8.0));
-        assert_eq!(menus.get("item_spacing").and_then(Value::as_float), Some(0.0));
-        assert_eq!(menus.get("popup_margin").and_then(Value::as_integer), Some(5));
-        assert_eq!(menus.get("submenu_gap").and_then(Value::as_float), Some(2.0));
+        assert_eq!(
+            menus.get("item_min_height").and_then(Value::as_float),
+            Some(24.0)
+        );
+        assert_eq!(
+            menus.get("horizontal_padding").and_then(Value::as_float),
+            Some(8.0)
+        );
+        assert_eq!(
+            menus.get("item_spacing").and_then(Value::as_float),
+            Some(0.0)
+        );
+        assert_eq!(
+            menus.get("popup_margin").and_then(Value::as_integer),
+            Some(5)
+        );
+        assert_eq!(
+            menus.get("submenu_gap").and_then(Value::as_float),
+            Some(2.0)
+        );
         assert_eq!(menus.get("icon_size").and_then(Value::as_float), Some(16.0));
-        assert_eq!(menus.get("icon_action_size").and_then(Value::as_float), Some(34.0));
-        assert_eq!(menus.get("border_stroke").and_then(Value::as_float), Some(1.0));
-        assert_eq!(menus.get("bevel_stroke").and_then(Value::as_float), Some(1.0));
-        assert_eq!(menus.get("separator_stroke").and_then(Value::as_float), Some(1.0));
+        assert_eq!(
+            menus.get("icon_action_size").and_then(Value::as_float),
+            Some(34.0)
+        );
+        assert_eq!(
+            menus.get("border_stroke").and_then(Value::as_float),
+            Some(1.0)
+        );
+        assert_eq!(
+            menus.get("bevel_stroke").and_then(Value::as_float),
+            Some(1.0)
+        );
+        assert_eq!(
+            menus.get("separator_stroke").and_then(Value::as_float),
+            Some(1.0)
+        );
     }
 
     #[test]
@@ -374,8 +406,17 @@ mod tests {
             .get("menus")
             .and_then(Value::as_table)
             .expect("menu table should remain present");
-        assert_eq!(actual.get("item_min_height").and_then(Value::as_float), Some(28.0));
-        assert_eq!(actual.get("popup_margin").and_then(Value::as_integer), Some(7));
-        assert_eq!(actual.get("icon_size").and_then(Value::as_float), Some(16.0));
+        assert_eq!(
+            actual.get("item_min_height").and_then(Value::as_float),
+            Some(28.0)
+        );
+        assert_eq!(
+            actual.get("popup_margin").and_then(Value::as_integer),
+            Some(7)
+        );
+        assert_eq!(
+            actual.get("icon_size").and_then(Value::as_float),
+            Some(16.0)
+        );
     }
 }

@@ -1,6 +1,6 @@
 //! Rectangular crop rendering and boundary antialiasing.
-use super::{MAX_EDIT_PIXELS, CropRenderOptions, CropSpec};
 use super::sampling::{build_blurred_backdrop, sample_bilinear};
+use super::{CropRenderOptions, CropSpec, MAX_EDIT_PIXELS};
 use image::{Rgba, RgbaImage};
 
 #[cfg(test)]

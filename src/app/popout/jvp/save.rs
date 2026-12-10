@@ -84,4 +84,3 @@ pub(in crate::app::popout) fn save_jvp(
     super::file_ops::replace_file_atomically(&temporary_path, path)?;
     Ok(())
 }
-

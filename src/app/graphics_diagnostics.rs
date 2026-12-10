@@ -79,9 +79,7 @@ impl WgpuRuntimeDiagnostics {
     pub(crate) fn should_recommend_glow_restart(&self) -> bool {
         self.health
             .lock()
-            .map(|health| {
-                health.device_lost.is_some() || health.uncaptured_error_count > 0
-            })
+            .map(|health| health.device_lost.is_some() || health.uncaptured_error_count > 0)
             .unwrap_or_else(|poisoned| {
                 let health = poisoned.into_inner();
                 health.device_lost.is_some() || health.uncaptured_error_count > 0
@@ -102,7 +100,10 @@ impl WgpuRuntimeDiagnostics {
             .iter()
             .map(|adapter| {
                 let info = adapter.get_info();
-                format!("{} · {:?} · {:?}", info.name, info.backend, info.device_type)
+                format!(
+                    "{} · {:?} · {:?}",
+                    info.name, info.backend, info.device_type
+                )
             })
             .collect::<Vec<_>>();
         #[cfg(target_arch = "wasm32")]
@@ -169,11 +170,7 @@ impl WgpuRuntimeDiagnostics {
                 // The user requested Glow as a fallback for any WGPU error.
                 // Validation errors are still classified separately above, but
                 // every uncaptured error closes this session and retries Glow.
-                request_runtime_glow_fallback(
-                    &error_fallback_signal,
-                    &error_ctx,
-                    details,
-                );
+                request_runtime_glow_fallback(&error_fallback_signal, &error_ctx, details);
             }));
 
         Self {
@@ -248,9 +245,7 @@ impl WgpuRuntimeDiagnostics {
             allocator_allocation_count: allocator_report
                 .as_ref()
                 .map(|report| report.allocations.len()),
-            allocator_block_count: allocator_report
-                .as_ref()
-                .map(|report| report.blocks.len()),
+            allocator_block_count: allocator_report.as_ref().map(|report| report.blocks.len()),
             device_lost,
             fatal_error,
             uncaptured_error_count,

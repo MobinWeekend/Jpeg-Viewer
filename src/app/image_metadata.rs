@@ -60,8 +60,7 @@ impl ViewerApp {
         // Parse EXIF once from the already-loaded byte buffer. Besides filling
         // the File Info panel, orientation is needed to store display-space
         // dimensions consistently for Masonry and the sidebar.
-        let (exif_fields, dpi, exif_orientation) =
-            bytes.map(read_exif).unwrap_or_default();
+        let (exif_fields, dpi, exif_orientation) = bytes.map(read_exif).unwrap_or_default();
         let dimensions = indexed_info
             .as_ref()
             // Cached dimensions are already in display orientation because
@@ -134,11 +133,14 @@ impl ViewerApp {
         };
 
         if let ImageEntry::File(path) = entry {
-            metadata.extension = indexed_info.as_ref().and_then(|info| info.extension.clone()).or_else(|| {
-                path.extension()
-                    .and_then(|extension| extension.to_str())
-                    .map(|extension| extension.to_ascii_lowercase())
-            });
+            metadata.extension = indexed_info
+                .as_ref()
+                .and_then(|info| info.extension.clone())
+                .or_else(|| {
+                    path.extension()
+                        .and_then(|extension| extension.to_str())
+                        .map(|extension| extension.to_ascii_lowercase())
+                });
             metadata.current_extension = metadata.extension.clone();
             if let Some(info) = &indexed_info {
                 metadata.file_size = Some(info.size_bytes);
@@ -372,13 +374,7 @@ fn format_number(value: u64) -> String {
     out.chars().rev().collect()
 }
 
-fn read_exif(
-    bytes: &[u8],
-) -> (
-    Vec<(String, String)>,
-    Option<(f64, f64)>,
-    Option<u32>,
-) {
+fn read_exif(bytes: &[u8]) -> (Vec<(String, String)>, Option<(f64, f64)>, Option<u32>) {
     let mut cursor = Cursor::new(bytes);
     let exif = match ExifReader::new().read_from_container(&mut cursor) {
         Ok(exif) => exif,

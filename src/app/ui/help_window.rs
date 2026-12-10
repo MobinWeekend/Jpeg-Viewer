@@ -99,7 +99,8 @@ fn render_keycap(ui: &mut egui::Ui, key: &str) {
         fill
     };
     let keycap_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
-    ui.painter().rect_filled(rect, keycap_corner_radius, key_fill);
+    ui.painter()
+        .rect_filled(rect, keycap_corner_radius, key_fill);
     ui.painter().rect_stroke(
         rect,
         keycap_corner_radius,

@@ -362,8 +362,10 @@ impl ViewerApp {
             // entire block is skipped while egui reports keyboard focus.
             if self.show_edit_menu && self.edit_session.is_some() {
                 let history_shortcut = ctx.input(|input| {
-                    (input.modifiers.ctrl && !input.modifiers.alt && input.key_pressed(egui::Key::Z))
-                        .then_some(input.modifiers.shift)
+                    (input.modifiers.ctrl
+                        && !input.modifiers.alt
+                        && input.key_pressed(egui::Key::Z))
+                    .then_some(input.modifiers.shift)
                 });
                 if let Some(redo) = history_shortcut {
                     self.handle_edit_history_shortcut(ctx, redo);
@@ -521,9 +523,7 @@ impl ViewerApp {
         {
             let entries = dropped_paths
                 .iter()
-                .filter(|path| {
-                    path.is_file() && crate::imaging::helpers::is_supported_image(path)
-                })
+                .filter(|path| path.is_file() && crate::imaging::helpers::is_supported_image(path))
                 .cloned()
                 .map(crate::imaging::entry::ImageEntry::File)
                 .collect::<Vec<_>>();

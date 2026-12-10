@@ -497,10 +497,11 @@ fn render_caption_button(
     foreground: egui::Color32,
     visuals: &egui::style::Visuals,
 ) -> egui::Response {
-    let classic_titlebar = crate::ui_theme::active_theme_paint_tokens(ui.ctx()).is_some_and(|tokens| {
-        tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Classic
-            || tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
-    });
+    let classic_titlebar =
+        crate::ui_theme::active_theme_paint_tokens(ui.ctx()).is_some_and(|tokens| {
+            tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Classic
+                || tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
+        });
     let size = if classic_titlebar {
         egui::vec2(BTN_GSIZE * 0.9, BTN_GSIZE * 0.9)
     } else {

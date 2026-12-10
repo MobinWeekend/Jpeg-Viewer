@@ -131,8 +131,8 @@ pub(super) fn apply_preset_to_window(
     window.random_bounce_interval = preset.random_bounce_interval;
     window.rotation_radians = preset.rotation_degrees.to_radians();
     window.dvd_rotation_target = window.rotation_radians;
-    window.next_random_bounce = Instant::now()
-        + Duration::from_secs_f32(preset.random_bounce_interval);
+    window.next_random_bounce =
+        Instant::now() + Duration::from_secs_f32(preset.random_bounce_interval);
     window.stay_on_top = preset.stay_on_top;
     window.stay_on_bottom = preset.stay_on_bottom;
     let requested_size = window.size_for_scale(preset.size_scale);

@@ -102,7 +102,11 @@ impl ThemeCornerShape {
             Self::Subtle => radii.subtle,
             Self::Rounded => radii.rounded,
             Self::Pill => {
-                let safe_height = if height.is_finite() { height.max(0.0) } else { 0.0 };
+                let safe_height = if height.is_finite() {
+                    height.max(0.0)
+                } else {
+                    0.0
+                };
                 (safe_height * 0.5).round().clamp(0.0, u8::MAX as f32) as u8
             }
         };
@@ -983,7 +987,9 @@ fn build_paint_tokens(
     } else {
         parse_border_style(toolbar_border_setting)
     };
-    let dock_border_setting = theme.string("masonry_dock", "border_style").unwrap_or("inherit");
+    let dock_border_setting = theme
+        .string("masonry_dock", "border_style")
+        .unwrap_or("inherit");
     let dock_border_style = if dock_border_setting == "inherit" {
         widget_border_style
     } else {
@@ -995,7 +1001,10 @@ fn build_paint_tokens(
             highlight_inner: color_from_table(theme, "bevel", table, "highlight_inner")?,
             shadow_inner: color_from_table(theme, "bevel", table, "shadow_inner")?,
             shadow_outer: color_from_table(theme, "bevel", table, "shadow_outer")?,
-            stroke: theme.number("bevel", "stroke").unwrap_or(1.0).clamp(0.0, 8.0) as f32,
+            stroke: theme
+                .number("bevel", "stroke")
+                .unwrap_or(1.0)
+                .clamp(0.0, 8.0) as f32,
         })
     } else {
         None
@@ -1015,7 +1024,8 @@ fn build_paint_tokens(
         "context_menus.colors",
         "separator",
         context_menu_colors,
-    )?.or_else(|| {
+    )?
+    .or_else(|| {
         // Non-classic themes should never inherit egui's nearly invisible
         // default separator. Blend a modest amount of text into the border
         // color to preserve contrast on both light and dark surfaces.
@@ -1052,7 +1062,10 @@ fn build_paint_tokens(
         corner_radii,
         corner_radius_overrides,
         image_viewport_padding: theme_quad(theme, "geometry", "image_viewport_padding", [0.0; 4]),
-        fit_window_padding: match theme.string("geometry", "fit_window_padding").unwrap_or("none") {
+        fit_window_padding: match theme
+            .string("geometry", "fit_window_padding")
+            .unwrap_or("none")
+        {
             "top_only" => ThemeFitWindowPadding::TopOnly,
             "all" => ThemeFitWindowPadding::All,
             _ => ThemeFitWindowPadding::None,
@@ -1144,10 +1157,30 @@ fn build_paint_tokens(
             _ => ThemeTabStyle::Standard,
         },
         tab_strip_background: optional_color(theme, "tabs.colors", "strip_background", tab_colors)?,
-        tab_active_background: optional_color(theme, "tabs.colors", "active_background", tab_colors)?,
-        tab_active_foreground: optional_color(theme, "tabs.colors", "active_foreground", tab_colors)?,
-        tab_inactive_background: optional_color(theme, "tabs.colors", "inactive_background", tab_colors)?,
-        tab_inactive_foreground: optional_color(theme, "tabs.colors", "inactive_foreground", tab_colors)?,
+        tab_active_background: optional_color(
+            theme,
+            "tabs.colors",
+            "active_background",
+            tab_colors,
+        )?,
+        tab_active_foreground: optional_color(
+            theme,
+            "tabs.colors",
+            "active_foreground",
+            tab_colors,
+        )?,
+        tab_inactive_background: optional_color(
+            theme,
+            "tabs.colors",
+            "inactive_background",
+            tab_colors,
+        )?,
+        tab_inactive_foreground: optional_color(
+            theme,
+            "tabs.colors",
+            "inactive_foreground",
+            tab_colors,
+        )?,
         tab_hover_background: optional_color(theme, "tabs.colors", "hover_background", tab_colors)?,
         tab_border: optional_color(theme, "tabs.colors", "border", tab_colors)?,
         toolbar_corner_radius: resolve_corner_radius(
@@ -1174,8 +1207,14 @@ fn build_paint_tokens(
             nested_table(theme, "widgets", "colors"),
         )?,
         switch_style,
-        accent_hover_mix: theme.number("widgets", "accent_hover_mix").unwrap_or(0.38).clamp(0.0, 1.0) as f32,
-        accent_pressed_mix: theme.number("widgets", "accent_pressed_mix").unwrap_or(0.72).clamp(0.0, 1.0) as f32,
+        accent_hover_mix: theme
+            .number("widgets", "accent_hover_mix")
+            .unwrap_or(0.38)
+            .clamp(0.0, 1.0) as f32,
+        accent_pressed_mix: theme
+            .number("widgets", "accent_pressed_mix")
+            .unwrap_or(0.72)
+            .clamp(0.0, 1.0) as f32,
         button_style,
         widget_border_style,
         button_border_style,
@@ -1488,7 +1527,9 @@ fn theme_quad(
         let number = value
             .as_float()
             .or_else(|| value.as_integer().map(|number| number as f64));
-        let Some(number) = number.filter(|number| number.is_finite() && (0.0..=400.0).contains(number)) else {
+        let Some(number) =
+            number.filter(|number| number.is_finite() && (0.0..=400.0).contains(number))
+        else {
             return fallback;
         };
         result[index] = number as f32;
@@ -1646,12 +1687,7 @@ fn mix_color(base: egui::Color32, tint: egui::Color32, amount: f32) -> egui::Col
             .round()
             .clamp(0.0, 255.0) as u8
     };
-    egui::Color32::from_rgba_unmultiplied(
-        mix(br, tr),
-        mix(bg, tg),
-        mix(bb, tb),
-        mix(ba, ta),
-    )
+    egui::Color32::from_rgba_unmultiplied(mix(br, tr), mix(bg, tg), mix(bb, tb), mix(ba, ta))
 }
 
 fn multiply_alpha(color: egui::Color32, opacity: f32) -> egui::Color32 {
@@ -1666,8 +1702,8 @@ fn multiply_alpha(color: egui::Color32, opacity: f32) -> egui::Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::assets::ThemeAssets;
+    use super::*;
 
     fn variant(source: &str, mode: ThemeMode) -> ResolvedThemeVariant {
         let data = toml::from_str::<Table>(source).expect("theme variant TOML should parse");
@@ -1810,7 +1846,10 @@ mod tests {
         assert_eq!(tokens.slider_style, ThemeSliderStyle::Bordered);
         assert_eq!(tokens.widget_border_style, ThemeBorderStyle::Beveled);
         assert_eq!(tokens.button_border_style, ThemeBorderStyle::Beveled);
-        assert_eq!(tokens.bevel.expect("bevel palette should resolve").stroke, 2.0);
+        assert_eq!(
+            tokens.bevel.expect("bevel palette should resolve").stroke,
+            2.0
+        );
         assert_eq!(tokens.widget_corner_radius, egui::CornerRadius::ZERO);
         assert_eq!(tokens.button_corner_shape, ThemeCornerShape::Pill);
         assert_eq!(tokens.corner_radii.square, 0);
@@ -1829,7 +1868,9 @@ mod tests {
             Some(egui::Color32::from_rgb(0xAA, 0xBB, 0xCC))
         );
         assert_eq!(
-            tokens.button_corner_shape.resolve(tokens.corner_radii, 30.0),
+            tokens
+                .button_corner_shape
+                .resolve(tokens.corner_radii, 30.0),
             egui::CornerRadius::same(15)
         );
         assert_eq!(tokens.context_menu_corner_radius, egui::CornerRadius::ZERO);

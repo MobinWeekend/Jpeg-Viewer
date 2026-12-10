@@ -358,7 +358,9 @@ impl ViewerApp {
         }
         if !self.prepare_for_image_change_with_action(
             "Opening the queue will replace the current image collection.",
-            move |app, ctx| { app.open_queue_in_viewer_at(ctx, index); },
+            move |app, ctx| {
+                app.open_queue_in_viewer_at(ctx, index);
+            },
         ) {
             return false;
         }
@@ -381,7 +383,9 @@ impl ViewerApp {
     pub fn return_to_previous_view(&mut self, ctx: &egui::Context) -> bool {
         if !self.prepare_for_image_change_with_action(
             "Returning to the previous view will change the current image collection.",
-            |app, ctx| { app.return_to_previous_view(ctx); },
+            |app, ctx| {
+                app.return_to_previous_view(ctx);
+            },
         ) {
             return false;
         }

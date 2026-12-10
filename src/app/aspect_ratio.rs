@@ -1,4 +1,3 @@
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AspectRatioPreset {
     pub label: &'static str,
@@ -9,31 +8,106 @@ pub struct AspectRatioPreset {
 /// 8:5 and 16:10 describe the same geometry, and 16:10 is the preferred
 /// widescreen label in the crop UI.
 pub const CROP_PRESETS: &[AspectRatioPreset] = &[
-    AspectRatioPreset { label: "4:3 (Standard)", ratio: 4.0 / 3.0 },
-    AspectRatioPreset { label: "5:4 (Standard)", ratio: 5.0 / 4.0 },
-    AspectRatioPreset { label: "16:9 (Widescreen)", ratio: 16.0 / 9.0 },
-    AspectRatioPreset { label: "16:10 (Widescreen)", ratio: 16.0 / 10.0 },
-    AspectRatioPreset { label: "21:9 (Ultrawide)", ratio: 21.0 / 9.0 },
-    AspectRatioPreset { label: "64:27 (Ultrawide)", ratio: 64.0 / 27.0 },
-    AspectRatioPreset { label: "32:9 (Super Ultrawide)", ratio: 32.0 / 9.0 },
-    AspectRatioPreset { label: "32:10 (Super Ultrawide)", ratio: 32.0 / 10.0 },
-    AspectRatioPreset { label: "1:1 (Square)", ratio: 1.0 },
-    AspectRatioPreset { label: "3:2 (Photo)", ratio: 3.0 / 2.0 },
-    AspectRatioPreset { label: "5:3 (Cinema)", ratio: 5.0 / 3.0 },
-    AspectRatioPreset { label: "2:1 (VistaVision)", ratio: 2.0 },
-    AspectRatioPreset { label: "1:2 (Portrait)", ratio: 1.0 / 2.0 },
-    AspectRatioPreset { label: "2:3 (Portrait Photo)", ratio: 2.0 / 3.0 },
-    AspectRatioPreset { label: "4:5 (Portrait)", ratio: 4.0 / 5.0 },
-    AspectRatioPreset { label: "9:16 (Vertical Video)", ratio: 9.0 / 16.0 },
-    AspectRatioPreset { label: "1.33:1 (Academy)", ratio: 1.33 },
-    AspectRatioPreset { label: "1.43:1 (IMAX)", ratio: 1.43 },
-    AspectRatioPreset { label: "1.66:1 (European)", ratio: 1.66 },
-    AspectRatioPreset { label: "1.85:1 (Cinema)", ratio: 1.85 },
-    AspectRatioPreset { label: "2.35:1 (Scope)", ratio: 2.35 },
-    AspectRatioPreset { label: "2.39:1 (CinemaScope)", ratio: 2.39 },
-    AspectRatioPreset { label: "2.76:1 (Ultra Panavision)", ratio: 2.76 },
-    AspectRatioPreset { label: "φ:1 (Golden Ratio)", ratio: 1.618 },
-    AspectRatioPreset { label: "1:φ (Golden Ratio)", ratio: 1.0 / 1.618 },
+    AspectRatioPreset {
+        label: "4:3 (Standard)",
+        ratio: 4.0 / 3.0,
+    },
+    AspectRatioPreset {
+        label: "5:4 (Standard)",
+        ratio: 5.0 / 4.0,
+    },
+    AspectRatioPreset {
+        label: "16:9 (Widescreen)",
+        ratio: 16.0 / 9.0,
+    },
+    AspectRatioPreset {
+        label: "16:10 (Widescreen)",
+        ratio: 16.0 / 10.0,
+    },
+    AspectRatioPreset {
+        label: "21:9 (Ultrawide)",
+        ratio: 21.0 / 9.0,
+    },
+    AspectRatioPreset {
+        label: "64:27 (Ultrawide)",
+        ratio: 64.0 / 27.0,
+    },
+    AspectRatioPreset {
+        label: "32:9 (Super Ultrawide)",
+        ratio: 32.0 / 9.0,
+    },
+    AspectRatioPreset {
+        label: "32:10 (Super Ultrawide)",
+        ratio: 32.0 / 10.0,
+    },
+    AspectRatioPreset {
+        label: "1:1 (Square)",
+        ratio: 1.0,
+    },
+    AspectRatioPreset {
+        label: "3:2 (Photo)",
+        ratio: 3.0 / 2.0,
+    },
+    AspectRatioPreset {
+        label: "5:3 (Cinema)",
+        ratio: 5.0 / 3.0,
+    },
+    AspectRatioPreset {
+        label: "2:1 (VistaVision)",
+        ratio: 2.0,
+    },
+    AspectRatioPreset {
+        label: "1:2 (Portrait)",
+        ratio: 1.0 / 2.0,
+    },
+    AspectRatioPreset {
+        label: "2:3 (Portrait Photo)",
+        ratio: 2.0 / 3.0,
+    },
+    AspectRatioPreset {
+        label: "4:5 (Portrait)",
+        ratio: 4.0 / 5.0,
+    },
+    AspectRatioPreset {
+        label: "9:16 (Vertical Video)",
+        ratio: 9.0 / 16.0,
+    },
+    AspectRatioPreset {
+        label: "1.33:1 (Academy)",
+        ratio: 1.33,
+    },
+    AspectRatioPreset {
+        label: "1.43:1 (IMAX)",
+        ratio: 1.43,
+    },
+    AspectRatioPreset {
+        label: "1.66:1 (European)",
+        ratio: 1.66,
+    },
+    AspectRatioPreset {
+        label: "1.85:1 (Cinema)",
+        ratio: 1.85,
+    },
+    AspectRatioPreset {
+        label: "2.35:1 (Scope)",
+        ratio: 2.35,
+    },
+    AspectRatioPreset {
+        label: "2.39:1 (CinemaScope)",
+        ratio: 2.39,
+    },
+    AspectRatioPreset {
+        label: "2.76:1 (Ultra Panavision)",
+        ratio: 2.76,
+    },
+    AspectRatioPreset {
+        label: "φ:1 (Golden Ratio)",
+        ratio: 1.618,
+    },
+    AspectRatioPreset {
+        label: "1:φ (Golden Ratio)",
+        ratio: 1.0 / 1.618,
+    },
 ];
 
 /// Aspect ratio detection and labeling utilities
@@ -187,8 +261,14 @@ mod tests {
         assert!(CROP_PRESETS.iter().any(|preset| {
             preset.label == "16:10 (Widescreen)" && (preset.ratio - 1.6).abs() < 0.0001
         }));
-        assert_eq!(AspectRatio::get_label(1920, 1200), Some("16:10 (Widescreen)"));
-        assert_eq!(AspectRatio::get_label(1280, 800), Some("16:10 (Widescreen)"));
+        assert_eq!(
+            AspectRatio::get_label(1920, 1200),
+            Some("16:10 (Widescreen)")
+        );
+        assert_eq!(
+            AspectRatio::get_label(1280, 800),
+            Some("16:10 (Widescreen)")
+        );
     }
 
     #[test]

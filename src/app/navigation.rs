@@ -186,8 +186,7 @@ impl ViewerApp {
             let transition = self.settings_manager.get().main_view_transition.as_str();
             let previous = self.texture.clone();
             if transition != "none" && previous.is_some() {
-                self.main_view_previous_texture_id =
-                    previous.as_ref().map(egui::TextureHandle::id);
+                self.main_view_previous_texture_id = previous.as_ref().map(egui::TextureHandle::id);
                 self.main_view_previous_texture = previous;
                 self.main_view_previous_rect = self.image_rect;
                 self.main_view_transition_started = None;

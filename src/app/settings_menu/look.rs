@@ -189,7 +189,9 @@ fn render_corner_radius_overrides(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &
         0..=effective_rounded,
         &mut subtle,
     );
-    let effective_subtle = subtle.unwrap_or(effective_theme_subtle).min(effective_rounded);
+    let effective_subtle = subtle
+        .unwrap_or(effective_theme_subtle)
+        .min(effective_rounded);
     changed |= corner_radius_override_row(
         ui,
         "Rounded",
@@ -217,7 +219,9 @@ fn corner_radius_override_row(
 ) -> bool {
     let minimum = *range.start();
     let maximum = *range.end();
-    let initial = (*override_value).unwrap_or(theme_value).clamp(minimum, maximum);
+    let initial = (*override_value)
+        .unwrap_or(theme_value)
+        .clamp(minimum, maximum);
     let mut value = u32::from(initial);
     let mut changed = override_value.is_some_and(|value| value != initial);
     if changed {
@@ -230,8 +234,11 @@ fn corner_radius_override_row(
         if ui
             .add_sized(
                 [slider_width, ui.spacing().interact_size.y],
-                egui::Slider::new(&mut value, u32::from(*range.start())..=u32::from(*range.end()))
-                    .show_value(true),
+                egui::Slider::new(
+                    &mut value,
+                    u32::from(*range.start())..=u32::from(*range.end()),
+                )
+                .show_value(true),
             )
             .changed()
         {
@@ -244,7 +251,11 @@ fn corner_radius_override_row(
                 changed = true;
             }
         } else {
-            ui.label(egui::RichText::new(format!("Theme: {theme_value}")).small().weak());
+            ui.label(
+                egui::RichText::new(format!("Theme: {theme_value}"))
+                    .small()
+                    .weak(),
+            );
         }
     });
     changed
@@ -270,8 +281,16 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .selected_text(placement_label(&selected))
                 .width(ui.available_width().max(150.0) - 8.0)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut selected, "auto".to_owned(), "Automatic (follow theme)");
-                    ui.selectable_value(&mut selected, "native".to_owned(), "Original viewer positions");
+                    ui.selectable_value(
+                        &mut selected,
+                        "auto".to_owned(),
+                        "Automatic (follow theme)",
+                    );
+                    ui.selectable_value(
+                        &mut selected,
+                        "native".to_owned(),
+                        "Original viewer positions",
+                    );
                     ui.selectable_value(
                         &mut selected,
                         "floating_bottom".to_owned(),
@@ -293,8 +312,7 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     settings.main_ui_placement_preference = selected;
                 });
             }
-            let placement_note =
-                "Automatic follows the active theme's layout preference. Explicit choices are independent of the selected visual theme.";
+            let placement_note = "Automatic follows the active theme's layout preference. Explicit choices are independent of the selected visual theme.";
             ui.label(egui::RichText::new(placement_note).small().weak());
 
             ui.add_space(6.0);
@@ -310,7 +328,11 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .selected_text(menu_bar_label(&selected))
                 .width(ui.available_width().max(150.0) - 8.0)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut selected, "auto".to_owned(), "Automatic (follow theme)");
+                    ui.selectable_value(
+                        &mut selected,
+                        "auto".to_owned(),
+                        "Automatic (follow theme)",
+                    );
                     ui.selectable_value(&mut selected, "on".to_owned(), "On");
                     ui.selectable_value(&mut selected, "off".to_owned(), "Off");
                 });
@@ -321,8 +343,7 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 crate::app::ui::set_desktop_menu_bar_preference(ctx, &selected);
                 ctx.request_repaint();
             }
-            let menu_bar_note =
-                "Automatic follows the active theme's request. On and Off always override the theme.";
+            let menu_bar_note = "Automatic follows the active theme's request. On and Off always override the theme.";
             ui.label(egui::RichText::new(menu_bar_note).small().weak());
 
             ui.add_space(6.0);
@@ -402,7 +423,10 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     let _ = app.settings_manager.update(|settings| {
                         settings.navigation_ui_show_metadata_preference_configured = false;
                     });
-                    if !crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx) {
+                    if !crate::ui_theme::navigation_metadata_enabled(
+                        app.settings_manager.get(),
+                        ctx,
+                    ) {
                         app.file_metadata_open = false;
                     }
                     ctx.request_repaint();
@@ -410,7 +434,8 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             });
 
             let settings = app.settings_manager.get().clone();
-            let mut show_counter = crate::ui_theme::navigation_image_counter_enabled(&settings, ctx);
+            let mut show_counter =
+                crate::ui_theme::navigation_image_counter_enabled(&settings, ctx);
             ui.horizontal(|ui| {
                 if crate::ui_theme::switch(ui, &mut show_counter, "Show image counter") {
                     let _ = app.settings_manager.update(|settings| {
@@ -429,11 +454,9 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 }
             });
             ui.label(egui::RichText::new("These options independently control the metadata button and the current/total image counter in the navigation UI. The active theme supplies their defaults until you change them.").small().weak());
-
         },
     );
 }
-
 
 fn render_switch_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(6.0);

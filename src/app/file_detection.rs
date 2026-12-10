@@ -82,15 +82,14 @@ impl ViewerApp {
         // Reuse that result on an error path instead of reopening the source,
         // which is especially important for files larger than the byte-cache
         // retention limit.
-        let detected_format = match crate::imaging::source_info::get(&path)
-            .and_then(|info| info.format)
-        {
-            Some(format) => format,
-            None => {
-                self.set_file_type_detection(None);
-                return;
-            }
-        };
+        let detected_format =
+            match crate::imaging::source_info::get(&path).and_then(|info| info.format) {
+                Some(format) => format,
+                None => {
+                    self.set_file_type_detection(None);
+                    return;
+                }
+            };
 
         // Keep the actual extension from the filename so the UI can display
         // what the user currently has.

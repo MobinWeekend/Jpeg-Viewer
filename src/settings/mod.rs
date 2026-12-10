@@ -27,9 +27,7 @@ pub(crate) const RANDOM_TRANSITION_EFFECTS: [&str; 8] = [
 pub(crate) fn normalize_transition_exclusions(value: &str) -> String {
     let mut excluded = Vec::new();
     for candidate in value.split(',').map(str::trim) {
-        if RANDOM_TRANSITION_EFFECTS.contains(&candidate)
-            && !excluded.contains(&candidate)
-        {
+        if RANDOM_TRANSITION_EFFECTS.contains(&candidate) && !excluded.contains(&candidate) {
             excluded.push(candidate);
         }
     }
@@ -73,7 +71,7 @@ pub struct AppSettings {
     pub update_check_last_attempt_unix: i64,
     /// Small validated release reference, retained until a later check confirms the app is current.
     pub update_available_release_json: String,
-    pub texture_filter: String,   // "nearest", "linear", "mipmap"
+    pub texture_filter: String, // "nearest", "linear", "mipmap"
     /// Preferred native graphics renderer: "glow" (default) or experimental "wgpu".
     pub graphics_renderer: String,
     pub preload_throttle_ms: u64, // Delay between preload batches

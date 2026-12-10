@@ -78,7 +78,11 @@ impl ViewerApp {
             if sidebar_icon_button(ui, SvgIcon::Image, "Add images currently shown in Browse") {
                 self.add_current_folder_images();
             }
-            if sidebar_icon_button(ui, SvgIcon::ContextReorder, "Fill an empty queue from Browse") {
+            if sidebar_icon_button(
+                ui,
+                SvgIcon::ContextReorder,
+                "Fill an empty queue from Browse",
+            ) {
                 if self.queue_paths.is_empty() {
                     self.add_current_folder_images();
                 } else {
@@ -117,12 +121,15 @@ impl ViewerApp {
                 SvgIcon::Masonry,
                 "Open queue in Masonry",
                 !self.queue_paths.is_empty(),
-            )
-            {
+            ) {
                 let paths = self.queue_paths.clone();
                 self.open_masonry_from_paths(&paths, "Masonry · Queue");
             }
-            if sidebar_icon_button(ui, SvgIcon::NavigationPrevious, "Return to previous browsing view") {
+            if sidebar_icon_button(
+                ui,
+                SvgIcon::NavigationPrevious,
+                "Return to previous browsing view",
+            ) {
                 self.return_to_previous_view(ctx);
             }
             if sidebar_icon_button(ui, SvgIcon::ContextArchive, "Save queue…") {
@@ -140,7 +147,8 @@ impl ViewerApp {
                 if sidebar_icon_button(ui, SvgIcon::ContextMove, "Remap missing queue root…") {
                     self.remap_missing_queue_root();
                 }
-                if sidebar_icon_button(ui, SvgIcon::ContextDelete, "Remove unavailable queue items") {
+                if sidebar_icon_button(ui, SvgIcon::ContextDelete, "Remove unavailable queue items")
+                {
                     let before = self.queue_paths.len();
                     self.queue_paths.retain(|path| path.exists());
                     self.queue_status = Some(format!(
@@ -399,8 +407,11 @@ impl ViewerApp {
                     self.add_favorite_path(path);
                 }
             }
-            if sidebar_icon_button(ui, SvgIcon::OpenFolder, "Save a folder as one favorite entry…")
-                && let Some(path) = rfd::FileDialog::new().pick_folder()
+            if sidebar_icon_button(
+                ui,
+                SvgIcon::OpenFolder,
+                "Save a folder as one favorite entry…",
+            ) && let Some(path) = rfd::FileDialog::new().pick_folder()
             {
                 self.add_favorite_path(path);
             }
@@ -409,8 +420,7 @@ impl ViewerApp {
                 SvgIcon::Masonry,
                 "Open Favorites in Masonry",
                 !self.favorite_paths.is_empty(),
-            )
-            {
+            ) {
                 let paths = self.favorite_paths.clone();
                 self.open_masonry_from_paths(&paths, "Masonry · Favorites");
             }

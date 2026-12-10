@@ -6,8 +6,7 @@
 
 use crate::app::ui::svg_icons::{SvgIcon, svg_icon_texture};
 use crate::ui_theme::external::{
-    ThemeContextMenuBorderStyle, ThemeContextMenuStyle, ThemeMenuMetrics,
-    active_theme_paint_tokens,
+    ThemeContextMenuBorderStyle, ThemeContextMenuStyle, ThemeMenuMetrics, active_theme_paint_tokens,
 };
 use eframe::egui;
 
@@ -222,13 +221,16 @@ impl AppMenu {
             ui.add(
                 egui::Button::image(image)
                     .image_tint_follows_text_color(true)
-                    .min_size(egui::vec2(metrics.icon_action_size, metrics.icon_action_size)),
+                    .min_size(egui::vec2(
+                        metrics.icon_action_size,
+                        metrics.icon_action_size,
+                    )),
             )
         } else {
-            ui.add(
-                egui::Button::new("•")
-                    .min_size(egui::vec2(metrics.icon_action_size, metrics.icon_action_size)),
-            )
+            ui.add(egui::Button::new("•").min_size(egui::vec2(
+                metrics.icon_action_size,
+                metrics.icon_action_size,
+            )))
         };
         response
             .accessible_name(label.to_owned())
@@ -374,8 +376,8 @@ fn menu_style_modifier(ctx: &egui::Context) -> egui::style::StyleModifier {
 fn context_menu_frame(ctx: &egui::Context) -> egui::Frame {
     let style = ctx.style_of(ctx.theme());
     let metrics = menu_metrics(ctx);
-    let mut frame = egui::Frame::popup(&style)
-        .inner_margin(egui::Margin::same(metrics.popup_margin));
+    let mut frame =
+        egui::Frame::popup(&style).inner_margin(egui::Margin::same(metrics.popup_margin));
     if let Some(tokens) = active_theme_paint_tokens(ctx) {
         frame = frame.corner_radius(tokens.context_menu_corner_radius);
         if let Some(background) = tokens.context_menu_background {

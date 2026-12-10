@@ -5,9 +5,9 @@ pub(in crate::app::popout) fn load_jvp(path: &Path) -> Result<LoadedJvp, String>
         return Err(format!("JVP file does not exist: {}", path.display()));
     }
     let mut archive = super::archive::open_zip(path)?;
-    let mut manifest_file = archive
-        .by_name(MANIFEST_PATH)
-        .map_err(|error| format!("This is not a valid JPEG Viewer preset (manifest missing): {error}"))?;
+    let mut manifest_file = archive.by_name(MANIFEST_PATH).map_err(|error| {
+        format!("This is not a valid JPEG Viewer preset (manifest missing): {error}")
+    })?;
     if manifest_file.size() > MAX_MANIFEST_BYTES {
         return Err("The JVP manifest is unexpectedly large.".into());
     }
@@ -50,4 +50,3 @@ pub(in crate::app::popout) fn load_jvp(path: &Path) -> Result<LoadedJvp, String>
         archive_path: path.to_path_buf(),
     })
 }
-

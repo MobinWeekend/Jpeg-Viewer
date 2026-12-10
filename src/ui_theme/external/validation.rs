@@ -525,7 +525,10 @@ fn validate_preferences(
         ),
         ("desktop_menu_bar", &["auto", "on", "off"][..]),
         ("navigation_auto_hide", &["auto", "on", "off"][..]),
-        ("title_bar_color_mode", &["system", "main_view", "main_color"][..]),
+        (
+            "title_bar_color_mode",
+            &["system", "main_view", "main_color"][..],
+        ),
     ] {
         if let Some(value) = table.get(key) {
             let value = value.as_str().ok_or_else(|| {
@@ -562,7 +565,9 @@ fn validate_preferences(
         }
     }
     if let Some(value) = table.get("main_view_background_opacity") {
-        let number = value.as_float().or_else(|| value.as_integer().map(|number| number as f64));
+        let number = value
+            .as_float()
+            .or_else(|| value.as_integer().map(|number| number as f64));
         if !number.is_some_and(|number| number.is_finite() && (0.15..=1.0).contains(&number)) {
             return Err(ThemeError::validation(
                 origin,
@@ -598,11 +603,7 @@ fn validate_common(table: &Table, origin: &str) -> Result<(), ThemeError> {
     Ok(())
 }
 
-fn validate_corner_radii(
-    table: &Table,
-    origin: &str,
-    path: &str,
-) -> Result<(), ThemeError> {
+fn validate_corner_radii(table: &Table, origin: &str, path: &str) -> Result<(), ThemeError> {
     check_keys(table, CORNER_RADIUS_KEYS, origin, path)?;
 
     let mut values = BTreeMap::new();
@@ -1163,7 +1164,14 @@ fn validate_component(
                 origin,
                 &location,
             )?;
-            validate_bounded_number(component, "navigation_slot_width", 0.0, 160.0, origin, &location)?;
+            validate_bounded_number(
+                component,
+                "navigation_slot_width",
+                0.0,
+                160.0,
+                origin,
+                &location,
+            )?;
             validate_nested_colors(component, "colors", TITLEBAR_COLOR_KEYS, origin, &location)?;
         }
         "desktop_menu_bar" => {
@@ -1220,7 +1228,12 @@ fn validate_component(
                 origin,
                 &location,
             )?;
-            for key in ["padding_x", "compact_padding_x", "content_margin_x", "compact_content_margin_x"] {
+            for key in [
+                "padding_x",
+                "compact_padding_x",
+                "content_margin_x",
+                "compact_content_margin_x",
+            ] {
                 validate_bounded_number(component, key, 0.0, 40.0, origin, &location)?;
             }
             for key in ["padding_y", "compact_padding_y"] {
@@ -1503,7 +1516,11 @@ fn validate_bounded_number(
         return Ok(());
     };
     let number = finite_number(value).ok_or_else(|| {
-        ThemeError::validation(origin, format!("{location}.{key}"), "must be a finite number")
+        ThemeError::validation(
+            origin,
+            format!("{location}.{key}"),
+            "must be a finite number",
+        )
     })?;
     if !(min..=max).contains(&number) {
         return Err(ThemeError::validation(
@@ -1679,9 +1696,9 @@ fn validate_numeric_quad(
         ));
     };
     if values.len() != 4
-        || values.iter().any(|value| {
-            finite_number(value).is_none_or(|number| number < min || number > max)
-        })
+        || values
+            .iter()
+            .any(|value| finite_number(value).is_none_or(|number| number < min || number > max))
     {
         return Err(ThemeError::validation(
             origin,
@@ -1815,8 +1832,8 @@ accent = "#00857B"
             MINIMAL.replace("schema_version = 1", "schema_version = 2")
         );
         let value = parse(&source);
-        let error = validate_document(&value, "test")
-            .expect_err("square radius must remain exactly zero");
+        let error =
+            validate_document(&value, "test").expect_err("square radius must remain exactly zero");
         assert!(error.to_string().contains("square"));
     }
 
@@ -1859,7 +1876,8 @@ accent = "#00857B"
         for value in ["-0.1", "8.1", "nan", "\"thick\""] {
             let source = format!(
                 "{}\n[light.bevel]\nstroke = {}\nhighlight_outer = \"#FFFFFF\"\nhighlight_inner = \"#DFDFDF\"\nshadow_inner = \"#808080\"\nshadow_outer = \"#000000\"\n",
-                minimal_v2_with_geometry(), value
+                minimal_v2_with_geometry(),
+                value
             );
             let parsed = toml::from_str::<Value>(&source);
             let Ok(parsed) = parsed else { continue };
@@ -1947,7 +1965,10 @@ accent = "#00857B"
                 minimal_v2_with_geometry()
             );
             let parsed = parse(&source);
-            assert!(validate_document(&parsed, "test").is_err(), "{key} = {value} should fail");
+            assert!(
+                validate_document(&parsed, "test").is_err(),
+                "{key} = {value} should fail"
+            );
         }
     }
 
@@ -1958,15 +1979,16 @@ accent = "#00857B"
             minimal_v2_with_geometry()
         );
         let parsed = parse(&source);
-        let error = validate_document(&parsed, "test")
-            .expect_err("icon action must contain its icon");
+        let error =
+            validate_document(&parsed, "test").expect_err("icon action must contain its icon");
         assert!(error.to_string().contains("icon_action_size"));
     }
 
     #[test]
     fn rejects_unsupported_schema_versions() {
         for version in [0, 3] {
-            let source = MINIMAL.replace("schema_version = 1", &format!("schema_version = {version}"));
+            let source =
+                MINIMAL.replace("schema_version = 1", &format!("schema_version = {version}"));
             let value = parse(&source);
             assert!(validate_document(&value, "test").is_err());
         }

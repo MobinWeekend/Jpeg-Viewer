@@ -53,10 +53,7 @@ impl ViewerApp {
         else {
             return;
         };
-        if source_width == 0
-            || source_height == 0
-            || texture_size.x <= 0.0
-            || texture_size.y <= 0.0
+        if source_width == 0 || source_height == 0 || texture_size.x <= 0.0 || texture_size.y <= 0.0
         {
             return;
         }
@@ -73,14 +70,8 @@ impl ViewerApp {
             let Some([x, y, width, height]) = self.crop_selection else {
                 return;
             };
-            crate::app::edit::crop::CropSpec::new(
-                x,
-                y,
-                width,
-                height,
-                self.crop_rotation_deg,
-            )
-            .corners()
+            crate::app::edit::crop::CropSpec::new(x, y, width, height, self.crop_rotation_deg)
+                .corners()
         };
 
         let image_rect = self.get_image_rect(texture_size, viewport.center());
@@ -117,9 +108,7 @@ impl ViewerApp {
         // margin is also useful for the perspective corner handles.
         let margin = 38.0_f32.min(viewport.width().min(viewport.height()) * 0.4);
         let safe_rect = viewport.shrink(margin);
-        if safe_rect.width() <= 1.0
-            || safe_rect.height() <= 1.0
-            || safe_rect.contains_rect(bounds)
+        if safe_rect.width() <= 1.0 || safe_rect.height() <= 1.0 || safe_rect.contains_rect(bounds)
         {
             return;
         }
@@ -373,7 +362,8 @@ impl ViewerApp {
             )
             .intersect(ui.clip_rect())
             .intersect(self.central_panel_rect);
-            let image_viewport_rect = fitted_image_viewport_rect(available_rect, ctx, &settings, self.zoom);
+            let image_viewport_rect =
+                fitted_image_viewport_rect(available_rect, ctx, &settings, self.zoom);
             // Theme padding and user adjustments must not extend the image
             // layer above the content viewport, especially over workspace tabs.
             let image_clip_rect = image_viewport_rect
@@ -821,7 +811,10 @@ impl ViewerApp {
                 .is_some_and(|(_, _, effect, _, _, _, _, _, _, _, _, _)| *effect == "dial-up");
             // Dial-up is now an explicit navigation transition choice. Keep the
             // checkerboard visible for all other effects and preserve its setting.
-            if settings.show_alpha_checkerboard && !self.slideshow_enabled && !dialup_transition_active {
+            if settings.show_alpha_checkerboard
+                && !self.slideshow_enabled
+                && !dialup_transition_active
+            {
                 paint_checkerboard(
                     &painter,
                     image_rect,
@@ -846,7 +839,8 @@ impl ViewerApp {
                 dialup,
                 seed,
                 forward,
-            )) = transition_frame {
+            )) = transition_frame
+            {
                 crate::app::transition::paint_navigation_transition(
                     &painter,
                     &previous,
@@ -1105,7 +1099,11 @@ impl ViewerApp {
                 egui::vec2(bar_rect.width() * progress, bar_rect.height()),
             );
 
-            painter.rect_filled(fill_rect, progress_radius, style.visuals.widgets.active.bg_fill);
+            painter.rect_filled(
+                fill_rect,
+                progress_radius,
+                style.visuals.widgets.active.bg_fill,
+            );
 
             // Percentage
 
@@ -1236,11 +1234,8 @@ fn fitted_image_viewport_rect(
 ) -> egui::Rect {
     let (theme_id, theme_default, fit_mode) =
         crate::app::settings_menu::viewing::theme_viewport_geometry(ctx);
-    let mut padding = crate::app::settings_menu::viewing::effective_padding(
-        settings,
-        &theme_id,
-        theme_default,
-    );
+    let mut padding =
+        crate::app::settings_menu::viewing::effective_padding(settings, &theme_id, theme_default);
     if settings.fit_window_to_image {
         // `none` removes padding only at the 1x fitted image size. Once the
         // user zooms manually, retain their selected padding as before.

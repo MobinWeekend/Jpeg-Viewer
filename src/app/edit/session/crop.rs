@@ -1,6 +1,6 @@
 //! Rectangular crop and perspective-warp operations.
-use super::*;
 use super::adjustments::apply_adjustments;
+use super::*;
 
 impl EditSession {
     pub fn crop_source_dimensions(&self) -> (u32, u32) {
@@ -52,25 +52,15 @@ impl EditSession {
     }
 
     #[cfg(test)]
-    pub fn crop(
-        &mut self,
-        x: u32,
-        y: u32,
-        width: u32,
-        height: u32,
-    ) -> Result<(), String> {
-        self.crop_rotated(crate::app::edit::crop::CropSpec::from_pixels(x, y, width, height, 0.0))
+    pub fn crop(&mut self, x: u32, y: u32, width: u32, height: u32) -> Result<(), String> {
+        self.crop_rotated(crate::app::edit::crop::CropSpec::from_pixels(
+            x, y, width, height, 0.0,
+        ))
     }
 
     #[cfg(test)]
-    pub fn crop_rotated(
-        &mut self,
-        spec: crate::app::edit::crop::CropSpec,
-    ) -> Result<(), String> {
-        self.crop_rotated_with_options(
-            spec,
-            crate::app::edit::crop::CropRenderOptions::default(),
-        )
+    pub fn crop_rotated(&mut self, spec: crate::app::edit::crop::CropSpec) -> Result<(), String> {
+        self.crop_rotated_with_options(spec, crate::app::edit::crop::CropRenderOptions::default())
     }
 
     pub fn crop_rotated_with_options(
@@ -78,7 +68,8 @@ impl EditSession {
         spec: crate::app::edit::crop::CropSpec,
         options: crate::app::edit::crop::CropRenderOptions,
     ) -> Result<(), String> {
-        let cropped = crate::app::edit::crop::render_crop_with_options(&self.crop_source, spec, options)?;
+        let cropped =
+            crate::app::edit::crop::render_crop_with_options(&self.crop_source, spec, options)?;
         // Crop starts from the stable crop source; the previous geometry and
         // rendering options are retained for deterministic undo/redo.
         self.push_undo_snapshot(self.snapshot());

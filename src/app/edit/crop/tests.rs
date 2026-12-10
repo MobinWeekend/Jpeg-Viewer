@@ -1,8 +1,8 @@
+use super::sampling::{blur_downsample_factor, build_blurred_backdrop};
 use super::{
     CropRenderOptions, CropSpec, PerspectiveQuad, render_crop, render_crop_with_options,
     render_perspective, render_perspective_with_options,
 };
-use super::sampling::{blur_downsample_factor, build_blurred_backdrop};
 use image::{Rgba, RgbaImage};
 
 fn sample() -> RgbaImage {
@@ -12,11 +12,7 @@ fn sample() -> RgbaImage {
 #[test]
 fn crop_uses_the_declared_source_rectangle() {
     let source = sample();
-    let output = render_crop(
-        &source,
-        CropSpec::from_pixels(2, 1, 3, 4, 0.0),
-    )
-    .unwrap();
+    let output = render_crop(&source, CropSpec::from_pixels(2, 1, 3, 4, 0.0)).unwrap();
     assert_eq!(output.dimensions(), (3, 4));
     assert_eq!(*output.get_pixel(0, 0), *source.get_pixel(2, 1));
 }
@@ -34,9 +30,11 @@ fn rotated_out_of_bounds_crop_antialiases_the_source_boundary() {
         },
     )
     .unwrap();
-    assert!(output.pixels().any(|pixel| {
-        pixel[0] > 0 && pixel[0] < 255 && pixel[1] == 0 && pixel[2] == 0
-    }));
+    assert!(
+        output
+            .pixels()
+            .any(|pixel| { pixel[0] > 0 && pixel[0] < 255 && pixel[1] == 0 && pixel[2] == 0 })
+    );
 }
 
 #[test]
@@ -108,21 +106,26 @@ fn rotated_crop_keeps_negative_unrotated_origin_when_corners_fit() {
     let normalized = spec.normalized(100, 100).unwrap();
     assert_eq!(normalized.x, -2.0);
     assert_eq!(normalized.y, 45.0);
-    assert_eq!(render_crop(&RgbaImage::from_fn(100, 100, |x, y| {
-        Rgba([x as u8, y as u8, 0, 255])
-    }), spec).unwrap().dimensions(), (80, 10));
+    assert_eq!(
+        render_crop(
+            &RgbaImage::from_fn(100, 100, |x, y| { Rgba([x as u8, y as u8, 0, 255]) }),
+            spec
+        )
+        .unwrap()
+        .dimensions(),
+        (80, 10)
+    );
 }
 
 #[test]
 fn crop_rotation_changes_output_pixels_without_changing_requested_size() {
     let source = sample();
-    let output = render_crop(
-        &source,
-        CropSpec::from_pixels(2, 1, 3, 4, 90.0),
-    )
-    .unwrap();
+    let output = render_crop(&source, CropSpec::from_pixels(2, 1, 3, 4, 90.0)).unwrap();
     assert_eq!(output.dimensions(), (3, 4));
-    assert_ne!(output, image::imageops::crop_imm(&source, 2, 1, 3, 4).to_image());
+    assert_ne!(
+        output,
+        image::imageops::crop_imm(&source, 2, 1, 3, 4).to_image()
+    );
 }
 
 #[test]

@@ -51,12 +51,7 @@ pub(super) fn crop_drag_mode(
     {
         return CropDragMode::Resize(index);
     }
-    let image_pointer = screen_to_image_unclamped(
-        pointer,
-        image_rect,
-        image_width,
-        image_height,
-    );
+    let image_pointer = screen_to_image_unclamped(pointer, image_rect, image_width, image_height);
     let radians = -spec.rotation_deg.to_radians();
     let dx = image_pointer.x - center[0];
     let dy = image_pointer.y - center[1];
@@ -86,10 +81,22 @@ pub(super) fn constrain_crop_spec(
 pub(super) fn clamp_crop_spec(mut spec: CropSpec, image_width: u32, image_height: u32) -> CropSpec {
     spec.rotation_deg = crate::app::edit::crop::normalize_angle(spec.rotation_deg);
     let mut corners = spec.corners();
-    let mut min_x = corners.iter().map(|point| point[0]).fold(f32::INFINITY, f32::min);
-    let mut max_x = corners.iter().map(|point| point[0]).fold(f32::NEG_INFINITY, f32::max);
-    let mut min_y = corners.iter().map(|point| point[1]).fold(f32::INFINITY, f32::min);
-    let mut max_y = corners.iter().map(|point| point[1]).fold(f32::NEG_INFINITY, f32::max);
+    let mut min_x = corners
+        .iter()
+        .map(|point| point[0])
+        .fold(f32::INFINITY, f32::min);
+    let mut max_x = corners
+        .iter()
+        .map(|point| point[0])
+        .fold(f32::NEG_INFINITY, f32::max);
+    let mut min_y = corners
+        .iter()
+        .map(|point| point[1])
+        .fold(f32::INFINITY, f32::min);
+    let mut max_y = corners
+        .iter()
+        .map(|point| point[1])
+        .fold(f32::NEG_INFINITY, f32::max);
     let bounds_width = max_x - min_x;
     let bounds_height = max_y - min_y;
     let scale = (image_width as f32 / bounds_width.max(1.0))
@@ -99,10 +106,22 @@ pub(super) fn clamp_crop_spec(mut spec: CropSpec, image_width: u32, image_height
         spec.width *= scale;
         spec.height *= scale;
         corners = spec.corners();
-        min_x = corners.iter().map(|point| point[0]).fold(f32::INFINITY, f32::min);
-        max_x = corners.iter().map(|point| point[0]).fold(f32::NEG_INFINITY, f32::max);
-        min_y = corners.iter().map(|point| point[1]).fold(f32::INFINITY, f32::min);
-        max_y = corners.iter().map(|point| point[1]).fold(f32::NEG_INFINITY, f32::max);
+        min_x = corners
+            .iter()
+            .map(|point| point[0])
+            .fold(f32::INFINITY, f32::min);
+        max_x = corners
+            .iter()
+            .map(|point| point[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        min_y = corners
+            .iter()
+            .map(|point| point[1])
+            .fold(f32::INFINITY, f32::min);
+        max_y = corners
+            .iter()
+            .map(|point| point[1])
+            .fold(f32::NEG_INFINITY, f32::max);
     }
     let shift_x = if min_x < 0.0 {
         -min_x
@@ -127,13 +146,25 @@ pub(super) fn crop_resize_cursor(spec: CropSpec, handle: usize) -> egui::CursorI
     let corners = spec.corners();
     let midpoint = match handle {
         0 => corners[0],
-        1 => [(corners[0][0] + corners[1][0]) * 0.5, (corners[0][1] + corners[1][1]) * 0.5],
+        1 => [
+            (corners[0][0] + corners[1][0]) * 0.5,
+            (corners[0][1] + corners[1][1]) * 0.5,
+        ],
         2 => corners[1],
-        3 => [(corners[1][0] + corners[2][0]) * 0.5, (corners[1][1] + corners[2][1]) * 0.5],
+        3 => [
+            (corners[1][0] + corners[2][0]) * 0.5,
+            (corners[1][1] + corners[2][1]) * 0.5,
+        ],
         4 => corners[2],
-        5 => [(corners[2][0] + corners[3][0]) * 0.5, (corners[2][1] + corners[3][1]) * 0.5],
+        5 => [
+            (corners[2][0] + corners[3][0]) * 0.5,
+            (corners[2][1] + corners[3][1]) * 0.5,
+        ],
         6 => corners[3],
-        7 => [(corners[3][0] + corners[0][0]) * 0.5, (corners[3][1] + corners[0][1]) * 0.5],
+        7 => [
+            (corners[3][0] + corners[0][0]) * 0.5,
+            (corners[3][1] + corners[0][1]) * 0.5,
+        ],
         _ => return egui::CursorIcon::Move,
     };
     let center = spec.center();
@@ -377,8 +408,16 @@ pub(super) fn image_selection_with_ratio(
     let mut height = width / ratio;
     let sx = if dx < 0.0 { -1.0 } else { 1.0 };
     let sy = if dy < 0.0 { -1.0 } else { 1.0 };
-    let available_width = if sx < 0.0 { start.x } else { image_width as f32 - start.x };
-    let available_height = if sy < 0.0 { start.y } else { image_height as f32 - start.y };
+    let available_width = if sx < 0.0 {
+        start.x
+    } else {
+        image_width as f32 - start.x
+    };
+    let available_height = if sy < 0.0 {
+        start.y
+    } else {
+        image_height as f32 - start.y
+    };
     let scale = (available_width / width.max(1.0))
         .min(available_height / height.max(1.0))
         .min(1.0);
@@ -460,8 +499,12 @@ pub(super) fn fit_region_to_ratio(
     let scale = (image_width as f32 / width.max(1.0))
         .min(image_height as f32 / height.max(1.0))
         .min(1.0);
-    width = (width * scale).round().clamp(1.0, image_width.max(1) as f32);
-    height = (height * scale).round().clamp(1.0, image_height.max(1) as f32);
+    width = (width * scale)
+        .round()
+        .clamp(1.0, image_width.max(1) as f32);
+    height = (height * scale)
+        .round()
+        .clamp(1.0, image_height.max(1) as f32);
     let center_x = x + old_width * 0.5;
     let center_y = y + old_height * 0.5;
     let new_x = center_x - width * 0.5;
@@ -551,7 +594,7 @@ pub(super) fn image_selection(
 #[cfg(test)]
 mod crop_interaction_tests {
     use super::{
-        apply_crop_aspect_preset, resize_crop_spec, resize_crop_spec_from_center, CropSpec,
+        CropSpec, apply_crop_aspect_preset, resize_crop_spec, resize_crop_spec_from_center,
     };
     use eframe::egui;
 

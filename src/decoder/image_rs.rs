@@ -47,7 +47,10 @@ impl ImageRsDecoder {
         // The current direct decoder is used for RGB and grayscale JPEGs.
         // CMYK and 16-bit grayscale keep using the normal image-rs decoder so
         // this optimization cannot silently change their color conversion.
-        if !matches!(pixel_format, jpeg_decoder::PixelFormat::RGB24 | jpeg_decoder::PixelFormat::L8) {
+        if !matches!(
+            pixel_format,
+            jpeg_decoder::PixelFormat::RGB24 | jpeg_decoder::PixelFormat::L8
+        ) {
             return Ok(None);
         }
 
@@ -74,7 +77,9 @@ impl ImageRsDecoder {
             jpeg_decoder::PixelFormat::L8 => {
                 let expected = (scaled_width as usize)
                     .checked_mul(scaled_height as usize)
-                    .ok_or_else(|| ImageError::InvalidData("reduced JPEG dimensions overflow".to_owned()))?;
+                    .ok_or_else(|| {
+                        ImageError::InvalidData("reduced JPEG dimensions overflow".to_owned())
+                    })?;
                 if pixels.len() != expected {
                     return Ok(None);
                 }
@@ -101,8 +106,8 @@ impl ImageRsDecoder {
                 .and_then(|value| u8::try_from(value).ok())
                 .filter(|value| (1..=8).contains(value))
         });
-        if let Some(orientation) = exif_orientation
-            .and_then(image::metadata::Orientation::from_exif)
+        if let Some(orientation) =
+            exif_orientation.and_then(image::metadata::Orientation::from_exif)
         {
             let mut image = DynamicImage::ImageRgb8(rgb);
             image.apply_orientation(orientation);
@@ -119,7 +124,11 @@ impl ImageRsDecoder {
         let (width, height) = thumbnail.dimensions();
         let data = thumbnail.to_rgba8().into_raw();
         Ok(Some((
-            DecodedImage { width, height, data },
+            DecodedImage {
+                width,
+                height,
+                data,
+            },
             original_dimensions,
         )))
     }

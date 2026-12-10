@@ -92,9 +92,10 @@ fn render_effect_specific_parameters(
         }
         "dissolve-blocks" => {
             changed |= crate::ui_theme::labeled_slider(ui, "Largest block size", |ui| {
-                ui.add(crate::ui_theme::BorderedSlider::new(
-                    egui::Slider::new(block_size, 4..=16),
-                ))
+                ui.add(crate::ui_theme::BorderedSlider::new(egui::Slider::new(
+                    block_size,
+                    4..=16,
+                )))
             })
             .changed();
             ui.label(
@@ -107,9 +108,10 @@ fn render_effect_specific_parameters(
         }
         "dither-gradient" => {
             changed |= crate::ui_theme::labeled_slider(ui, "Cell size", |ui| {
-                ui.add(crate::ui_theme::BorderedSlider::new(
-                    egui::Slider::new(dither_size, 4..=32),
-                ))
+                ui.add(crate::ui_theme::BorderedSlider::new(egui::Slider::new(
+                    dither_size,
+                    4..=32,
+                )))
             })
             .changed();
             ui.label(
@@ -356,7 +358,9 @@ fn render_transition_profile(app: &mut ViewerApp, ui: &mut egui::Ui, slideshow: 
         .width(190.0)
         .show_ui(ui, |ui| {
             for (key, label) in EFFECTS {
-                changed |= ui.selectable_value(&mut effect, key.to_owned(), label).changed();
+                changed |= ui
+                    .selectable_value(&mut effect, key.to_owned(), label)
+                    .changed();
             }
         });
     });
