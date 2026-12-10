@@ -172,6 +172,13 @@ pub struct ViewerApp {
     /// Decoded source images waiting for the user to configure a print layout.
     pub(crate) print_layout_job: Option<super::printing::PreparedPrintJob>,
     pub(crate) print_layout_settings: super::printing::PrintLayoutSettings,
+    /// User-saved print presets. Other print settings are session-only.
+    pub(crate) print_presets: Vec<super::printing::PrintSettingsPreset>,
+    pub(crate) print_selected_preset: usize,
+    pub(crate) print_save_preset_open: bool,
+    pub(crate) print_save_preset_name: String,
+    /// Debounced persistence for the last-used print paper size only.
+    pub(crate) print_paper_size_save_deadline: Option<Instant>,
     /// Background low-resolution preview-page generation.
     pub(crate) print_build_receiver: Option<Receiver<super::printing::PrintBuildResult>>,
     /// Background full-resolution page rendering after the user presses Print.
@@ -180,6 +187,10 @@ pub struct ViewerApp {
     pub(crate) print_preview_job: Option<super::printing::PreparedPrintJob>,
     /// Layout settings represented by the currently rendered preview.
     pub(crate) print_preview_settings: Option<super::printing::PrintLayoutSettings>,
+    /// Debounced automatic preview refresh after a layout change or viewport resize.
+    pub(crate) print_preview_refresh_deadline: Option<Instant>,
+    /// Last target DPI derived from the native preview page's displayed size.
+    pub(crate) print_preview_last_target_dpi: Option<f32>,
     pub(crate) print_preview_page: usize,
     pub(crate) print_preview_texture: Option<(usize, egui::TextureHandle)>,
     pub(crate) print_preview_error: Option<String>,
@@ -643,10 +654,17 @@ impl ViewerApp {
             pending_print_summary: None,
             print_layout_job: None,
             print_layout_settings: super::printing::PrintLayoutSettings::default(),
+            print_presets: Vec::new(),
+            print_selected_preset: 0,
+            print_save_preset_open: false,
+            print_save_preset_name: String::new(),
+            print_paper_size_save_deadline: None,
             print_build_receiver: None,
             print_final_receiver: None,
             print_preview_job: None,
             print_preview_settings: None,
+            print_preview_refresh_deadline: None,
+            print_preview_last_target_dpi: None,
             print_preview_page: 0,
             print_preview_texture: None,
             print_preview_error: None,
