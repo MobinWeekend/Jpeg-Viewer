@@ -455,6 +455,18 @@ impl crate::app::types::ViewerApp {
                     *action = Some(MasonryAction::PrintEntries(print_entries));
                     menu.close();
                 }
+                if crate::app::ui::AppMenu::item(menu, "Batch Convert…").clicked() {
+                    let convert_entries = if is_selected {
+                        selected_entries_for_menu
+                            .iter()
+                            .map(|selected_entry| (**selected_entry).clone())
+                            .collect::<Vec<_>>()
+                    } else {
+                        vec![entry_for_menu.clone()]
+                    };
+                    *action = Some(MasonryAction::BatchConvert(convert_entries));
+                    menu.close();
+                }
                 crate::app::ui::AppMenu::separator(menu);
                 if crate::app::ui::AppMenu::item_selected(
                     menu,

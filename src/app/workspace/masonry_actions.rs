@@ -115,11 +115,7 @@ impl crate::app::types::ViewerApp {
         self.sidebar_info_tab = false;
         self.queue_mode = false;
         let id = self.workspace.allocate_id();
-        let directory = self
-            .workspace
-            .tabs
-            .get(tab_index)
-            .and_then(|tab| tab.directory.clone());
+        let directory = self.workspace.tabs.get(tab_index).and_then(|tab| tab.directory.clone());
         let mut tab = WorkspaceTab::new(
             id,
             format!("Selected ({})", selected_entries.len()),
@@ -153,6 +149,7 @@ impl crate::app::types::ViewerApp {
             MasonryAction::OpenNewTab(entry) => self.open_entry_in_image_tab(entry, true, ctx),
             MasonryAction::Share(entry) => self.share_entry(&entry),
             MasonryAction::PrintEntries(entries) => self.print_entries(entries, ctx),
+            MasonryAction::BatchConvert(entries) => self.open_batch_convert_dialog(entries),
             MasonryAction::ToggleSelection(entry_id) => {
                 let tab = &mut self.workspace.tabs[tab_index];
                 tab.selection_mode = true;

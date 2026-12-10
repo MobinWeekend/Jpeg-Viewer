@@ -328,6 +328,7 @@ pub(super) fn calculate_image_draw_scale(
         / 100.0
 }
 
+#[cfg(test)]
 pub(super) fn draw_source_in_cell(
     cell: &mut RgbImage,
     source: &RgbImage,
@@ -574,6 +575,7 @@ pub(super) fn effective_print_adjustments(
     }
 }
 
+#[cfg(test)]
 pub(super) fn apply_print_image_effects(
     image: &mut RgbImage,
     brightness: i16,

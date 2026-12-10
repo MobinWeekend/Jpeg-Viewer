@@ -240,6 +240,7 @@ pub(crate) struct WorkspaceManager {
     pending_compare_target_id: Option<u64>,
     pub delete_confirmation: Option<(u64, Vec<ImageEntry>, usize)>,
     pending_file_operation: Option<PendingFileOperation>,
+    pub(crate) batch_convert_dialog: Option<BatchConvertDialog>,
     pub session_checked: bool,
     pub session_prompt: bool,
     pub pending_session: Option<RestorableSession>,
@@ -281,6 +282,7 @@ impl Default for WorkspaceManager {
             pending_compare_target_id: None,
             delete_confirmation: None,
             pending_file_operation: None,
+            batch_convert_dialog: None,
             session_checked: false,
             session_prompt: false,
             pending_session: None,
@@ -364,6 +366,7 @@ enum MasonryAction {
     OpenNewTab(ImageEntry),
     Share(ImageEntry),
     PrintEntries(Vec<ImageEntry>),
+    BatchConvert(Vec<ImageEntry>),
     ToggleSelection(String),
     CompareEntries(Vec<ImageEntry>),
     CopyEntries(Vec<ImageEntry>),
@@ -392,6 +395,8 @@ mod session;
 mod tabs;
 
 // Masonry presentation and actions.
+mod batch_convert;
+pub(crate) use batch_convert::BatchConvertDialog;
 mod file_operations;
 mod masonry;
 mod masonry_actions;

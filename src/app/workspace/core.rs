@@ -289,10 +289,31 @@ impl crate::app::types::ViewerApp {
         if self.workspace.active_kind() != WorkspaceTabKind::Masonry {
             return false;
         }
-        let (escape, select_all, delete) = ctx.input(|input| {
+        // Do not let Masonry shortcuts operate on the underlying collection while
+        // the Batch Convert window is active. In particular, Delete must not
+        // trigger a background deletion when the user is working in the dialog.
+        if self.workspace.batch_convert_dialog.is_some() {
+            let command_shortcut = ctx.input(|input| {
+                let command = input.modifiers.ctrl || input.modifiers.command;
+                (command && (input.key_pressed(egui::Key::A) || input.key_pressed(egui::Key::I)))
+                    || input.key_pressed(egui::Key::Delete)
+                    || input.key_pressed(egui::Key::Escape)
+            });
+            if command_shortcut {
+                return true;
+            }
+        }
+        // Let text fields (notably Masonry search) own standard editing
+        // shortcuts such as Ctrl+A instead of changing the image selection.
+        if ctx.egui_wants_keyboard_input() {
+            return false;
+        }
+        let (escape, select_all, invert_selection, delete) = ctx.input(|input| {
+            let command = input.modifiers.ctrl || input.modifiers.command;
             (
                 input.key_pressed(egui::Key::Escape),
-                input.key_pressed(egui::Key::A) && input.modifiers.ctrl,
+                input.key_pressed(egui::Key::A) && command,
+                input.key_pressed(egui::Key::I) && command,
                 input.key_pressed(egui::Key::Delete),
             )
         });
@@ -320,25 +341,11 @@ impl crate::app::types::ViewerApp {
             }
         }
         if select_all {
-            let tab = &mut self.workspace.tabs[index];
-            let search = tab.search.to_lowercase();
-            let extension_filter = tab.extension_filter.to_lowercase();
-            tab.selection_mode = true;
-            tab.selected = tab
-                .entries
-                .iter()
-                .filter(|entry| {
-                    let name = entry_display_name(entry).to_lowercase();
-                    let extension = Path::new(&name)
-                        .extension()
-                        .and_then(|value| value.to_str())
-                        .unwrap_or("")
-                        .to_lowercase();
-                    (search.is_empty() || name.contains(&search))
-                        && (extension_filter.is_empty() || extension == extension_filter)
-                })
-                .map(ImageEntry::get_id)
-                .collect();
+            select_all_filtered_masonry_entries(&mut self.workspace.tabs[index]);
+            return true;
+        }
+        if invert_selection {
+            invert_filtered_masonry_selection(&mut self.workspace.tabs[index]);
             return true;
         }
         if delete {

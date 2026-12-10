@@ -112,7 +112,8 @@ impl crate::app::types::ViewerApp {
         let available_extensions = {
             let tab = &mut self.workspace.tabs[tab_index];
             if tab.masonry_available_extensions.is_none() {
-                tab.masonry_available_extensions = Some(collect_masonry_extensions(&tab.entries));
+                tab.masonry_available_extensions =
+                    Some(collect_masonry_extensions(&tab.entries));
             }
             let extensions = tab
                 .masonry_available_extensions
@@ -571,8 +572,7 @@ impl crate::app::types::ViewerApp {
                         // controls scroll horizontally when the central view is narrow.
                         dock.horizontal(|row| {
                             let select_width = 116.0;
-                            let controls_width =
-                                (row.available_width() - select_width - 8.0).max(0.0);
+                            let controls_width = (row.available_width() - select_width - 8.0).max(0.0);
                             egui::ScrollArea::horizontal()
                                 .id_salt(("masonry_controls_row", tab.id))
                                 .auto_shrink([false, true])
@@ -583,9 +583,7 @@ impl crate::app::types::ViewerApp {
                                         egui::Frame::new()
                                             .fill(controls.visuals().widgets.inactive.bg_fill)
                                             .stroke(controls.visuals().widgets.inactive.bg_stroke)
-                                            .corner_radius(crate::ui_theme::widget_corner_radius(
-                                                controls.ctx(),
-                                            ))
+                                            .corner_radius(crate::ui_theme::widget_corner_radius(controls.ctx()))
                                             .inner_margin(egui::Margin::symmetric(6, 2))
                                             .show(controls, |search_ui| {
                                                 search_ui.horizontal(|search_ui| {
@@ -596,29 +594,16 @@ impl crate::app::types::ViewerApp {
                                                             .frame(egui::Frame::NONE)
                                                             .hint_text("Search filename…"),
                                                     );
-                                                    if !tab.search.is_empty()
-                                                        && crate::app::ui::small_button(
-                                                            search_ui, "×",
-                                                        )
-                                                        .clicked()
-                                                    {
+                                                    if !tab.search.is_empty() && crate::app::ui::small_button(search_ui, "×").clicked() {
                                                         tab.search.clear();
                                                     }
                                                 });
                                             });
                                         egui::ComboBox::from_id_salt(("masonry_format", tab.id))
                                             .width(100.0)
-                                            .selected_text(if tab.extension_filter.is_empty() {
-                                                "All formats"
-                                            } else {
-                                                &tab.extension_filter
-                                            })
+                                            .selected_text(if tab.extension_filter.is_empty() { "All formats" } else { &tab.extension_filter })
                                             .show_ui(controls, |menu| {
-                                                menu.selectable_value(
-                                                    &mut tab.extension_filter,
-                                                    String::new(),
-                                                    "All formats",
-                                                );
+                                                menu.selectable_value(&mut tab.extension_filter, String::new(), "All formats");
                                                 for ext in &available_extensions {
                                                     menu.selectable_value(
                                                         &mut tab.extension_filter,
@@ -632,74 +617,36 @@ impl crate::app::types::ViewerApp {
                                             .width(132.0)
                                             .selected_text(sort_method_label(selected_sort_method))
                                             .show_ui(controls, |menu| {
-                                                menu.selectable_value(
-                                                    &mut selected_sort_method,
-                                                    crate::imaging::sort::SortMethod::Natural,
-                                                    "Name (natural)",
-                                                );
-                                                menu.selectable_value(
-                                                    &mut selected_sort_method,
-                                                    crate::imaging::sort::SortMethod::DateNewest,
-                                                    "Newest first",
-                                                );
-                                                menu.selectable_value(
-                                                    &mut selected_sort_method,
-                                                    crate::imaging::sort::SortMethod::DateOldest,
-                                                    "Oldest first",
-                                                );
-                                                menu.selectable_value(
-                                                    &mut selected_sort_method,
-                                                    crate::imaging::sort::SortMethod::SizeLargest,
-                                                    "Largest first",
-                                                );
-                                                menu.selectable_value(
-                                                    &mut selected_sort_method,
-                                                    crate::imaging::sort::SortMethod::SizeSmallest,
-                                                    "Smallest first",
-                                                );
-                                                menu.selectable_value(
-                                                    &mut selected_sort_method,
-                                                    crate::imaging::sort::SortMethod::Shuffle,
-                                                    "Random",
-                                                );
+                                                menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::Natural, "Name (natural)");
+                                                menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::DateNewest, "Newest first");
+                                                menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::DateOldest, "Oldest first");
+                                                menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::SizeLargest, "Largest first");
+                                                menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::SizeSmallest, "Smallest first");
+                                                menu.selectable_value(&mut selected_sort_method, crate::imaging::sort::SortMethod::Shuffle, "Random");
                                             });
                                         controls.separator();
                                         controls.label("Size");
-                                        let slider_width =
-                                            (controls.available_width() * 0.20).clamp(90.0, 150.0);
+                                        let slider_width = (controls.available_width() * 0.20).clamp(90.0, 150.0);
                                         let size_response = controls.add_sized(
                                             egui::vec2(slider_width, 20.0),
-                                            egui::Slider::new(&mut tile_size, 76.0..=512.0)
-                                                .step_by(4.0)
-                                                .show_value(true),
+                                            egui::Slider::new(&mut tile_size, 76.0..=512.0).step_by(4.0).show_value(true),
                                         );
                                         persist_tile_size = size_response.drag_stopped()
-                                            || (size_response.changed()
-                                                && !size_response.dragged());
+                                            || (size_response.changed() && !size_response.dragged());
                                         if tab.folder_masonry {
                                             controls.checkbox(&mut tab.recursive, "Subfolders");
-                                            if crate::app::ui::small_button(controls, "↻")
-                                                .on_hover_text("Refresh folder contents")
-                                                .clicked()
-                                            {
+                                            if crate::app::ui::small_button(controls, "↻").on_hover_text("Refresh folder contents").clicked() {
                                                 reload_folder = true;
                                             }
                                         }
                                     });
                                 });
                             row.add_space(4.0);
-                            if row
-                                .add_sized(
-                                    [select_width, 26.0],
-                                    crate::app::ui::AppButton::new(if tab.selection_mode {
-                                        "Finish selecting"
-                                    } else {
-                                        "Select"
-                                    })
+                            if row.add_sized(
+                                [select_width, 26.0],
+                                crate::app::ui::AppButton::new(if tab.selection_mode { "Finish selecting" } else { "Select" })
                                     .selected(tab.selection_mode),
-                                )
-                                .clicked()
-                            {
+                            ).clicked() {
                                 tab.selection_mode = !tab.selection_mode;
                                 if !tab.selection_mode {
                                     tab.selected.clear();
@@ -711,21 +658,16 @@ impl crate::app::types::ViewerApp {
                         // selected count directly below the Select button on the right.
                         dock.horizontal(|row| {
                             row.label(egui::RichText::new(tab.title.clone()).strong());
-                            if let Some(directory_name) =
-                                tab.directory.as_ref().and_then(|path| path.file_name())
-                            {
+                            if let Some(directory_name) = tab.directory.as_ref().and_then(|path| path.file_name()) {
                                 row.label(egui::RichText::new(directory_name.to_string_lossy()));
                             }
-                            row.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |right| {
-                                    if selection_mode {
-                                        right.strong(format!("{} selected", tab.selected.len()));
-                                    } else {
-                                        right.label(format!("{} images", tab.entries.len()));
-                                    }
-                                },
-                            );
+                            row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |right| {
+                                if selection_mode {
+                                    right.strong(format!("{} selected", tab.selected.len()));
+                                } else {
+                                    right.label(format!("{} images", tab.entries.len()));
+                                }
+                            });
                         });
 
                         // Row 3 exists only while selection mode is active. Use the
@@ -739,111 +681,41 @@ impl crate::app::types::ViewerApp {
                                     .max_height(28.0)
                                     .show(row, |actions| {
                                         actions.horizontal(|actions| {
-                                            if crate::app::ui::button(actions, "Select all visible")
+                                            if crate::app::ui::button(actions, "Select all")
+                                                .on_hover_text("Select all filtered images (Ctrl+A)")
                                                 .clicked()
                                             {
-                                                let search = tab.search.to_lowercase();
-                                                let extension_filter =
-                                                    tab.extension_filter.to_lowercase();
-                                                tab.selected = tab
-                                                    .entries
-                                                    .iter()
-                                                    .filter(|entry| {
-                                                        let name = entry_display_name(entry)
-                                                            .to_lowercase();
-                                                        let extension = Path::new(&name)
-                                                            .extension()
-                                                            .and_then(|value| value.to_str())
-                                                            .unwrap_or("")
-                                                            .to_lowercase();
-                                                        (search.is_empty()
-                                                            || name.contains(&search))
-                                                            && (extension_filter.is_empty()
-                                                                || extension == extension_filter)
-                                                    })
-                                                    .map(ImageEntry::get_id)
-                                                    .collect();
+                                                select_all_filtered_masonry_entries(tab);
                                             }
-                                            if crate::app::ui::button(actions, "Clear").clicked() {
-                                                tab.selected.clear();
-                                            }
-                                            if crate::app::ui::button(actions, "View selected")
+                                            if crate::app::ui::button(actions, "Invert selection")
+                                                .on_hover_text("Invert selection of filtered images (Ctrl+I)")
                                                 .clicked()
                                             {
-                                                action = Some(MasonryAction::ViewSelected);
+                                                invert_filtered_masonry_selection(tab);
                                             }
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new(
-                                                        "Print selected",
-                                                    )
-                                                    .icon(crate::app::ui::SvgIcon::Printer)
-                                                    .enabled(!tab.selected.is_empty()),
-                                                )
-                                                .clicked()
-                                            {
+                                            if crate::app::ui::button(actions, "Clear").clicked() { tab.selected.clear(); }
+                                            if crate::app::ui::button(actions, "View selected").clicked() { action = Some(MasonryAction::ViewSelected); }
+                                            if actions.add(crate::app::ui::AppButton::new("Print selected")
+                                                .icon(crate::app::ui::SvgIcon::Printer)
+                                                .enabled(!tab.selected.is_empty())).clicked() {
                                                 action = Some(MasonryAction::Print);
                                             }
-                                            if crate::app::ui::button(actions, "Open in new tabs")
-                                                .clicked()
-                                            {
-                                                action = Some(MasonryAction::OpenSelected);
-                                            }
-                                            let compare_minimum =
-                                                if has_pending_compare_target { 1 } else { 2 };
-                                            let compare_label = if has_pending_compare_target {
-                                                "Add to Compare"
-                                            } else {
-                                                "Compare"
-                                            };
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new(compare_label)
-                                                        .enabled(
-                                                            tab.selected.len() >= compare_minimum,
-                                                        ),
-                                                )
-                                                .clicked()
-                                            {
+                                            if crate::app::ui::button(actions, "Open in new tabs").clicked() { action = Some(MasonryAction::OpenSelected); }
+                                            let compare_minimum = if has_pending_compare_target { 1 } else { 2 };
+                                            let compare_label = if has_pending_compare_target { "Add to Compare" } else { "Compare" };
+                                            if actions.add(crate::app::ui::AppButton::new(compare_label).enabled(tab.selected.len() >= compare_minimum)).clicked() {
                                                 action = Some(MasonryAction::Compare);
                                             }
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new(
-                                                        "Copy / Extract…",
-                                                    )
-                                                    .enabled(!tab.selected.is_empty()),
-                                                )
-                                                .clicked()
-                                            {
+                                            if actions.add(crate::app::ui::AppButton::new("Copy / Extract…").enabled(!tab.selected.is_empty())).clicked() {
                                                 action = Some(MasonryAction::Copy);
                                             }
-                                            let all_files = !tab.selected.is_empty()
-                                                && tab
-                                                    .entries
-                                                    .iter()
-                                                    .filter(|entry| {
-                                                        tab.selected.contains(&entry.get_id())
-                                                    })
-                                                    .all(|entry| {
-                                                        matches!(entry, ImageEntry::File(_))
-                                                    });
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new("Move…")
-                                                        .enabled(all_files),
-                                                )
-                                                .clicked()
-                                            {
+                                            let all_files = !tab.selected.is_empty() && tab.entries.iter()
+                                                .filter(|entry| tab.selected.contains(&entry.get_id()))
+                                                .all(|entry| matches!(entry, ImageEntry::File(_)));
+                                            if actions.add(crate::app::ui::AppButton::new("Move…").enabled(all_files)).clicked() {
                                                 action = Some(MasonryAction::Move);
                                             }
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new("Delete…")
-                                                        .enabled(!tab.selected.is_empty()),
-                                                )
-                                                .clicked()
-                                            {
+                                            if actions.add(crate::app::ui::AppButton::new("Delete…").enabled(!tab.selected.is_empty())).clicked() {
                                                 action = Some(MasonryAction::Delete);
                                             }
                                         });
@@ -922,6 +794,7 @@ impl crate::app::types::ViewerApp {
         }
     }
 }
+
 
 #[cfg(test)]
 mod extension_filter_tests {
