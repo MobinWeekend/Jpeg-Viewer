@@ -59,7 +59,9 @@ pub(super) struct PrintResizeCacheKey {
     pub(super) contrast: i16,
     pub(super) grayscale: bool,
     pub(super) halftone_enabled: bool,
-    pub(super) halftone_dot_pitch_px: u32,
+    pub(super) halftone_dot_pitch_milli_px: u32,
+    pub(super) halftone_origin_x: i32,
+    pub(super) halftone_origin_y: i32,
     pub(super) halftone_contrast: u16,
     pub(super) halftone_pattern: PrintHalftonePattern,
 }
@@ -118,8 +120,8 @@ pub(crate) struct PreparedPrintJob {
     pub(crate) page_count: usize,
     #[cfg(target_os = "windows")]
     pub(crate) page_paths: Vec<PathBuf>,
-    /// JPEG-compressed preview pages. Their DPI is chosen to match the
-    /// displayed page's physical pixel dimensions as closely as practical.
+    /// Temporary raster preview pages (PNG when halftone is enabled, JPEG
+    /// otherwise). Their DPI tracks the displayed page's physical pixel size.
     pub(crate) preview_paths: Vec<PathBuf>,
     pub(super) preview_dpi: f32,
     /// Preview-resolution images and original source entries, retained in RAM.
@@ -135,4 +137,6 @@ pub(crate) struct PreparedPrintJob {
     pub(super) _temporary_directory: TemporaryPrintDirectory,
 }
 
-pub(crate) type PrintBuildResult = Result<PreparedPrintJob, (PreparedPrintJob, String)>;
+pub(crate) type PrintBuildResult =
+    Result<PreparedPrintJob, (PreparedPrintJob, String)>;
+

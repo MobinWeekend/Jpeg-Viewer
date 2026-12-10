@@ -2,8 +2,7 @@ use super::*;
 use crate::app::workspace::WorkspaceTabKind;
 
 const MAX_PRINT_PREVIEW_UPDATES: usize = 6;
-const PRINT_PREVIEW_UPDATE_LIMIT_ERROR: &str =
-    "The preview exceeded 6 updates without stabilizing.";
+const PRINT_PREVIEW_UPDATE_LIMIT_ERROR: &str = "The preview exceeded 6 updates without stabilizing.";
 
 /// Reserve one preview refresh. The initial render is not counted, and the
 /// caller reserves only when a worker is actually launched.
@@ -51,15 +50,16 @@ impl ViewerApp {
                     })
                     .unwrap_or_default();
                 if entries.is_empty() {
-                    self.queue_status =
-                        Some("Select one or more images in Masonry to print.".to_owned());
+                    self.queue_status = Some("Select one or more images in Masonry to print.".to_owned());
                 } else {
                     self.print_entries(entries, ctx);
                 }
                 return;
             }
-            WorkspaceTabKind::Viewer | WorkspaceTabKind::Image => {}
-            WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome => {
+            WorkspaceTabKind::Viewer
+            | WorkspaceTabKind::Image => {}
+            WorkspaceTabKind::Compare
+            | WorkspaceTabKind::Welcome => {
                 self.queue_status = Some("The active workspace has no printable image.".to_owned());
                 return;
             }
@@ -99,12 +99,9 @@ impl ViewerApp {
         }
 
         let edited_image = self.edit_session.as_ref().and_then(|session| {
-            session.dirty.then(|| {
-                (
-                    session.source_path.clone(),
-                    Arc::new(session.materialized_image()),
-                )
-            })
+            session
+                .dirty
+                .then(|| (session.source_path.clone(), Arc::new(session.materialized_image())))
         });
 
         let requested_count = entries.len();
@@ -155,29 +152,27 @@ impl ViewerApp {
     /// Poll source preparation, preview rendering, full-resolution rendering,
     /// and asynchronous platform print requests.
     pub(crate) fn process_printing(&mut self, ctx: &egui::Context) {
-        let completed_print =
-            self.printing_result_receiver
-                .as_ref()
-                .and_then(|receiver| match receiver.try_recv() {
-                    Ok(result) => Some(result),
-                    Err(mpsc::TryRecvError::Empty) => None,
-                    Err(mpsc::TryRecvError::Disconnected) => Some(Err(
-                        "The system print request stopped unexpectedly.".to_owned(),
-                    )),
-                });
+        let completed_print = self.printing_result_receiver.as_ref().and_then(|receiver| {
+            match receiver.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(
+                    "The system print request stopped unexpectedly.".to_owned(),
+                )),
+            }
+        });
         if let Some(result) = completed_print {
             self.printing_result_receiver = None;
             self.set_print_result_status(result);
         }
 
-        let completed_final =
-            self.print_final_receiver
-                .as_ref()
-                .and_then(|receiver| match receiver.try_recv() {
-                    Ok(result) => Some(Some(result)),
-                    Err(mpsc::TryRecvError::Empty) => None,
-                    Err(mpsc::TryRecvError::Disconnected) => Some(None),
-                });
+        let completed_final = self.print_final_receiver.as_ref().and_then(|receiver| {
+            match receiver.try_recv() {
+                Ok(result) => Some(Some(result)),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(None),
+            }
+        });
         if let Some(result) = completed_final {
             self.print_final_receiver = None;
             let pdf_export_path = self.print_pdf_export_path.take();
@@ -187,17 +182,14 @@ impl ViewerApp {
                         Some(Ok(job)) => {
                             self.print_preview_job = Some(job);
                             self.print_preview_texture = None;
-                            self.queue_status =
-                                Some(format!("Saved print layout as PDF: {}", path.display()));
+                            self.queue_status = Some(format!("Saved print layout as PDF: {}", path.display()));
                         }
                         Some(Err((job, error))) => {
                             self.print_preview_job = Some(job);
-                            self.queue_status =
-                                Some(format!("Could not save print layout as PDF: {error}"));
+                            self.queue_status = Some(format!("Could not save print layout as PDF: {error}"));
                         }
                         None => {
-                            self.queue_status =
-                                Some("The PDF export worker stopped unexpectedly.".to_owned());
+                            self.queue_status = Some("The PDF export worker stopped unexpectedly.".to_owned());
                         }
                     }
                 } else {
@@ -209,33 +201,28 @@ impl ViewerApp {
                             self.print_preview_job = None;
                             self.print_preview_settings = None;
                             self.print_preview_refresh_deadline = None;
-                            self.print_preview_texture = None;
+                                                self.print_preview_texture = None;
                             self.submit_prepared_print_job(job, ctx);
                         }
                         Some(Err((job, error))) => {
                             self.print_preview_job = Some(job);
-                            self.queue_status = Some(format!(
-                                "Could not prepare full-resolution print pages: {error}"
-                            ));
+                            self.queue_status = Some(format!("Could not prepare full-resolution print pages: {error}"));
                         }
                         None => {
-                            self.queue_status = Some(
-                                "The full-resolution print worker stopped unexpectedly.".to_owned(),
-                            );
+                            self.queue_status = Some("The full-resolution print worker stopped unexpectedly.".to_owned());
                         }
                     }
                 }
             }
         }
 
-        let completed_preview =
-            self.print_build_receiver
-                .as_ref()
-                .and_then(|receiver| match receiver.try_recv() {
-                    Ok(result) => Some(Some(result)),
-                    Err(mpsc::TryRecvError::Empty) => None,
-                    Err(mpsc::TryRecvError::Disconnected) => Some(None),
-                });
+        let completed_preview = self.print_build_receiver.as_ref().and_then(|receiver| {
+            match receiver.try_recv() {
+                Ok(result) => Some(Some(result)),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(None),
+            }
+        });
         if let Some(result) = completed_preview {
             self.print_build_receiver = None;
             if self.print_window_open {
@@ -254,12 +241,10 @@ impl ViewerApp {
                         self.print_layout_job = Some(job);
                         self.print_preview_settings = None;
                         self.print_preview_error = Some(error.clone());
-                        self.queue_status =
-                            Some(format!("Could not render print preview: {error}"));
+                        self.queue_status = Some(format!("Could not render print preview: {error}"));
                     }
                     None => {
-                        self.queue_status =
-                            Some("The print-preview worker stopped unexpectedly.".to_owned());
+                        self.queue_status = Some("The print-preview worker stopped unexpectedly.".to_owned());
                     }
                 }
             }
@@ -295,8 +280,10 @@ impl ViewerApp {
             }
             Ok(job) => {
                 self.print_layout_settings.selected_image = 0;
-                self.print_layout_settings.image_placements =
-                    vec![PrintImagePlacement::default(); job.source_images.len()];
+                self.print_layout_settings.image_placements = vec![
+                    PrintImagePlacement::default();
+                    job.source_images.len()
+                ];
                 self.print_preview_page = 0;
                 self.print_layout_job = Some(job);
                 self.print_preview_refresh_deadline = None;
@@ -321,10 +308,7 @@ impl ViewerApp {
         // generated. The busy indicator makes the pending refresh explicit.
         self.print_preview_error = None;
         self.print_preview_page = 0;
-        self.queue_status = Some(format!(
-            "Rendering print preview at {:.0} DPI…",
-            preview_dpi
-        ));
+        self.queue_status = Some(format!("Rendering print preview at {:.0} DPI…", preview_dpi));
         let (sender, receiver) = mpsc::channel();
         self.print_build_receiver = Some(receiver);
         let repaint = ctx.clone();
@@ -350,12 +334,7 @@ impl ViewerApp {
         });
     }
 
-    fn start_pdf_export_build(
-        &mut self,
-        job: PreparedPrintJob,
-        output_path: PathBuf,
-        ctx: &egui::Context,
-    ) {
+    fn start_pdf_export_build(&mut self, job: PreparedPrintJob, output_path: PathBuf, ctx: &egui::Context) {
         let mut settings = self.print_layout_settings.clone();
         sanitize_print_layout_settings(&mut settings);
         self.print_pdf_export_path = Some(output_path.clone());
@@ -367,10 +346,7 @@ impl ViewerApp {
             let result = match build_final_print_layout(job, settings) {
                 Ok(job) => match fs::copy(&job.pdf_path, &output_path) {
                     Ok(_) => Ok(job),
-                    Err(error) => Err((
-                        job,
-                        format!("could not write {}: {error}", output_path.display()),
-                    )),
+                    Err(error) => Err((job, format!("could not write {}: {error}", output_path.display()))),
                 },
                 Err(error) => Err(error),
             };
@@ -382,11 +358,8 @@ impl ViewerApp {
     fn persist_pending_print_paper_size(&mut self) {
         if self.print_paper_size_save_deadline.take().is_some() {
             let settings_path = self.settings_manager.path().to_path_buf();
-            if let Err(error) =
-                save_last_used_paper_size(&settings_path, self.print_layout_settings.paper_size)
-            {
-                self.queue_status =
-                    Some(format!("Could not remember the last paper size: {error}"));
+            if let Err(error) = save_last_used_paper_size(&settings_path, self.print_layout_settings.paper_size) {
+                self.queue_status = Some(format!("Could not remember the last paper size: {error}"));
             }
         }
     }
@@ -423,8 +396,7 @@ impl ViewerApp {
 
         sanitize_print_layout_settings(&mut self.print_layout_settings);
         let generation = self.print_window_generation;
-        let viewport_id =
-            egui::ViewportId::from_hash_of(("jpeg_viewer_print_viewport", generation));
+        let viewport_id = egui::ViewportId::from_hash_of(("jpeg_viewer_print_viewport", generation));
         let size = egui::vec2(1_220.0, 840.0);
         let mut builder = egui::ViewportBuilder::default()
             .with_app_id("com.jpegviewer.JpegViewer")
@@ -438,17 +410,12 @@ impl ViewerApp {
         if !self.print_window_initialized {
             builder = builder
                 .with_inner_size(size)
-                .with_position(crate::app::settings_menu::centered_on_main_monitor(
-                    ctx, size,
-                ))
+                .with_position(crate::app::settings_menu::centered_on_main_monitor(ctx, size))
                 .with_active(true);
             self.print_window_initialized = true;
         }
 
-        let active_job = self
-            .print_preview_job
-            .as_ref()
-            .or(self.print_layout_job.as_ref());
+        let active_job = self.print_preview_job.as_ref().or(self.print_layout_job.as_ref());
         // The preview worker temporarily owns the prepared job while it builds
         // a new raster. Retain the known source count from settings during that
         // interval; otherwise this becomes zero and the placement vector is
@@ -464,24 +431,13 @@ impl ViewerApp {
         normalize_orientation_for_image_count(&mut self.print_layout_settings, image_count);
         let skipped_count = active_job.map_or(0, |job| job.skipped.len());
         let source_labels = active_job
-            .map(|job| {
-                job.source_images
-                    .iter()
-                    .map(|source| source.label.clone())
-                    .collect::<Vec<_>>()
-            })
+            .map(|job| job.source_images.iter().map(|source| source.label.clone()).collect::<Vec<_>>())
             .unwrap_or_default();
         let source_dimensions = active_job
-            .map(|job| {
-                job.source_images
-                    .iter()
-                    .map(|source| (source.width, source.height))
-                    .collect::<Vec<_>>()
-            })
+            .map(|job| job.source_images.iter().map(|source| (source.width, source.height)).collect::<Vec<_>>())
             .unwrap_or_default();
         if self.print_layout_settings.image_placements.len() != image_count {
-            self.print_layout_settings.image_placements =
-                vec![PrintImagePlacement::default(); image_count];
+            self.print_layout_settings.image_placements = vec![PrintImagePlacement::default(); image_count];
         }
         self.print_layout_settings.selected_image = self
             .print_layout_settings
@@ -489,20 +445,18 @@ impl ViewerApp {
             .min(image_count.saturating_sub(1));
 
         let preview_landscape = resolve_page_orientation(self.print_layout_settings.orientation);
-        let (paper_width_mm, paper_height_mm) =
-            selected_page_dimensions_mm(&self.print_layout_settings, preview_landscape);
+        let (paper_width_mm, paper_height_mm) = selected_page_dimensions_mm(
+            &self.print_layout_settings,
+            preview_landscape,
+        );
         let page_aspect = paper_width_mm / paper_height_mm;
-        let page_count = self
-            .print_preview_job
-            .as_ref()
-            .map_or(0, |job| job.page_count);
+        let page_count = self.print_preview_job.as_ref().map_or(0, |job| job.page_count);
         if page_count > 0 {
             self.print_preview_page = self.print_preview_page.min(page_count - 1);
         }
-        let preview_path = self
-            .print_preview_job
-            .as_ref()
-            .and_then(|job| job.preview_paths.get(self.print_preview_page).cloned());
+        let preview_path = self.print_preview_job.as_ref().and_then(|job| {
+            job.preview_paths.get(self.print_preview_page).cloned()
+        });
         if self
             .print_preview_texture
             .as_ref()
@@ -510,8 +464,11 @@ impl ViewerApp {
         {
             self.print_preview_texture = None;
             self.print_preview_error = None;
-            if let Some(path) = preview_path {
-                match image::open(&path) {
+            self.print_halftone_probe_texture = None;
+            self.print_halftone_probe_position = None;
+            self.print_halftone_probe_error = None;
+            if let Some(path) = preview_path.as_ref() {
+                match image::open(path) {
                     Ok(image) => {
                         let rgb = image.into_rgb8();
                         let dimensions = [rgb.width() as usize, rgb.height() as usize];
@@ -526,17 +483,13 @@ impl ViewerApp {
                         ));
                     }
                     Err(error) => {
-                        self.print_preview_error =
-                            Some(format!("Could not load preview page: {error}"));
+                        self.print_preview_error = Some(format!("Could not load preview page: {error}"));
                     }
                 }
             }
         }
 
-        let preview_texture = self
-            .print_preview_texture
-            .as_ref()
-            .map(|(_, texture)| texture.clone());
+        let preview_texture = self.print_preview_texture.as_ref().map(|(_, texture)| texture.clone());
         let preview_error = self.print_preview_error.clone();
         let settings_before_ui = self.print_layout_settings.clone();
         let mut target_preview_dpi = self
@@ -553,6 +506,7 @@ impl ViewerApp {
         let mut save_pdf_clicked = false;
         let mut previous_page_clicked = false;
         let mut next_page_clicked = false;
+        let mut halftone_probe_click: Option<(f32, f32)> = None;
         let mut print_viewport_ctx = None;
 
         ctx.show_viewport_immediate(viewport_id, builder, |ui, _class| {
@@ -1130,28 +1084,27 @@ impl ViewerApp {
                                             }
                                         }
                                     }
-                                    ui.add_enabled_ui(!self.print_layout_settings.halftone_enabled, |ui| {
-                                        crate::ui_theme::switch(ui, &mut self.print_layout_settings.grayscale, "Grayscale");
-                                    });
-                                    if crate::ui_theme::switch(
+                                    crate::ui_theme::switch(ui, &mut self.print_layout_settings.grayscale, "Grayscale");
+                                    crate::ui_theme::switch(
                                         ui,
                                         &mut self.print_layout_settings.halftone_enabled,
-                                        "Halftone dot pattern (enables grayscale)",
-                                    ) && self.print_layout_settings.halftone_enabled {
-                                        self.print_layout_settings.grayscale = true;
-                                    }
+                                        "Halftone AM screen",
+                                    );
                                     if self.print_layout_settings.halftone_enabled {
-                                        self.print_layout_settings.grayscale = true;
                                         ui.indent("jpeg_viewer_print_halftone_options", |ui| {
-                                            let unit = self.print_layout_settings.dimension_unit;
-                                            let mut dot_size = unit.from_mm(self.print_layout_settings.halftone_dot_size_mm);
-                                            if ui.add(
-                                                egui::Slider::new(&mut dot_size, unit.from_mm(0.1)..=unit.from_mm(3.0))
-                                                    .text("Dot size / spacing")
-                                                    .suffix(format!(" {}", unit.label())),
-                                            ).changed() {
-                                                self.print_layout_settings.halftone_dot_size_mm = unit.to_mm(dot_size);
-                                            }
+                                            ui.add(
+                                                egui::Slider::new(
+                                                    &mut self.print_layout_settings.halftone_dot_pitch_dots,
+                                                    3..=128,
+                                                )
+                                                .text("Screen cell spacing")
+                                                .suffix(" printer dots"),
+                                            );
+                                            let pitch = self.print_layout_settings.halftone_dot_pitch_dots.max(3);
+                                            let lpi = self.print_layout_settings.output_dpi.max(1) as f32 / pitch as f32;
+                                            ui.label(egui::RichText::new(format!(
+                                                "Approx. screen ruling: {lpi:.1} lines/in ({pitch} device dots per cell)",
+                                            )).small().weak());
                                             ui.add(
                                                 egui::Slider::new(
                                                     &mut self.print_layout_settings.halftone_contrast,
@@ -1168,9 +1121,36 @@ impl ViewerApp {
                                                     ui.selectable_value(&mut self.print_layout_settings.halftone_pattern, PrintHalftonePattern::Diamond, PrintHalftonePattern::Diamond.label());
                                                     ui.selectable_value(&mut self.print_layout_settings.halftone_pattern, PrintHalftonePattern::Line, PrintHalftonePattern::Line.label());
                                                 });
+                                            let screen_angles = match (
+                                                self.print_layout_settings.grayscale,
+                                                self.print_layout_settings.halftone_pattern,
+                                            ) {
+                                                (true, PrintHalftonePattern::Round | PrintHalftonePattern::Square) => {
+                                                    "K 45° (single black screen)"
+                                                }
+                                                (true, PrintHalftonePattern::Diamond | PrintHalftonePattern::Line) => {
+                                                    "K 135° (single black screen)"
+                                                }
+                                                (false, PrintHalftonePattern::Round | PrintHalftonePattern::Square) => {
+                                                    "C 15° · M 75° · Y 0° · K 45°"
+                                                }
+                                                (false, PrintHalftonePattern::Diamond | PrintHalftonePattern::Line) => {
+                                                    "C 15° · M 75° · Y 0° · K 135°"
+                                                }
+                                            };
+                                            let screen_mode_note = if self.print_layout_settings.grayscale {
+                                                "Grayscale mode screens only the black (K) channel."
+                                            } else {
+                                                "Colour mode screens C, M, Y and K separately."
+                                            };
+                                            ui.label(egui::RichText::new(screen_mode_note).small().weak());
+                                            ui.label(egui::RichText::new(format!("Conventional screen angles: {screen_angles}.")).small().weak());
+                                            ui.label(egui::RichText::new(
+                                                "This is an RGB-simulated AM screen, not calibrated CMYK plate separation. For commercial press work, use the print provider's RIP/profile and agree on screen ruling, angles, dot shape and dot-gain compensation.",
+                                            ).small().weak());
                                         });
                                     }
-                                    ui.label(egui::RichText::new("Brightness and contrast affect photo pixels only; captions and the paper background remain unchanged. Halftone uses tonal gray dots with softened edges and forces grayscale.").small().weak());
+                                    ui.label(egui::RichText::new("Brightness and contrast affect photo pixels only; captions and the paper background remain unchanged.").small().weak());
                                     ui.separator();
 
                                     ui.heading("Output quality");
@@ -1178,8 +1158,15 @@ impl ViewerApp {
                                         ui.label("Output DPI");
                                         ui.add(egui::DragValue::new(&mut self.print_layout_settings.output_dpi).range(72..=1200).speed(5.0).suffix(" DPI"));
                                     });
-                                    ui.add(egui::Slider::new(&mut self.print_layout_settings.jpeg_quality, 1..=100).text("JPEG quality"));
-                                    ui.label(egui::RichText::new("Final pages are encoded as JPEG at this quality. Higher values preserve more detail but create larger print documents.").small().weak());
+                                    ui.add_enabled_ui(!self.print_layout_settings.halftone_enabled, |ui| {
+                                        ui.add(egui::Slider::new(&mut self.print_layout_settings.jpeg_quality, 1..=100).text("JPEG quality"));
+                                    });
+                                    let output_note = if self.print_layout_settings.halftone_enabled {
+                                        "Halftone pages are saved losslessly as PNG so JPEG compression does not damage the screen dots."
+                                    } else {
+                                        "Final pages are encoded as JPEG at this quality. Higher values preserve more detail but create larger print documents."
+                                    };
+                                    ui.label(egui::RichText::new(output_note).small().weak());
                                     ui.separator();
 
                                     ui.heading("Captions");
@@ -1212,7 +1199,11 @@ impl ViewerApp {
                             });
                             ui.separator();
                             let available = ui.available_size();
-                            let max_size = egui::vec2((available.x - 12.0).max(1.0), (available.y - 86.0).max(1.0));
+                            let proof_height = if self.print_layout_settings.halftone_enabled { 164.0 } else { 0.0 };
+                            let max_size = egui::vec2(
+                                (available.x - 12.0).max(1.0),
+                                (available.y - 86.0 - proof_height).max(1.0),
+                            );
                             let page_width = max_size.x.min(max_size.y * page_aspect);
                             let page_size = egui::vec2(page_width, page_width / page_aspect);
                             target_preview_dpi = preview_dpi_for_displayed_page(
@@ -1220,7 +1211,20 @@ impl ViewerApp {
                                 viewport_ctx.pixels_per_point(),
                                 paper_width_mm,
                             );
-                            let (page_rect, _) = ui.allocate_exact_size(page_size, egui::Sense::hover());
+                            let can_pick_halftone = self.print_layout_settings.halftone_enabled
+                                && !busy
+                                && preview_texture.is_some()
+                                && preview_error.is_none();
+                            let sense = if can_pick_halftone { egui::Sense::click() } else { egui::Sense::hover() };
+                            let (page_rect, page_response) = ui.allocate_exact_size(page_size, sense);
+                            if can_pick_halftone && page_response.clicked() {
+                                if let Some(pointer) = page_response.interact_pointer_pos() {
+                                    halftone_probe_click = Some((
+                                        ((pointer.x - page_rect.left()) / page_rect.width().max(1.0)).clamp(0.0, 1.0),
+                                        ((pointer.y - page_rect.top()) / page_rect.height().max(1.0)).clamp(0.0, 1.0),
+                                    ));
+                                }
+                            }
                             ui.painter().rect_filled(page_rect, 1.0, egui::Color32::WHITE);
                             ui.painter().rect_stroke(
                                 page_rect,
@@ -1242,6 +1246,27 @@ impl ViewerApp {
                                     egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
                                     egui::Color32::WHITE,
                                 );
+                                if let Some((selected_page, nx, ny)) = self.print_halftone_probe_position {
+                                    if selected_page == self.print_preview_page {
+                                        let center = egui::pos2(
+                                            page_rect.left() + nx * page_rect.width(),
+                                            page_rect.top() + ny * page_rect.height(),
+                                        );
+                                        ui.painter().circle_stroke(
+                                            center,
+                                            7.0,
+                                            egui::Stroke::new(1.5, egui::Color32::RED),
+                                        );
+                                        ui.painter().line_segment(
+                                            [center - egui::vec2(10.0, 0.0), center + egui::vec2(10.0, 0.0)],
+                                            egui::Stroke::new(1.0, egui::Color32::RED),
+                                        );
+                                        ui.painter().line_segment(
+                                            [center - egui::vec2(0.0, 10.0), center + egui::vec2(0.0, 10.0)],
+                                            egui::Stroke::new(1.0, egui::Color32::RED),
+                                        );
+                                    }
+                                }
                             } else if busy {
                                 ui.vertical_centered(|ui| {
                                     ui.add_space(40.0);
@@ -1261,6 +1286,34 @@ impl ViewerApp {
                                 ui.separator();
                                 ui.label(egui::RichText::new(format!("{target_preview_dpi:.0} DPI · 100% display pixels")).small().weak());
                             });
+                            if self.print_layout_settings.halftone_enabled {
+                                ui.separator();
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(egui::RichText::new("Halftone pixel detail").strong());
+                                        if let Some((page, _, texture)) = &self.print_halftone_probe_texture {
+                                            if *page == self.print_preview_page {
+                                                ui.image((texture.id(), egui::vec2(128.0, 128.0)));
+                                            } else {
+                                                ui.label(egui::RichText::new("Click a photo on the page").small().weak());
+                                            }
+                                        } else if let Some(error) = &self.print_halftone_probe_error {
+                                            ui.label(egui::RichText::new(error).color(ui.visuals().error_fg_color).small());
+                                        } else {
+                                            ui.allocate_ui(egui::vec2(128.0, 128.0), |ui| {
+                                                ui.centered_and_justified(|ui| {
+                                                    ui.label(egui::RichText::new("Click a photo on the page").small().weak());
+                                                });
+                                            });
+                                        }
+                                    });
+                                    ui.vertical(|ui| {
+                                        ui.add_space(24.0);
+                                        ui.label("64 × 64 output-device pixels, shown at 2× with nearest-neighbour sampling.");
+                                        ui.label(egui::RichText::new("This is a local AM-screen proof at the selected Output DPI. It uses the bounded preview source; the final page uses the full-resolution image.").small().weak());
+                                    });
+                                });
+                            }
                             if self.print_layout_settings.actual_size {
                                 ui.label(egui::RichText::new(format!("Actual-size output uses {} pixels per inch. Select the matching paper size and use 100% / Actual Size (no fit-to-page scaling) in the system print dialog.", self.print_layout_settings.output_dpi)).small().weak());
                             }
@@ -1304,6 +1357,59 @@ impl ViewerApp {
                 });
         });
 
+        if let Some(position) = halftone_probe_click {
+            // A new click represents a new inspection request. Clear the old
+            // patch first so clicking a margin or gap cannot leave stale proof
+            // pixels visible from the previous successful selection.
+            self.print_halftone_probe_texture = None;
+            self.print_halftone_probe_position = None;
+            self.print_halftone_probe_error = None;
+            if let Some(job) = self.print_preview_job.as_ref() {
+                match build_halftone_probe_patch(
+                    job,
+                    &self.print_layout_settings,
+                    self.print_preview_page,
+                    position,
+                ) {
+                    Ok(patch) => {
+                        let color_image = egui::ColorImage::from_rgb(
+                            [patch.width() as usize, patch.height() as usize],
+                            patch.as_raw(),
+                        );
+                        self.print_halftone_probe_serial = self.print_halftone_probe_serial.wrapping_add(1);
+                        let texture = ctx.load_texture(
+                            format!(
+                                "jpeg_viewer_halftone_probe_{}_{}",
+                                self.print_preview_page,
+                                self.print_halftone_probe_serial,
+                            ),
+                            color_image,
+                            egui::TextureOptions::NEAREST,
+                        );
+                        self.print_halftone_probe_texture = Some((
+                            self.print_preview_page,
+                            self.print_halftone_probe_serial,
+                            texture,
+                        ));
+                        self.print_halftone_probe_position = Some((
+                            self.print_preview_page,
+                            position.0,
+                            position.1,
+                        ));
+                        self.print_halftone_probe_error = None;
+                    }
+                    Err(error) => {
+                        self.print_halftone_probe_error = Some(error);
+                    }
+                }
+            }
+            if let Some(viewport_ctx) = &print_viewport_ctx {
+                viewport_ctx.request_repaint();
+            } else {
+                ctx.request_repaint();
+            }
+        }
+
         if previous_page_clicked || next_page_clicked {
             self.print_preview_page = if previous_page_clicked {
                 self.print_preview_page.saturating_sub(1)
@@ -1311,6 +1417,9 @@ impl ViewerApp {
                 (self.print_preview_page + 1).min(page_count.saturating_sub(1))
             };
             self.print_preview_texture = None;
+            self.print_halftone_probe_texture = None;
+            self.print_halftone_probe_position = None;
+            self.print_halftone_probe_error = None;
         }
 
         if close_requested || cancel_clicked {
@@ -1344,8 +1453,10 @@ impl ViewerApp {
             }
         }
 
-        let settings_changed =
-            !preview_layout_settings_equal(&settings_before_ui, &self.print_layout_settings);
+        let settings_changed = !preview_layout_settings_equal(
+            &settings_before_ui,
+            &self.print_layout_settings,
+        );
         if settings_changed {
             // A real, applied print-setting change is an explicit user retry.
             // Draft-only edits are excluded by preview_layout_settings_equal.
@@ -1354,6 +1465,9 @@ impl ViewerApp {
                 &mut self.print_preview_update_limit_reached,
             );
             self.print_preview_error = None;
+            self.print_halftone_probe_texture = None;
+            self.print_halftone_probe_position = None;
+            self.print_halftone_probe_error = None;
             if settings_before_ui.paper_size != self.print_layout_settings.paper_size {
                 self.print_paper_size_save_deadline =
                     Some(Instant::now() + Duration::from_millis(500));
@@ -1362,24 +1476,22 @@ impl ViewerApp {
                     viewport_ctx.request_repaint_after(Duration::from_millis(520));
                 }
             }
-            self.print_preview_refresh_deadline = Some(Instant::now() + Duration::from_millis(280));
+            self.print_preview_refresh_deadline = Some(
+                Instant::now() + Duration::from_millis(280),
+            );
             ctx.request_repaint_after(Duration::from_millis(300));
             if let Some(viewport_ctx) = &print_viewport_ctx {
                 viewport_ctx.request_repaint_after(Duration::from_millis(300));
             }
         }
 
-        if self
-            .print_paper_size_save_deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
+        if self.print_paper_size_save_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             self.persist_pending_print_paper_size();
         }
 
-        let preview_dpi_mismatch = self
-            .print_preview_job
-            .as_ref()
-            .is_some_and(|job| preview_dpi_requires_refresh(job.preview_dpi, target_preview_dpi));
+        let preview_dpi_mismatch = self.print_preview_job.as_ref().is_some_and(|job| {
+            preview_dpi_requires_refresh(job.preview_dpi, target_preview_dpi)
+        });
         if !self.print_preview_update_limit_reached
             && preview_dpi_mismatch
             && self.print_preview_refresh_deadline.is_none()
@@ -1387,7 +1499,9 @@ impl ViewerApp {
             // Refresh only when the completed raster is actually at least one
             // DPI away from the displayed page's target. Small point/scale jitter
             // must not repeatedly rebuild an already adequate preview.
-            self.print_preview_refresh_deadline = Some(Instant::now() + Duration::from_millis(180));
+            self.print_preview_refresh_deadline = Some(
+                Instant::now() + Duration::from_millis(180),
+            );
             ctx.request_repaint_after(Duration::from_millis(200));
             if let Some(viewport_ctx) = &print_viewport_ctx {
                 viewport_ctx.request_repaint_after(Duration::from_millis(200));
@@ -1414,11 +1528,7 @@ impl ViewerApp {
             let update_allowed = initial_preview_pending
                 || reserve_print_preview_update(&mut self.print_preview_update_count);
             if update_allowed {
-                if let Some(job) = self
-                    .print_preview_job
-                    .take()
-                    .or_else(|| self.print_layout_job.take())
-                {
+                if let Some(job) = self.print_preview_job.take().or_else(|| self.print_layout_job.take()) {
                     self.start_print_preview_build(job, target_preview_dpi, ctx);
                 }
             } else {
@@ -1472,16 +1582,11 @@ impl ViewerApp {
         match result {
             Ok(true) => {
                 self.queue_status = Some(if skipped_count == 0 {
-                    format!(
-                        "Submitted {printed_pages} page{} to the printer.",
-                        if printed_pages == 1 { "" } else { "s" }
-                    )
+                    format!("Submitted {printed_pages} page{} to the printer.", if printed_pages == 1 { "" } else { "s" })
                 } else {
-                    format!(
-                        "Submitted {printed_pages} page{} to the printer. Skipped {skipped_count} image{} that could not be decoded.",
+                    format!("Submitted {printed_pages} page{} to the printer. Skipped {skipped_count} image{} that could not be decoded.",
                         if printed_pages == 1 { "" } else { "s" },
-                        if skipped_count == 1 { "" } else { "s" }
-                    )
+                        if skipped_count == 1 { "" } else { "s" })
                 });
             }
             Ok(false) => self.queue_status = Some("Printing was cancelled.".to_owned()),
@@ -1489,3 +1594,4 @@ impl ViewerApp {
         }
     }
 }
+

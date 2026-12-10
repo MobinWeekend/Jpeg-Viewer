@@ -89,9 +89,12 @@ impl PrintPaperKind {
         }
         let (width_mm, height_mm) = self.dimensions_mm();
         match unit {
-            PrintDimensionUnit::Millimeters => {
-                format!("{} ({:.1} × {:.1} mm)", self.name(), width_mm, height_mm)
-            }
+            PrintDimensionUnit::Millimeters => format!(
+                "{} ({:.1} × {:.1} mm)",
+                self.name(),
+                width_mm,
+                height_mm
+            ),
             PrintDimensionUnit::Inches => format!(
                 "{} ({:.2} × {:.2} in)",
                 self.name(),
@@ -150,11 +153,7 @@ impl PrintPaperSize {
         if self.kind != PrintPaperKind::Custom {
             return self.kind.dimensions_mm();
         }
-        let factor = if self.unit == CustomPaperUnit::Inches {
-            25.4
-        } else {
-            1.0
-        };
+        let factor = if self.unit == CustomPaperUnit::Inches { 25.4 } else { 1.0 };
         (
             (self.custom_width * factor).clamp(25.0, 1000.0),
             (self.custom_height * factor).clamp(25.0, 1000.0),
@@ -353,8 +352,13 @@ pub(crate) struct PrintLayoutSettings {
     pub(crate) jpeg_quality: u8,
     pub(crate) grayscale: bool,
     pub(crate) halftone_enabled: bool,
-    /// Maximum halftone dot diameter and screen pitch in millimeters.
-    pub(crate) halftone_dot_size_mm: f32,
+    /// Halftone screen-cell pitch in output-device pixels (printer dots).
+    /// A three-dot cell is the minimum supported screen spacing.
+    pub(crate) halftone_dot_pitch_dots: u32,
+    /// Legacy saved setting, read only to migrate previous millimetre values.
+    /// It is deliberately never written to new presets.
+    #[serde(default, rename = "halftone_dot_size_mm", skip_serializing)]
+    pub(crate) halftone_dot_size_mm_legacy: Option<f32>,
     pub(crate) halftone_contrast: u16,
     pub(crate) halftone_pattern: PrintHalftonePattern,
     pub(crate) adjustment_scope: PrintAdjustmentScope,
@@ -425,7 +429,8 @@ impl Default for PrintLayoutSettings {
             jpeg_quality: DEFAULT_OUTPUT_JPEG_QUALITY,
             grayscale: false,
             halftone_enabled: false,
-            halftone_dot_size_mm: 0.7,
+            halftone_dot_pitch_dots: 3,
+            halftone_dot_size_mm_legacy: None,
             halftone_contrast: 100,
             halftone_pattern: PrintHalftonePattern::Round,
             adjustment_scope: PrintAdjustmentScope::WholeDocument,
@@ -468,19 +473,11 @@ impl PrintLayoutSettings {
         match self.preset {
             PrintLayoutPreset::OnePerPage => (1, 1),
             PrintLayoutPreset::TwoPerPage => {
-                if landscape {
-                    (2, 1)
-                } else {
-                    (1, 2)
-                }
+                if landscape { (2, 1) } else { (1, 2) }
             }
             PrintLayoutPreset::FourPerPage => (2, 2),
             PrintLayoutPreset::ContactSheet => {
-                if landscape {
-                    (5, 4)
-                } else {
-                    (4, 5)
-                }
+                if landscape { (5, 4) } else { (4, 5) }
             }
             PrintLayoutPreset::Custom => (
                 self.columns.clamp(1, 8) as usize,
@@ -541,10 +538,7 @@ pub(super) fn load_print_preferences(settings_path: &Path) -> PrintPreferencesFi
         .unwrap_or_default()
 }
 
-pub(super) fn save_print_preferences(
-    settings_path: &Path,
-    preferences: &PrintPreferencesFile,
-) -> Result<(), String> {
+pub(super) fn save_print_preferences(settings_path: &Path, preferences: &PrintPreferencesFile) -> Result<(), String> {
     let path = print_preferences_path(settings_path);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -563,28 +557,19 @@ pub(super) fn save_print_preferences(
         .map_err(|error| format!("could not finish saving print preferences: {error}"))
 }
 
-pub(super) fn save_last_used_paper_size(
-    settings_path: &Path,
-    paper_size: PrintPaperSize,
-) -> Result<(), String> {
+pub(super) fn save_last_used_paper_size(settings_path: &Path, paper_size: PrintPaperSize) -> Result<(), String> {
     let mut preferences = load_print_preferences(settings_path);
     preferences.last_paper_size = paper_size;
     save_print_preferences(settings_path, &preferences)
 }
 
-pub(super) fn save_print_presets(
-    settings_path: &Path,
-    presets: Vec<PrintSettingsPreset>,
-) -> Result<(), String> {
+pub(super) fn save_print_presets(settings_path: &Path, presets: Vec<PrintSettingsPreset>) -> Result<(), String> {
     let mut preferences = load_print_preferences(settings_path);
     preferences.presets = presets;
     save_print_preferences(settings_path, &preferences)
 }
 
-pub(super) fn preset_settings_equal(
-    left: &PrintLayoutSettings,
-    right: &PrintLayoutSettings,
-) -> bool {
+pub(super) fn preset_settings_equal(left: &PrintLayoutSettings, right: &PrintLayoutSettings) -> bool {
     let mut left = left.clone();
     let mut right = right.clone();
     left.selected_image = 0;
@@ -596,10 +581,7 @@ pub(super) fn preset_settings_equal(
     left == right
 }
 
-pub(super) fn current_print_preset_name(
-    settings: &PrintLayoutSettings,
-    presets: &[PrintSettingsPreset],
-) -> String {
+pub(super) fn current_print_preset_name(settings: &PrintLayoutSettings, presets: &[PrintSettingsPreset]) -> String {
     presets
         .iter()
         .find(|preset| preset_settings_equal(settings, &preset.settings))
@@ -607,36 +589,24 @@ pub(super) fn current_print_preset_name(
         .unwrap_or_else(|| "User Preset".to_owned())
 }
 
-pub(super) fn default_print_preset_name(
-    settings: &PrintLayoutSettings,
-    presets: &[PrintSettingsPreset],
-) -> String {
+pub(super) fn default_print_preset_name(settings: &PrintLayoutSettings, presets: &[PrintSettingsPreset]) -> String {
     let orientation = match settings.orientation {
         PrintOrientation::Automatic => "Portrait",
         PrintOrientation::Portrait => "Portrait",
         PrintOrientation::Landscape => "Landscape",
     };
-    let base = format!(
-        "{} {orientation}",
-        settings.paper_size.label(settings.dimension_unit)
-    );
+    let base = format!("{} {orientation}", settings.paper_size.label(settings.dimension_unit));
     let mut number = 1_u32;
     loop {
         let candidate = format!("{base} {number}");
-        if !presets
-            .iter()
-            .any(|preset| preset.name.eq_ignore_ascii_case(&candidate))
-        {
+        if !presets.iter().any(|preset| preset.name.eq_ignore_ascii_case(&candidate)) {
             return candidate;
         }
         number = number.saturating_add(1);
     }
 }
 
-pub(super) fn normalize_orientation_for_image_count(
-    settings: &mut PrintLayoutSettings,
-    _image_count: usize,
-) {
+pub(super) fn normalize_orientation_for_image_count(settings: &mut PrintLayoutSettings, _image_count: usize) {
     // Keep deserializing the legacy Automatic value, but never select an
     // orientation from image metadata. The page orientation is always explicit.
     if settings.orientation == PrintOrientation::Automatic {
@@ -647,7 +617,16 @@ pub(super) fn normalize_orientation_for_image_count(
 pub(super) fn sanitize_print_layout_settings(settings: &mut PrintLayoutSettings) {
     settings.output_dpi = settings.output_dpi.clamp(72, 1200);
     settings.jpeg_quality = settings.jpeg_quality.clamp(1, 100);
-    settings.halftone_dot_size_mm = settings.halftone_dot_size_mm.clamp(0.1, 3.0);
+    if let Some(legacy_mm) = settings.halftone_dot_size_mm_legacy.take() {
+        if legacy_mm.is_finite() {
+            settings.halftone_dot_pitch_dots = (legacy_mm.clamp(0.1, 3.0)
+                * settings.output_dpi as f32
+                / 25.4)
+                .round()
+                .max(3.0) as u32;
+        }
+    }
+    settings.halftone_dot_pitch_dots = settings.halftone_dot_pitch_dots.clamp(3, 128);
     settings.halftone_contrast = settings.halftone_contrast.clamp(0, 200);
     settings.brightness = settings.brightness.clamp(-100, 100);
     settings.contrast = settings.contrast.clamp(-100, 100);
@@ -676,8 +655,7 @@ pub(super) fn sanitize_print_layout_settings(settings: &mut PrintLayoutSettings)
             (25.0, 1000.0)
         };
         settings.paper_size.custom_width = settings.paper_size.custom_width.clamp(minimum, maximum);
-        settings.paper_size.custom_height =
-            settings.paper_size.custom_height.clamp(minimum, maximum);
+        settings.paper_size.custom_height = settings.paper_size.custom_height.clamp(minimum, maximum);
     }
 
     for placement in &mut settings.image_placements {
@@ -694,22 +672,12 @@ pub(super) fn sanitize_print_layout_settings(settings: &mut PrintLayoutSettings)
     }
 }
 
-pub(super) fn selected_page_dimensions_mm(
-    settings: &PrintLayoutSettings,
-    landscape: bool,
-) -> (f32, f32) {
+pub(super) fn selected_page_dimensions_mm(settings: &PrintLayoutSettings, landscape: bool) -> (f32, f32) {
     let (width, height) = settings.paper_size.dimensions_mm();
-    if landscape {
-        (height, width)
-    } else {
-        (width, height)
-    }
+    if landscape { (height, width) } else { (width, height) }
 }
 
-pub(super) fn set_print_dimension_unit(
-    settings: &mut PrintLayoutSettings,
-    unit: PrintDimensionUnit,
-) {
+pub(super) fn set_print_dimension_unit(settings: &mut PrintLayoutSettings, unit: PrintDimensionUnit) {
     if settings.dimension_unit == unit {
         return;
     }
@@ -719,8 +687,7 @@ pub(super) fn set_print_dimension_unit(
 
 pub(super) fn synchronize_print_dimension_units(settings: &mut PrintLayoutSettings) {
     let unit = settings.dimension_unit;
-    let (custom_width_mm, custom_height_mm) = if settings.paper_size.kind == PrintPaperKind::Custom
-    {
+    let (custom_width_mm, custom_height_mm) = if settings.paper_size.kind == PrintPaperKind::Custom {
         settings.paper_size.dimensions_mm()
     } else {
         // Preserve the saved custom size even while a standard paper preset is
@@ -777,11 +744,7 @@ pub(super) fn print_nesting_size_ui(ui: &mut egui::Ui, settings: &mut PrintLayou
         let response = ui.add(
             egui::DragValue::new(&mut minimum)
                 .range(range.clone())
-                .speed(if unit == PrintDimensionUnit::Inches {
-                    0.01
-                } else {
-                    0.2
-                })
+                .speed(if unit == PrintDimensionUnit::Inches { 0.01 } else { 0.2 })
                 .suffix(format!(" {}", unit.label())),
         );
         if response.changed() {
@@ -793,11 +756,7 @@ pub(super) fn print_nesting_size_ui(ui: &mut egui::Ui, settings: &mut PrintLayou
         let response = ui.add(
             egui::DragValue::new(&mut maximum)
                 .range(range)
-                .speed(if unit == PrintDimensionUnit::Inches {
-                    0.01
-                } else {
-                    0.2
-                })
+                .speed(if unit == PrintDimensionUnit::Inches { 0.01 } else { 0.2 })
                 .suffix(format!(" {}", unit.label())),
         );
         if response.changed() {
@@ -814,14 +773,11 @@ pub(super) fn print_nesting_size_ui(ui: &mut egui::Ui, settings: &mut PrintLayou
     );
 }
 
-pub(super) fn page_pixel_dimensions_at_dpi(
-    settings: &PrintLayoutSettings,
-    landscape: bool,
-    dpi: f32,
-) -> (u32, u32) {
+pub(super) fn page_pixel_dimensions_at_dpi(settings: &PrintLayoutSettings, landscape: bool, dpi: f32) -> (u32, u32) {
     let (width_mm, height_mm) = selected_page_dimensions_mm(settings, landscape);
     (
         (width_mm / 25.4 * dpi).round().max(1.0) as u32,
         (height_mm / 25.4 * dpi).round().max(1.0) as u32,
     )
 }
+

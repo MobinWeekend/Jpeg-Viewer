@@ -1,5 +1,7 @@
-use super::settings::print_preferences_path;
 use super::*;
+use super::settings::print_preferences_path;
+
+
 
 #[test]
 fn layout_presets_produce_expected_grids() {
@@ -61,24 +63,12 @@ fn page_count_uses_selected_grid_capacity() {
 #[test]
 fn selected_paper_dimensions_are_used_for_output_rasters() {
     let mut settings = PrintLayoutSettings::default();
-    assert_eq!(
-        page_pixel_dimensions_at_dpi(&settings, false, 300.0),
-        (2480, 3508)
-    );
-    assert_eq!(
-        page_pixel_dimensions_at_dpi(&settings, true, 300.0),
-        (3508, 2480)
-    );
-    assert_eq!(
-        page_pixel_dimensions_at_dpi(&settings, false, 150.0),
-        (1240, 1754)
-    );
+    assert_eq!(page_pixel_dimensions_at_dpi(&settings, false, 300.0), (2480, 3508));
+    assert_eq!(page_pixel_dimensions_at_dpi(&settings, true, 300.0), (3508, 2480));
+    assert_eq!(page_pixel_dimensions_at_dpi(&settings, false, 150.0), (1240, 1754));
 
     settings.paper_size.kind = PrintPaperKind::Letter;
-    assert_eq!(
-        page_pixel_dimensions_at_dpi(&settings, false, 300.0),
-        (2550, 3300)
-    );
+    assert_eq!(page_pixel_dimensions_at_dpi(&settings, false, 300.0), (2550, 3300));
 
     settings.paper_size = PrintPaperSize {
         kind: PrintPaperKind::Custom,
@@ -86,18 +76,13 @@ fn selected_paper_dimensions_are_used_for_output_rasters() {
         custom_height: 11.0,
         unit: CustomPaperUnit::Inches,
     };
-    assert_eq!(
-        page_pixel_dimensions_at_dpi(&settings, false, 300.0),
-        (2550, 3300)
-    );
+    assert_eq!(page_pixel_dimensions_at_dpi(&settings, false, 300.0), (2550, 3300));
 }
 
 #[test]
 fn paper_size_is_the_only_implicit_persistent_print_setting() {
-    let test_directory = std::env::temp_dir().join(format!(
-        "jpeg-viewer-print-prefs-test-{}",
-        std::process::id()
-    ));
+    let test_directory = std::env::temp_dir()
+        .join(format!("jpeg-viewer-print-prefs-test-{}", std::process::id()));
     fs::create_dir_all(&test_directory).expect("test directory should be creatable");
     let settings_path = test_directory.join("settings.ini");
     let preferences_path = print_preferences_path(&settings_path);
@@ -134,7 +119,7 @@ fn loaded_print_presets_are_clamped_to_supported_ranges() {
     let mut settings = PrintLayoutSettings::default();
     settings.output_dpi = 10_000;
     settings.jpeg_quality = 0;
-    settings.halftone_dot_size_mm = 0.0;
+    settings.halftone_dot_pitch_dots = 0;
     settings.halftone_contrast = 500;
     settings.brightness = 200;
     settings.contrast = -200;
@@ -153,7 +138,7 @@ fn loaded_print_presets_are_clamped_to_supported_ranges() {
     sanitize_print_layout_settings(&mut settings);
     assert_eq!(settings.output_dpi, 1200);
     assert_eq!(settings.jpeg_quality, 1);
-    assert_eq!(settings.halftone_dot_size_mm, 0.1);
+    assert_eq!(settings.halftone_dot_pitch_dots, 3);
     assert_eq!(settings.halftone_contrast, 200);
     assert_eq!(settings.brightness, 100);
     assert_eq!(settings.contrast, -100);
@@ -167,10 +152,23 @@ fn loaded_print_presets_are_clamped_to_supported_ranges() {
 }
 
 #[test]
-fn new_print_settings_default_to_300_dpi_and_jpeg_quality_92() {
+fn new_print_settings_default_to_300_dpi_and_three_device_dots_per_screen_cell() {
     let settings = PrintLayoutSettings::default();
     assert_eq!(settings.output_dpi, 300);
     assert_eq!(settings.jpeg_quality, 92);
+    assert_eq!(settings.halftone_dot_pitch_dots, 3);
+}
+
+#[test]
+fn legacy_halftone_millimeter_setting_migrates_to_device_dot_count() {
+    let mut settings: PrintLayoutSettings = serde_json::from_str(
+        r#"{"halftone_dot_size_mm":0.7}"#,
+    )
+    .expect("legacy halftone setting should remain readable");
+    sanitize_print_layout_settings(&mut settings);
+    assert_eq!(settings.halftone_dot_pitch_dots, 8);
+    let encoded = serde_json::to_string(&settings).expect("new setting should serialize");
+    assert!(!encoded.contains("halftone_dot_size_mm"));
 }
 
 #[test]
@@ -180,7 +178,7 @@ fn print_presets_round_trip_without_per_image_placement_state() {
     settings.jpeg_quality = 92;
     settings.grayscale = true;
     settings.halftone_enabled = true;
-    settings.halftone_dot_size_mm = 0.9;
+    settings.halftone_dot_pitch_dots = 9;
     settings.halftone_contrast = 125;
     settings.halftone_pattern = PrintHalftonePattern::Diamond;
     settings.adjustment_scope = PrintAdjustmentScope::PerPhoto;
@@ -195,23 +193,16 @@ fn print_presets_round_trip_without_per_image_placement_state() {
         settings: preset_settings,
     };
     let encoded = serde_json::to_vec(&preset).expect("preset should serialize");
-    let decoded: PrintSettingsPreset =
-        serde_json::from_slice(&encoded).expect("preset should deserialize");
+    let decoded: PrintSettingsPreset = serde_json::from_slice(&encoded).expect("preset should deserialize");
     assert_eq!(decoded.name, "A4 Portrait 1");
     assert_eq!(decoded.settings.output_dpi, 600);
     assert_eq!(decoded.settings.jpeg_quality, 92);
     assert!(decoded.settings.grayscale);
     assert!(decoded.settings.halftone_enabled);
-    assert_eq!(decoded.settings.halftone_dot_size_mm, 0.9);
+    assert_eq!(decoded.settings.halftone_dot_pitch_dots, 9);
     assert_eq!(decoded.settings.halftone_contrast, 125);
-    assert_eq!(
-        decoded.settings.halftone_pattern,
-        PrintHalftonePattern::Diamond
-    );
-    assert_eq!(
-        decoded.settings.adjustment_scope,
-        PrintAdjustmentScope::PerPhoto
-    );
+    assert_eq!(decoded.settings.halftone_pattern, PrintHalftonePattern::Diamond);
+    assert_eq!(decoded.settings.adjustment_scope, PrintAdjustmentScope::PerPhoto);
     assert_eq!(decoded.settings.brightness, 12);
     assert_eq!(decoded.settings.contrast, -8);
     assert!(decoded.settings.show_file_location);
@@ -225,11 +216,7 @@ fn synthetic_print_source(width: u32, height: u32, index: usize) -> PrintSourceI
         label: format!("synthetic-{index}.jpg"),
         width,
         height,
-        preview: Arc::new(RgbImage::from_pixel(
-            width.min(32),
-            height.min(32),
-            image::Rgb([30, 60, 90]),
-        )),
+        preview: Arc::new(RgbImage::from_pixel(width.min(32), height.min(32), image::Rgb([30, 60, 90]))),
         is_edited: false,
     }
 }
@@ -253,19 +240,11 @@ fn masonry_columns_pack_every_image_inside_the_page() {
     let plans = build_print_page_plans(&images, &settings, false);
     let ordered = plans
         .iter()
-        .flat_map(|plan| {
-            plan.source_indices
-                .as_ref()
-                .expect("masonry pages use source indices")
-        })
+        .flat_map(|plan| plan.source_indices.as_ref().expect("masonry pages use source indices"))
         .copied()
         .collect::<Vec<_>>();
     assert_eq!(ordered, (0..images.len()).collect::<Vec<_>>());
-    assert!(
-        plans
-            .iter()
-            .all(|plan| plan.cells.as_ref().unwrap().len() == plan.end - plan.start)
-    );
+    assert!(plans.iter().all(|plan| plan.cells.as_ref().unwrap().len() == plan.end - plan.start));
     let first_page_x = plans[0]
         .cells
         .as_ref()
@@ -273,11 +252,7 @@ fn masonry_columns_pack_every_image_inside_the_page() {
         .iter()
         .map(|cell| (cell.x_mm * 100.0).round() as i32)
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(
-        first_page_x.len(),
-        3,
-        "fixed-column masonry should use all requested columns"
-    );
+    assert_eq!(first_page_x.len(), 3, "fixed-column masonry should use all requested columns");
     for plan in plans {
         for cell in plan.cells.unwrap() {
             assert!(cell.x_mm >= 0.0 && cell.y_mm >= 0.0);
@@ -306,11 +281,7 @@ fn masonry_rows_pack_every_image_inside_the_page() {
     let plans = build_print_page_plans(&images, &settings, false);
     let ordered = plans
         .iter()
-        .flat_map(|plan| {
-            plan.source_indices
-                .as_ref()
-                .expect("masonry pages use source indices")
-        })
+        .flat_map(|plan| plan.source_indices.as_ref().expect("masonry pages use source indices"))
         .copied()
         .collect::<Vec<_>>();
     assert_eq!(ordered, (0..images.len()).collect::<Vec<_>>());
@@ -341,11 +312,7 @@ fn masonry_fixed_rows_uses_the_requested_number_of_rows() {
         .iter()
         .map(|cell| (cell.y_mm * 100.0).round() as i32)
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(
-        first_page_y.len(),
-        2,
-        "fixed-row masonry should use both requested rows"
-    );
+    assert_eq!(first_page_y.len(), 2, "fixed-row masonry should use both requested rows");
 }
 
 #[test]
@@ -379,9 +346,7 @@ fn nesting_packs_every_photo_inside_page_bounds_without_cell_overlap() {
     assert_eq!(ordered, (0..images.len()).collect::<Vec<_>>());
 
     for plan in plans {
-        let source_indices = plan
-            .source_indices
-            .expect("Nesting pages map each cell to a source");
+        let source_indices = plan.source_indices.expect("Nesting pages map each cell to a source");
         let cells = plan.cells.expect("Nesting pages contain packed cells");
         assert_eq!(source_indices.len(), cells.len());
         for cell in &cells {
@@ -395,13 +360,11 @@ fn nesting_packs_every_photo_inside_page_bounds_without_cell_overlap() {
             for right in left + 1..cells.len() {
                 let a = cells[left];
                 let b = cells[right];
-                let overlap_x = (a.x_mm + a.width_mm).min(b.x_mm + b.width_mm) - a.x_mm.max(b.x_mm);
-                let overlap_y =
-                    (a.y_mm + a.height_mm).min(b.y_mm + b.height_mm) - a.y_mm.max(b.y_mm);
-                assert!(
-                    overlap_x <= 0.01 || overlap_y <= 0.01,
-                    "Nesting cells must not overlap"
-                );
+                let overlap_x = (a.x_mm + a.width_mm).min(b.x_mm + b.width_mm)
+                    - a.x_mm.max(b.x_mm);
+                let overlap_y = (a.y_mm + a.height_mm).min(b.y_mm + b.height_mm)
+                    - a.y_mm.max(b.y_mm);
+                assert!(overlap_x <= 0.01 || overlap_y <= 0.01, "Nesting cells must not overlap");
             }
         }
     }
@@ -500,10 +463,7 @@ fn nesting_actual_size_renders_into_its_source_pixel_physical_cell() {
 
     let plans = build_print_page_plans(std::slice::from_ref(&image), &settings, false);
     let plan = &plans[0];
-    let cells = plan
-        .cells
-        .as_deref()
-        .expect("Nesting must provide variable cells");
+    let cells = plan.cells.as_deref().expect("Nesting must provide variable cells");
     let (page_width, page_height) = page_pixel_dimensions_at_dpi(&settings, false, 100.0);
     let page = render_layout_page(
         &[&image],
@@ -540,10 +500,7 @@ fn nesting_actual_size_render_uses_the_expanded_source_pixel_cell() {
     settings.actual_size = true;
 
     let plans = build_print_page_plans(std::slice::from_ref(&image), &settings, false);
-    let cells = plans[0]
-        .cells
-        .as_deref()
-        .expect("Nesting must provide variable cells");
+    let cells = plans[0].cells.as_deref().expect("Nesting must provide variable cells");
     let cell = cells[0];
     assert!((cell.width_mm - 152.4).abs() < 0.1);
     assert!((cell.height_mm - 76.2).abs() < 0.1);
@@ -686,12 +643,7 @@ fn nesting_respects_per_photo_size_then_clamps_to_minimum_and_maximum() {
     let plans = build_print_page_plans(&images, &settings, false);
     let mut placed = HashMap::new();
     for plan in plans {
-        for (source_index, cell) in plan
-            .source_indices
-            .unwrap()
-            .into_iter()
-            .zip(plan.cells.unwrap())
-        {
+        for (source_index, cell) in plan.source_indices.unwrap().into_iter().zip(plan.cells.unwrap()) {
             placed.insert(source_index, cell);
         }
     }
@@ -751,11 +703,7 @@ fn nesting_shrinks_automatic_photos_toward_minimum_to_use_leftover_space() {
     settings.gap_mm = 0.0;
 
     let plans = build_print_page_plans(&images, &settings, false);
-    assert_eq!(
-        plans.len(),
-        1,
-        "the second photo should shrink into the first page's remaining area"
-    );
+    assert_eq!(plans.len(), 1, "the second photo should shrink into the first page's remaining area");
     let cells = plans[0].cells.as_ref().unwrap();
     assert_eq!(cells.len(), 2);
     assert!((cells[0].width_mm - 150.0).abs() < 0.1);
@@ -796,10 +744,7 @@ fn best_fit_fill_crop_preserves_page_margins_and_photo_gaps() {
 
     let plans = build_print_page_plans(&images, &settings, false);
     let (page_width, page_height) = selected_page_dimensions_mm(&settings, false);
-    let cells = plans[0]
-        .cells
-        .as_ref()
-        .expect("Best Fit should generate cells");
+    let cells = plans[0].cells.as_ref().expect("Best Fit should generate cells");
     assert_eq!(cells.len(), 2);
 
     let printable_width = page_width - settings.margin_left_mm - settings.margin_right_mm;
@@ -873,10 +818,7 @@ fn dimension_unit_is_saved_for_standard_paper_sizes() {
     set_print_dimension_unit(&mut settings, PrintDimensionUnit::Inches);
     assert_eq!(settings.paper_size.unit, CustomPaperUnit::Inches);
     assert_eq!(settings.paper_size.dimensions_mm(), (210.0, 297.0));
-    assert_eq!(
-        PrintPaperKind::A4.label(PrintDimensionUnit::Inches),
-        "A4 (8.27 × 11.69 in)"
-    );
+    assert_eq!(PrintPaperKind::A4.label(PrintDimensionUnit::Inches), "A4 (8.27 × 11.69 in)");
 }
 
 #[test]
@@ -910,10 +852,7 @@ fn switching_dimension_units_preserves_canonical_physical_sizes() {
     assert!((settings.paper_size.custom_width - 210.0 / 25.4).abs() < 0.001);
     assert!((settings.paper_size.custom_height - 297.0 / 25.4).abs() < 0.001);
     assert_eq!(settings.paper_size.unit, CustomPaperUnit::Inches);
-    assert_eq!(
-        settings.image_placements[0].physical_size_unit,
-        PrintDimensionUnit::Inches
-    );
+    assert_eq!(settings.image_placements[0].physical_size_unit, PrintDimensionUnit::Inches);
     assert_eq!(settings.image_placements[0].physical_width_mm, 100.0);
 
     set_print_dimension_unit(&mut settings, PrintDimensionUnit::Millimeters);
@@ -944,10 +883,7 @@ fn best_fit_stacks_wide_images_as_full_width_rows_on_portrait_pages() {
     let plans = build_print_page_plans(&images, &settings, false);
     assert_eq!(plans.len(), 3);
     assert_eq!(plans[0].end - plans[0].start, 2);
-    let first_cells = plans[0]
-        .cells
-        .as_ref()
-        .expect("BestFit should use custom cells");
+    let first_cells = plans[0].cells.as_ref().expect("BestFit should use custom cells");
     assert_eq!(first_cells.len(), 2);
     assert_eq!(plans[0].source_indices.as_ref().map(Vec::len), Some(2));
     assert!((first_cells[0].x_mm - first_cells[1].x_mm).abs() < 0.01);
@@ -973,10 +909,7 @@ fn best_fit_page_plans_include_every_image_without_exceeding_page_bounds() {
     for plan in plans {
         let cells = plan.cells.expect("BestFit should include page cells");
         assert_eq!(cells.len(), plan.end - plan.start);
-        assert_eq!(
-            plan.source_indices.as_ref().map(Vec::len),
-            Some(plan.end - plan.start)
-        );
+        assert_eq!(plan.source_indices.as_ref().map(Vec::len), Some(plan.end - plan.start));
         for cell in cells {
             assert!(cell.x_mm >= 0.0 && cell.y_mm >= 0.0);
             assert!(cell.x_mm + cell.width_mm <= 190.1);
@@ -1055,52 +988,16 @@ fn preview_and_final_image_fit_scales_match_at_their_respective_dpi() {
 #[test]
 fn allow_scaling_can_enlarge_small_images_and_adjust_scale_in_both_directions() {
     let fit_without_upscale = calculate_image_draw_scale(
-        (400, 300),
-        (400, 300),
-        (800, 600),
-        DEFAULT_OUTPUT_DPI as f32,
-        DEFAULT_OUTPUT_DPI as f32,
-        false,
-        100.0,
-        false,
-        false,
-        0.0,
+        (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, false, false, 0.0,
     );
     let fit_with_upscale = calculate_image_draw_scale(
-        (400, 300),
-        (400, 300),
-        (800, 600),
-        DEFAULT_OUTPUT_DPI as f32,
-        DEFAULT_OUTPUT_DPI as f32,
-        false,
-        100.0,
-        true,
-        false,
-        0.0,
+        (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, true, false, 0.0,
     );
     let smaller = calculate_image_draw_scale(
-        (400, 300),
-        (400, 300),
-        (800, 600),
-        DEFAULT_OUTPUT_DPI as f32,
-        DEFAULT_OUTPUT_DPI as f32,
-        false,
-        100.0,
-        true,
-        false,
-        -20.0,
+        (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, true, false, -20.0,
     );
     let larger = calculate_image_draw_scale(
-        (400, 300),
-        (400, 300),
-        (800, 600),
-        DEFAULT_OUTPUT_DPI as f32,
-        DEFAULT_OUTPUT_DPI as f32,
-        false,
-        100.0,
-        true,
-        false,
-        20.0,
+        (400, 300), (400, 300), (800, 600), DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32, false, 100.0, true, false, 20.0,
     );
     assert!((fit_without_upscale - 1.0).abs() < 0.001);
     assert!((fit_with_upscale - 2.0).abs() < 0.001);
@@ -1139,11 +1036,7 @@ fn allow_scaling_to_fit_applies_to_every_page_layout() {
             None,
         )
         .expect("upscaling should work for every page layout");
-        assert_eq!(
-            *fitted.get_pixel(15, 10),
-            image::Rgb([240, 20, 20]),
-            "preset: {preset:?}"
-        );
+        assert_eq!(*fitted.get_pixel(15, 10), image::Rgb([240, 20, 20]), "preset: {preset:?}");
 
         settings.allow_scaling_to_fit = false;
         let mut native_size = RgbImage::from_pixel(100, 80, image::Rgb([255, 255, 255]));
@@ -1159,58 +1052,29 @@ fn allow_scaling_to_fit_applies_to_every_page_layout() {
             None,
         )
         .expect("disabled upscaling should retain native image size");
-        assert_eq!(
-            *native_size.get_pixel(15, 10),
-            image::Rgb([255, 255, 255]),
-            "preset: {preset:?}"
-        );
-        assert_eq!(
-            *native_size.get_pixel(45, 35),
-            image::Rgb([240, 20, 20]),
-            "preset: {preset:?}"
-        );
+        assert_eq!(*native_size.get_pixel(15, 10), image::Rgb([255, 255, 255]), "preset: {preset:?}");
+        assert_eq!(*native_size.get_pixel(45, 35), image::Rgb([240, 20, 20]), "preset: {preset:?}");
     }
 }
 
 #[test]
 fn fill_cells_crop_uses_cover_scale_and_clips_overflow() {
     let contain = calculate_image_draw_scale(
-        (400, 800),
-        (400, 800),
-        (800, 400),
-        DEFAULT_OUTPUT_DPI as f32,
-        DEFAULT_OUTPUT_DPI as f32,
-        false,
-        100.0,
-        false,
-        false,
-        0.0,
+        (400, 800), (400, 800), (800, 400),
+        DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32,
+        false, 100.0, false, false, 0.0,
     );
     let cover = calculate_image_draw_scale(
-        (400, 800),
-        (400, 800),
-        (800, 400),
-        DEFAULT_OUTPUT_DPI as f32,
-        DEFAULT_OUTPUT_DPI as f32,
-        false,
-        100.0,
-        false,
-        true,
-        0.0,
+        (400, 800), (400, 800), (800, 400),
+        DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32,
+        false, 100.0, false, true, 0.0,
     );
     assert!((contain - 0.5).abs() < 0.001);
     assert!((cover - 2.0).abs() < 0.001);
     let cover_with_contain_adjustment_enabled = calculate_image_draw_scale(
-        (400, 800),
-        (400, 800),
-        (800, 400),
-        DEFAULT_OUTPUT_DPI as f32,
-        DEFAULT_OUTPUT_DPI as f32,
-        false,
-        100.0,
-        true,
-        true,
-        -25.0,
+        (400, 800), (400, 800), (800, 400),
+        DEFAULT_OUTPUT_DPI as f32, DEFAULT_OUTPUT_DPI as f32,
+        false, 100.0, true, true, -25.0,
     );
     assert!((cover_with_contain_adjustment_enabled - cover).abs() < 0.001);
 
@@ -1231,10 +1095,7 @@ fn fill_cells_crop_uses_cover_scale_and_clips_overflow() {
         None,
     )
     .expect("cover fit should clip overflow to the cell");
-    assert!(
-        cell.pixels()
-            .all(|pixel| *pixel == image::Rgb([240, 20, 20]))
-    );
+    assert!(cell.pixels().all(|pixel| *pixel == image::Rgb([240, 20, 20])));
 }
 
 #[test]
@@ -1349,16 +1210,10 @@ fn preview_settings_ignore_only_the_selected_photo_control() {
     original.image_placements = vec![PrintImagePlacement::default(); 2];
     let mut selected_another_photo = original.clone();
     selected_another_photo.selected_image = 1;
-    assert!(preview_layout_settings_equal(
-        &original,
-        &selected_another_photo
-    ));
+    assert!(preview_layout_settings_equal(&original, &selected_another_photo));
 
     selected_another_photo.image_placements[1].position_x = 65.0;
-    assert!(!preview_layout_settings_equal(
-        &original,
-        &selected_another_photo
-    ));
+    assert!(!preview_layout_settings_equal(&original, &selected_another_photo));
 }
 
 #[test]
@@ -1386,12 +1241,7 @@ fn best_fit_reordering_is_stable_and_preserves_every_source() {
     let mut sorted = reordered.clone();
     sorted.sort_unstable();
     assert_eq!(sorted, vec![0, 1, 2, 3]);
-    assert!(
-        reordered
-            .iter()
-            .take(2)
-            .all(|index| *index == 1 || *index == 3)
-    );
+    assert!(reordered.iter().take(2).all(|index| *index == 1 || *index == 3));
 
     let second = build_print_page_plans(&images, &settings, false)
         .into_iter()
@@ -1434,14 +1284,22 @@ fn resized_cache_replacement_keeps_memory_accounting_consistent() {
         contrast: 0,
         grayscale: false,
         halftone_enabled: false,
-        halftone_dot_pitch_px: 2,
+        halftone_dot_pitch_milli_px: 3000,
+        halftone_origin_x: 0,
+        halftone_origin_y: 0,
         halftone_contrast: 100,
         halftone_pattern: PrintHalftonePattern::Round,
     };
-    cache.insert(key, RgbImage::from_pixel(10, 10, image::Rgb([1, 2, 3])));
+    cache.insert(
+        key,
+        RgbImage::from_pixel(10, 10, image::Rgb([1, 2, 3])),
+    );
     assert_eq!(cache.bytes, 300);
 
-    cache.insert(key, RgbImage::from_pixel(10, 10, image::Rgb([4, 5, 6])));
+    cache.insert(
+        key,
+        RgbImage::from_pixel(10, 10, image::Rgb([4, 5, 6])),
+    );
     assert_eq!(cache.bytes, 300);
     assert_eq!(cache.entries.len(), 1);
 }
@@ -1513,18 +1371,8 @@ fn actual_size_uses_literal_source_pixel_scale() {
         ..PrintImagePlacement::default()
     };
 
-    draw_source_in_cell(
-        &mut cell,
-        &source,
-        (10, 10),
-        &settings,
-        placement,
-        DEFAULT_OUTPUT_DPI as f32,
-        0,
-        false,
-        None,
-    )
-    .expect("an image should be composited into the print cell");
+    draw_source_in_cell(&mut cell, &source, (10, 10), &settings, placement, DEFAULT_OUTPUT_DPI as f32, 0, false, None)
+        .expect("an image should be composited into the print cell");
     assert_eq!(*cell.get_pixel(5, 5), image::Rgb([255, 0, 0]));
     assert_eq!(*cell.get_pixel(14, 14), image::Rgb([255, 0, 0]));
     assert_eq!(*cell.get_pixel(15, 15), image::Rgb([255, 255, 255]));
@@ -1585,49 +1433,20 @@ fn brightness_and_contrast_adjust_photo_pixels_before_grayscale() {
 }
 
 #[test]
-fn halftone_forces_grayscale_and_supports_distinct_patterns() {
+fn colour_halftone_uses_distinct_screen_patterns_without_forcing_grayscale() {
     let source = RgbImage::from_pixel(24, 24, image::Rgb([32, 96, 180]));
     let mut round = source.clone();
     let mut square = source.clone();
     apply_print_image_effects(
-        &mut round,
-        0,
-        0,
-        false,
-        true,
-        8,
-        100,
-        PrintHalftonePattern::Round,
+        &mut round, 0, 0, false, true, 8, 100, PrintHalftonePattern::Round,
     );
     apply_print_image_effects(
-        &mut square,
-        0,
-        0,
-        false,
-        true,
-        8,
-        100,
-        PrintHalftonePattern::Square,
+        &mut square, 0, 0, false, true, 8, 100, PrintHalftonePattern::Square,
     );
     assert_ne!(round.as_raw(), square.as_raw());
-    assert!(
-        round
-            .pixels()
-            .all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2])
-    );
-    assert!(round.pixels().any(|pixel| pixel[0] > 0 && pixel[0] < 255));
-    assert!(
-        round.pixels().any(|pixel| pixel[0] >= 250),
-        "round halftone should retain near-white antialiased background pixels",
-    );
-    let tone_levels = round
-        .pixels()
-        .map(|pixel| pixel[0])
-        .collect::<std::collections::BTreeSet<_>>();
-    assert!(
-        tone_levels.len() > 3,
-        "halftone should retain intermediate gray values and antialiased edges"
-    );
+    assert!(round.pixels().any(|pixel| pixel[0] != pixel[1] || pixel[1] != pixel[2]));
+    assert!(round.pixels().any(|pixel| pixel[0] == 255 && pixel[1] == 255 && pixel[2] == 255));
+    assert!(round.pixels().any(|pixel| pixel[0] == 0 || pixel[1] == 0 || pixel[2] == 0));
 }
 
 #[test]
@@ -1682,17 +1501,8 @@ fn custom_per_photo_size_uses_physical_dimensions_and_bypasses_fit_scale() {
         ..PrintImagePlacement::default()
     };
     draw_source_in_cell(
-        &mut cell,
-        &source,
-        (10, 10),
-        &settings,
-        placement,
-        100.0,
-        0,
-        false,
-        None,
-    )
-    .expect("custom physical size should render");
+        &mut cell, &source, (10, 10), &settings, placement, 100.0, 0, false, None,
+    ).expect("custom physical size should render");
     // 1 inch at 100 DPI by 0.5 inch at 100 DPI, centered in a larger cell.
     assert_eq!(*cell.get_pixel(50, 75), image::Rgb([255, 0, 0]));
     assert_eq!(*cell.get_pixel(149, 124), image::Rgb([255, 0, 0]));
@@ -1708,10 +1518,7 @@ fn best_fit_auto_rotation_is_selected_when_it_uses_more_page_height() {
 
     let plans = build_print_page_plans(&images, &settings, false);
     let cell = plans[0].cells.as_ref().unwrap()[0];
-    assert!(
-        cell.rotate,
-        "the tall orientation should use more of a portrait page"
-    );
+    assert!(cell.rotate, "the tall orientation should use more of a portrait page");
 }
 
 #[test]
@@ -1748,29 +1555,16 @@ fn nesting_page_limit_scales_images_to_fit_without_losing_sources() {
     settings.gap_mm = 0.0;
 
     let plans = build_print_page_plans(&images, &settings, false);
-    assert_eq!(
-        plans.len(),
-        1,
-        "the requested page limit should be met when the minimum permits it"
-    );
+    assert_eq!(plans.len(), 1, "the requested page limit should be met when the minimum permits it");
     let indices = plans
         .iter()
         .flat_map(|plan| plan.source_indices.as_ref().unwrap().iter().copied())
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(
-        indices,
-        (0..images.len()).collect::<std::collections::BTreeSet<_>>()
-    );
+    assert_eq!(indices, (0..images.len()).collect::<std::collections::BTreeSet<_>>());
     for cell in plans[0].cells.as_ref().unwrap() {
         let longest_edge = cell.width_mm.max(cell.height_mm);
-        assert!(
-            longest_edge >= 29.9,
-            "the configured minimum should be preserved"
-        );
-        assert!(
-            longest_edge <= 80.1,
-            "the configured maximum should be preserved"
-        );
+        assert!(longest_edge >= 29.9, "the configured minimum should be preserved");
+        assert!(longest_edge <= 80.1, "the configured maximum should be preserved");
     }
 }
 
@@ -1792,10 +1586,7 @@ fn nesting_page_limit_keeps_minimum_size_when_requested_limit_is_impossible() {
         .iter()
         .flat_map(|plan| plan.source_indices.as_ref().unwrap().iter().copied())
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(
-        indices,
-        (0..images.len()).collect::<std::collections::BTreeSet<_>>()
-    );
+    assert_eq!(indices, (0..images.len()).collect::<std::collections::BTreeSet<_>>());
     for cell in plans.iter().flat_map(|plan| plan.cells.as_ref().unwrap()) {
         assert!((cell.width_mm.max(cell.height_mm) - 100.0).abs() < 0.1);
     }
@@ -1805,15 +1596,12 @@ fn nesting_page_limit_keeps_minimum_size_when_requested_limit_is_impossible() {
 fn pdf_export_writes_a_multipage_document() {
     let directory = create_job_directory().expect("temporary print directory should be created");
     let first = directory.0.join("page-1.jpg");
-    let second = directory.0.join("page-2.jpg");
+    let second = directory.0.join("page-2.png");
     let output = directory.0.join("export.pdf");
     save_preview_jpeg(&first, &RgbImage::from_pixel(8, 8, image::Rgb([255, 0, 0])))
         .expect("first JPEG page should be written");
-    save_preview_jpeg(
-        &second,
-        &RgbImage::from_pixel(8, 8, image::Rgb([0, 255, 0])),
-    )
-    .expect("second JPEG page should be written");
+    save_final_png(&second, &RgbImage::from_pixel(8, 8, image::Rgb([0, 255, 0])))
+        .expect("second lossless PNG page should be written");
 
     write_multipage_pdf(&[first, second], &output, (210.0, 297.0))
         .expect("a two-page PDF should be written");
@@ -1822,19 +1610,15 @@ fn pdf_export_writes_a_multipage_document() {
     assert!(bytes.starts_with(b"%PDF-1.4"));
     assert!(contents.contains("/Count 2"));
     assert!(contents.contains("/MediaBox [0 0 595.276 841.890]"));
+    assert!(contents.contains("/Filter /DCTDecode"));
+    assert!(contents.contains("/Filter /FlateDecode /DecodeParms << /Predictor 15"));
     assert!(contents.ends_with("%%EOF\n"));
 }
 
 #[test]
 fn pdf_extension_is_added_when_missing_and_existing_extension_is_preserved() {
-    assert_eq!(
-        ensure_pdf_extension(PathBuf::from("photo-layout")),
-        PathBuf::from("photo-layout.pdf")
-    );
-    assert_eq!(
-        ensure_pdf_extension(PathBuf::from("photo-layout.PDF")),
-        PathBuf::from("photo-layout.PDF")
-    );
+    assert_eq!(ensure_pdf_extension(PathBuf::from("photo-layout")), PathBuf::from("photo-layout.pdf"));
+    assert_eq!(ensure_pdf_extension(PathBuf::from("photo-layout.PDF")), PathBuf::from("photo-layout.PDF"));
 }
 
 #[test]
@@ -1842,14 +1626,8 @@ fn per_photo_adjustments_do_not_change_other_photos() {
     let mut settings = PrintLayoutSettings::default();
     settings.adjustment_scope = PrintAdjustmentScope::PerPhoto;
     settings.brightness = 75;
-    let first = PrintImagePlacement {
-        brightness: -40,
-        ..PrintImagePlacement::default()
-    };
-    let second = PrintImagePlacement {
-        brightness: 30,
-        ..PrintImagePlacement::default()
-    };
+    let first = PrintImagePlacement { brightness: -40, ..PrintImagePlacement::default() };
+    let second = PrintImagePlacement { brightness: 30, ..PrintImagePlacement::default() };
     assert_ne!(first.brightness, second.brightness);
     assert_eq!(settings.adjustment_scope, PrintAdjustmentScope::PerPhoto);
     assert_eq!(effective_print_adjustments(&settings, first), (-40, 0));

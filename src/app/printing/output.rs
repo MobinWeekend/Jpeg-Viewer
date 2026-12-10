@@ -18,11 +18,7 @@ pub(super) fn reset_final_output(job: &mut PreparedPrintJob) {
     if let Ok(entries) = fs::read_dir(&job._temporary_directory.0) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("output-page-"))
-            {
+            if path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("output-page-")) {
                 let _ = fs::remove_file(path);
             }
         }
@@ -56,11 +52,7 @@ pub(super) fn create_job_directory() -> Result<TemporaryPrintDirectory, String> 
         match fs::create_dir(&directory) {
             Ok(()) => return Ok(TemporaryPrintDirectory(directory)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => {
-                return Err(format!(
-                    "could not create a temporary print folder: {error}"
-                ));
-            }
+            Err(error) => return Err(format!("could not create a temporary print folder: {error}")),
         }
     }
     Err("could not allocate a unique temporary print folder.".to_owned())
@@ -98,8 +90,7 @@ pub(super) fn decode_jpeg_preview_for_print(
     }
 
     let bytes = read_entry_bytes_cancellable(entry, None)?;
-    if crate::decoder::format_detection::detect_format(bytes.as_slice()) != Some(ImageFormat::Jpeg)
-    {
+    if crate::decoder::format_detection::detect_format(bytes.as_slice()) != Some(ImageFormat::Jpeg) {
         return Ok(None);
     }
     let Some((decoded, original_dimensions)) =
@@ -135,9 +126,7 @@ pub(super) fn decode_for_print(
             .cloned()
             .ok_or_else(|| "the animated image has no printable frame.".to_owned())?,
         LoadedImage::VirtualPending(_, _, _) => {
-            return Err(
-                "the decoder returned a preview instead of a full-resolution image.".to_owned(),
-            );
+            return Err("the decoder returned a preview instead of a full-resolution image.".to_owned());
         }
     };
     Ok((image, source_dimensions))
@@ -201,12 +190,7 @@ pub(super) fn write_multipage_pdf(
         let page_id = 3 + index * 3;
         kids.push_str(&format!("{page_id} 0 R "));
     }
-    write_pdf_object(
-        &mut pdf,
-        &mut offsets,
-        1,
-        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-    )?;
+    write_pdf_object(&mut pdf, &mut offsets, 1, "<< /Type /Catalog /Pages 2 0 R >>".to_owned())?;
     write_pdf_object(
         &mut pdf,
         &mut offsets,
@@ -215,21 +199,30 @@ pub(super) fn write_multipage_pdf(
     )?;
 
     for (index, page_path) in page_paths.iter().enumerate() {
-        let (width, height) = image::image_dimensions(page_path).map_err(|error| {
-            format!(
-                "could not inspect print page {}: {error}",
-                page_path.display()
-            )
-        })?;
+        let (width, height) = image::image_dimensions(page_path)
+            .map_err(|error| format!("could not inspect print page {}: {error}", page_path.display()))?;
         if width == 0 || height == 0 {
+            return Err(format!("temporary print page {} is empty.", page_path.display()));
+        }
+        let page_bytes = fs::read(page_path)
+            .map_err(|error| format!("could not read print page {}: {error}", page_path.display()))?;
+        let is_png = page_bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+        let (image_stream, image_filter) = if is_png {
+            let idat = extract_rgb_png_idat(&page_bytes, width, height)?;
+            (
+                idat,
+                format!(
+                    "/Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns {width} >>"
+                ),
+            )
+        } else if page_bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            (page_bytes, "/Filter /DCTDecode".to_owned())
+        } else {
             return Err(format!(
-                "temporary print page {} is empty.",
+                "temporary print page {} is neither a supported JPEG nor RGB PNG.",
                 page_path.display()
             ));
-        }
-        let jpeg_bytes = fs::read(page_path).map_err(|error| {
-            format!("could not read print page {}: {error}", page_path.display())
-        })?;
+        };
 
         let page_id = 3 + index * 3;
         let image_id = page_id + 1;
@@ -250,15 +243,17 @@ pub(super) fn write_multipage_pdf(
         begin_pdf_object(&mut pdf, &mut offsets, image_id)?;
         write!(
             pdf,
-            "<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
-            jpeg_bytes.len()
+            "<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 {image_filter} /Length {} >>\nstream\n",
+            image_stream.len()
         )
         .map_err(|error| format!("could not write a print image stream: {error}"))?;
-        pdf.write_all(&jpeg_bytes)
+        pdf.write_all(&image_stream)
             .and_then(|()| pdf.write_all(b"\nendstream\nendobj\n"))
             .map_err(|error| format!("could not write a print image stream: {error}"))?;
 
-        let content = format!("q\n{page_width:.4} 0 0 {page_height:.4} 0 0 cm\n/Im0 Do\nQ\n");
+        let content = format!(
+            "q\n{page_width:.4} 0 0 {page_height:.4} 0 0 cm\n/Im0 Do\nQ\n"
+        );
         begin_pdf_object(&mut pdf, &mut offsets, content_id)?;
         write!(pdf, "<< /Length {} >>\nstream\n", content.len())
             .and_then(|()| pdf.write_all(content.as_bytes()))
@@ -285,6 +280,64 @@ pub(super) fn write_multipage_pdf(
     .map_err(|error| format!("could not finish the print PDF: {error}"))
 }
 
+/// Extract the zlib-compressed RGB scanlines from an 8-bit, non-interlaced
+/// PNG. PDF's PNG predictor 15 uses the same per-row filter bytes, allowing
+/// lossless page rasters to be embedded without decoding/re-encoding them.
+fn extract_rgb_png_idat(
+    png: &[u8],
+    expected_width: u32,
+    expected_height: u32,
+) -> Result<Vec<u8>, String> {
+    const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if !png.starts_with(PNG_SIGNATURE) {
+        return Err("the halftone page has an invalid PNG signature.".to_owned());
+    }
+
+    let mut offset = PNG_SIGNATURE.len();
+    let mut header_valid = false;
+    let mut idat = Vec::new();
+    let mut saw_end = false;
+    while offset.checked_add(12).is_some_and(|end| end <= png.len()) {
+        let length = u32::from_be_bytes(
+            png[offset..offset + 4]
+                .try_into()
+                .expect("a checked PNG chunk header has four length bytes"),
+        ) as usize;
+        let chunk_end = offset
+            .checked_add(12)
+            .and_then(|base| base.checked_add(length))
+            .filter(|end| *end <= png.len())
+            .ok_or_else(|| "the halftone PNG contains a truncated chunk.".to_owned())?;
+        let chunk_type = &png[offset + 4..offset + 8];
+        let data = &png[offset + 8..offset + 8 + length];
+
+        if chunk_type == b"IHDR" {
+            if length != 13 {
+                return Err("the halftone PNG has an invalid image header.".to_owned());
+            }
+            let width = u32::from_be_bytes(data[0..4].try_into().expect("IHDR width"));
+            let height = u32::from_be_bytes(data[4..8].try_into().expect("IHDR height"));
+            let rgb_8_bit = data[8] == 8 && data[9] == 2;
+            let standard_filters = data[10] == 0 && data[11] == 0 && data[12] == 0;
+            if width != expected_width || height != expected_height || !rgb_8_bit || !standard_filters {
+                return Err("the halftone PNG must be an 8-bit, non-interlaced RGB raster.".to_owned());
+            }
+            header_valid = true;
+        } else if chunk_type == b"IDAT" {
+            idat.extend_from_slice(data);
+        } else if chunk_type == b"IEND" {
+            saw_end = true;
+            break;
+        }
+        offset = chunk_end;
+    }
+
+    if !header_valid || !saw_end || idat.is_empty() {
+        return Err("the halftone PNG is incomplete or has no image data.".to_owned());
+    }
+    Ok(idat)
+}
+
 pub(super) fn write_pdf_object(
     pdf: &mut fs::File,
     offsets: &mut [u64],
@@ -297,14 +350,11 @@ pub(super) fn write_pdf_object(
         .map_err(|error| format!("could not write a print PDF object: {error}"))
 }
 
-pub(super) fn begin_pdf_object(
-    pdf: &mut fs::File,
-    offsets: &mut [u64],
-    id: usize,
-) -> Result<(), String> {
+pub(super) fn begin_pdf_object(pdf: &mut fs::File, offsets: &mut [u64], id: usize) -> Result<(), String> {
     offsets[id] = pdf
         .stream_position()
         .map_err(|error| format!("could not write the print PDF index: {error}"))?;
     write!(pdf, "{id} 0 obj\n")
         .map_err(|error| format!("could not write a print PDF object: {error}"))
 }
+

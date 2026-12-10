@@ -1,5 +1,7 @@
 use super::*;
 
+const PREVIEW_JPEG_QUALITY: u8 = 88;
+
 #[derive(Clone, Copy)]
 pub(super) enum PrintRenderMode {
     Preview,
@@ -77,7 +79,9 @@ pub(super) fn preview_dpi_for_displayed_page(
 /// Avoid rebuilds for small viewport/scale jitter that cannot visibly change
 /// the preview raster's effective resolution.
 pub(super) fn preview_dpi_requires_refresh(rendered_dpi: f32, target_dpi: f32) -> bool {
-    !rendered_dpi.is_finite() || !target_dpi.is_finite() || (rendered_dpi - target_dpi).abs() >= 1.0
+    !rendered_dpi.is_finite()
+        || !target_dpi.is_finite()
+        || (rendered_dpi - target_dpi).abs() >= 1.0
 }
 
 pub(super) fn mm_to_pixels_at_dpi(value: f32, dpi: f32) -> u32 {
@@ -116,10 +120,7 @@ pub(super) fn render_layout_page(
     let total_gap_height = gap_y.saturating_mul(rows.saturating_sub(1) as u32);
     let grid_cell_width = usable_width.saturating_sub(total_gap_width) / columns.max(1) as u32;
     let grid_cell_height = usable_height.saturating_sub(total_gap_height) / rows.max(1) as u32;
-    if usable_width < 8
-        || usable_height < 8
-        || (layout_cells.is_none() && (grid_cell_width < 8 || grid_cell_height < 8))
-    {
+    if usable_width < 8 || usable_height < 8 || (layout_cells.is_none() && (grid_cell_width < 8 || grid_cell_height < 8)) {
         return Err("the selected margins and spacing leave no usable photo area.".to_owned());
     }
 
@@ -128,23 +129,14 @@ pub(super) fn render_layout_page(
 
     for (local_index, source) in images.iter().enumerate() {
         let source = *source;
-        let source_index = source_indices
-            .get(local_index)
-            .copied()
-            .unwrap_or(local_index);
+        let source_index = source_indices.get(local_index).copied().unwrap_or(local_index);
         let (cell_x, cell_y, cell_width, cell_height) = if let Some(layout_cells) = layout_cells {
             let Some(layout_cell) = layout_cells.get(local_index) else {
-                return Err(
-                    "the automatic page layout did not contain a cell for every image.".to_owned(),
-                );
+                return Err("the automatic page layout did not contain a cell for every image.".to_owned());
             };
             (
-                margins
-                    .0
-                    .saturating_add(mm_to_pixels_at_dpi(layout_cell.x_mm, dpi)),
-                margins
-                    .1
-                    .saturating_add(mm_to_pixels_at_dpi(layout_cell.y_mm, dpi)),
+                margins.0.saturating_add(mm_to_pixels_at_dpi(layout_cell.x_mm, dpi)),
+                margins.1.saturating_add(mm_to_pixels_at_dpi(layout_cell.y_mm, dpi)),
                 mm_to_pixels_at_dpi(layout_cell.width_mm, dpi).max(1),
                 mm_to_pixels_at_dpi(layout_cell.height_mm, dpi).max(1),
             )
@@ -194,16 +186,10 @@ pub(super) fn render_layout_page(
             PrintRenderMode::Final => {
                 let rgba = if source.is_edited {
                     let Some((edited_path, edited_pixels)) = edited_image else {
-                        return Err(format!(
-                            "the edited source for {} is no longer available.",
-                            source.label
-                        ));
+                        return Err(format!("the edited source for {} is no longer available.", source.label));
                     };
                     if !matches!(&source.entry, ImageEntry::File(path) if path == edited_path) {
-                        return Err(format!(
-                            "the edited source path for {} no longer matches.",
-                            source.label
-                        ));
+                        return Err(format!("the edited source path for {} no longer matches.", source.label));
                     }
                     (**edited_pixels).clone()
                 } else {
@@ -215,8 +201,11 @@ pub(super) fn render_layout_page(
             }
         };
 
-        let mut cell_canvas =
-            RgbImage::from_pixel(cell_width, image_area_height, image::Rgb([255, 255, 255]));
+        let mut cell_canvas = RgbImage::from_pixel(
+            cell_width,
+            image_area_height,
+            image::Rgb([255, 255, 255]),
+        );
         let placement = settings
             .image_placements
             .get(source_index)
@@ -225,7 +214,7 @@ pub(super) fn render_layout_page(
         let layout_rotate = layout_cells
             .and_then(|cells| cells.get(local_index))
             .is_some_and(|cell| cell.rotate);
-        draw_source_in_cell(
+        draw_source_in_cell_at(
             &mut cell_canvas,
             &source_image,
             (source.width, source.height),
@@ -234,9 +223,8 @@ pub(super) fn render_layout_page(
             dpi,
             source_index,
             layout_rotate,
-            matches!(mode, PrintRenderMode::Preview)
-                .then_some(resized_cache)
-                .flatten(),
+            matches!(mode, PrintRenderMode::Preview).then_some(resized_cache).flatten(),
+            (cell_x, cell_y),
         )?;
         // Clip the cell to the page bounds. This is relevant for borderless
         // layouts and floating-point to pixel rounding in variable-cell plans.
@@ -244,9 +232,7 @@ pub(super) fn render_layout_page(
             let visible_width = cell_width.min(page_width - cell_x);
             let visible_height = cell_canvas.height().min(page_height - cell_y);
             if visible_width > 0 && visible_height > 0 {
-                let clipped =
-                    image::imageops::crop_imm(&cell_canvas, 0, 0, visible_width, visible_height)
-                        .to_image();
+                let clipped = image::imageops::crop_imm(&cell_canvas, 0, 0, visible_width, visible_height).to_image();
                 overlay(&mut page, &clipped, i64::from(cell_x), i64::from(cell_y));
             }
         }
@@ -259,12 +245,7 @@ pub(super) fn render_layout_page(
                     + image_area_height as f32
                     + caption_gap as f32
                     + font_size * (line as f32 + 0.95);
-                text_items.push((
-                    cell_x as f32 + cell_width as f32 * 0.5,
-                    baseline,
-                    font_size,
-                    label,
-                ));
+                text_items.push((cell_x as f32 + cell_width as f32 * 0.5, baseline, font_size, label));
             }
         }
     }
@@ -295,7 +276,8 @@ pub(super) fn should_rotate_to_fit(
         rotated_x.max(rotated_y) < normal_x.max(normal_y) * 0.99
     } else {
         // Contain mode chooses the orientation that occupies more of the cell.
-        normal_x.min(normal_y).max(0.0).min(1.0) < rotated_x.min(rotated_y).max(0.0).min(1.0) * 0.99
+        normal_x.min(normal_y).max(0.0).min(1.0)
+            < rotated_x.min(rotated_y).max(0.0).min(1.0) * 0.99
     }
 }
 
@@ -357,6 +339,34 @@ pub(super) fn draw_source_in_cell(
     layout_rotate: bool,
     resized_cache: Option<&Arc<Mutex<PrintResizeCache>>>,
 ) -> Result<(), String> {
+    draw_source_in_cell_at(
+        cell,
+        source,
+        original_dimensions,
+        settings,
+        placement,
+        dpi,
+        source_index,
+        layout_rotate,
+        resized_cache,
+        (0, 0),
+    )
+}
+
+/// Same as `draw_source_in_cell`, but uses the cell's absolute page-pixel
+/// origin so AM screening remains registered across images on the same page.
+pub(super) fn draw_source_in_cell_at(
+    cell: &mut RgbImage,
+    source: &RgbImage,
+    original_dimensions: (u32, u32),
+    settings: &PrintLayoutSettings,
+    placement: PrintImagePlacement,
+    dpi: f32,
+    source_index: usize,
+    layout_rotate: bool,
+    resized_cache: Option<&Arc<Mutex<PrintResizeCache>>>,
+    page_origin: (u32, u32),
+) -> Result<(), String> {
     let (source_width, source_height) = source.dimensions();
     if source_width == 0 || source_height == 0 {
         return Ok(());
@@ -375,9 +385,7 @@ pub(super) fn draw_source_in_cell(
     let planner_rotation = layout_rotate
         && matches!(
             settings.preset,
-            PrintLayoutPreset::BestFit
-                | PrintLayoutPreset::MasonryGrid
-                | PrintLayoutPreset::Nesting
+            PrintLayoutPreset::BestFit | PrintLayoutPreset::MasonryGrid | PrintLayoutPreset::Nesting
         );
     let rotate = planner_rotation
         || (settings.auto_rotate_images
@@ -407,8 +415,12 @@ pub(super) fn draw_source_in_cell(
     // dimensions. Convert its dimensions to the current page DPI for actual-size
     // placement; normal fit placement uses the preview source aspect ratio.
     let (brightness, contrast) = effective_print_adjustments(settings, placement);
-    let grayscale = settings.grayscale || settings.halftone_enabled;
-    let halftone_dot_pitch_px = mm_to_pixels_at_dpi(settings.halftone_dot_size_mm, dpi).max(2);
+    let grayscale = settings.grayscale;
+    // The setting is stored as a count of output-device pixels per AM screen
+    // cell. Preview rasters scale that spacing proportionally to their DPI.
+    let halftone_dot_pitch_px = settings.halftone_dot_pitch_dots.max(3) as f32
+        * dpi
+        / settings.output_dpi.max(1) as f32;
     // The global Actual Size mode is explicitly for every photo, so it takes
     // precedence over a previously-applied per-photo physical-size override.
     let custom_physical_size = placement.physical_size_enabled
@@ -416,7 +428,8 @@ pub(super) fn draw_source_in_cell(
         && !settings.actual_size
         && !settings.fill_cells_crop;
     let nesting_physical_size = nesting_layout
-        && (settings.actual_size || (placement.physical_size_enabled && !settings.fill_cells_crop));
+        && (settings.actual_size
+            || (placement.physical_size_enabled && !settings.fill_cells_crop));
 
     let (draw_width, draw_height) = if nesting_physical_size {
         // The Nesting planner owns the physical cell dimensions. This covers
@@ -458,6 +471,16 @@ pub(super) fn draw_source_in_cell(
             (draw_input_height as f32 * scale).round().max(1.0) as u32,
         )
     };
+    let destination_x = ((cell.width() as f32 - draw_width as f32)
+        * placement.position_x.clamp(0.0, 100.0) / 100.0)
+        .round() as i64;
+    let destination_y = ((cell.height() as f32 - draw_height as f32)
+        * placement.position_y.clamp(0.0, 100.0) / 100.0)
+        .round() as i64;
+    let halftone_origin = (
+        (page_origin.0 as i64 + destination_x).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+        (page_origin.1 as i64 + destination_y).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+    );
     let needs_resize = draw_width != draw_input_width || draw_height != draw_input_height;
     let needs_effects = brightness != 0 || contrast != 0 || grayscale || settings.halftone_enabled;
     let key = PrintResizeCacheKey {
@@ -469,15 +492,19 @@ pub(super) fn draw_source_in_cell(
         contrast,
         grayscale,
         halftone_enabled: settings.halftone_enabled,
-        halftone_dot_pitch_px,
+        halftone_dot_pitch_milli_px: (halftone_dot_pitch_px.max(0.0) * 1000.0)
+            .round()
+            .clamp(0.0, u32::MAX as f32) as u32,
+        halftone_origin_x: halftone_origin.0,
+        halftone_origin_y: halftone_origin.1,
         halftone_contrast: settings.halftone_contrast,
         halftone_pattern: settings.halftone_pattern,
     };
     let resized = if !rotate && !needs_resize && !needs_effects {
         None
     } else {
-        let cached =
-            resized_cache.and_then(|cache| cache.lock().ok().and_then(|mut cache| cache.get(key)));
+        let cached = resized_cache
+            .and_then(|cache| cache.lock().ok().and_then(|mut cache| cache.get(key)));
         if let Some(cached) = cached {
             Some(cached)
         } else {
@@ -490,7 +517,7 @@ pub(super) fn draw_source_in_cell(
             } else {
                 (*draw_input).clone()
             };
-            apply_print_image_effects(
+            apply_print_image_effects_at(
                 &mut image,
                 brightness,
                 contrast,
@@ -499,6 +526,7 @@ pub(super) fn draw_source_in_cell(
                 halftone_dot_pitch_px,
                 settings.halftone_contrast,
                 settings.halftone_pattern,
+                halftone_origin,
             );
             let image = match resized_cache {
                 Some(cache) => match cache.lock() {
@@ -511,15 +539,6 @@ pub(super) fn draw_source_in_cell(
         }
     };
     let draw_source = resized.as_deref().unwrap_or(source);
-
-    let destination_x = ((cell.width() as f32 - draw_width as f32)
-        * placement.position_x.clamp(0.0, 100.0)
-        / 100.0)
-        .round() as i64;
-    let destination_y = ((cell.height() as f32 - draw_height as f32)
-        * placement.position_y.clamp(0.0, 100.0)
-        / 100.0)
-        .round() as i64;
 
     let visible_left = destination_x.max(0) as u32;
     let visible_top = destination_y.max(0) as u32;
@@ -535,22 +554,13 @@ pub(super) fn draw_source_in_cell(
 
     let crop_left = (i64::from(visible_left) - destination_x).max(0) as u32;
     let crop_top = (i64::from(visible_top) - destination_y).max(0) as u32;
-    let crop_width =
-        (visible_right - visible_left).min(draw_source.width().saturating_sub(crop_left));
-    let crop_height =
-        (visible_bottom - visible_top).min(draw_source.height().saturating_sub(crop_top));
+    let crop_width = (visible_right - visible_left).min(draw_source.width().saturating_sub(crop_left));
+    let crop_height = (visible_bottom - visible_top).min(draw_source.height().saturating_sub(crop_top));
     if crop_width == 0 || crop_height == 0 {
         return Ok(());
     }
-    let cropped =
-        image::imageops::crop_imm(draw_source, crop_left, crop_top, crop_width, crop_height)
-            .to_image();
-    overlay(
-        cell,
-        &cropped,
-        i64::from(visible_left),
-        i64::from(visible_top),
-    );
+    let cropped = image::imageops::crop_imm(draw_source, crop_left, crop_top, crop_width, crop_height).to_image();
+    overlay(cell, &cropped, i64::from(visible_left), i64::from(visible_top));
     Ok(())
 }
 
@@ -574,20 +584,45 @@ pub(super) fn apply_print_image_effects(
     halftone_contrast: u16,
     halftone_pattern: PrintHalftonePattern,
 ) {
+    apply_print_image_effects_at(
+        image,
+        brightness,
+        contrast,
+        grayscale,
+        halftone_enabled,
+        halftone_dot_pitch_px.max(3) as f32,
+        halftone_contrast,
+        halftone_pattern,
+        (0, 0),
+    );
+}
+
+pub(super) fn apply_print_image_effects_at(
+    image: &mut RgbImage,
+    brightness: i16,
+    contrast: i16,
+    grayscale: bool,
+    halftone_enabled: bool,
+    halftone_dot_pitch_px: f32,
+    halftone_contrast: u16,
+    halftone_pattern: PrintHalftonePattern,
+    page_origin: (i32, i32),
+) {
     let brightness_offset = brightness.clamp(-100, 100) as f32 * 2.55;
     let contrast_factor = (1.0 + contrast.clamp(-100, 100) as f32 / 100.0).max(0.0);
 
-    if brightness != 0 || contrast != 0 || grayscale || halftone_enabled {
+    if brightness != 0 || contrast != 0 || grayscale {
         for pixel in image.pixels_mut() {
             let mut channels = pixel.0;
             for channel in &mut channels {
-                let adjusted =
-                    ((*channel as f32 - 127.5) * contrast_factor + 127.5 + brightness_offset)
-                        .round()
-                        .clamp(0.0, 255.0) as u8;
+                let adjusted = ((*channel as f32 - 127.5) * contrast_factor
+                    + 127.5
+                    + brightness_offset)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
                 *channel = adjusted;
             }
-            if grayscale || halftone_enabled {
+            if grayscale {
                 let luminance = (0.2126 * channels[0] as f32
                     + 0.7152 * channels[1] as f32
                     + 0.0722 * channels[2] as f32)
@@ -600,98 +635,14 @@ pub(super) fn apply_print_image_effects(
     }
 
     if halftone_enabled {
-        apply_halftone_pattern(
+        apply_halftone_pattern_at(
             image,
-            halftone_dot_pitch_px.max(2),
+            halftone_dot_pitch_px.max(0.05),
             halftone_contrast,
             halftone_pattern,
+            grayscale,
+            page_origin,
         );
-    }
-}
-
-pub(super) fn apply_halftone_pattern(
-    image: &mut RgbImage,
-    pitch: u32,
-    contrast: u16,
-    pattern: PrintHalftonePattern,
-) {
-    let (width, height) = image.dimensions();
-    if width == 0 || height == 0 {
-        return;
-    }
-
-    let pitch = pitch.max(2);
-    let contrast_factor = contrast.min(200) as f32 / 100.0;
-    let half_pitch = pitch as f32 * 0.5;
-    // At full ink coverage the round screen should fill the whole cell; the
-    // sqrt(2) factor accounts for the square cell's diagonal.
-    let max_radius = (pitch as f32 - 1.0) * 0.5 * std::f32::consts::SQRT_2;
-
-    for cell_y in (0..height).step_by(pitch as usize) {
-        for cell_x in (0..width).step_by(pitch as usize) {
-            let cell_right = (cell_x + pitch).min(width);
-            let cell_bottom = (cell_y + pitch).min(height);
-            let mut luminance_sum = 0.0_f64;
-            let mut sample_count = 0_u64;
-            for y in cell_y..cell_bottom {
-                for x in cell_x..cell_right {
-                    let pixel = image.get_pixel(x, y).0;
-                    luminance_sum += 0.2126 * pixel[0] as f64
-                        + 0.7152 * pixel[1] as f64
-                        + 0.0722 * pixel[2] as f64;
-                    sample_count += 1;
-                }
-            }
-            if sample_count == 0 {
-                continue;
-            }
-            let average = (luminance_sum / sample_count as f64) as f32;
-            let adjusted_luminance =
-                ((average - 127.5) * contrast_factor + 127.5).clamp(0.0, 255.0);
-            let darkness = (1.0 - adjusted_luminance / 255.0).clamp(0.0, 1.0);
-            let size_factor = darkness.sqrt();
-            let radius = max_radius * size_factor;
-            let center_x = cell_x as f32 + half_pitch;
-            let center_y = cell_y as f32 + half_pitch;
-            // Preserve a tone inside each dot rather than using pure black.
-            // Brighter source cells produce smaller, lighter dots; darker cells
-            // produce larger, darker dots. This adds continuous gray values to
-            // the screen and avoids the harsh binary appearance of the old pass.
-            let dot_gray = 255.0 * (1.0 - size_factor).clamp(0.0, 1.0);
-            // Scale the antialias band with the halftone pitch. Larger dots get a
-            // slightly wider tonal transition, while tiny preview dots retain a
-            // narrow edge so neighboring cells do not blur together.
-            let edge_softness = (pitch as f32 * 0.14).clamp(0.75, 1.6);
-
-            // Each cell is averaged before any of its pixels are overwritten,
-            // so the screen can be drawn in place without a second full-size
-            // raster allocation. Smoothstep coverage antialiases every shape.
-            for y in cell_y..cell_bottom {
-                for x in cell_x..cell_right {
-                    let dx = (x as f32 + 0.5 - center_x).abs();
-                    let dy = (y as f32 + 0.5 - center_y).abs();
-                    let distance = match pattern {
-                        PrintHalftonePattern::Round => (dx * dx + dy * dy).sqrt(),
-                        PrintHalftonePattern::Square => dx.max(dy),
-                        PrintHalftonePattern::Diamond => {
-                            (dx + dy) * std::f32::consts::FRAC_1_SQRT_2
-                        }
-                        PrintHalftonePattern::Line => dy,
-                    };
-                    let coverage = if darkness <= 0.001 {
-                        0.0
-                    } else {
-                        let edge = ((radius + edge_softness - distance) / (2.0 * edge_softness))
-                            .clamp(0.0, 1.0);
-                        edge * edge * (3.0 - 2.0 * edge)
-                    };
-                    let value = (255.0 - coverage * (255.0 - dot_gray))
-                        .round()
-                        .clamp(0.0, 255.0) as u8;
-                    image.put_pixel(x, y, image::Rgb([value, value, value]));
-                }
-            }
-        }
     }
 }
 
@@ -712,6 +663,33 @@ pub(super) fn save_final_jpeg(path: &Path, image: &RgbImage, quality: u8) -> Res
     let file = fs::File::create(path)
         .map_err(|error| format!("could not create print page {}: {error}", path.display()))?;
     JpegEncoder::new_with_quality(file, quality.clamp(1, 100))
+        .write_image(
+            image.as_raw(),
+            image.width(),
+            image.height(),
+            ExtendedColorType::Rgb8,
+        )
+        .map_err(|error| format!("could not encode print page {}: {error}", path.display()))
+}
+
+
+pub(super) fn save_preview_png(path: &Path, image: &RgbImage) -> Result<(), String> {
+    let file = fs::File::create(path)
+        .map_err(|error| format!("could not create preview page {}: {error}", path.display()))?;
+    image::codecs::png::PngEncoder::new(file)
+        .write_image(
+            image.as_raw(),
+            image.width(),
+            image.height(),
+            ExtendedColorType::Rgb8,
+        )
+        .map_err(|error| format!("could not encode preview page {}: {error}", path.display()))
+}
+
+pub(super) fn save_final_png(path: &Path, image: &RgbImage) -> Result<(), String> {
+    let file = fs::File::create(path)
+        .map_err(|error| format!("could not create print page {}: {error}", path.display()))?;
+    image::codecs::png::PngEncoder::new(file)
         .write_image(
             image.as_raw(),
             image.width(),
@@ -755,11 +733,7 @@ pub(super) fn overlay_print_text(
         .map_err(|error| format!("could not lay out print captions: {error}"))?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
         .ok_or_else(|| "could not allocate the print-caption surface.".to_owned())?;
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::default(),
-        &mut pixmap.as_mut(),
-    );
+    resvg::render(&tree, resvg::tiny_skia::Transform::default(), &mut pixmap.as_mut());
 
     let data = pixmap.data();
     for y in 0..height {
@@ -769,8 +743,9 @@ pub(super) fn overlay_print_text(
             if alpha == 0 {
                 continue;
             }
-            let unpremultiply =
-                |value: u8| ((u32::from(value) * 255 + alpha / 2) / alpha).min(255) as u8;
+            let unpremultiply = |value: u8| {
+                ((u32::from(value) * 255 + alpha / 2) / alpha).min(255) as u8
+            };
             let source = [
                 unpremultiply(data[offset]),
                 unpremultiply(data[offset + 1]),
@@ -797,11 +772,7 @@ pub(super) fn entry_modified_date_label(entry: &ImageEntry) -> Option<String> {
         ImageEntry::Rar(item) => &item.archive_path,
     };
     let modified = fs::metadata(path).ok()?.modified().ok()?;
-    Some(
-        chrono::DateTime::<chrono::Local>::from(modified)
-            .format("%Y-%m-%d %H:%M")
-            .to_string(),
-    )
+    Some(chrono::DateTime::<chrono::Local>::from(modified).format("%Y-%m-%d %H:%M").to_string())
 }
 
 pub(super) fn entry_location_label(entry: &ImageEntry) -> String {
@@ -814,10 +785,7 @@ pub(super) fn entry_location_label(entry: &ImageEntry) -> String {
 }
 
 pub(super) fn truncate_print_label(value: &str, max_chars: usize) -> String {
-    let clean = value
-        .chars()
-        .filter(|ch| !ch.is_control())
-        .collect::<String>();
+    let clean = value.chars().filter(|ch| !ch.is_control()).collect::<String>();
     let count = clean.chars().count();
     if count <= max_chars {
         clean
@@ -835,3 +803,4 @@ pub(super) fn escape_xml_text(value: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
+
