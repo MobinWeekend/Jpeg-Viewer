@@ -243,4 +243,3 @@ fn unique_sibling_path(destination: &Path, suffix: &str) -> PathBuf {
         std::process::id()
     ))
 }
-

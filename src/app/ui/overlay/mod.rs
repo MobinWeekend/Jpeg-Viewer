@@ -365,7 +365,9 @@ fn render_sidebar_drawer_button(app: &mut ViewerApp, ctx: &egui::Context) {
             let fill = tokens
                 .as_ref()
                 .map(|tokens| match tokens.sidebar_background {
-                    crate::ui_theme::external::ThemeSidebarBackground::Panel => tokens.palette_panel,
+                    crate::ui_theme::external::ThemeSidebarBackground::Panel => {
+                        tokens.palette_panel
+                    }
                     crate::ui_theme::external::ThemeSidebarBackground::MainView => {
                         let settings = app.settings_manager.get();
                         crate::ui_theme::main_view_surface_color(
@@ -389,7 +391,8 @@ fn render_sidebar_drawer_button(app: &mut ViewerApp, ctx: &egui::Context) {
                 {
                     crate::ui_theme::paint_theme_bevel(ui, rect, sidebar_open);
                 }
-                crate::ui_theme::ThemeBorderStyle::Beveled | crate::ui_theme::ThemeBorderStyle::Solid => {
+                crate::ui_theme::ThemeBorderStyle::Beveled
+                | crate::ui_theme::ThemeBorderStyle::Solid => {
                     ui.painter().rect_stroke(
                         rect,
                         radius,

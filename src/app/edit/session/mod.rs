@@ -4,17 +4,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 mod adjustments;
+mod crop;
 mod history;
 mod operations;
-mod crop;
 mod output;
 #[cfg(test)]
 mod tests;
 
 pub use adjustments::ImageAdjustments;
-pub use output::{EditOutputFormat, save_image_safely_with_quality};
 #[cfg(test)]
 pub use output::save_image_safely;
+pub use output::{EditOutputFormat, save_image_safely_with_quality};
 
 const MAX_HISTORY_STEPS: usize = 10;
 const MAX_HISTORY_BYTES: usize = 128 * 1024 * 1024;

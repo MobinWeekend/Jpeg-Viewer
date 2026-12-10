@@ -14,11 +14,11 @@ use glow::HasContext as _;
 use std::collections::HashSet;
 #[cfg(debug_assertions)]
 use std::collections::VecDeque;
+#[cfg(debug_assertions)]
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex};
-#[cfg(debug_assertions)]
-use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -115,7 +115,8 @@ static WGPU_UPLOAD_PERFORMANCE: OnceLock<Mutex<WgpuUploadPerformance>> = OnceLoc
 
 #[cfg(debug_assertions)]
 fn with_wgpu_performance<R>(f: impl FnOnce(&mut WgpuUploadPerformance) -> R) -> R {
-    let metrics = WGPU_UPLOAD_PERFORMANCE.get_or_init(|| Mutex::new(WgpuUploadPerformance::default()));
+    let metrics =
+        WGPU_UPLOAD_PERFORMANCE.get_or_init(|| Mutex::new(WgpuUploadPerformance::default()));
     let mut metrics = metrics
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -220,7 +221,10 @@ pub(crate) fn record_virtual_tile_ready(elapsed: Duration) {
     }
     with_wgpu_performance(|metrics| {
         metrics.tile_ready = metrics.tile_ready.saturating_add(1);
-        push_timing(&mut metrics.tile_ready_times_ms, elapsed.as_secs_f64() * 1_000.0);
+        push_timing(
+            &mut metrics.tile_ready_times_ms,
+            elapsed.as_secs_f64() * 1_000.0,
+        );
     });
 }
 
@@ -328,14 +332,7 @@ pub(crate) fn uses_wgpu_mipmap_textures() -> bool {
 
 fn completed_state() -> SharedMipmapState {
     let (_sender, receiver) = mpsc::sync_channel(WORKER_CHANNEL_CAPACITY);
-    let mut state = MipmapUploadState::new(
-        receiver,
-        0,
-        0,
-        None,
-        MipmapTaskKind::Image,
-        None,
-    );
+    let mut state = MipmapUploadState::new(receiver, 0, 0, None, MipmapTaskKind::Image, None);
     state.ready = true;
     Arc::new(Mutex::new(state))
 }
@@ -498,8 +495,7 @@ pub(crate) fn start_mipmap_upload(
     pixels: Arc<Vec<u8>>,
 ) -> SharedMipmapState {
     #[cfg(debug_assertions)]
-    let started_at =
-        (ACTIVE_BACKEND.load(Ordering::Acquire) == BACKEND_WGPU).then(Instant::now);
+    let started_at = (ACTIVE_BACKEND.load(Ordering::Acquire) == BACKEND_WGPU).then(Instant::now);
     #[cfg(not(debug_assertions))]
     let started_at = None;
     start_mipmap_upload_with_kind(width, height, pixels, MipmapTaskKind::Image, started_at)
@@ -511,7 +507,13 @@ pub(crate) fn start_virtual_tile_mipmap_upload(
     pixels: Arc<Vec<u8>>,
     requested_at: Option<Instant>,
 ) -> SharedMipmapState {
-    start_mipmap_upload_with_kind(width, height, pixels, MipmapTaskKind::VirtualTile, requested_at)
+    start_mipmap_upload_with_kind(
+        width,
+        height,
+        pixels,
+        MipmapTaskKind::VirtualTile,
+        requested_at,
+    )
 }
 
 fn start_mipmap_upload_with_kind(
@@ -585,11 +587,7 @@ pub(crate) fn start_mipmap_upload_from_entry(
                     let pixels = Arc::new(image.data);
                     if backend == BACKEND_WGPU {
                         if let Ok(mut state) = worker_state.lock() {
-                            state.set_wgpu_source(
-                                image.width,
-                                image.height,
-                                Arc::clone(&pixels),
-                            );
+                            state.set_wgpu_source(image.width, image.height, Arc::clone(&pixels));
                         }
                     }
                     generate_mip_chain(image.width, image.height, pixels, sender);
@@ -772,9 +770,9 @@ pub(crate) fn append_mipmap_upload_callback(
             // Recheck after acquiring the queue lock in case renderer startup
             // switched to the Glow fallback while this UI pass was registering.
             if ACTIVE_BACKEND.load(Ordering::Acquire) == BACKEND_WGPU {
-                let already_registered = uploads.iter().any(|job| {
-                    job.texture_id == texture_id && Arc::ptr_eq(&job.state, &state)
-                });
+                let already_registered = uploads
+                    .iter()
+                    .any(|job| job.texture_id == texture_id && Arc::ptr_eq(&job.state, &state));
                 if !already_registered {
                     uploads.push(WgpuMipmapJob {
                         texture_id,
@@ -891,8 +889,7 @@ fn upload_wgpu_base_chunk(
     let mut premultiplied = Vec::with_capacity(upload_bytes);
     for rgba in source_slice.chunks_exact(4) {
         premultiplied.extend_from_slice(
-            &egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3])
-                .to_array(),
+            &egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]).to_array(),
         );
     }
 
@@ -938,12 +935,14 @@ fn bind_wgpu_texture_with_mip_limit(
     let Some(texture_state) = state.wgpu_texture.as_ref() else {
         return;
     };
-    let view = texture_state.texture.create_view(&wgpu::TextureViewDescriptor {
-        label: Some("jpeg-viewer-progressive-mipmap-view"),
-        base_mip_level: 0,
-        mip_level_count: Some(texture_state.mip_level_count),
-        ..Default::default()
-    });
+    let view = texture_state
+        .texture
+        .create_view(&wgpu::TextureViewDescriptor {
+            label: Some("jpeg-viewer-progressive-mipmap-view"),
+            base_mip_level: 0,
+            mip_level_count: Some(texture_state.mip_level_count),
+            ..Default::default()
+        });
     let sampler = wgpu::SamplerDescriptor {
         label: Some("jpeg-viewer-mipmap-sampler"),
         mag_filter: wgpu::FilterMode::Linear,
@@ -1060,20 +1059,22 @@ fn upload_next_wgpu_mipmap_chunk(
         }
 
         let level_count = mip_level_count(state.width, state.height);
-        let texture = render_state.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("jpeg-viewer-progressive-mipmap"),
-            size: wgpu::Extent3d {
-                width: state.width,
-                height: state.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: level_count,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        let texture = render_state
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("jpeg-viewer-progressive-mipmap"),
+                size: wgpu::Extent3d {
+                    width: state.width,
+                    height: state.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: level_count,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
         state.wgpu_allocated_bytes = rgba8_mip_chain_bytes(state.width, state.height);
         state.wgpu_texture = Some(WgpuMipTexture {
             texture,
@@ -1159,8 +1160,7 @@ fn upload_next_wgpu_mipmap_chunk(
                     // exposing uninitialized levels or reverting to bad data.
                     eprintln!(
                         "WGPU mipmap worker ended early (uploaded level {}, expected {})",
-                        state.last_uploaded_level,
-                        expected_last_level
+                        state.last_uploaded_level, expected_last_level
                     );
                 }
                 // The renderer's bind group retains the view and underlying
@@ -1416,8 +1416,8 @@ fn upload_next_mipmap_chunk(
 #[cfg(test)]
 mod tests {
     use super::{
-        downsample_rgba_egui_premultiplied, mip_level_count, push_timing, rgba8_mip_chain_bytes,
-        timing_average, timing_percentile, PERFORMANCE_HISTORY_CAPACITY,
+        PERFORMANCE_HISTORY_CAPACITY, downsample_rgba_egui_premultiplied, mip_level_count,
+        push_timing, rgba8_mip_chain_bytes, timing_average, timing_percentile,
     };
     use std::collections::VecDeque;
 
@@ -1479,9 +1479,18 @@ mod tests {
 
         assert_eq!(history.len(), PERFORMANCE_HISTORY_CAPACITY);
         assert_eq!(history.front().copied(), Some(6.0));
-        assert_eq!(history.back().copied(), Some((PERFORMANCE_HISTORY_CAPACITY + 5) as f64));
-        assert_eq!(timing_average(&history), Some((PERFORMANCE_HISTORY_CAPACITY as f64 + 11.0) / 2.0));
-        assert_eq!(timing_percentile(&history, 0.95), Some(PERFORMANCE_HISTORY_CAPACITY as f64));
+        assert_eq!(
+            history.back().copied(),
+            Some((PERFORMANCE_HISTORY_CAPACITY + 5) as f64)
+        );
+        assert_eq!(
+            timing_average(&history),
+            Some((PERFORMANCE_HISTORY_CAPACITY as f64 + 11.0) / 2.0)
+        );
+        assert_eq!(
+            timing_percentile(&history, 0.95),
+            Some(PERFORMANCE_HISTORY_CAPACITY as f64)
+        );
     }
 
     #[test]

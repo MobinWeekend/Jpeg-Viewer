@@ -299,7 +299,7 @@ where
 #[cfg(target_os = "linux")]
 mod platform {
     use super::*;
-    use std::ffi::{c_char, CString};
+    use std::ffi::{CString, c_char};
     use std::os::unix::ffi::OsStrExt;
 
     const IN_NONBLOCK: i32 = 0o4000;

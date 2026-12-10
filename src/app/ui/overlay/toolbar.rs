@@ -23,14 +23,26 @@ fn toolbar_frame_with_mode(ctx: &egui::Context, compact: bool) -> egui::Frame {
         .and_then(|tokens| tokens.toolbar_background)
         .unwrap_or(visuals.panel_fill);
     let [r, g, b, _] = surface.to_srgba_unmultiplied();
-    let alpha = if glass { (opacity.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 255 };
+    let alpha = if glass {
+        (opacity.clamp(0.0, 1.0) * 255.0).round() as u8
+    } else {
+        255
+    };
     let fill = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha);
     let (padding_x, padding_y, shadow_style, border_style, border_color) = tokens
         .as_ref()
         .map(|tokens| {
             (
-                if compact { tokens.toolbar_compact_padding_x } else { tokens.toolbar_padding_x },
-                if compact { tokens.toolbar_compact_padding_y } else { tokens.toolbar_padding_y },
+                if compact {
+                    tokens.toolbar_compact_padding_x
+                } else {
+                    tokens.toolbar_padding_x
+                },
+                if compact {
+                    tokens.toolbar_compact_padding_y
+                } else {
+                    tokens.toolbar_padding_y
+                },
                 tokens.toolbar_shadow_style,
                 tokens.toolbar_border_style,
                 tokens.toolbar_border.unwrap_or(visuals.window_stroke.color),
@@ -43,14 +55,11 @@ fn toolbar_frame_with_mode(ctx: &egui::Context, compact: bool) -> egui::Frame {
             crate::ui_theme::ThemeBorderStyle::None,
             visuals.window_stroke.color,
         ));
-    let has_bevel_palette = tokens
-        .as_ref()
-        .is_some_and(|tokens| tokens.bevel.is_some());
+    let has_bevel_palette = tokens.as_ref().is_some_and(|tokens| tokens.bevel.is_some());
     let stroke = match border_style {
         crate::ui_theme::ThemeBorderStyle::None => egui::Stroke::NONE,
         crate::ui_theme::ThemeBorderStyle::Beveled if has_bevel_palette => egui::Stroke::NONE,
-        crate::ui_theme::ThemeBorderStyle::Solid
-        | crate::ui_theme::ThemeBorderStyle::Beveled => {
+        crate::ui_theme::ThemeBorderStyle::Solid | crate::ui_theme::ThemeBorderStyle::Beveled => {
             egui::Stroke::new(visuals.window_stroke.width.max(1.0), border_color)
         }
     };
@@ -67,7 +76,10 @@ fn toolbar_frame_with_mode(ctx: &egui::Context, compact: bool) -> egui::Frame {
     };
     let shadow = match shadow_style {
         crate::ui_theme::ThemeToolbarShadowStyle::None => egui::epaint::Shadow {
-            offset: [0, 0], blur: 0, spread: 0, color: egui::Color32::TRANSPARENT,
+            offset: [0, 0],
+            blur: 0,
+            spread: 0,
+            color: egui::Color32::TRANSPARENT,
         },
         crate::ui_theme::ThemeToolbarShadowStyle::System => egui::epaint::Shadow::default(),
         crate::ui_theme::ThemeToolbarShadowStyle::Soft => visuals.popup_shadow,
@@ -77,7 +89,10 @@ fn toolbar_frame_with_mode(ctx: &egui::Context, compact: bool) -> egui::Frame {
         .fill(fill)
         .stroke(stroke)
         .corner_radius(crate::ui_theme::toolbar_corner_radius(ctx))
-        .inner_margin(egui::Margin::symmetric(padding_x.round() as i8, padding_y.round() as i8))
+        .inner_margin(egui::Margin::symmetric(
+            padding_x.round() as i8,
+            padding_y.round() as i8,
+        ))
         .shadow(shadow)
 }
 
@@ -111,12 +126,7 @@ fn apply_toolbar_foreground(ui: &mut egui::Ui, ctx: &egui::Context) {
         .map(|tokens| tokens.accent_hover_mix)
         .unwrap_or(0.38);
 
-    crate::ui_theme::apply_accent_foreground_hover(
-        ui,
-        base_foreground,
-        accent,
-        accent_mix,
-    );
+    crate::ui_theme::apply_accent_foreground_hover(ui, base_foreground, accent, accent_mix);
 }
 
 fn overlay_area(id: &'static str, anchor: egui::Align2, offset: egui::Vec2) -> egui::Area {
@@ -310,7 +320,6 @@ pub fn render_bottom_toolbar(
                 });
             },
         );
-
     });
 }
 
@@ -437,10 +446,12 @@ pub fn render_positioned_toolbar(
                     // the Area's center anchor positions the resulting content block.
                     ui.vertical(|ui| {
                         if app.slideshow_enabled
-                            && crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(|tokens| {
-                                tokens.toolbar_slideshow_position
+                            && crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(
+                                |tokens| {
+                                    tokens.toolbar_slideshow_position
                                     == crate::ui_theme::ThemeToolbarSlideshowPosition::BeforePrimary
-                            })
+                                },
+                            )
                             && !app.image_entries.is_empty()
                         {
                             render_slideshow_options_row_intrinsic(app, ctx, ui);
@@ -457,10 +468,12 @@ pub fn render_positioned_toolbar(
                             content_width,
                         );
                         if app.slideshow_enabled
-                            && crate::ui_theme::active_theme_paint_tokens(ctx).is_none_or(|tokens| {
-                                tokens.toolbar_slideshow_position
+                            && crate::ui_theme::active_theme_paint_tokens(ctx).is_none_or(
+                                |tokens| {
+                                    tokens.toolbar_slideshow_position
                                     == crate::ui_theme::ThemeToolbarSlideshowPosition::AfterPrimary
-                            })
+                                },
+                            )
                             && !app.image_entries.is_empty()
                         {
                             ui.separator();
@@ -649,13 +662,15 @@ fn render_positioned_primary_row(
             }
 
             if width_budget >= 340.0
-            && crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
-        {
+                && crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
+            {
                 separator(ui, 1.0);
                 let consumed = (ui.next_widget_position().x - row_start).max(0.0);
                 app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
             }
-        } else if placement == "full_width_top" && crate::app::ui::button(ui, "Open Image…").clicked() {
+        } else if placement == "full_width_top"
+            && crate::app::ui::button(ui, "Open Image…").clicked()
+        {
             app.handle_command(ctx, crate::input::shortcuts::ViewerCommand::OpenFile);
         }
     });

@@ -201,9 +201,8 @@ pub fn extract_raw_preview_diagnostic(
     }
 
     eprintln!("[RAW preview] no valid embedded JPEG found by scanner; trying Rawler");
-    extract_raw_preview_with_rawler(bytes).map(|preview| {
-        preview.map(|jpeg| ensure_raw_preview_orientation(bytes, jpeg))
-    })
+    extract_raw_preview_with_rawler(bytes)
+        .map(|preview| preview.map(|jpeg| ensure_raw_preview_orientation(bytes, jpeg)))
 }
 
 #[derive(Clone, Copy)]
@@ -488,8 +487,7 @@ pub fn extract_raw_thumbnail(
     }
 
     eprintln!("[RAW thumbnail] no valid embedded JPEG found by scanner; trying Rawler");
-    extract_raw_thumbnail_with_rawler(bytes)
-        .map(|jpeg| ensure_raw_preview_orientation(bytes, jpeg))
+    extract_raw_thumbnail_with_rawler(bytes).map(|jpeg| ensure_raw_preview_orientation(bytes, jpeg))
 }
 
 fn extract_raw_thumbnail_with_rawler(bytes: &[u8]) -> Option<Vec<u8>> {
@@ -591,7 +589,9 @@ mod preview_tests {
         .expect("preview JPEG should remain decodable");
 
         assert_eq!(
-            decoder.orientation().expect("EXIF orientation should parse"),
+            decoder
+                .orientation()
+                .expect("EXIF orientation should parse"),
             image::metadata::Orientation::Rotate90
         );
     }

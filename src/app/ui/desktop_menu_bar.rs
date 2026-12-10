@@ -148,7 +148,11 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
         let sunken = theme_tokens
             .as_ref()
             .and_then(|tokens| tokens.menu_bar_item_open)
-            .or_else(|| theme_tokens.as_ref().map(|tokens| tokens.palette_surface_alt))
+            .or_else(|| {
+                theme_tokens
+                    .as_ref()
+                    .map(|tokens| tokens.palette_surface_alt)
+            })
             .unwrap_or(visuals.widgets.active.bg_fill);
         let inner = theme_tokens
             .as_ref()
@@ -357,9 +361,7 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
             let row_height = (panel_ui.spacing().interact_size.y - 8.0)
                 .max(minimum_menu_item_height)
                 .max(22.0);
-            let max_frame_inset = (total_width.max(0.0) * 0.5)
-                .floor()
-                .min(i8::MAX as f32);
+            let max_frame_inset = (total_width.max(0.0) * 0.5).floor().min(i8::MAX as f32);
             let frame_horizontal_inset = if native_titlebar {
                 0
             } else {
@@ -369,8 +371,7 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
             // frame's total width. Subtract their exact rounded width from the
             // child so the filled frame lands on both panel edges without a
             // one-pixel rounding overflow or a clipped strip.
-            let content_width =
-                (total_width - f32::from(frame_horizontal_inset) * 2.0).max(0.0);
+            let content_width = (total_width - f32::from(frame_horizontal_inset) * 2.0).max(0.0);
             let bar_frame = egui::Frame::new()
                 .fill(fill)
                 .inner_margin(egui::Margin::symmetric(frame_horizontal_inset, 0))
@@ -537,11 +538,11 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
         masonry_active,
         "Masonry",
     )
-        .on_hover_text(if masonry_active {
-            "Return to Viewer"
-        } else {
-            "Open current entries in Masonry"
-        });
+    .on_hover_text(if masonry_active {
+        "Return to Viewer"
+    } else {
+        "Open current entries in Masonry"
+    });
     if masonry_toggle.clicked() {
         app.activate_masonry_from_navigation_button();
     }
@@ -578,6 +579,29 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
         }
         if crate::app::ui::AppMenu::item(ui, "Open Folder + Subfolders…").clicked() {
             app.open_folder_recursively_dialog();
+            ui.close();
+        }
+        let masonry_active =
+            app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Masonry;
+        let can_print_current = if masonry_active {
+            app.workspace
+                .active_tab()
+                .is_some_and(|tab| !tab.selected.is_empty())
+        } else {
+            matches!(
+                app.workspace.active_kind(),
+                crate::app::workspace::WorkspaceTabKind::Viewer
+                    | crate::app::workspace::WorkspaceTabKind::Image
+            ) && !app.is_home_surface_active()
+                && app.image_entries.get(app.current_index).is_some()
+        };
+        let print_label = if masonry_active {
+            "Print selected…  Ctrl+P"
+        } else {
+            "Print…  Ctrl+P"
+        };
+        if crate::app::ui::AppMenu::item_enabled(ui, can_print_current, print_label).clicked() {
+            app.print_current_image(ctx);
             ui.close();
         }
         let can_share_current =

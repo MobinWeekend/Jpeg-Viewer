@@ -30,9 +30,7 @@ pub use overlay::{
     custom_titlebar_height, render_overlay_ui, reserve_custom_titlebar_space, toolbar_frame,
     update_overlay_visibility,
 };
-pub(crate) use svg_icons::{
-    SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon,
-};
+pub(crate) use svg_icons::{SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon};
 
 /// Return a viewport-local rectangle for effects that must stay attached to the
 /// window. `ViewportInfo::inner_rect` can carry a desktop-space origin; using it

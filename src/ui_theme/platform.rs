@@ -127,9 +127,7 @@ pub fn font_definitions_for_platform() -> egui::FontDefinitions {
 /// so they act as fallback choices. Explicit theme font assets are merged after
 /// this function and take precedence. Other platforms retain their native system
 /// font fallback and can still use explicit theme font assets.
-pub fn font_definitions_for_theme(
-    theme: &ResolvedThemeVariant,
-) -> egui::FontDefinitions {
+pub fn font_definitions_for_theme(theme: &ResolvedThemeVariant) -> egui::FontDefinitions {
     #[cfg(target_os = "linux")]
     let mut fonts = font_definitions_for_platform();
     #[cfg(not(target_os = "linux"))]
@@ -236,10 +234,9 @@ fn add_fontconfig_fallbacks(
             continue;
         };
         let font_name = format!("{name_prefix}_{inserted}");
-        fonts.font_data.insert(
-            font_name.clone(),
-            egui::FontData::from_owned(data).into(),
-        );
+        fonts
+            .font_data
+            .insert(font_name.clone(), egui::FontData::from_owned(data).into());
         entries.insert(insert_at + inserted, font_name);
         inserted += 1;
     }

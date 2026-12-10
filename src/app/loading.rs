@@ -423,7 +423,7 @@ impl ViewerApp {
 /// Read one entry's source bytes. Files and archive members share this helper
 /// so format detection, metadata extraction, and decoding can consume the same
 /// allocation instead of independently reopening/re-extracting the source.
-fn read_entry_bytes_cancellable(
+pub(crate) fn read_entry_bytes_cancellable(
     entry: &ImageEntry,
     cancellation: Option<&AtomicBool>,
 ) -> Result<std::sync::Arc<Vec<u8>>, String> {
@@ -451,15 +451,16 @@ fn read_entry_bytes_cancellable(
                 let mut chunk = [0_u8; 128 * 1024];
                 loop {
                     if cancellation.is_some_and(|token| {
-                        token.load(Ordering::Acquire)
-                            && active_users.load(Ordering::Acquire) <= 1
+                        token.load(Ordering::Acquire) && active_users.load(Ordering::Acquire) <= 1
                     }) {
                         return Err("Preload cancelled".to_owned());
                     }
                     let count = member
                         .read(&mut chunk)
                         .map_err(|error| format!("Failed to read image data: {error}"))?;
-                    if count == 0 { break; }
+                    if count == 0 {
+                        break;
+                    }
                     bytes.extend_from_slice(&chunk[..count]);
                 }
                 Ok(bytes)
@@ -471,8 +472,7 @@ fn read_entry_bytes_cancellable(
             cancellation,
             |active_users| {
                 if cancellation.is_some_and(|token| {
-                    token.load(Ordering::Acquire)
-                        && active_users.load(Ordering::Acquire) <= 1
+                    token.load(Ordering::Acquire) && active_users.load(Ordering::Acquire) <= 1
                 }) {
                     return Err("Preload cancelled".to_owned());
                 }
@@ -485,8 +485,7 @@ fn read_entry_bytes_cancellable(
                     .read_file(&s7z.name)
                     .map_err(|error| format!("Failed to read file from 7z: {error}"))?;
                 if cancellation.is_some_and(|token| {
-                    token.load(Ordering::Acquire)
-                        && active_users.load(Ordering::Acquire) <= 1
+                    token.load(Ordering::Acquire) && active_users.load(Ordering::Acquire) <= 1
                 }) {
                     return Err("Preload cancelled".to_owned());
                 }
@@ -503,8 +502,7 @@ fn read_entry_bytes_cancellable(
                     .map_err(|error| format!("Failed to open RAR archive: {error}"))?;
                 loop {
                     if cancellation.is_some_and(|token| {
-                        token.load(Ordering::Acquire)
-                            && active_users.load(Ordering::Acquire) <= 1
+                        token.load(Ordering::Acquire) && active_users.load(Ordering::Acquire) <= 1
                     }) {
                         return Err("Preload cancelled".to_owned());
                     }
@@ -615,15 +613,14 @@ pub(crate) fn load_entry_content_with_metadata_cancellable(
             metadata.format = Some(detection.detected_format);
         }
     }
-    let (image, retained_gif_source) =
-        decode_entry_bytes_with_source(
-            &entry,
-            bytes,
-            threshold,
-            develop_raw,
-            detected_format,
-            source_dimensions,
-        )?;
+    let (image, retained_gif_source) = decode_entry_bytes_with_source(
+        &entry,
+        bytes,
+        threshold,
+        develop_raw,
+        detected_format,
+        source_dimensions,
+    )?;
     if let LoadedImage::Animated(gif, is_preview) = &image {
         // Preview GIFs are upgraded asynchronously. Their frame count is
         // populated after the full pass rather than decoding every frame here
@@ -637,8 +634,8 @@ pub(crate) fn load_entry_content_with_metadata_cancellable(
         return Err("Preload cancelled".to_owned());
     }
     const MAX_RETAINED_GIF_SOURCE_BYTES: usize = 64 * 1024 * 1024;
-    let full_gif_source = retained_gif_source
-        .filter(|bytes| bytes.len() <= MAX_RETAINED_GIF_SOURCE_BYTES);
+    let full_gif_source =
+        retained_gif_source.filter(|bytes| bytes.len() <= MAX_RETAINED_GIF_SOURCE_BYTES);
     Ok(LoadedEntryData {
         image,
         metadata,
@@ -684,10 +681,9 @@ fn decode_entry_bytes_with_source(
         == Some(crate::imaging::core::ImageFormat::CameraRaw);
     // Some RAW files arrive from archives or have misleading extensions. Use
     // content detection as a second signal before deciding to develop sensor data.
-    let detected_format = known_format
-        .or_else(|| crate::decoder::format_detection::detect_format(bytes.as_slice()));
-    let content_is_raw = detected_format
-        == Some(crate::imaging::core::ImageFormat::CameraRaw);
+    let detected_format =
+        known_format.or_else(|| crate::decoder::format_detection::detect_format(bytes.as_slice()));
+    let content_is_raw = detected_format == Some(crate::imaging::core::ImageFormat::CameraRaw);
     let is_raw = extension_is_raw || content_is_raw;
 
     if is_raw && !develop_raw {

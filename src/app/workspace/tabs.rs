@@ -34,12 +34,8 @@ fn render_tab_popout_badge(
     };
     let badge_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
     ui.painter().rect_filled(rect, badge_radius, fill);
-    ui.painter().rect_stroke(
-        rect,
-        badge_radius,
-        stroke,
-        egui::StrokeKind::Inside,
-    );
+    ui.painter()
+        .rect_stroke(rect, badge_radius, stroke, egui::StrokeKind::Inside);
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -644,7 +640,10 @@ impl crate::app::types::ViewerApp {
         });
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
         let inline_titlebar_tabs = !self.settings_manager.get().show_titlebar
-            && crate::ui_theme::workspace_tabs_in_titlebar_enabled(self.settings_manager.get(), ctx)
+            && crate::ui_theme::workspace_tabs_in_titlebar_enabled(
+                self.settings_manager.get(),
+                ctx,
+            )
             && !fullscreen;
         has_secondary_tabs && !inline_titlebar_tabs && (!fullscreen || self.overlay_visible)
     }
@@ -673,7 +672,10 @@ impl crate::app::types::ViewerApp {
         ctx: &egui::Context,
     ) -> f32 {
         if self.settings_manager.get().show_titlebar
-            || !crate::ui_theme::workspace_tabs_in_titlebar_enabled(self.settings_manager.get(), ctx)
+            || !crate::ui_theme::workspace_tabs_in_titlebar_enabled(
+                self.settings_manager.get(),
+                ctx,
+            )
             || ctx.input(|input| input.viewport().fullscreen.unwrap_or(false))
             || self.workspace.tabs.len() <= 1
         {
@@ -709,10 +711,12 @@ impl crate::app::types::ViewerApp {
 
         // Reserve only the actual tab widths, leaving remaining space for the
         // centered window title and a usable draggable title-bar region.
-        let classic_titlebar = crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(|tokens| {
-            tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Classic
-                || tokens.caption_button_style == crate::ui_theme::ThemeCaptionButtonStyle::Classic
-        });
+        let classic_titlebar =
+            crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(|tokens| {
+                tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Classic
+                    || tokens.caption_button_style
+                        == crate::ui_theme::ThemeCaptionButtonStyle::Classic
+            });
         let caption_button_width = if classic_titlebar { 22.0 } else { 46.0 };
         let controls_width = caption_button_width * 3.0 + 4.0;
         let tab_gap = 3.0;

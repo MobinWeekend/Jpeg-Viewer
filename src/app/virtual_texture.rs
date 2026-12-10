@@ -76,7 +76,9 @@ pub(crate) fn effective_virtual_texture_threshold(
 ) -> u32 {
     max_texture_dimension_2d
         .filter(|limit| *limit > 0)
-        .map_or(configured_threshold, |limit| configured_threshold.min(limit))
+        .map_or(configured_threshold, |limit| {
+            configured_threshold.min(limit)
+        })
 }
 
 /// Estimate the GPU storage associated with one resident tile. Under WGPU the
@@ -700,9 +702,18 @@ mod tests {
 
     #[test]
     fn effective_threshold_never_exceeds_the_active_device_limit() {
-        assert_eq!(effective_virtual_texture_threshold(16_384, Some(8_192)), 8_192);
-        assert_eq!(effective_virtual_texture_threshold(8_192, Some(16_384)), 8_192);
-        assert_eq!(effective_virtual_texture_threshold(4_096, Some(8_192)), 4_096);
+        assert_eq!(
+            effective_virtual_texture_threshold(16_384, Some(8_192)),
+            8_192
+        );
+        assert_eq!(
+            effective_virtual_texture_threshold(8_192, Some(16_384)),
+            8_192
+        );
+        assert_eq!(
+            effective_virtual_texture_threshold(4_096, Some(8_192)),
+            4_096
+        );
         assert_eq!(effective_virtual_texture_threshold(16_384, None), 16_384);
         assert_eq!(effective_virtual_texture_threshold(16_384, Some(0)), 16_384);
     }

@@ -1,6 +1,9 @@
 use super::*;
 
-pub(super) fn write_bundled_entry<W: Write>(writer: &mut W, entry: &ImageEntry) -> Result<(), String> {
+pub(super) fn write_bundled_entry<W: Write>(
+    writer: &mut W,
+    entry: &ImageEntry,
+) -> Result<(), String> {
     match entry {
         ImageEntry::File(path) => {
             #[cfg(debug_assertions)]
@@ -40,7 +43,10 @@ pub(super) fn write_bundled_entry<W: Write>(writer: &mut W, entry: &ImageEntry) 
     }
 }
 
-pub(super) fn copy_limited_image<R: Read, W: Write>(source: &mut R, destination: &mut W) -> Result<(), String> {
+pub(super) fn copy_limited_image<R: Read, W: Write>(
+    source: &mut R,
+    destination: &mut W,
+) -> Result<(), String> {
     let mut limited = source.take(MAX_BUNDLED_IMAGE_BYTES + 1);
     let copied = std::io::copy(&mut limited, destination)
         .map_err(|error| format!("Could not copy the bundled image: {error}"))?;
@@ -54,7 +60,6 @@ pub(super) fn copy_limited_image<R: Read, W: Write>(source: &mut R, destination:
     }
     Ok(())
 }
-
 
 pub(super) fn entry_file_name(entry: &ImageEntry) -> String {
     let raw = match entry {
@@ -82,7 +87,9 @@ pub(super) fn validate_bundle_member_path(path: &str) -> Result<(), String> {
     if !normalized.starts_with("image/")
         || normalized.contains("../")
         || normalized.starts_with('/')
-        || normalized.split('/').any(|part| part == ".." || part.is_empty())
+        || normalized
+            .split('/')
+            .any(|part| part == ".." || part.is_empty())
     {
         return Err("The JVP contains an unsafe bundled image path.".into());
     }
@@ -102,7 +109,11 @@ pub(super) fn write_bundled_image(member_path: &str, bytes: &[u8]) -> Result<Pat
         .filter(|character| character.is_ascii_alphanumeric())
         .take(16)
         .collect();
-    let extension = if extension.is_empty() { "img".to_owned() } else { extension };
+    let extension = if extension.is_empty() {
+        "img".to_owned()
+    } else {
+        extension
+    };
     let root = dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("Jpeg Viewer")
@@ -129,7 +140,9 @@ pub(super) fn write_bundled_image(member_path: &str, bytes: &[u8]) -> Result<Pat
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => {
-                return Err(format!("Could not create the extracted image file: {error}"));
+                return Err(format!(
+                    "Could not create the extracted image file: {error}"
+                ));
             }
         }
     }

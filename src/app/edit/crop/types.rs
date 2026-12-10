@@ -60,14 +60,26 @@ pub struct PerspectiveDragState {
 impl CropSpec {
     #[cfg(test)]
     pub fn from_pixels(x: u32, y: u32, width: u32, height: u32, rotation_deg: f32) -> Self {
-        Self::new(x as f32, y as f32, width as f32, height as f32, rotation_deg)
+        Self::new(
+            x as f32,
+            y as f32,
+            width as f32,
+            height as f32,
+            rotation_deg,
+        )
     }
 
     /// Construct a crop rectangle without quantizing its pixel-space geometry.
     /// Float origins are required for rotated rectangles whose unrotated origin
     /// can lie outside the image even though all four rotated corners fit.
     pub fn new(x: f32, y: f32, width: f32, height: f32, rotation_deg: f32) -> Self {
-        Self { x, y, width, height, rotation_deg }
+        Self {
+            x,
+            y,
+            width,
+            height,
+            rotation_deg,
+        }
     }
 
     pub fn center(self) -> [f32; 2] {
@@ -87,12 +99,7 @@ impl CropSpec {
             [half_w, half_h],
             [-half_w, half_h],
         ]
-        .map(|[x, y]| {
-            [
-                center[0] + x * cos - y * sin,
-                center[1] + x * sin + y * cos,
-            ]
-        })
+        .map(|[x, y]| [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos])
     }
 
     pub(super) fn validate_geometry(self) -> Result<Self, String> {
@@ -104,7 +111,9 @@ impl CropSpec {
             || self.width < 1.0
             || self.height < 1.0
         {
-            return Err("Crop coordinates must be finite and crop dimensions must be positive.".into());
+            return Err(
+                "Crop coordinates must be finite and crop dimensions must be positive.".into(),
+            );
         }
         Ok(Self {
             rotation_deg: normalize_angle(self.rotation_deg),
@@ -154,12 +163,14 @@ impl PerspectiveQuad {
         if self.points.iter().flatten().any(|value| !value.is_finite()) {
             return Err("Perspective corner coordinates must be finite.".into());
         }
-        if !allow_out_of_bounds && self.points.iter().any(|point| {
-            point[0] < 0.0
-                || point[1] < 0.0
-                || point[0] > image_width as f32
-                || point[1] > image_height as f32
-        }) {
+        if !allow_out_of_bounds
+            && self.points.iter().any(|point| {
+                point[0] < 0.0
+                    || point[1] < 0.0
+                    || point[0] > image_width as f32
+                    || point[1] > image_height as f32
+            })
+        {
             return Err("All perspective corners must remain inside the image unless out-of-bounds cropping is enabled.".into());
         }
         let area = polygon_area(&self.points);
@@ -177,7 +188,10 @@ impl PerspectiveQuad {
             let c = self.points[(index + 2) % 4];
             let cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
             if cross <= 0.0 {
-                return Err("Perspective corners must form a convex quadrilateral in clockwise order.".into());
+                return Err(
+                    "Perspective corners must form a convex quadrilateral in clockwise order."
+                        .into(),
+                );
             }
         }
         Ok(self)

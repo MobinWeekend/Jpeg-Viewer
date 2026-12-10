@@ -666,11 +666,7 @@ fn active_theme_id(app: &ViewerApp) -> Option<String> {
         .map(|selection| selection.active.theme_id.clone())
 }
 
-fn render_delete_user_theme_control(
-    app: &mut ViewerApp,
-    ui: &mut egui::Ui,
-    ctx: &egui::Context,
-) {
+fn render_delete_user_theme_control(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let user_themes: Vec<(String, String, PathBuf)> = app
         .theme_registry
         .iter()
@@ -693,11 +689,7 @@ fn render_delete_user_theme_control(
     let mut selected_id = stored_selection
         .filter(|id| user_themes.iter().any(|(candidate, _, _)| candidate == id))
         .or_else(|| {
-            active_id.filter(|id| {
-                user_themes
-                    .iter()
-                    .any(|(candidate, _, _)| candidate == id)
-            })
+            active_id.filter(|id| user_themes.iter().any(|(candidate, _, _)| candidate == id))
         })
         .unwrap_or_else(|| user_themes[0].0.clone());
 
@@ -783,13 +775,16 @@ fn render_delete_theme_confirmation(app: &mut ViewerApp, ctx: &egui::Context) {
 }
 
 fn delete_user_theme(app: &mut ViewerApp, ctx: &egui::Context, id: &str) {
-    let Some(path) = app.theme_registry.get(id).and_then(|definition| {
-        match &definition.origin {
+    let Some(path) = app
+        .theme_registry
+        .get(id)
+        .and_then(|definition| match &definition.origin {
             ThemeOrigin::File(path) if is_user_theme_file(path) => Some(path.clone()),
             _ => None,
-        }
-    }) else {
-        app.theme_selection_error = Some("Only themes in the user theme directory can be deleted here.".to_owned());
+        })
+    else {
+        app.theme_selection_error =
+            Some("Only themes in the user theme directory can be deleted here.".to_owned());
         return;
     };
     let Some(theme_directory) = path.parent() else {
@@ -801,7 +796,9 @@ fn delete_user_theme(app: &mut ViewerApp, ctx: &egui::Context, id: &str) {
         return;
     }
     if let Err(error) = app.theme_registry.remove_file_theme(id) {
-        app.theme_selection_error = Some(format!("The theme files were deleted, but the cached theme could not be removed: {error}"));
+        app.theme_selection_error = Some(format!(
+            "The theme files were deleted, but the cached theme could not be removed: {error}"
+        ));
         return;
     }
 

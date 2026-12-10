@@ -105,8 +105,8 @@ mod style;
 
 pub(crate) use backdrop::paint_theme_bevel;
 pub use backdrop::{
-    disable_os_background_blur_in_fullscreen_preference, main_view_surface_color,
-    effective_main_view_opacity, effective_title_bar_color_mode, native_title_bar_color,
+    disable_os_background_blur_in_fullscreen_preference, effective_main_view_opacity,
+    effective_title_bar_color_mode, main_view_surface_color, native_title_bar_color,
     os_background_blur_enabled, os_background_blur_preference, os_background_blur_settings_match,
     set_disable_os_background_blur_in_fullscreen, set_os_background_blur_preference,
     sync_os_background_blur, title_bar_surface_color,
@@ -119,12 +119,11 @@ pub use controls::{BorderedSlider, scaled_text_size, switch};
 pub use platform::{font_definitions_for_platform, font_definitions_for_theme};
 pub use preferences::{
     PreferenceSource, active_theme_feature_preferences, center_custom_window_title_enabled,
-    custom_titlebar_navigation_enabled,
-    main_view_background_opacity, navigation_image_counter_enabled, navigation_metadata_enabled,
-    native_window_rounding_enabled, resolve_choice_preference,
-    resolve_custom_titlebar_navigation, set_look_preference, set_switch_style_preference,
-    set_theme_feature_preferences,
-    switch_style_override, title_bar_color_mode, workspace_tabs_in_titlebar_enabled,
+    custom_titlebar_navigation_enabled, main_view_background_opacity,
+    native_window_rounding_enabled, navigation_image_counter_enabled, navigation_metadata_enabled,
+    resolve_choice_preference, resolve_custom_titlebar_navigation, set_look_preference,
+    set_switch_style_preference, set_theme_feature_preferences, switch_style_override,
+    title_bar_color_mode, workspace_tabs_in_titlebar_enabled,
 };
 pub use profiles::{
     current_look_profile, effective_theme_preference, navigation_auto_hide_enabled,

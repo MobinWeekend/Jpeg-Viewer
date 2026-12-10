@@ -16,6 +16,8 @@ A GPU-accelerated image viewer written in Rust using `egui`, with Glow/OpenGL as
 - **Collections & queues:** Browse, Favorites, Info, and Queue sidebars; searchable Masonry grids, sorting, filtering, grouping, multi-selection, and saved viewing lists.
 - **Tabs & comparison:** Browser-style image, Masonry, and Compare tabs; synchronized zoom and pan, flexible layouts, image alignment, and floating image windows.
 - **Image editing:** Crop, resize, rotate, flip, color adjustments, undo/redo, and export.
+- **Printing & PDF:** Multi-photo page layouts, Best Fit, Masonry and Nesting, physical image sizing, margins and gaps, auto-rotation, halftone screening, live preview, and multipage PDF export.
+- **Masonry batch conversion:** Convert selected images to PNG, JPEG, WebP, TIFF, BMP, TGA, or QOI with optional aspect-ratio-preserving size limits, configurable worker threads, and flexible output destinations.
 - **Slideshows & playback:** Configurable intervals, playback speed, transitions, pan/zoom motion, and looping.
 - **Appearance & window management:** Light/dark themes, desktop-inspired looks, accent colors, transparency, UI scaling, automatic window sizing, and drag gestures.
 - **Performance:** WGPU rendering with Glow fallback, progressive mipmap uploads, virtual texturing, background decoding, preloading, configurable caching, and frame limiting.
@@ -122,12 +124,20 @@ Queue files (`.jvq`) use a versioned text format and support relative or absolut
 
 Queues currently support standalone filesystem images, not images inside archives.
 
-Editing requires a supported, fully loaded raster image with a direct filesystem path. Archive entries, animated GIFs, virtual-texture images, and images still loading cannot be edited. Queue operations manage lists and paths; they do not perform batch image editing.
+Editing requires a supported, fully loaded raster image with a direct filesystem path. Archive entries, animated GIFs, virtual-texture images, and images still loading cannot be edited. Queue operations manage lists and paths; they do not perform batch image editing. Batch conversion is a separate workflow available from the Masonry image context menu.
+
+## Printing and batch conversion
+
+Printing opens a dedicated layout and preview window. It supports standard and custom paper sizes, portrait or landscape orientation, millimetre or inch measurements, configurable margins and gaps, and one-photo, multi-photo, Best Fit, Masonry Grid, and Nesting layouts. Images can be auto-rotated to use their cells more efficiently. Nesting can pack photos at configured physical-size limits and optionally target a maximum page count. Per-photo physical sizing and document-wide Actual Size controls are available when physical output dimensions matter.
+
+The print preview can be sent to the system print interface with **Print…** or exported as a multipage PDF with **Save as PDF…**. The output DPI is configurable. Optional grayscale and AM halftone screening are independent settings; colour halftone uses separate simulated C, M, Y, and K screens, while grayscale mode uses a single K screen. The halftone preview proof shows a magnified pixel sample from a selected point on the page. It is an RGB simulation, not a calibrated CMYK separation or a press-certified proof; commercial print jobs should use the print provider's RIP, ICC profile, and agreed screening parameters.
+
+Masonry **Batch Convert…** converts the clicked image or current selection to PNG, JPEG, WebP, TIFF, BMP, TGA, or QOI. JPEG quality is configurable. Optional maximum width and height limits preserve aspect ratio and do not enlarge smaller images. Conversion runs in a configurable worker pool, with one file handled at a time by each worker. Output can go beside each source, into a chosen target folder, or into a named subfolder beside each source. Existing files are not overwritten; generated names include the output format and, when size-limited, the resulting dimensions. Animated sources are converted from their first decoded frame.
 
 ## Documentation
 
-- [Getting Started](QUICK_START.md) — installation, controls, navigation, editing, appearance, and troubleshooting.
-- **In-app Help:** Press **F1** for keyboard shortcuts and mouse controls.
+- [Getting Started](QUICK_START.md) — installation, controls, navigation, printing, batch conversion, editing, appearance, and troubleshooting.
+- **In-app Help:** Press **F1** and open **Printing & conversion** for the print and batch-conversion workflow, or use the Keyboard and Mouse tabs for controls.
 
 ## License
 

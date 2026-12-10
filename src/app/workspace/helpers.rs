@@ -81,6 +81,44 @@ pub(super) fn entry_display_name(entry: &ImageEntry) -> String {
     }
 }
 
+/// IDs of Masonry entries matching the active text and extension filters.
+/// This is the selection universe for Ctrl+A and Ctrl+I, not just the cards
+/// currently intersecting the scroll viewport.
+pub(super) fn filtered_masonry_entry_ids(tab: &WorkspaceTab) -> HashSet<String> {
+    let search = tab.search.to_lowercase();
+    let extension_filter = tab.extension_filter.to_lowercase();
+    tab.entries
+        .iter()
+        .filter(|entry| {
+            let name = entry_display_name(entry).to_lowercase();
+            let extension = Path::new(&name)
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            (search.is_empty() || name.contains(&search))
+                && (extension_filter.is_empty() || extension == extension_filter)
+        })
+        .map(ImageEntry::get_id)
+        .collect()
+}
+
+pub(super) fn select_all_filtered_masonry_entries(tab: &mut WorkspaceTab) {
+    let visible_ids = filtered_masonry_entry_ids(tab);
+    tab.selection_mode = true;
+    tab.selected.extend(visible_ids);
+}
+
+pub(super) fn invert_filtered_masonry_selection(tab: &mut WorkspaceTab) {
+    let visible_ids = filtered_masonry_entry_ids(tab);
+    tab.selection_mode = true;
+    for entry_id in visible_ids {
+        if !tab.selected.remove(&entry_id) {
+            tab.selected.insert(entry_id);
+        }
+    }
+}
+
 pub(super) fn entry_parent(entry: &ImageEntry) -> Option<PathBuf> {
     match entry {
         ImageEntry::File(path) => path.parent().map(Path::to_path_buf),
@@ -344,5 +382,63 @@ mod welcome_recent_tests {
         std::fs::create_dir_all(&folder).unwrap();
         assert!(is_welcome_recent_path(&folder));
         let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
+#[cfg(test)]
+mod masonry_selection_tests {
+    use super::{invert_filtered_masonry_selection, select_all_filtered_masonry_entries};
+    use crate::app::workspace::{WorkspaceTab, WorkspaceTabKind};
+    use crate::imaging::entry::ImageEntry;
+
+    fn sample_tab() -> WorkspaceTab {
+        let mut tab = WorkspaceTab::new(77, "Masonry test".into(), WorkspaceTabKind::Masonry);
+        tab.entries = vec![
+            ImageEntry::File("/images/cat.jpg".into()),
+            ImageEntry::File("/images/dog.png".into()),
+            ImageEntry::File("/images/bird.jpg".into()),
+        ];
+        tab.search = "dog".into();
+        tab
+    }
+
+    #[test]
+    fn select_all_only_adds_entries_matching_active_filters() {
+        let mut tab = sample_tab();
+        let previously_selected = ImageEntry::File("/outside/previous.png".into()).get_id();
+        tab.selected.insert(previously_selected.clone());
+
+        select_all_filtered_masonry_entries(&mut tab);
+
+        assert!(tab.selection_mode);
+        assert!(
+            tab.selected
+                .contains(&ImageEntry::File("/images/dog.png".into()).get_id())
+        );
+        assert!(tab.selected.contains(&previously_selected));
+        assert_eq!(tab.selected.len(), 2);
+    }
+
+    #[test]
+    fn invert_selection_toggles_only_entries_matching_active_filters() {
+        let mut tab = sample_tab();
+        let cat_id = ImageEntry::File("/images/cat.jpg".into()).get_id();
+        let dog_id = ImageEntry::File("/images/dog.png".into()).get_id();
+        let outside_id = ImageEntry::File("/outside/previous.png".into()).get_id();
+        tab.search.clear();
+        tab.selected.insert(dog_id.clone());
+        tab.selected.insert(outside_id.clone());
+
+        invert_filtered_masonry_selection(&mut tab);
+
+        assert!(tab.selection_mode);
+        assert!(!tab.selected.contains(&dog_id));
+        assert!(tab.selected.contains(&cat_id));
+        assert!(
+            tab.selected
+                .contains(&ImageEntry::File("/images/bird.jpg".into()).get_id())
+        );
+        assert!(tab.selected.contains(&outside_id));
+        assert_eq!(tab.selected.len(), 3);
     }
 }

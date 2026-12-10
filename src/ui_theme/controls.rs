@@ -128,13 +128,8 @@ pub fn switch(ui: &mut egui::Ui, value: &mut bool, label: impl Into<egui::Widget
             } else {
                 visuals.widgets.inactive.bg_stroke
             };
-            ui.painter().rect(
-                rect,
-                square_radius,
-                track,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
+            ui.painter()
+                .rect(rect, square_radius, track, stroke, egui::StrokeKind::Inside);
 
             let x = if on {
                 rect.right() - 11.0
@@ -178,10 +173,7 @@ pub fn switch(ui: &mut egui::Ui, value: &mut bool, label: impl Into<egui::Widget
                     egui::Color32::from_rgb(255, 170, 177),
                 ),
             };
-            let icon_rect = egui::Rect::from_center_size(
-                rect.center(),
-                egui::vec2(23.0, 20.0),
-            );
+            let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(23.0, 20.0));
             ui.painter().rect(
                 icon_rect,
                 egui::CornerRadius::same(5),

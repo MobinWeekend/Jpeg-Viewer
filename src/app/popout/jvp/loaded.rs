@@ -64,8 +64,12 @@ impl LoadedJvp {
                 }
                 ImageEntry::S7z(S7ArchiveImage {
                     size_bytes: crate::imaging::archive::archive_member_size_bytes(
-                        &archive_path, "7z", name, None,
-                    ).unwrap_or(0),
+                        &archive_path,
+                        "7z",
+                        name,
+                        None,
+                    )
+                    .unwrap_or(0),
                     archive_path,
                     name: name.clone(),
                 })
@@ -80,8 +84,12 @@ impl LoadedJvp {
                 }
                 ImageEntry::Rar(RarArchiveImage {
                     size_bytes: crate::imaging::archive::archive_member_size_bytes(
-                        &archive_path, "rar", name, None,
-                    ).unwrap_or(0),
+                        &archive_path,
+                        "rar",
+                        name,
+                        None,
+                    )
+                    .unwrap_or(0),
                     archive_path,
                     name: name.clone(),
                 })

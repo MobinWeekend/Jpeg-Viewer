@@ -962,11 +962,7 @@ fn render_new_tab_card(
         rect.min + egui::vec2(4.0, 4.0),
         egui::vec2((rect.width() - 8.0).max(1.0), 82.0),
     );
-    painter.rect_filled(
-        preview_rect,
-        card_corner_radius,
-        visuals.extreme_bg_color,
-    );
+    painter.rect_filled(preview_rect, card_corner_radius, visuals.extreme_bg_color);
     if let Some(texture) = &card.thumbnail {
         let size = texture.resolution_vec2();
         if size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0 {

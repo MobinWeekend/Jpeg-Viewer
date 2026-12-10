@@ -259,9 +259,7 @@ impl ViewerApp {
         }
         // If maximized (or closing from fullscreen), preserve the last normal
         // geometry. Flush only when a setting or geometry value actually changed.
-        if !geometry_was_saved
-            && let Err(error) = self.settings_manager.save_if_dirty()
-        {
+        if !geometry_was_saved && let Err(error) = self.settings_manager.save_if_dirty() {
             eprintln!("Failed to save window state: {}", error);
         }
     }

@@ -23,9 +23,8 @@ impl ViewerApp {
             self.pending_edit_change = Some(Box::new(move |app, ctx| {
                 app.handle_command(ctx, command);
             }));
-            self.pending_edit_change_message = Some(
-                "Opening a file or folder will replace the current image collection.".into(),
-            );
+            self.pending_edit_change_message =
+                Some("Opening a file or folder will replace the current image collection.".into());
             self.confirm_pending_edit_change = true;
             self.confirm_discard_edits = false;
             self.slideshow_enabled = false;
@@ -99,8 +98,8 @@ impl ViewerApp {
             ViewerCommand::MakeFit => {
                 self.zoom_animation = None;
                 self.view_transform_animation = None;
-                self.pending_fit_animation = !self.image_entries.is_empty()
-                    || self.virtual_texture.is_some();
+                self.pending_fit_animation =
+                    !self.image_entries.is_empty() || self.virtual_texture.is_some();
                 self.b_fit_to_window = true;
                 self.b_zoom_used = false;
                 ctx.request_repaint();
@@ -109,6 +108,9 @@ impl ViewerApp {
                 if !self.is_home_surface_active() && !self.image_entries.is_empty() {
                     self.request_wrap_window_around_image(ctx);
                 }
+            }
+            ViewerCommand::Print => {
+                self.print_current_image(ctx);
             }
             ViewerCommand::OpenFile => {
                 self.update_window_title(ctx);

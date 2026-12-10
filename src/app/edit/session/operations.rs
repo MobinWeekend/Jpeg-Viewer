@@ -1,6 +1,6 @@
 //! Image transforms and adjustment-preview generation.
-use super::*;
 use super::adjustments::apply_adjustments;
+use super::*;
 
 impl EditSession {
     pub fn set_adjustments(&mut self, adjustments: ImageAdjustments) {

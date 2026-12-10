@@ -183,11 +183,7 @@ impl ThemeRegistry {
                     // duplicate/shadowing warning.
                     let id = loaded.definition.metadata.id.as_str();
                     if !registry.themes.contains_key(id) {
-                        registry.insert_loaded(
-                            loaded,
-                            format!("embedded:{name}"),
-                            &mut report,
-                        );
+                        registry.insert_loaded(loaded, format!("embedded:{name}"), &mut report);
                     }
                 }
                 Err(error) => report.diagnostics.push(ThemeDiagnostic {
@@ -742,11 +738,16 @@ accent = "#00857B"
         assert_eq!(shadowing.len(), 1, "expected one real duplicate warning");
         assert_eq!(
             shadowing[0].source,
-            fs::canonicalize(&second_file).unwrap().display().to_string()
+            fs::canonicalize(&second_file)
+                .unwrap()
+                .display()
+                .to_string()
         );
-        assert!(shadowing[0].message.contains(
-            &fs::canonicalize(&first_file).unwrap().display().to_string()
-        ));
+        assert!(
+            shadowing[0]
+                .message
+                .contains(&fs::canonicalize(&first_file).unwrap().display().to_string())
+        );
 
         fs::remove_dir_all(directory).unwrap();
     }

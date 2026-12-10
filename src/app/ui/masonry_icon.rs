@@ -85,13 +85,12 @@ fn masonry_button_impl(
         );
     }
     if !flat {
-        ui.painter()
-            .rect_stroke(
-                rect,
-                crate::ui_theme::widget_corner_radius(ui.ctx()),
-                visuals.bg_stroke,
-                egui::StrokeKind::Inside,
-            );
+        ui.painter().rect_stroke(
+            rect,
+            crate::ui_theme::widget_corner_radius(ui.ctx()),
+            visuals.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
     }
 
     let icon_rect = egui::Rect::from_center_size(

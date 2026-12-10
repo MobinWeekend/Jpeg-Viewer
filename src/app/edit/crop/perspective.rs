@@ -1,6 +1,6 @@
 //! Perspective warp rendering and homography solving.
-use super::{MAX_EDIT_PIXELS, CropRenderOptions, PerspectiveQuad};
 use super::sampling::{build_blurred_backdrop, sample_bilinear};
+use super::{CropRenderOptions, MAX_EDIT_PIXELS, PerspectiveQuad};
 use image::{Rgba, RgbaImage};
 
 // Convenience wrapper retained for the unit tests; production code uses the
@@ -25,15 +25,11 @@ pub fn render_perspective_with_options(
     target_aspect_ratio: Option<f32>,
     options: CropRenderOptions,
 ) -> Result<RgbaImage, String> {
-    let quad = quad.validate_with_bounds(
-        source.width(),
-        source.height(),
-        options.allow_out_of_bounds,
-    )?;
+    let quad =
+        quad.validate_with_bounds(source.width(), source.height(), options.allow_out_of_bounds)?;
     let p = quad.points;
-    let distance = |a: [f32; 2], b: [f32; 2]| {
-        ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
-    };
+    let distance =
+        |a: [f32; 2], b: [f32; 2]| ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
     // Opposite edges differ in length under perspective. Averaging them gives
     // a less biased estimate of the document's rectified pixel dimensions.
     let mut width = ((distance(p[0], p[1]) + distance(p[3], p[2])) * 0.5)
@@ -100,10 +96,9 @@ pub fn render_perspective_with_options(
     let outside_pixel = |x: u32, y: u32| -> Rgba<u8> {
         let mut background = Rgba(options.background_color);
         if let Some(backdrop) = blurred_backdrop.as_ref() {
-            let backdrop_x = (x as f32 + 0.5) * backdrop.width() as f32
-                / output_width as f32 - 0.5;
-            let backdrop_y = (y as f32 + 0.5) * backdrop.height() as f32
-                / output_height as f32 - 0.5;
+            let backdrop_x = (x as f32 + 0.5) * backdrop.width() as f32 / output_width as f32 - 0.5;
+            let backdrop_y =
+                (y as f32 + 0.5) * backdrop.height() as f32 / output_height as f32 - 0.5;
             let blurred = sample_bilinear(backdrop, backdrop_x, backdrop_y);
             for channel in 0..3 {
                 background.0[channel] = (f32::from(background.0[channel]) * (1.0 - opacity)
@@ -139,9 +134,7 @@ pub fn render_perspective_with_options(
                 .min(source.width() as f32 - center[0])
                 .min(center[1])
                 .min(source.height() as f32 - center[1]);
-            if !crosses_source_bounds
-                || nearest_edge_distance > 1.5
-                || nearest_edge_distance < -1.5
+            if !crosses_source_bounds || nearest_edge_distance > 1.5 || nearest_edge_distance < -1.5
             {
                 let pixel = if is_inside(center) {
                     sample_bilinear(source, center[0] - 0.5, center[1] - 0.5)
@@ -177,9 +170,7 @@ pub fn render_perspective_with_options(
             output.put_pixel(
                 x,
                 y,
-                Rgba(accumulated.map(|value| {
-                    (value / samples).round().clamp(0.0, 255.0) as u8
-                })),
+                Rgba(accumulated.map(|value| (value / samples).round().clamp(0.0, 255.0) as u8)),
             );
         }
     }
@@ -199,7 +190,11 @@ fn solve_homography(from: [[f32; 2]; 4], to: [[f32; 2]; 4]) -> Result<[f32; 8], 
     }
     for column in 0..8 {
         let pivot = (column..8)
-            .max_by(|a, b| matrix[*a][column].abs().total_cmp(&matrix[*b][column].abs()))
+            .max_by(|a, b| {
+                matrix[*a][column]
+                    .abs()
+                    .total_cmp(&matrix[*b][column].abs())
+            })
             .ok_or_else(|| "The perspective transform is degenerate.".to_string())?;
         if matrix[pivot][column].abs() < 1.0e-10 {
             return Err("The perspective transform is degenerate.".into());

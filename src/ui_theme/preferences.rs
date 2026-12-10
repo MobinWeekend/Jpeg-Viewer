@@ -209,7 +209,9 @@ pub fn resolve_title_bar_color_mode(
         settings
             .title_bar_color_mode_preference_configured
             .then(|| settings.title_bar_color_mode.clone()),
-        active_theme_feature_preferences(ctx).title_bar_color_mode.clone(),
+        active_theme_feature_preferences(ctx)
+            .title_bar_color_mode
+            .clone(),
         AppSettings::default().title_bar_color_mode,
     )
 }
@@ -264,10 +266,7 @@ pub fn switch_style_override(ctx: &egui::Context) -> Option<String> {
 // preferences. Dial-up is now a navigation transition effect, so production
 // rendering no longer resolves it through the old standalone reveal toggle.
 #[cfg(test)]
-fn resolve_dialup_reveal(
-    settings: &AppSettings,
-    ctx: &egui::Context,
-) -> ResolvedPreference<bool> {
+fn resolve_dialup_reveal(settings: &AppSettings, ctx: &egui::Context) -> ResolvedPreference<bool> {
     let theme = active_theme_feature_preferences(ctx);
     let application_constraint = (!theme.supports_dialup_reveal).then_some(false);
     let user_override = settings

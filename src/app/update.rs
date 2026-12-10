@@ -58,6 +58,7 @@ impl eframe::App for ViewerApp {
             && (self.popouts.has_active_popouts()
                 || self.show_settings_menu
                 || self.show_help_menu
+                || self.print_window_open
                 || {
                     #[cfg(debug_assertions)]
                     {
@@ -175,6 +176,7 @@ impl eframe::App for ViewerApp {
 
         // Indexing process so ui would load fast
         self.process_indexing();
+        self.process_printing(ctx);
         // Initialize logo texture
         if self.logo_texture.is_none() {
             match image::load_from_memory(include_bytes!("../../assets/icons/icon.ico")) {
@@ -337,8 +339,8 @@ impl eframe::App for ViewerApp {
         // A transition can be configured longer than the slideshow interval.
         // Finish the current outgoing/incoming pair before replacing it with a
         // second navigation, otherwise long effects (especially Dial-up) get cut off.
-        let slideshow_transition_pending = self.navigation_transition_from_slideshow
-            && self.slideshow_previous_texture.is_some();
+        let slideshow_transition_pending =
+            self.navigation_transition_from_slideshow && self.slideshow_previous_texture.is_some();
         if self.slideshow_enabled
             && !self.image_entries.is_empty()
             && !self.is_loading()
@@ -788,6 +790,7 @@ impl eframe::App for ViewerApp {
             #[cfg(debug_assertions)]
             self.render_debug_window(&ctx);
             crate::app::ui::render_settings_viewport(self, &ctx);
+            self.render_print_window(&ctx);
             self.popouts.render_viewports(&ctx);
             return;
         }
@@ -847,8 +850,10 @@ impl eframe::App for ViewerApp {
         // entry context menus, so render them outside the Masonry-only surface.
         self.render_delete_confirmation(&ctx);
         self.render_file_conflict_dialog(&ctx);
+        self.render_batch_convert_dialog(&ctx);
         self.render_workspace_session_prompt(&ctx);
         crate::app::ui::render_overlay_ui(self, &ctx);
+        self.render_print_window(&ctx);
 
         // Cached-neighbour mip uploads run after visible image/tile callbacks so
         // current-image rendering always gets first claim on the shared budget.

@@ -33,12 +33,14 @@ pub(crate) fn spawn(task: impl FnOnce() + Send + 'static) {
             let receiver = Arc::clone(&receiver);
             let result = std::thread::Builder::new()
                 .name(format!("home-worker-{worker_index}"))
-                .spawn(move || loop {
-                    let task = receiver.lock().ok().and_then(|queue| queue.recv().ok());
-                    let Some(task) = task else {
-                        break;
-                    };
-                    task();
+                .spawn(move || {
+                    loop {
+                        let task = receiver.lock().ok().and_then(|queue| queue.recv().ok());
+                        let Some(task) = task else {
+                            break;
+                        };
+                        task();
+                    }
                 });
             if let Err(error) = result {
                 eprintln!("[home worker] could not start worker: {error}");
@@ -82,7 +84,10 @@ pub(crate) fn cache_path(
     requested_size: u32,
 ) -> Option<PathBuf> {
     let (source_path, source_key) = match entry {
-        ImageEntry::File(path) => (path.as_path(), crate::app::queues::source_thumbnail_key(entry)),
+        ImageEntry::File(path) => (
+            path.as_path(),
+            crate::app::queues::source_thumbnail_key(entry),
+        ),
         ImageEntry::Zip(item) => (
             item.archive_path.as_path(),
             crate::app::queues::source_thumbnail_key(entry),
@@ -133,9 +138,7 @@ pub(crate) fn load(path: &Path) -> Option<CachedHomeThumbnail> {
     let height = u32::from_le_bytes(bytes[12..16].try_into().ok()?) as usize;
     let resolution = u32::from_le_bytes(bytes[16..20].try_into().ok()?);
     let pixel_bytes = u64::from_le_bytes(bytes[20..28].try_into().ok()?);
-    let expected = (width as u64)
-        .checked_mul(height as u64)?
-        .checked_mul(4)?;
+    let expected = (width as u64).checked_mul(height as u64)?.checked_mul(4)?;
     if width == 0
         || height == 0
         || pixel_bytes != expected

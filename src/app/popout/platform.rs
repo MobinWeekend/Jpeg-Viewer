@@ -1,11 +1,11 @@
 #[cfg(target_os = "windows")]
 pub(super) fn enable_popout_dwm_transparency(tab_id: u64, generation: u64) -> bool {
-    use windows::core::{BOOL, PCWSTR};
     use windows::Win32::Graphics::Dwm::{
-        DwmEnableBlurBehindWindow, DWM_BLURBEHIND, DWM_BB_BLURREGION, DWM_BB_ENABLE,
+        DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow,
     };
     use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject};
     use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    use windows::core::{BOOL, PCWSTR};
 
     // eframe 0.38's native renderer can clear the transparent attribute while
     // finalizing child viewports on Windows. Register this top-level HWND with
@@ -145,9 +145,7 @@ pub(super) fn detach_popout_owner(tab_id: u64, generation: u64) -> bool {
         if hwnd.is_invalid() {
             return false;
         }
-        let owner_is_detached = || {
-            GetWindow(hwnd, GW_OWNER).is_ok_and(|owner| owner.is_invalid())
-        };
+        let owner_is_detached = || GetWindow(hwnd, GW_OWNER).is_ok_and(|owner| owner.is_invalid());
         if owner_is_detached() {
             return true;
         }

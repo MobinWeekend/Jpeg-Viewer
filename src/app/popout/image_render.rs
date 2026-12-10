@@ -20,9 +20,7 @@ impl PopoutWindow {
         let center = rect.center();
         let half = rect.size() * 0.5;
         let (sin, cos) = self.rotation_radians.sin_cos();
-        let rotate = |x: f32, y: f32| {
-            center + egui::vec2(x * cos - y * sin, x * sin + y * cos)
-        };
+        let rotate = |x: f32, y: f32| center + egui::vec2(x * cos - y * sin, x * sin + y * cos);
         let mut mesh = egui::epaint::Mesh::with_texture(texture.id());
         mesh.vertices = vec![
             egui::epaint::Vertex {

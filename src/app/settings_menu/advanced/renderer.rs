@@ -20,11 +20,7 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui) {
                 _ => "WGPU (Experimental)",
             })
             .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut preference,
-                    "wgpu".to_owned(),
-                    "WGPU (Experimental)",
-                );
+                ui.selectable_value(&mut preference, "wgpu".to_owned(), "WGPU (Experimental)");
                 ui.selectable_value(&mut preference, "glow".to_owned(), "Glow (OpenGL)");
             });
     });

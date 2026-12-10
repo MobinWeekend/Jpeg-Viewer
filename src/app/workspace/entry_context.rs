@@ -53,7 +53,8 @@ impl<'a> EntryContextMenu<'a> {
     }
     fn open_in_new_tab(&mut self, menu: &mut egui::Ui) {
         if self.item(menu, SvgIcon::ContextNewTab, "Open in New Tab") {
-            self.app.open_entry_in_image_tab(self.entry.clone(), true, self.ctx);
+            self.app
+                .open_entry_in_image_tab(self.entry.clone(), true, self.ctx);
             menu.close();
         }
     }
@@ -64,6 +65,13 @@ impl<'a> EntryContextMenu<'a> {
         }
         if self.item(menu, SvgIcon::ContextEdit, "Edit Image…") {
             self.app.start_editing(self.ctx);
+            menu.close();
+        }
+    }
+
+    fn print(&mut self, menu: &mut egui::Ui) {
+        if self.item(menu, SvgIcon::Printer, "Print…") {
+            self.app.print_entries(vec![self.entry.clone()], self.ctx);
             menu.close();
         }
     }
@@ -321,6 +329,7 @@ impl ViewerApp {
             c.compare(menu);
             c.open_in_new_tab(menu);
             c.edit_image(menu);
+            c.print(menu);
 
             if c.path.is_some() {
                 crate::app::ui::AppMenu::separator(menu);

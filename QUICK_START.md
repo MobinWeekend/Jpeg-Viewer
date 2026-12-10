@@ -20,6 +20,48 @@ This guide covers the common workflows. For the supported formats, build instruc
 
 Select several supported images in your file manager and open them with JPEG Viewer. To keep the selection in one existing window when the file manager starts separate application processes, enable **Run only one instance** under **Settings → General → Startup**, then restart JPEG Viewer. Later launches are forwarded to the running window, which is restored/focused and displays the selected files as a collection rather than scanning neighboring files in the same folder. This option is disabled by default.
 
+## Print images
+
+Open printing from **File → Print**, **Ctrl+P**, or **Print…** in the image context menu. In **Masonry**, use **Select** and choose **Print selected** in the selection toolbar, or use **File → Print selected** / **Ctrl+P**. Right-clicking a selected Masonry tile and choosing **Print…** prints the selection; right-clicking an unselected tile prints only that image.
+
+The dedicated print window builds a full-resolution, multipage layout and updates its preview when settings change. Available page layouts are:
+
+- **One / Two / Four per page**, **Contact sheet (20 per page)**, and **Custom grid** for fixed cells.
+- **Best Fit** automatically groups images into rows and cells to use page space more efficiently. You can allow image reordering and set the gap.
+- **Masonry Grid** packs images along a selected row or column axis while preserving their aspect ratios. Choose the track count, gap, and automatic rotation.
+- **Nesting** packs variable-size photo cells using minimum and maximum physical dimensions. Set a maximum page count (0 means no limit); the planner tries to fit all images within that count while respecting the configured size limits where possible. All three variable-cell layouts have an adjustable photo gap; fixed-grid layouts use the shared gap control.
+
+Choose a paper size (A3, A4, A5, B5, US Letter, US Legal, Tabloid, Photo 4 × 6, Photo 5 × 7, or custom dimensions), portrait or landscape orientation, and **mm** or **inches**. The selected unit applies to paper dimensions, margins, gaps, and physical photo sizes. **Borderless / full-bleed layout** uses the full page area; the printer driver must also support a matching borderless paper size or hardware margins may clip the output.
+
+### Image sizing and print appearance
+
+- **Actual size for all photos** places source pixels at the selected Output DPI (300 DPI by default). Change the switch and press **Set** to apply it. The preview and print/PDF actions wait for pending sizing changes to be applied.
+- **Set physical size for this photo** lets you define that image's output width and height in mm or inches. Apply the draft with its **Set** button. You can lock the physical dimensions to the image aspect ratio and adjust image position within its cell.
+- **Allow upscaling to fit** enlarges small images to use more of their cells. **Fill each photo cell completely (crop overflow)** covers the cell and crops the excess while preserving page margins and photo gaps.
+- Use whole-document or per-photo brightness and contrast, optional grayscale, and captions (filename, modified date, file location, and custom text).
+- **Output DPI** is configurable from 72 to 1200. Non-halftone pages use JPEG output with an adjustable quality setting. Halftone pages are stored losslessly as PNG to protect the screen dots.
+
+### Halftone screening
+
+Enable **Halftone AM screen** independently of **Grayscale**. Colour mode simulates separate C, M, Y, and K screens; with Grayscale enabled, the halftone uses a single K screen. Choose Round, Square, Diamond, or Line dots. **Screen cell spacing** is measured in printer dots (3–128), not millimetres; the approximate lines-per-inch value is displayed using the selected Output DPI. Halftone contrast is adjustable.
+
+When halftone is enabled, click a photo in the page preview to inspect a magnified **64 × 64 output-pixel** sample of that location. The sample is displayed at 2× with nearest-neighbour scaling so individual output pixels are visible. The preview uses a bounded source image; final output uses the full-resolution source. This is an RGB-simulated AM screen, not calibrated CMYK plate separation or a press-certified proof. For commercial production, coordinate the RIP, ICC profile, screen ruling, angles, dot shape, and dot-gain compensation with the print provider.
+
+Choose **Print…** to continue through the system print interface, or **Save as PDF…** to export the prepared pages as a multipage PDF. For Actual Size output, select the matching paper size and use **100% / Actual Size** (no fit-to-page scaling) in the system print dialog. On Linux, printing requires a desktop environment with the XDG Print portal; PDF export is available separately.
+
+## Batch convert images
+
+Batch conversion is available from the **Masonry** image context menu. Open Masonry, enter selection mode with **Select** (or Ctrl-click a tile), then select the images. **Select all** selects every image matching the current search and extension filters; **Invert selection** toggles the selection of only those filtered images. The buttons show **Ctrl+A** and **Ctrl+I** in their hover tooltips. These shortcuts are paused while a text field has keyboard focus.
+
+Right-click a selected tile and choose **Batch Convert…** to convert the selection. If the clicked tile is not selected, the dialog contains only that tile. The dialog lets you include or exclude individual files before starting.
+
+- **Formats:** PNG, JPEG, WebP, TIFF, BMP, TGA, and QOI. JPEG quality can be set from 1–100; other formats use their encoder defaults.
+- **Maximum dimensions:** Enable maximum width, maximum height, or both, and enter pixel limits. Aspect ratio is preserved, and images already smaller than the limit are not enlarged. If both limits are enabled, the tighter constraint determines the output size.
+- **Worker threads:** choose 1–32 threads. Each worker decodes, resizes, and writes one separate image at a time. More workers may improve throughput but use more memory; the number of active workers cannot exceed the number of selected files.
+- **Destination:** save beside each source image, into one chosen target folder, or into a named subfolder beside each source. Archive entries are exported beside their containing archive.
+
+Generated filenames include the source name and output extension, for example `photo_topng.png`. When a size limit changes the dimensions, the actual resulting size is included, for example `photo_topng_limited-1920x1080.png`. Existing files are never overwritten; conflicts receive a numbered suffix. Animated images are converted using their first decoded frame. The conversion runs in the background; keep the Batch Convert window open until the batch finishes.
+
 ## Essential controls
 
 | Action | Control |
@@ -36,6 +78,8 @@ Select several supported images in your file manager and open them with JPEG Vie
 | Toggle sidebar | **T** or **F3** |
 | Toggle compact mode / slideshow | **F4** / **L** |
 | Copy image / copy path | **Ctrl+C** / **Ctrl+Shift+C** |
+| Print current image / selected Masonry images | **Ctrl+P** |
+| Masonry: select all filtered images / invert filtered selection | **Ctrl+A** / **Ctrl+I** |
 | Move current image to Trash / Recycle Bin | **Delete** |
 | Exit fullscreen / close | **Escape** |
 

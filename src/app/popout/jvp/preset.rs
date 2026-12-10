@@ -97,8 +97,7 @@ impl PopoutPreset {
         self.ball_gravity = finite_clamp(self.ball_gravity, 0.0, 2400.0, 1100.0);
         self.ball_bounciness = finite_clamp(self.ball_bounciness, 0.0, 1.0, 0.82);
         self.ball_friction = finite_clamp(self.ball_friction, 0.0, 5.0, 0.18);
-        self.random_bounce_interval =
-            finite_clamp(self.random_bounce_interval, 0.5, 30.0, 6.0);
+        self.random_bounce_interval = finite_clamp(self.random_bounce_interval, 0.5, 30.0, 6.0);
         self.rotation_degrees = finite_clamp(self.rotation_degrees, -180.0, 180.0, 0.0);
         if self.dvd_mode {
             self.ball_mode = false;

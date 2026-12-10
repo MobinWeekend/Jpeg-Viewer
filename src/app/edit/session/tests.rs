@@ -103,7 +103,11 @@ fn crop_history_stores_geometry_and_reapplies_from_crop_source() {
     assert!(edit.has_structural_edits());
     assert!(edit.can_undo());
     edit.crop(1, 0, 2, 2).unwrap();
-    assert!(edit.undo.last().is_some_and(|snapshot| snapshot.image.is_none()));
+    assert!(
+        edit.undo
+            .last()
+            .is_some_and(|snapshot| snapshot.image.is_none())
+    );
     assert_eq!(edit.image.dimensions(), (2, 2));
     assert_eq!(*edit.image.get_pixel(0, 0), *sample().get_pixel(1, 0));
     assert!(edit.undo());
@@ -154,9 +158,7 @@ fn resize_resets_crop_source_so_repeated_crops_use_resized_pixels() {
 
 #[test]
 fn perspective_warp_uses_crop_source_after_a_rectangular_crop() {
-    let source = RgbaImage::from_fn(10, 10, |x, y| {
-        Rgba([x as u8 * 10, y as u8 * 10, 0, 255])
-    });
+    let source = RgbaImage::from_fn(10, 10, |x, y| Rgba([x as u8 * 10, y as u8 * 10, 0, 255]));
     let mut edit = EditSession::new("sample.png".into(), source);
     edit.crop(0, 0, 2, 2).unwrap();
     assert_eq!(edit.image.dimensions(), (2, 2));
@@ -174,9 +176,10 @@ fn perspective_warp_uses_crop_source_after_a_rectangular_crop() {
 
 #[test]
 fn perspective_warp_has_single_step_undo_and_can_be_reapplied() {
-    let mut edit = EditSession::new("sample.png".into(), RgbaImage::from_fn(10, 10, |x, y| {
-        Rgba([x as u8 * 10, y as u8 * 10, 0, 255])
-    }));
+    let mut edit = EditSession::new(
+        "sample.png".into(),
+        RgbaImage::from_fn(10, 10, |x, y| Rgba([x as u8 * 10, y as u8 * 10, 0, 255])),
+    );
     let quad = crate::app::edit::crop::PerspectiveQuad {
         points: [[1.0, 1.0], [9.0, 1.0], [9.0, 9.0], [1.0, 9.0]],
     };
@@ -277,8 +280,7 @@ fn save_refuses_existing_destination_without_confirmation() {
 
 #[test]
 fn save_as_writes_a_decodable_image() {
-    let dir =
-        std::env::temp_dir().join(format!("jpeg-viewer-edit-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("jpeg-viewer-edit-test-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("edited.png");
     let _ = fs::remove_file(&path);

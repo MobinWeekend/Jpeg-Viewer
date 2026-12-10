@@ -13,6 +13,7 @@ pub enum ViewerCommand {
     MakeFit,
     WrapWindowToImage,
     OpenFile,
+    Print,
     OpenFolder,
     OpenFolderTree,
     ToggleFullscreen,

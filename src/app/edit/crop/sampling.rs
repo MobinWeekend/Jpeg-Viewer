@@ -11,9 +11,7 @@ pub(super) fn build_blurred_backdrop(
     blur_amount: f32,
 ) -> RgbaImage {
     const MAX_BACKDROP_SIDE: u32 = 2048;
-    let scale = (MAX_BACKDROP_SIDE as f32
-        / output_width.max(output_height).max(1) as f32)
-        .min(1.0);
+    let scale = (MAX_BACKDROP_SIDE as f32 / output_width.max(output_height).max(1) as f32).min(1.0);
     let width = ((output_width as f32 * scale).round() as u32).max(1);
     let height = ((output_height as f32 * scale).round() as u32).max(1);
     let downsample_factor = blur_downsample_factor(blur_amount);
@@ -26,17 +24,31 @@ pub(super) fn build_blurred_backdrop(
     let target_aspect = width as f32 / height.max(1) as f32;
     let (crop_left, crop_top, crop_width, crop_height) = if source_aspect > target_aspect {
         let crop_width = source.height() as f32 * target_aspect;
-        ((source.width() as f32 - crop_width) * 0.5, 0.0, crop_width, source.height() as f32)
+        (
+            (source.width() as f32 - crop_width) * 0.5,
+            0.0,
+            crop_width,
+            source.height() as f32,
+        )
     } else {
         let crop_height = source.width() as f32 / target_aspect.max(0.0001);
-        (0.0, (source.height() as f32 - crop_height) * 0.5, source.width() as f32, crop_height)
+        (
+            0.0,
+            (source.height() as f32 - crop_height) * 0.5,
+            source.width() as f32,
+            crop_height,
+        )
     };
     let mut fitted = RgbaImage::new(blur_width, blur_height);
     for y in 0..blur_height {
         for x in 0..blur_width {
             let source_x = crop_left + (x as f32 + 0.5) * crop_width / blur_width as f32;
             let source_y = crop_top + (y as f32 + 0.5) * crop_height / blur_height as f32;
-            fitted.put_pixel(x, y, sample_bilinear(source, source_x - 0.5, source_y - 0.5));
+            fitted.put_pixel(
+                x,
+                y,
+                sample_bilinear(source, source_x - 0.5, source_y - 0.5),
+            );
         }
     }
     // Scale the blur radius along with the reduced resolution so the apparent

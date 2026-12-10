@@ -63,9 +63,9 @@ impl ThemeDefinition {
                     self.preferences
                         .get("main_view_background_opacity")
                         .and_then(|value| {
-                            value.as_float().or_else(|| {
-                                value.as_integer().map(|number| number as f64)
-                            })
+                            value
+                                .as_float()
+                                .or_else(|| value.as_integer().map(|number| number as f64))
                         })
                 })
                 .flatten()

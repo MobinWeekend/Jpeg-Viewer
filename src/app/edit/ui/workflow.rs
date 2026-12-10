@@ -1,7 +1,9 @@
 //! Edit session lifecycle, preview refresh, and save workflow.
-use crate::app::edit::session::{ADJUSTMENT_PREVIEW_PIXELS, EditSession, save_image_safely_with_quality};
-use crate::app::types::ViewerApp;
+use crate::app::edit::session::{
+    ADJUSTMENT_PREVIEW_PIXELS, EditSession, save_image_safely_with_quality,
+};
 use crate::app::texture_mipmap;
+use crate::app::types::ViewerApp;
 use crate::decoder::decode_bytes;
 use eframe::egui;
 use image::RgbaImage;
@@ -128,8 +130,10 @@ impl ViewerApp {
         if self.edit_session.is_some() {
             self.sync_crop_ui_from_session();
             if self.crop_selection.is_none()
-                && let Some((source_width, source_height)) =
-                    self.edit_session.as_ref().map(EditSession::crop_source_dimensions)
+                && let Some((source_width, source_height)) = self
+                    .edit_session
+                    .as_ref()
+                    .map(EditSession::crop_source_dimensions)
             {
                 // Entering Crop starts with a ready-to-apply full-image rectangle.
                 self.crop_x = 0.0;
@@ -137,12 +141,7 @@ impl ViewerApp {
                 self.crop_width = source_width as f32;
                 self.crop_height = source_height as f32;
                 self.crop_rotation_deg = 0.0;
-                self.crop_selection = Some([
-                    0.0,
-                    0.0,
-                    source_width as f32,
-                    source_height as f32,
-                ]);
+                self.crop_selection = Some([0.0, 0.0, source_width as f32, source_height as f32]);
             }
             self.crop_tool_active = true;
             self.crop_drag_start_image = None;
@@ -150,7 +149,8 @@ impl ViewerApp {
             self.perspective_tool_active = false;
             self.perspective_drag_state = None;
             self.edit_status = Some(
-                "Crop mode: move the region, resize its handles, or drag the rotation handle.".into(),
+                "Crop mode: move the region, resize its handles, or drag the rotation handle."
+                    .into(),
             );
             self.show_edit_menu = true;
             self.refresh_crop_source_texture(ctx);
@@ -260,9 +260,7 @@ impl ViewerApp {
         // current entry, so it must not be inserted into the image cache.
         self.texture_image_id = None;
         self.current_mipmap_state = if self.settings_manager.get().texture_filter == "mipmap" {
-            Some(texture_mipmap::start_mipmap_upload(
-                width, height, rgba,
-            ))
+            Some(texture_mipmap::start_mipmap_upload(width, height, rgba))
         } else {
             None
         };
@@ -312,8 +310,15 @@ impl ViewerApp {
     /// Refresh the crop-source canvas after a colour adjustment while preserving zoom.
     /// During slider drags, use a downsampled image with the same aspect ratio so the
     /// crop geometry remains aligned with the canvas and updates stay responsive.
-    pub(super) fn refresh_crop_source_adjustment_preview(&mut self, ctx: &egui::Context, downsample: bool) {
-        let old_size = self.texture.as_ref().map(|texture| texture.resolution_vec2());
+    pub(super) fn refresh_crop_source_adjustment_preview(
+        &mut self,
+        ctx: &egui::Context,
+        downsample: bool,
+    ) {
+        let old_size = self
+            .texture
+            .as_ref()
+            .map(|texture| texture.resolution_vec2());
         let Some(session) = self.edit_session.as_mut() else {
             return;
         };
@@ -334,16 +339,16 @@ impl ViewerApp {
         if let Some(texture) = self.texture.as_mut() {
             texture.set(color, texture_options);
         } else {
-            self.texture = Some(ctx.load_texture("crop_source_adjustment_preview", color, texture_options));
+            self.texture =
+                Some(ctx.load_texture("crop_source_adjustment_preview", color, texture_options));
         }
         self.texture_image_id = None;
-        self.current_mipmap_state = if !downsample
-            && self.settings_manager.get().texture_filter == "mipmap"
-        {
-            Some(texture_mipmap::start_mipmap_upload(width, height, rgba))
-        } else {
-            None
-        };
+        self.current_mipmap_state =
+            if !downsample && self.settings_manager.get().texture_filter == "mipmap" {
+                Some(texture_mipmap::start_mipmap_upload(width, height, rgba))
+            } else {
+                None
+            };
         self.virtual_texture = None;
         self.gif_animation = None;
         self.full_gif_source = None;
@@ -367,7 +372,10 @@ impl ViewerApp {
         let Some(session) = self.edit_session.as_mut() else {
             return;
         };
-        let old_size = self.texture.as_ref().map(|texture| texture.resolution_vec2());
+        let old_size = self
+            .texture
+            .as_ref()
+            .map(|texture| texture.resolution_vec2());
         let image = if downsample {
             session.preview_image(ADJUSTMENT_PREVIEW_PIXELS)
         } else {
@@ -391,9 +399,7 @@ impl ViewerApp {
         self.texture_image_id = None;
         self.current_mipmap_state =
             if !downsample && self.settings_manager.get().texture_filter == "mipmap" {
-                Some(texture_mipmap::start_mipmap_upload(
-                    width, height, rgba,
-                ))
+                Some(texture_mipmap::start_mipmap_upload(width, height, rgba))
             } else {
                 None
             };
@@ -428,9 +434,7 @@ impl ViewerApp {
             ));
             self.texture_image_id = self.get_image_id(self.current_index);
             self.current_mipmap_state = if self.settings_manager.get().texture_filter == "mipmap" {
-                Some(texture_mipmap::start_mipmap_upload(
-                    width, height, rgba,
-                ))
+                Some(texture_mipmap::start_mipmap_upload(width, height, rgba))
             } else {
                 None
             };

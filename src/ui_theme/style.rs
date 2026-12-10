@@ -210,8 +210,11 @@ pub fn apply_polished_style_with_options(
     // When no external theme is active, preserve egui's standard geometry.
     // Bundled and custom theme geometry is resolved by the external adapter above;
     // this fallback must not infer radii from a desktop/theme identity.
-    let widget_radius =
-        egui::Style::default().visuals.widgets.inactive.corner_radius;
+    let widget_radius = egui::Style::default()
+        .visuals
+        .widgets
+        .inactive
+        .corner_radius;
     let surface_radius = egui::Style::default().visuals.window_corner_radius;
     visuals.widgets.noninteractive.corner_radius = widget_radius;
     visuals.widgets.inactive.corner_radius = widget_radius;

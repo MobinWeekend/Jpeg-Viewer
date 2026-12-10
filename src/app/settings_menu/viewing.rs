@@ -39,7 +39,9 @@ pub(crate) fn effective_padding(
                 .get(theme_id)
                 .copied()
                 .unwrap_or([0.0; 4]);
-            std::array::from_fn(|index| (theme_default[index] + adjustment[index]).clamp(0.0, 400.0))
+            std::array::from_fn(|index| {
+                (theme_default[index] + adjustment[index]).clamp(0.0, 400.0)
+            })
         }
         _ => theme_default.map(|value| value.clamp(0.0, 400.0)),
     }
@@ -53,7 +55,8 @@ pub(crate) fn apply_fit_window_padding(
 ) -> [f32; 4] {
     match mode {
         crate::ui_theme::ThemeFitWindowPadding::None if at_fit_zoom => [0.0; 4],
-        crate::ui_theme::ThemeFitWindowPadding::None | crate::ui_theme::ThemeFitWindowPadding::All => padding,
+        crate::ui_theme::ThemeFitWindowPadding::None
+        | crate::ui_theme::ThemeFitWindowPadding::All => padding,
         crate::ui_theme::ThemeFitWindowPadding::TopOnly => [padding[0], 0.0, 0.0, 0.0],
     }
 }
@@ -93,7 +96,6 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         |ui| render_window_sizing(app, ui, ctx),
     );
 }
-
 
 fn render_transparency(app: &mut ViewerApp, ui: &mut egui::Ui) {
     let settings = app.settings_manager.get().clone();
@@ -605,7 +607,6 @@ fn render_window_sizing(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Cont
     );
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -628,7 +629,10 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.view_padding_mode = "custom".to_owned();
         settings.view_padding_custom = [9.0, 8.0, 7.0, 6.0];
-        assert_eq!(effective_padding(&settings, "cosmic", [64.0, 12.0, 12.0, 12.0]), [9.0, 8.0, 7.0, 6.0]);
+        assert_eq!(
+            effective_padding(&settings, "cosmic", [64.0, 12.0, 12.0, 12.0]),
+            [9.0, 8.0, 7.0, 6.0]
+        );
     }
 
     #[test]
@@ -643,7 +647,11 @@ mod tests {
             padding,
         );
         assert_eq!(
-            apply_fit_window_padding(padding, crate::ui_theme::ThemeFitWindowPadding::TopOnly, false),
+            apply_fit_window_padding(
+                padding,
+                crate::ui_theme::ThemeFitWindowPadding::TopOnly,
+                false
+            ),
             [64.0, 0.0, 0.0, 0.0],
         );
         assert_eq!(

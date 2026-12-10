@@ -163,6 +163,51 @@ pub struct ViewerApp {
     /// Inspect reuse decoded pixels instead of reopening the source file.
     pub(crate) current_decoded_pixels: Option<(String, u32, u32, Arc<Vec<u8>>)>,
     pub full_image_receiver: Option<Receiver<DecodedImage>>,
+    /// Prepared print job waiting for the platform print backend.
+    pub(crate) printing_receiver:
+        Option<Receiver<Result<super::printing::PreparedPrintJob, String>>>,
+    /// Result from the asynchronous Linux desktop print portal request.
+    pub(crate) printing_result_receiver: Option<Receiver<Result<bool, String>>>,
+    /// Number of successfully prepared pages and skipped items for the active job.
+    pub(crate) pending_print_summary: Option<(usize, usize)>,
+    /// Decoded source images waiting for the user to configure a print layout.
+    pub(crate) print_layout_job: Option<super::printing::PreparedPrintJob>,
+    pub(crate) print_layout_settings: super::printing::PrintLayoutSettings,
+    /// User-saved print presets. Other print settings are session-only.
+    pub(crate) print_presets: Vec<super::printing::PrintSettingsPreset>,
+    pub(crate) print_selected_preset: usize,
+    pub(crate) print_save_preset_open: bool,
+    pub(crate) print_save_preset_name: String,
+    /// Debounced persistence for the last-used print paper size only.
+    pub(crate) print_paper_size_save_deadline: Option<Instant>,
+    /// Background low-resolution preview-page generation.
+    pub(crate) print_build_receiver: Option<Receiver<super::printing::PrintBuildResult>>,
+    /// Background full-resolution page rendering for Print or PDF export.
+    pub(crate) print_final_receiver: Option<Receiver<super::printing::PrintBuildResult>>,
+    /// Destination path while a Save as PDF export is using the final renderer.
+    pub(crate) print_pdf_export_path: Option<PathBuf>,
+    /// Sources and low-resolution preview pages for the combined print editor.
+    pub(crate) print_preview_job: Option<super::printing::PreparedPrintJob>,
+    /// Layout settings represented by the currently rendered preview.
+    pub(crate) print_preview_settings: Option<super::printing::PrintLayoutSettings>,
+    /// Debounced automatic preview refresh after a layout change or viewport resize.
+    pub(crate) print_preview_refresh_deadline: Option<Instant>,
+    /// Number of preview renders started in the current unchanged-settings run.
+    pub(crate) print_preview_update_count: usize,
+    /// Stops repeated automatic preview rebuilds until the user changes a setting.
+    pub(crate) print_preview_update_limit_reached: bool,
+    pub(crate) print_preview_page: usize,
+    pub(crate) print_preview_texture: Option<(usize, egui::TextureHandle)>,
+    pub(crate) print_preview_error: Option<String>,
+    /// Nearest-neighbour halftone pixel proof selected from the page preview.
+    pub(crate) print_halftone_probe_texture: Option<(usize, u64, egui::TextureHandle)>,
+    pub(crate) print_halftone_probe_position: Option<(usize, f32, f32)>,
+    pub(crate) print_halftone_probe_error: Option<String>,
+    pub(crate) print_halftone_probe_serial: u64,
+    /// Native OS print editor viewport (layout settings and preview in one window).
+    pub(crate) print_window_open: bool,
+    pub(crate) print_window_generation: u64,
+    pub(crate) print_window_initialized: bool,
     pub full_gif_receiver: Option<Receiver<Result<LoadedImage, String>>>,
     /// Reuses the original compressed GIF bytes while upgrading a preview to
     /// the full animation. Bounded by the loader to avoid pinning huge sources.
@@ -297,7 +342,8 @@ pub struct ViewerApp {
     /// WGPU initialization error when the application had to fall back to Glow.
     pub(crate) graphics_renderer_fallback_reason: Option<String>,
     /// Adapter/device capabilities and runtime error state when WGPU is active.
-    pub(crate) wgpu_graphics_diagnostics: Option<super::graphics_diagnostics::WgpuRuntimeDiagnostics>,
+    pub(crate) wgpu_graphics_diagnostics:
+        Option<super::graphics_diagnostics::WgpuRuntimeDiagnostics>,
     /// Discovered and validated external themes. Theme files are read only at
     /// startup or in response to explicit theme-management actions.
     pub(crate) theme_registry: crate::ui_theme::external::ThemeRegistry,
@@ -614,6 +660,34 @@ impl ViewerApp {
             receiver: None,
             current_decoded_pixels: None,
             full_image_receiver: None,
+            printing_receiver: None,
+            printing_result_receiver: None,
+            pending_print_summary: None,
+            print_layout_job: None,
+            print_layout_settings: super::printing::PrintLayoutSettings::default(),
+            print_presets: Vec::new(),
+            print_selected_preset: 0,
+            print_save_preset_open: false,
+            print_save_preset_name: String::new(),
+            print_paper_size_save_deadline: None,
+            print_build_receiver: None,
+            print_final_receiver: None,
+            print_pdf_export_path: None,
+            print_preview_job: None,
+            print_preview_settings: None,
+            print_preview_refresh_deadline: None,
+            print_preview_update_count: 0,
+            print_preview_update_limit_reached: false,
+            print_preview_page: 0,
+            print_preview_texture: None,
+            print_preview_error: None,
+            print_halftone_probe_texture: None,
+            print_halftone_probe_position: None,
+            print_halftone_probe_error: None,
+            print_halftone_probe_serial: 0,
+            print_window_open: false,
+            print_window_generation: 0,
+            print_window_initialized: false,
             full_gif_receiver: None,
             full_gif_source: None,
 
@@ -971,8 +1045,7 @@ impl ViewerApp {
     /// texture is installed. Cached entries may be ready synchronously, but a
     /// duplicate entry can legitimately resolve to the outgoing texture itself.
     pub fn mark_navigation_transition_texture_ready(&mut self, _force: bool) {
-        if self.main_view_previous_texture.is_none()
-            || self.main_view_transition_started.is_some()
+        if self.main_view_previous_texture.is_none() || self.main_view_transition_started.is_some()
         {
             return;
         }

@@ -42,8 +42,6 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
     let _ = fs::remove_file(path);
 }
 
-
-
 #[test]
 fn graphics_renderer_preference_round_trips_and_invalid_values_default_to_glow() {
     let unique = SystemTime::now()
@@ -142,7 +140,6 @@ fn navigation_transition_settings_round_trip_independently() {
     let _ = fs::remove_file(path);
 }
 
-
 #[test]
 fn navigation_transition_settings_accept_new_effects_and_clamp_ranges() {
     let unique = SystemTime::now()
@@ -183,7 +180,8 @@ fn navigation_transition_settings_are_clamped_before_saving() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let path = std::env::temp_dir().join(format!("jpeg-viewer-transition-save-bounds-{unique}.ini"));
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-transition-save-bounds-{unique}.ini"));
     let mut settings = AppSettings::default();
     settings.main_view_transition_duration_ms = 3000;
     settings.slideshow_transition_duration_ms = 1;
@@ -237,9 +235,8 @@ fn schema_20_theme_preference_markers_are_not_re_migrated_by_schema_22() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let path = std::env::temp_dir().join(format!(
-        "jpeg-viewer-schema-20-theme-markers-{unique}.ini"
-    ));
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-schema-20-theme-markers-{unique}.ini"));
     fs::write(
         &path,
         concat!(
@@ -268,7 +265,6 @@ fn schema_20_theme_preference_markers_are_not_re_migrated_by_schema_22() {
     assert!(!loaded.navigation_ui_show_image_counter_preference_configured);
     let _ = fs::remove_file(path);
 }
-
 
 #[test]
 fn migrates_old_primary_monitor_default_to_current_window_position() {
@@ -871,7 +867,8 @@ fn theme_corner_radius_overrides_round_trip_and_accept_theme_defaults() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let path = std::env::temp_dir().join(format!("jpeg-viewer-corner-radius-settings-{}.ini", unique));
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-corner-radius-settings-{}.ini", unique));
     let mut settings = AppSettings::default();
     settings.theme_corner_radius_subtle_override = Some(7);
     settings.theme_corner_radius_rounded_override = Some(18);
@@ -955,7 +952,6 @@ fn unchanged_settings_updates_do_not_mark_the_file_dirty() {
     assert!(manager.time_until_save().is_none());
     assert!(!path.exists());
 }
-
 
 #[test]
 fn legacy_native_padding_is_migrated_to_jpeg_viewer_theme_id() {
