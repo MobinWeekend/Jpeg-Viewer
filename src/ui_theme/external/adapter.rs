@@ -1737,8 +1737,13 @@ mod tests {
                     .definition
                     .resolve_variant(mode)
                     .unwrap_or_else(|error| panic!("{name} {mode:?} should resolve: {error}"));
-                build_style(&variant, ThemeApplyOptions::default(), 1.0)
+                let (_, tokens) = build_style(&variant, ThemeApplyOptions::default(), 1.0)
                     .unwrap_or_else(|error| panic!("{name} {mode:?} should adapt: {error}"));
+                if name == "win98" {
+                    assert_eq!(tokens.corner_radii.square, 0);
+                    assert_eq!(tokens.corner_radii.subtle, 0);
+                    assert_eq!(tokens.corner_radii.rounded, 0);
+                }
             }
         }
     }

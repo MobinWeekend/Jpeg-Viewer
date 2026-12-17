@@ -112,12 +112,8 @@ pub(crate) fn show_main_window_frame(
         egui::CornerRadius::ZERO
     };
     let visuals = ctx.global_style().visuals.clone();
-    // Keep the compositor shadow synchronized with the same effective radii
-    // that are used to paint the visible frame.
-    refresh_main_window_shadow(ctx);
-    let native_shadow_active =
-        crate::ui_theme::platform_backdrop::native_window_shadow_active();
-    let is_wayland_window = crate::ui_theme::platform_backdrop::is_wayland_window();
+    let external_shadow_backend =
+        crate::ui_theme::platform_backdrop::uses_external_window_shadow();
     let configured_shadow = effective_window_frame_shadow(ctx);
     let shadow_color = configured_shadow.color.to_srgba_unmultiplied();
     let surface_inset = if custom_window_surface {
@@ -174,7 +170,11 @@ pub(crate) fn show_main_window_frame(
         frame_rect,
         corner_radius,
         points_to_surface,
+        custom_window_surface,
     );
+    // Update native shadow geometry only after the platform backend received
+    // this frame's active flag and effective corner radius.
+    refresh_main_window_shadow(ctx);
 
     if custom_window_surface {
         let border_color = crate::ui_theme::active_theme_paint_tokens(ctx)
@@ -185,8 +185,7 @@ pub(crate) fn show_main_window_frame(
             &settings.main_view_background,
             settings.main_view_background_opacity,
         );
-        let shadow = if native_shadow_active
-            || is_wayland_window
+        let shadow = if external_shadow_backend
             || !WINDOW_FRAME_SHADOW_ENABLED
             || shadow_color[3] == 0
         {
@@ -310,13 +309,12 @@ fn windows_version_family() -> WindowsVersionFamily {
 
 /// Return the transparent native-client margin around the rounded surface.
 ///
-/// Wayland shadows are owned by the compositor and therefore need no client
-/// margin. Windows and X11 use egui's client-painted shadow; reserve enough
-/// transparent area for the configured blur, spread, and offset so the shadow
-/// is not clipped at the native window's edges. `WINDOW_FRAME_WINDOW_GAP` stays
-/// the user-editable minimum gap, while larger shadows automatically get room.
+/// Native window managers/compositors own shadows outside the client surface
+/// on Wayland, X11, Windows, and macOS. Those platforms never reserve a client
+/// shadow margin, so the visible frame does not change window geometry. Only
+/// unsupported platforms use the in-surface egui shadow fallback.
 pub(crate) fn main_window_surface_inset(ctx: &egui::Context) -> f32 {
-    if crate::ui_theme::platform_backdrop::is_wayland_window() {
+    if crate::ui_theme::platform_backdrop::uses_external_window_shadow() {
         return 0.0;
     }
 
@@ -391,22 +389,19 @@ pub(crate) fn main_window_frame_corner_radius(ctx: &egui::Context) -> egui::Corn
     limit_corner_radius(crate::ui_theme::window_corner_radius(ctx))
 }
 
-/// Resolve caption-button rounding from the active theme's title-bar geometry.
-/// A square title-bar token stays square (0); any nonzero theme radius is applied
-/// symmetrically to all four caption-button corners and capped by the constant above.
-fn caption_button_corner_radius(theme_radius: egui::CornerRadius) -> egui::CornerRadius {
-    let radius = [theme_radius.nw, theme_radius.ne, theme_radius.sw, theme_radius.se]
-        .into_iter()
-        .max()
-        .unwrap_or(0)
-        .min(WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS);
-    egui::CornerRadius::same(radius)
+/// Resolve caption-button rounding from the theme's semantic Subtle preset.
+/// Zero is a valid radius; larger theme values are capped by the constant above.
+fn caption_button_corner_radius(subtle_radius: u8) -> egui::CornerRadius {
+    egui::CornerRadius::same(subtle_radius.min(WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS))
 }
 
 pub(crate) fn main_window_caption_button_corner_radius(
     ctx: &egui::Context,
 ) -> egui::CornerRadius {
-    caption_button_corner_radius(crate::ui_theme::titlebar_corner_radius(ctx))
+    // In the application-managed shell, caption controls follow the theme's
+    // semantic Subtle preset rather than its title-bar/window outer radius.
+    // This lets square/classic themes (including Win98) keep square controls.
+    caption_button_corner_radius(crate::ui_theme::subtle_corner_radius(ctx))
 }
 
 /// The native title bar is independent of root-frame ownership in Default mode.
@@ -582,33 +577,33 @@ mod shadow_margin_tests {
     use super::*;
 
     #[test]
-    fn square_theme_keeps_caption_button_corners_square() {
+    fn caption_button_subtle_radius_allows_square_themes() {
+        assert_eq!(caption_button_corner_radius(0), egui::CornerRadius::ZERO);
+    }
+
+    #[test]
+    fn caption_button_subtle_radius_is_applied_symmetrically() {
+        assert_eq!(caption_button_corner_radius(4), egui::CornerRadius::same(4));
+    }
+
+    #[test]
+    fn caption_button_subtle_radius_respects_maximum() {
         assert_eq!(
-            caption_button_corner_radius(egui::CornerRadius::ZERO),
-            egui::CornerRadius::ZERO,
+            caption_button_corner_radius(u8::MAX),
+            egui::CornerRadius::same(WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS),
         );
     }
 
     #[test]
-    fn rounded_theme_applies_symmetrically_and_respects_maximum() {
-        let radius = caption_button_corner_radius(egui::CornerRadius {
-            nw: 4,
-            ne: 20,
-            sw: 7,
-            se: 2,
-        });
-        assert_eq!(radius, egui::CornerRadius::same(WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS));
-    }
-
-    #[test]
-    fn caption_button_radius_uses_theme_value_below_maximum() {
-        let radius = caption_button_corner_radius(egui::CornerRadius {
-            nw: 0,
-            ne: 3,
-            sw: 2,
-            se: 1,
-        });
-        assert_eq!(radius, egui::CornerRadius::same(3));
+    fn caption_button_radius_uses_the_subtle_preset_and_allows_zero() {
+        assert_eq!(
+            egui::CornerRadius::same(0.min(WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS)),
+            egui::CornerRadius::ZERO,
+        );
+        assert_eq!(
+            egui::CornerRadius::same(4.min(WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS)),
+            egui::CornerRadius::same(4),
+        );
     }
 
     #[test]

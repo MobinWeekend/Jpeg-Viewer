@@ -88,7 +88,7 @@ png = "0.18.1"
 shlex = "2.0.1"
 url = "2.5.9"
 # Query the desktop pointer on X11 for pop-out pass-through opacity triggers.
-x11rb = "0.14.0"
+x11rb = { version = "0.14.0", features = ["shape"] }
 # Request compositor-managed blur on Wayland desktops that implement
 # ext-background-effect-v1 (including COSMIC).
 wayland-client = { version = "0.31.15", features = ["system"] }

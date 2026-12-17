@@ -19,6 +19,9 @@ mod wayland_shadow;
 #[cfg(target_os = "linux")]
 #[path = "platform_backdrop/x11_decorations.rs"]
 mod x11_decorations;
+#[cfg(target_os = "linux")]
+#[path = "platform_backdrop/x11_effects.rs"]
+mod x11_effects;
 
 /// Which layer owns the native window's outer frame decoration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +51,8 @@ static MAIN_HWND: AtomicUsize = AtomicUsize::new(0);
 static MAIN_NS_VIEW: AtomicUsize = AtomicUsize::new(0);
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 static NATIVE_BACKDROP_ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+static NATIVE_WINDOW_SHADOW_ACTIVE: AtomicBool = AtomicBool::new(false);
 // 0 = OS corners disabled, 1 = enabled, 2 = not yet applied.
 static LAST_NATIVE_WINDOW_SHAPE: AtomicU8 = AtomicU8::new(2);
 
@@ -70,10 +75,14 @@ pub fn initialize(handle: Option<RawWindowHandle>, display: Option<RawDisplayHan
             wayland_shadow::initialize(display.display.as_ptr(), window.surface.as_ptr());
         }
         (Some(RawWindowHandle::Xlib(window)), Some(RawDisplayHandle::Xlib(_))) => {
-            x11_decorations::initialize(window.window as u32);
+            let window_id = window.window as u32;
+            x11_decorations::initialize(window_id);
+            x11_effects::initialize(window_id);
         }
         (Some(RawWindowHandle::Xcb(window)), Some(RawDisplayHandle::Xcb(_))) => {
-            x11_decorations::initialize(window.window.get());
+            let window_id = window.window.get();
+            x11_decorations::initialize(window_id);
+            x11_effects::initialize(window_id);
         }
         _ => {}
     }
@@ -91,32 +100,63 @@ pub fn set_blur_region(
     rect: eframe::egui::Rect,
     corner_radius: eframe::egui::CornerRadius,
     points_to_surface: f32,
+    custom_frame_active: bool,
 ) {
     #[cfg(target_os = "linux")]
-    wayland_backdrop::set_blur_region(
-        rect.min.x,
-        rect.min.y,
-        rect.width(),
-        rect.height(),
-        [
+    {
+        let radii = [
             corner_radius.nw as f32,
             corner_radius.ne as f32,
             corner_radius.sw as f32,
             corner_radius.se as f32,
-        ],
-        points_to_surface,
-    );
+        ];
+        if wayland_shadow::is_wayland_window() {
+            wayland_backdrop::set_blur_region(
+                rect.min.x,
+                rect.min.y,
+                rect.width(),
+                rect.height(),
+                radii,
+                points_to_surface,
+            );
+        } else {
+            x11_effects::set_blur_region(
+                rect,
+                corner_radius,
+                points_to_surface,
+                custom_frame_active,
+            );
+        }
+    }
 
-    #[cfg(not(target_os = "linux"))]
-    let _ = (rect, corner_radius, points_to_surface);
+    #[cfg(target_os = "windows")]
+    {
+        let _ = (rect, points_to_surface);
+        windows_backdrop::set_frame_corner_radius(
+            custom_frame_active,
+            max_corner_radius(corner_radius),
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (rect, points_to_surface);
+        macos_backdrop::set_frame_corner_radius(
+            custom_frame_active,
+            max_corner_radius(corner_radius),
+        );
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    let _ = (rect, corner_radius, points_to_surface, custom_frame_active);
 }
 
 /// Request a compositor-managed shadow around the main window surface.
 ///
-/// On Wayland, the compositor paints this outside the client surface, so it
-/// does not enlarge the geometry used for snapping. If the compositor does not
-/// advertise the required protocol version, the caller suppresses client-side
-/// shadows to preserve the same frame-aligned snapping behavior.
+/// Linux compositors, DWM, and WindowServer own these shadows outside the
+/// client surface. KWin additionally accepts explicit rounded shadow tiles.
+/// Other compositors retain their native shadow when they do not expose a
+/// custom-shadow protocol; no client-side margin is added to the window.
 pub fn set_native_window_shadow(
     enabled: bool,
     corner_radii: [u8; 4],
@@ -124,10 +164,32 @@ pub fn set_native_window_shadow(
 ) -> bool {
     #[cfg(target_os = "linux")]
     {
-        return wayland_shadow::set_enabled(enabled, corner_radii, style);
+        let active = if wayland_shadow::is_wayland_window() {
+            wayland_shadow::set_enabled(enabled, corner_radii, style)
+        } else {
+            x11_effects::set_shadow_enabled(enabled, corner_radii, style)
+        };
+        NATIVE_WINDOW_SHADOW_ACTIVE.store(active, Ordering::Relaxed);
+        return active;
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        let _ = style;
+        let active = windows_backdrop::set_shadow_enabled(enabled, max_corner_radius_u8(corner_radii));
+        NATIVE_WINDOW_SHADOW_ACTIVE.store(active, Ordering::Relaxed);
+        return active;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (corner_radii, style);
+        let active = macos_backdrop::set_shadow_enabled(enabled, MAIN_NS_VIEW.load(Ordering::Relaxed));
+        NATIVE_WINDOW_SHADOW_ACTIVE.store(active, Ordering::Relaxed);
+        return active;
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         let _ = (enabled, corner_radii, style);
         false
@@ -140,18 +202,23 @@ pub fn set_native_window_shadow(
 pub fn native_window_shadow_active() -> bool {
     #[cfg(target_os = "linux")]
     {
-        return wayland_shadow::is_active();
+        return NATIVE_WINDOW_SHADOW_ACTIVE.load(Ordering::Relaxed);
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        return NATIVE_WINDOW_SHADOW_ACTIVE.load(Ordering::Relaxed);
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         false
     }
 }
 
 /// Whether the main native window is backed by a Wayland surface.
-/// Wayland does not use a client-painted shadow fallback because that shadow
-/// becomes part of the surface bounds used by compositors for snapping.
+/// Wayland shadows must remain compositor-owned so transparent shadow pixels
+/// never become part of the xdg_toplevel geometry used for snapping.
 pub fn is_wayland_window() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -162,6 +229,36 @@ pub fn is_wayland_window() -> bool {
     {
         false
     }
+}
+
+/// Whether the main native window uses X11. X11 window managers own their
+/// outer shadows; KWin additionally accepts the custom external shadow tiles.
+pub fn is_x11_window() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        return x11_effects::is_available();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+/// These native backends provide shadows outside the client surface. Never
+/// reserve egui shadow padding in the native window geometry on these systems.
+pub fn uses_external_window_shadow() -> bool {
+    cfg!(any(target_os = "linux", target_os = "windows", target_os = "macos"))
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn max_corner_radius(radius: eframe::egui::CornerRadius) -> f64 {
+    f64::from(radius.nw.max(radius.ne).max(radius.sw).max(radius.se))
+}
+
+#[cfg(target_os = "windows")]
+fn max_corner_radius_u8(radii: [u8; 4]) -> u8 {
+    radii.into_iter().max().unwrap_or(0)
 }
 
 /// Whether the active native backend supports a resize-border-only decoration.
@@ -190,7 +287,7 @@ pub fn set_native_window_decoration_mode(mode: NativeWindowDecorationMode) {
     match mode {
         NativeWindowDecorationMode::Default => windows_backdrop::restore_default_decorations(),
         NativeWindowDecorationMode::FrameOnly => windows_backdrop::set_frame_only_decorations(),
-        NativeWindowDecorationMode::None => {},
+        NativeWindowDecorationMode::None => windows_backdrop::set_application_frame_decorations(),
     }
 
     #[cfg(target_os = "linux")]
@@ -217,10 +314,7 @@ pub fn set_native_window_decoration_mode(mode: NativeWindowDecorationMode) {
 pub fn set_enabled(enabled: bool) {
     #[cfg(target_os = "windows")]
     {
-        let active = enabled && windows_backdrop::set_enabled(true);
-        if !enabled {
-            let _ = windows_backdrop::set_enabled(false);
-        }
+        let active = windows_backdrop::set_enabled(enabled);
         NATIVE_BACKDROP_ACTIVE.store(active, Ordering::Relaxed);
     }
 
@@ -232,10 +326,11 @@ pub fn set_enabled(enabled: bool) {
 
     #[cfg(target_os = "linux")]
     {
-        let active = enabled && wayland_backdrop::set_enabled(true);
-        if !enabled {
-            let _ = wayland_backdrop::set_enabled(false);
-        }
+        let active = if wayland_shadow::is_wayland_window() {
+            wayland_backdrop::set_enabled(enabled)
+        } else {
+            x11_effects::set_blur_enabled(enabled)
+        };
         NATIVE_BACKDROP_ACTIVE.store(active, Ordering::Relaxed);
     }
 
@@ -251,6 +346,7 @@ pub fn shutdown() {
     {
         wayland_shadow::shutdown();
         wayland_backdrop::shutdown();
+        x11_effects::shutdown();
     }
 }
 
@@ -302,7 +398,7 @@ pub fn is_active() -> bool {
 mod windows_backdrop {
     use super::MAIN_HWND;
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
     const DWM_COLOR_DEFAULT: u32 = u32::MAX;
     static LAST_CAPTION_COLOR: AtomicU32 = AtomicU32::new(u32::MAX - 1);
@@ -313,8 +409,48 @@ mod windows_backdrop {
     const DWMWA_TEXT_COLOR: u32 = 36;
     const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWA_NCRENDERING_POLICY: u32 = 2;
+    const DWMWA_BORDER_COLOR: u32 = 34;
     const DWMSBT_NONE: u32 = 1;
     const DWMSBT_TRANSIENTWINDOW: u32 = 3;
+    const DWMNCRP_USEWINDOWSTYLE: u32 = 0;
+    const DWMNCRP_DISABLED: u32 = 1;
+    const DWMNCRP_ENABLED: u32 = 2;
+    const DWM_COLOR_NONE: u32 = u32::MAX - 1;
+
+    const WCA_ACCENT_POLICY: u32 = 19;
+    const ACCENT_DISABLED: u32 = 0;
+    const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+    const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
+
+    #[repr(C)]
+    struct DwmMargins {
+        left: i32,
+        right: i32,
+        top: i32,
+        bottom: i32,
+    }
+
+    #[repr(C)]
+    struct AccentPolicy {
+        state: u32,
+        flags: u32,
+        gradient_color: u32,
+        animation_id: u32,
+    }
+
+    #[repr(C)]
+    struct WindowCompositionAttributeData {
+        attribute: u32,
+        data: *mut c_void,
+        size: usize,
+    }
+
+    static NATIVE_FRAME_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static NATIVE_FRAME_CORNER_RADIUS: AtomicU32 = AtomicU32::new(0);
+    static NATIVE_ROUNDING_PREFERENCE: AtomicBool = AtomicBool::new(false);
+    static LAST_EFFECTIVE_CORNER_STATE: AtomicU8 = AtomicU8::new(u8::MAX);
+    static LAST_WINDOW_REGION_KEY: AtomicU64 = AtomicU64::new(u64::MAX);
 
     #[link(name = "dwmapi")]
     unsafe extern "system" {
@@ -324,46 +460,245 @@ mod windows_backdrop {
             pv_attribute: *const c_void,
             cb_attribute: u32,
         ) -> i32;
+        fn DwmExtendFrameIntoClientArea(hwnd: *mut c_void, margins: *const DwmMargins) -> i32;
+    }
+
+    #[repr(C)]
+    struct WinRect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetWindowCompositionAttribute(
+            hwnd: *mut c_void,
+            data: *mut WindowCompositionAttributeData,
+        ) -> i32;
+        fn GetWindowRect(hwnd: *mut c_void, rect: *mut WinRect) -> i32;
+        fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
+    }
+
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateRoundRectRgn(left: i32, top: i32, right: i32, bottom: i32, ellipse_width: i32, ellipse_height: i32) -> *mut c_void;
+        fn DeleteObject(object: *mut c_void) -> i32;
+    }
+
+    fn set_accent_state(hwnd: *mut c_void, state: u32) -> bool {
+        let mut policy = AccentPolicy {
+            state,
+            flags: 2,
+            // Subtle neutral acrylic tint. The egui frame retains control of
+            // its visible RGB/alpha; this tint only seeds the DWM material.
+            gradient_color: 0xCC20_2020,
+            animation_id: 0,
+        };
+        let mut data = WindowCompositionAttributeData {
+            attribute: WCA_ACCENT_POLICY,
+            data: (&mut policy as *mut AccentPolicy).cast(),
+            size: std::mem::size_of::<AccentPolicy>(),
+        };
+        unsafe { SetWindowCompositionAttribute(hwnd, &mut data) != 0 }
+    }
+
+    fn extend_dwm_frame(hwnd: *mut c_void, enabled: bool) -> bool {
+        let margins = if enabled {
+            DwmMargins { left: -1, right: -1, top: -1, bottom: -1 }
+        } else {
+            DwmMargins { left: 0, right: 0, top: 0, bottom: 0 }
+        };
+        unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) >= 0 }
     }
 
     pub(super) fn set_enabled(enabled: bool) -> bool {
-        let hwnd = MAIN_HWND.load(Ordering::Relaxed);
-        if hwnd == 0 {
+        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
+        if hwnd.is_null() {
             return false;
         }
-        let backdrop = if enabled {
-            DWMSBT_TRANSIENTWINDOW
-        } else {
-            DWMSBT_NONE
-        };
-        // Windows versions without this DWM attribute return an error. That is a
-        // supported fallback condition, not an application error.
-        let result = unsafe {
+        if !enabled {
+            let backdrop = DWMSBT_NONE;
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_SYSTEMBACKDROP_TYPE,
+                    &backdrop as *const u32 as *const c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+            let _ = set_accent_state(hwnd, ACCENT_DISABLED);
+            return false;
+        }
+
+        let backdrop = DWMSBT_TRANSIENTWINDOW;
+        let dwm_result = unsafe {
             DwmSetWindowAttribute(
-                hwnd as *mut c_void,
+                hwnd,
                 DWMWA_SYSTEMBACKDROP_TYPE,
                 &backdrop as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             )
         };
-        result >= 0
+        if dwm_result >= 0 {
+            let _ = set_accent_state(hwnd, ACCENT_DISABLED);
+            return true;
+        }
+
+        // Windows 10 (and builds before the Windows 11 system-backdrop API)
+        // can still provide compositor blur through the undocumented accent
+        // policy. Try Acrylic first, then the older blur-behind state.
+        set_accent_state(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND)
+            || set_accent_state(hwnd, ACCENT_ENABLE_BLURBEHIND)
     }
 
     pub(super) fn set_window_shape(enabled: bool) {
-        let hwnd = MAIN_HWND.load(Ordering::Relaxed);
-        if hwnd == 0 {
+        NATIVE_ROUNDING_PREFERENCE.store(enabled, Ordering::Relaxed);
+        apply_effective_window_shape(enabled);
+    }
+
+    fn apply_effective_window_shape(enabled: bool) {
+        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
+        if hwnd.is_null() {
             return;
         }
-        // DWMWCP_ROUND = 2, DWMWCP_DONOTROUND = 1. DWM retains ownership
-        // of the actual non-client shadow; this attribute requests its corner shape.
+        // DWMWCP_ROUND = 2, DWMWCP_DONOTROUND = 1. DWM owns the rounded
+        // geometry on Windows 11. Older Windows versions fall back to a native
+        // HRGN so acrylic/blur is clipped to the same rounded client shape.
         let preference: u32 = if enabled { 2 } else { 1 };
-        unsafe {
-            let _ = DwmSetWindowAttribute(
-                hwnd as *mut c_void,
+        let result = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE,
                 &preference as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
+            )
+        };
+        if result >= 0 {
+            let _ = apply_native_window_region(hwnd, 0, true);
+            let border_color = DWM_COLOR_NONE;
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_BORDER_COLOR,
+                    &border_color as *const u32 as *const c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+            LAST_EFFECTIVE_CORNER_STATE.store(u8::from(enabled), Ordering::Relaxed);
+            return;
+        }
+
+        let radius = if NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed) {
+            NATIVE_FRAME_CORNER_RADIUS.load(Ordering::Relaxed)
+        } else if NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed) {
+            8
+        } else {
+            0
+        };
+        let _ = apply_native_window_region(hwnd, radius, false);
+        LAST_EFFECTIVE_CORNER_STATE.store(u8::from(enabled), Ordering::Relaxed);
+    }
+
+    fn apply_native_window_region(hwnd: *mut c_void, radius: u32, force: bool) -> bool {
+        let mut rect = WinRect { left: 0, top: 0, right: 0, bottom: 0 };
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return false;
+        }
+        let width = (rect.right - rect.left).max(0) as u32;
+        let height = (rect.bottom - rect.top).max(0) as u32;
+        if width == 0 || height == 0 {
+            return false;
+        }
+        let radius = radius.min(width.min(height) / 2);
+        let key = (u64::from(width) << 32)
+            | (u64::from(height.min(u16::MAX as u32)) << 16)
+            | u64::from(radius.min(u16::MAX as u32));
+        if !force && LAST_WINDOW_REGION_KEY.swap(key, Ordering::Relaxed) == key {
+            return true;
+        }
+        let region = if radius == 0 {
+            std::ptr::null_mut()
+        } else {
+            unsafe {
+                CreateRoundRectRgn(
+                    0,
+                    0,
+                    width.min(i32::MAX as u32) as i32 + 1,
+                    height.min(i32::MAX as u32) as i32 + 1,
+                    (radius.saturating_mul(2)).min(i32::MAX as u32) as i32,
+                    (radius.saturating_mul(2)).min(i32::MAX as u32) as i32,
+                )
+            }
+        };
+        if radius > 0 && region.is_null() {
+            return false;
+        }
+        let applied = unsafe { SetWindowRgn(hwnd, region, 1) != 0 };
+        if !applied && !region.is_null() {
+            unsafe { let _ = DeleteObject(region); }
+        }
+        applied
+    }
+
+    pub(super) fn set_frame_corner_radius(frame_active: bool, radius: f64) {
+        NATIVE_FRAME_ACTIVE.store(frame_active, Ordering::Relaxed);
+        NATIVE_FRAME_CORNER_RADIUS.store(radius.max(0.0).round() as u32, Ordering::Relaxed);
+        let rounded = if frame_active {
+            radius > 0.0
+        } else {
+            NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed)
+        };
+        apply_effective_window_shape(rounded);
+    }
+
+    pub(super) fn set_shadow_enabled(enabled: bool, corner_radius: u8) -> bool {
+        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
+        if hwnd.is_null() {
+            return false;
+        }
+        let frame_active = NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed);
+        if !frame_active {
+            let _ = extend_dwm_frame(hwnd, false);
+            unsafe {
+                let policy = DWMNCRP_USEWINDOWSTYLE;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_NCRENDERING_POLICY,
+                    &policy as *const u32 as *const c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+            apply_effective_window_shape(NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed));
+            return false;
+        }
+
+        // Keep a native resize frame in the non-client area, but extend DWM's
+        // glass across it. The resulting shadow is generated by DWM outside the
+        // HWND; it is not painted into the client surface and adds no app margin.
+        // Decoration mode is applied separately when the ownership setting
+        // changes. Only refresh the DWM client glass region here; repeatedly
+        // toggling the non-client style would cause needless frame recalculation.
+        let frame_extended = extend_dwm_frame(hwnd, true);
+        let nc_policy = if enabled { DWMNCRP_ENABLED } else { DWMNCRP_DISABLED };
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_NCRENDERING_POLICY,
+                &nc_policy as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
             );
+        }
+        apply_effective_window_shape(corner_radius > 0);
+        enabled && frame_extended
+    }
+
+    pub(super) fn set_application_frame_decorations() {
+        set_frame_only_decorations();
+        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
+        if !hwnd.is_null() {
+            let _ = extend_dwm_frame(hwnd, true);
         }
     }
 
@@ -464,6 +799,7 @@ mod windows_backdrop {
         if hwnd.is_null() {
             return;
         }
+        let _ = extend_dwm_frame(hwnd, false);
         unsafe {
             let current = GetWindowLongPtrW(hwnd, GWL_STYLE);
             let frame_only = (current
@@ -490,6 +826,7 @@ mod windows_backdrop {
         if hwnd.is_null() {
             return;
         }
+        let _ = extend_dwm_frame(hwnd, false);
         unsafe {
             // Restore the standard overlapped-window caption controls that the
             // frame-only mode removes. This is necessary because Winit may see
@@ -524,7 +861,7 @@ mod macos_backdrop {
     use super::MAIN_NS_VIEW;
     use std::ffi::{c_char, c_void};
     use std::mem;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
     type Obj = *mut c_void;
     type Sel = *mut c_void;
@@ -532,6 +869,8 @@ mod macos_backdrop {
     static CONTENT_VIEW: AtomicUsize = AtomicUsize::new(0);
     static EFFECT_VIEW: AtomicUsize = AtomicUsize::new(0);
     static NATIVE_WINDOW_ROUNDING: AtomicBool = AtomicBool::new(true);
+    static NATIVE_FRAME_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static NATIVE_FRAME_CORNER_RADIUS: AtomicU32 = AtomicU32::new(0);
 
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -569,6 +908,15 @@ mod macos_backdrop {
             return std::ptr::null_mut();
         }
         let function: unsafe extern "C" fn(Obj, Sel) -> Obj =
+            unsafe { mem::transmute(objc_msgSend as *const ()) };
+        unsafe { function(receiver, selector(name)) }
+    }
+
+    unsafe fn send_void(receiver: Obj, name: &'static [u8]) {
+        if receiver.is_null() {
+            return;
+        }
+        let function: unsafe extern "C" fn(Obj, Sel) =
             unsafe { mem::transmute(objc_msgSend as *const ()) };
         unsafe { function(receiver, selector(name)) }
     }
@@ -637,7 +985,12 @@ mod macos_backdrop {
         unsafe {
             let _ = send_object(content, b"retain\0");
             send_void_usize(effect, b"setAutoresizingMask:\0", 18); // width + height sizable
-            send_void_usize(effect, b"setMaterial:\0", 21); // UnderWindowBackground
+            send_void_bool(effect, b"setWantsLayer:\0", true);
+            // FullScreenUI is AppKit's least-tinted semantic backdrop material.
+            // BehindWindow is necessary to blur the desktop behind this view;
+            // the effect view itself remains clipped to the app's rounded client
+            // surface, while NSWindow renders its shadow outside that surface.
+            send_void_usize(effect, b"setMaterial:\0", 15); // FullScreenUI
             send_void_usize(effect, b"setBlendingMode:\0", 0); // BehindWindow
             send_void_usize(effect, b"setState:\0", 1); // Active
             send_void_object(window, b"setContentView:\0", effect);
@@ -680,7 +1033,7 @@ mod macos_backdrop {
             if effect.is_null() {
                 return false;
             }
-            apply_window_shape(effect, NATIVE_WINDOW_ROUNDING.load(Ordering::Relaxed));
+            apply_current_window_shape(effect);
 
             let content = CONTENT_VIEW.load(Ordering::Relaxed) as Obj;
             let layer = if content.is_null() {
@@ -689,8 +1042,8 @@ mod macos_backdrop {
                 send_object(content, b"layer\0")
             };
             if enabled {
-                send_void_usize(effect, b"setMaterial:\0", 21);
-                send_void_usize(effect, b"setBlendingMode:\0", 0);
+                send_void_usize(effect, b"setMaterial:\0", 15); // FullScreenUI
+                send_void_usize(effect, b"setBlendingMode:\0", 0); // BehindWindow
                 send_void_usize(effect, b"setState:\0", 1);
                 send_void_bool(window, b"setOpaque:\0", false);
                 let clear = color(b"NSColor\0", b"clearColor\0");
@@ -699,10 +1052,10 @@ mod macos_backdrop {
                     send_void_bool(layer, b"setOpaque:\0", false);
                 }
             } else {
-                // Switch the effect view to a within-window appearance material; it
-                // remains as the wrapper so the child renderer is never hidden.
+                // Keep the wrapper in the hierarchy but stop drawing a desktop
+                // backdrop. The ordinary opaque window background is restored.
                 send_void_usize(effect, b"setMaterial:\0", 0); // AppearanceBased
-                send_void_usize(effect, b"setBlendingMode:\0", 1); // WithinWindow
+                send_void_usize(effect, b"setBlendingMode:\0", 0); // BehindWindow
                 send_void_bool(window, b"setOpaque:\0", true);
                 let background = color(b"NSColor\0", b"windowBackgroundColor\0");
                 send_void_object(window, b"setBackgroundColor:\0", background);
@@ -714,30 +1067,82 @@ mod macos_backdrop {
         enabled
     }
 
-    fn apply_window_shape(view: Obj, enabled: bool) {
+    fn current_window_corner_radius() -> f64 {
+        if NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed) {
+            f64::from(NATIVE_FRAME_CORNER_RADIUS.load(Ordering::Relaxed))
+        } else if NATIVE_WINDOW_ROUNDING.load(Ordering::Relaxed) {
+            10.0
+        } else {
+            0.0
+        }
+    }
+
+    fn apply_current_window_shape(view: Obj) {
         if view.is_null() {
             return;
         }
         unsafe {
-            // NSView.window -> NSWindow; its shadow is rendered by WindowServer.
+            // The NSWindow shadow is rendered by WindowServer outside the
+            // client surface. Its enabled state is owned by set_shadow_enabled;
+            // do not force it on here, or a later radius update could undo the
+            // user's shadow preference.
             let window = send_object(view, b"window\0");
-            if window.is_null() {
-                return;
-            }
-            send_void_bool(window, b"setHasShadow:\0", true);
             send_void_bool(view, b"setWantsLayer:\0", true);
             let layer = send_object(view, b"layer\0");
             if !layer.is_null() {
-                send_void_bool(layer, b"setMasksToBounds:\0", enabled);
+                let radius = current_window_corner_radius();
+                send_void_bool(layer, b"setMasksToBounds:\0", radius > 0.0);
                 let function: unsafe extern "C" fn(Obj, Sel, f64) =
                     mem::transmute(objc_msgSend as *const ());
-                function(
-                    layer,
-                    selector(b"setCornerRadius:\0"),
-                    if enabled { 10.0 } else { 0.0 },
-                );
+                function(layer, selector(b"setCornerRadius:\0"), radius);
             }
+            // AppKit caches the native shadow; explicitly refresh it after the
+            // layer mask changes so its contour follows the current frame radius.
+            send_void(window, b"invalidateShadow\0");
         }
+    }
+
+    pub(super) fn set_frame_corner_radius(frame_active: bool, radius: f64) {
+        let radius = radius.max(0.0).round() as u32;
+        let previous_active = NATIVE_FRAME_ACTIVE.swap(frame_active, Ordering::Relaxed);
+        let previous_radius = NATIVE_FRAME_CORNER_RADIUS.swap(radius, Ordering::Relaxed);
+        if previous_active == frame_active && previous_radius == radius {
+            return;
+        }
+        let effect = EFFECT_VIEW.load(Ordering::Relaxed) as Obj;
+        let view = if effect.is_null() {
+            MAIN_NS_VIEW.load(Ordering::Relaxed) as Obj
+        } else {
+            effect
+        };
+        if !view.is_null() {
+            // Apply the radius even when native blur is disabled. The root
+            // NSView's alpha/layer mask then gives WindowServer a rounded
+            // content silhouette for its independently rendered window shadow.
+            apply_current_window_shape(view);
+        }
+    }
+
+    pub(super) fn set_shadow_enabled(enabled: bool, view_handle: usize) -> bool {
+        let view = if view_handle != 0 {
+            view_handle as Obj
+        } else {
+            MAIN_NS_VIEW.load(Ordering::Relaxed) as Obj
+        };
+        if view.is_null() {
+            return false;
+        }
+        unsafe {
+            let window = send_object(view, b"window\0");
+            if window.is_null() {
+                return false;
+            }
+            // Keep the OS's normal shadow for native-decorated windows. For a
+            // custom frame, enable/disable the external WindowServer shadow.
+            let frame_active = NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed);
+            send_void_bool(window, b"setHasShadow:\0", !frame_active || enabled);
+        }
+        NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed) && enabled
     }
 
     pub(super) fn set_window_shape(enabled: bool, view_handle: usize) {
@@ -745,7 +1150,9 @@ mod macos_backdrop {
         if view_handle == 0 {
             return;
         }
-        apply_window_shape(view_handle as Obj, enabled);
+        if !NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed) {
+            apply_current_window_shape(view_handle as Obj);
+        }
     }
 }
 

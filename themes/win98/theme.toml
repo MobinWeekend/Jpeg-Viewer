@@ -57,8 +57,8 @@ fit_window_padding = "top_only"
 
 [light.geometry.corner_radii]
 square = 0
-subtle = 4
-rounded = 10
+subtle = 0
+rounded = 0
 
 [light.windows]
 border_style = "beveled"
@@ -208,8 +208,8 @@ fit_window_padding = "top_only"
 
 [dark.geometry.corner_radii]
 square = 0
-subtle = 4
-rounded = 10
+subtle = 0
+rounded = 0
 
 [dark.windows]
 border_style = "beveled"
