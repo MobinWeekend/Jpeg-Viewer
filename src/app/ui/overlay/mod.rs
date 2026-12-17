@@ -77,7 +77,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
         {
             render_hamburger_menu(app, ctx, placement);
         }
-        render_custom_frame_resize_handles(app, ctx);
+        render_window_edge_resize_handles(app, ctx);
         return;
     }
 
@@ -240,21 +240,32 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     // Render resize hit areas last. This matters for the four generous corner targets:
     // the top corners intentionally occupy part of the custom title-bar area and must
     // receive pointer drags before the title-bar drag region or caption UI.
-    render_custom_frame_resize_handles(app, ctx);
+    render_window_edge_resize_handles(app, ctx);
 }
 
-fn render_custom_frame_resize_handles(app: &ViewerApp, ctx: &egui::Context) {
-    if !crate::app::ui::main_window_custom_surface_active(ctx)
-        || app.window_mouse_operation_active
-        || crate::app::ui::uses_native_titlebar(app.settings_manager.get())
-        || ctx.input(|input| {
-            input.viewport().maximized.unwrap_or(false)
-                || input.viewport().fullscreen.unwrap_or(false)
-        })
-    {
+fn render_window_edge_resize_handles(app: &ViewerApp, ctx: &egui::Context) {
+    let settings = app.settings_manager.get();
+    // These are window-edge handles, not frame handles: keep them available
+    // when the app has no native decorations even if the desktop/OS switch or
+    // Window Frame setting disables the decorative parent surface. When native
+    // decorations are enabled, the OS already owns edge resizing.
+    let (maximized, fullscreen, minimized) = ctx.input(|input| {
+        (
+            input.viewport().maximized.unwrap_or(false),
+            input.viewport().fullscreen.unwrap_or(false),
+            input.viewport().minimized.unwrap_or(false),
+        )
+    });
+    if !should_render_window_edge_resize_handles(
+        crate::app::ui::native_decorations_enabled(settings),
+        app.window_mouse_operation_active,
+        maximized,
+        fullscreen,
+        minimized,
+    ) {
         return;
     }
-    let thickness = app.settings_manager.get().custom_window_frame_thickness;
+    let thickness = settings.custom_window_frame_thickness;
     let visuals = ctx.global_style().visuals.clone();
     let border = crate::ui_theme::active_theme_paint_tokens(ctx)
         .map(|tokens| tokens.palette_border)
@@ -263,8 +274,59 @@ fn render_custom_frame_resize_handles(app: &ViewerApp, ctx: &egui::Context) {
         ctx,
         thickness,
         border,
-        !crate::app::ui::uses_native_titlebar(app.settings_manager.get()),
+        !crate::app::ui::uses_native_titlebar(settings),
     );
+}
+
+fn should_render_window_edge_resize_handles(
+    native_decorations_enabled: bool,
+    mouse_operation_active: bool,
+    maximized: bool,
+    fullscreen: bool,
+    minimized: bool,
+) -> bool {
+    !native_decorations_enabled
+        && !mouse_operation_active
+        && !maximized
+        && !fullscreen
+        && !minimized
+}
+
+#[cfg(test)]
+mod resize_handle_visibility_tests {
+    use super::should_render_window_edge_resize_handles;
+
+    #[test]
+    fn resize_handles_remain_available_without_a_decorative_frame() {
+        // A frameless window with no native decorations still needs app-owned
+        // edge hit targets even when the decorative parent surface is disabled.
+        assert!(should_render_window_edge_resize_handles(
+            false, false, false, false, false
+        ));
+    }
+
+    #[test]
+    fn native_decorations_keep_resize_handling_os_owned() {
+        assert!(!should_render_window_edge_resize_handles(
+            true, false, false, false, false
+        ));
+    }
+
+    #[test]
+    fn resize_handles_are_hidden_during_window_operations_and_non_resizable_states() {
+        assert!(!should_render_window_edge_resize_handles(
+            false, true, false, false, false
+        ));
+        assert!(!should_render_window_edge_resize_handles(
+            false, false, true, false, false
+        ));
+        assert!(!should_render_window_edge_resize_handles(
+            false, false, false, true, false
+        ));
+        assert!(!should_render_window_edge_resize_handles(
+            false, false, false, false, true
+        ));
+    }
 }
 
 /*

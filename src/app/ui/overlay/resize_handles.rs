@@ -20,11 +20,19 @@ pub fn render_resize_handles(
         return;
     }
 
-    // The resize hit area covers the complete visible frame border and the gap
-    // between the frame and the child panels. The configurable thickness remains
-    // a minimum, so a narrow setting cannot leave part of that gap non-interactive.
-    let rect = crate::app::ui::main_window_frame_rect(ctx);
-    let content_rect = crate::app::ui::main_window_surface_rect(ctx).intersect(rect);
+    // With a decorative parent frame, resize over its border + content gap.
+    // Without that frame, anchor the hit areas directly to the live native client
+    // viewport: a cached CentralPanel rect can be inset or stale after switching
+    // frame modes, leaving the true window edge outside every resize target.
+    let custom_surface_active = crate::app::ui::main_window_custom_surface_active(ctx);
+    let (rect, content_rect) = if custom_surface_active {
+        let frame = crate::app::ui::main_window_frame_rect(ctx);
+        let content = crate::app::ui::main_window_surface_rect(ctx).intersect(frame);
+        (frame, content)
+    } else {
+        let viewport = ctx.input(|input| input.viewport_rect());
+        (viewport, viewport)
+    };
     let s = if thickness.is_finite() {
         thickness.clamp(MIN_RESIZE_HANDLE_SIZE, MAX_RESIZE_HANDLE_SIZE)
     } else {
@@ -153,11 +161,14 @@ fn render_handle(
     direction: egui::ResizeDirection,
     cursor: egui::CursorIcon,
 ) {
-    let layer_id = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(id));
+    // Reuse one stable root ID for both the layer and Area so the z-order
+    // operation and the interactive hit target always refer to the same layer.
+    let area_id = egui::Id::unique(("jpeg_viewer_resize_handle", id));
+    let layer_id = egui::LayerId::new(egui::Order::Foreground, area_id);
     // Areas can retain a prior z-order from interaction history; explicitly raise
     // the resize hitbox so title-bar controls cannot swallow corner/edge drags.
     ctx.move_to_top(layer_id);
-    egui::Area::new(egui::Id::unique(id))
+    egui::Area::new(area_id)
         .order(egui::Order::Foreground)
         .interactable(true)
         .movable(false)

@@ -83,6 +83,7 @@ const MAIN_WINDOW_CUSTOM_SURFACE_ACTIVE_ID: &str = "jpeg_viewer_main_window_cust
 const DECORATION_STATE_UNINITIALIZED: u8 = u8::MAX;
 static LAST_NATIVE_DECORATION_STATE: AtomicU8 = AtomicU8::new(DECORATION_STATE_UNINITIALIZED);
 static NATIVE_DECORATION_APPLY_PENDING: AtomicBool = AtomicBool::new(false);
+static NATIVE_DECORATION_STYLE_CHANGED: AtomicBool = AtomicBool::new(false);
 
 /// Render the root surface around all main-window panels.
 ///
@@ -473,6 +474,13 @@ pub(crate) fn sync_native_window_decorations(ctx: &egui::Context, settings: &App
 
     let previous = LAST_NATIVE_DECORATION_STATE.swap(mode_code, Ordering::Relaxed);
     if previous != mode_code {
+        // The first value is already reflected in NativeOptions. On subsequent
+        // changes, tell the backend whether Winit will actually rewrite the
+        // Win32 style; if the decoration boolean stays the same, the backend
+        // must restore its saved pre-override style itself.
+        let winit_style_changed = previous != DECORATION_STATE_UNINITIALIZED
+            && (previous & 0b100) != (mode_code & 0b100);
+        NATIVE_DECORATION_STYLE_CHANGED.store(winit_style_changed, Ordering::Relaxed);
         ctx.send_viewport_cmd_to(
             egui::ViewportId::ROOT,
             egui::ViewportCommand::Decorations(decorations_enabled),
@@ -483,7 +491,12 @@ pub(crate) fn sync_native_window_decorations(ctx: &egui::Context, settings: &App
     }
 
     if NATIVE_DECORATION_APPLY_PENDING.swap(false, Ordering::Relaxed) {
-        crate::ui_theme::platform_backdrop::set_native_window_decoration_mode(mode);
+        let winit_style_changed = NATIVE_DECORATION_STYLE_CHANGED.swap(false, Ordering::Relaxed);
+        crate::ui_theme::platform_backdrop::set_native_window_decoration_mode(
+            mode,
+            winit_style_changed,
+            native_decorations_enabled(settings),
+        );
     }
 }
 
