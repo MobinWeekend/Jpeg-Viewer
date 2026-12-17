@@ -58,7 +58,11 @@ static LAST_NATIVE_WINDOW_SHAPE: AtomicU8 = AtomicU8::new(2);
 pub fn initialize(handle: Option<RawWindowHandle>, display: Option<RawDisplayHandle>) {
     #[cfg(target_os = "windows")]
     if let Some(RawWindowHandle::Win32(handle)) = handle {
-        MAIN_HWND.store(handle.hwnd.get() as usize, Ordering::Relaxed);
+        let hwnd = handle.hwnd.get() as usize;
+        let previous = MAIN_HWND.swap(hwnd, Ordering::Relaxed);
+        if previous != hwnd {
+            windows_backdrop::reset_cached_window_state();
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -401,8 +405,16 @@ mod windows_backdrop {
     static NATIVE_FRAME_ACTIVE: AtomicBool = AtomicBool::new(false);
     static NATIVE_FRAME_CORNER_RADIUS: AtomicU32 = AtomicU32::new(0);
     static NATIVE_ROUNDING_PREFERENCE: AtomicBool = AtomicBool::new(false);
-    static LAST_EFFECTIVE_CORNER_STATE: AtomicU8 = AtomicU8::new(u8::MAX);
+    // Native DWM/HRGN state is updated from the frame renderer. Cache every
+    // applied value so we never reconfigure the HWND on every egui frame; doing
+    // so can make DWM briefly show the old non-client frame behind the client.
+    // 0 = DWM corner API not tested, 1 = supported, 2 = unavailable.
+    static DWM_CORNER_API_STATE: AtomicU8 = AtomicU8::new(0);
+    static LAST_DWM_CORNER_PREFERENCE: AtomicU8 = AtomicU8::new(u8::MAX);
     static LAST_WINDOW_REGION_KEY: AtomicU64 = AtomicU64::new(u64::MAX);
+    static LAST_WINDOW_REGION_RADIUS: AtomicU32 = AtomicU32::new(u32::MAX);
+    static LAST_SHADOW_STATE_KEY: AtomicU64 = AtomicU64::new(u64::MAX);
+    static LAST_SHADOW_ACTIVE: AtomicBool = AtomicBool::new(false);
 
     #[link(name = "dwmapi")]
     unsafe extern "system" {
@@ -545,33 +557,54 @@ mod windows_backdrop {
         if hwnd.is_null() {
             return;
         }
-        // DWMWCP_ROUND = 2, DWMWCP_DONOTROUND = 1. DWM owns the rounded
-        // geometry on Windows 11. Older Windows versions fall back to a native
-        // HRGN so acrylic/blur is clipped to the same rounded client shape.
-        let preference: u32 = if enabled { 2 } else { 1 };
-        let result = unsafe {
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                &preference as *const u32 as *const c_void,
-                std::mem::size_of::<u32>() as u32,
-            )
-        };
-        if result >= 0 {
-            let _ = apply_native_window_region(hwnd, 0, true);
-            let border_color = DWM_COLOR_NONE;
-            unsafe {
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_BORDER_COLOR,
-                    &border_color as *const u32 as *const c_void,
-                    std::mem::size_of::<u32>() as u32,
-                );
+
+        // DWMWCP_ROUND = 2, DWMWCP_DONOTROUND = 1. Probe the DWM API once,
+        // then only send an attribute when its requested value changes. On
+        // Windows 11 DWM owns the corner clipping, so do not repeatedly call
+        // SetWindowRgn(hwnd, NULL): that resets the window region and can cause
+        // a visible rectangular frame to flash behind the rounded client.
+        let preference = if enabled { 2_u8 } else { 1_u8 };
+        let api_state = DWM_CORNER_API_STATE.load(Ordering::Relaxed);
+        if api_state != 2 {
+            let previous = LAST_DWM_CORNER_PREFERENCE.load(Ordering::Relaxed);
+            if api_state == 0 || previous != preference {
+                let native_preference = u32::from(preference);
+                let result = unsafe {
+                    DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_WINDOW_CORNER_PREFERENCE,
+                        &native_preference as *const u32 as *const c_void,
+                        std::mem::size_of::<u32>() as u32,
+                    )
+                };
+                if result >= 0 {
+                    DWM_CORNER_API_STATE.store(1, Ordering::Relaxed);
+                    LAST_DWM_CORNER_PREFERENCE.store(preference, Ordering::Relaxed);
+                    // DWM's transparent border is disabled once, alongside the
+                    // first successful corner request. The compositor shadow
+                    // remains owned by DWM and stays outside the HWND.
+                    let border_color = DWM_COLOR_NONE;
+                    unsafe {
+                        let _ = DwmSetWindowAttribute(
+                            hwnd,
+                            DWMWA_BORDER_COLOR,
+                            &border_color as *const u32 as *const c_void,
+                            std::mem::size_of::<u32>() as u32,
+                        );
+                    }
+                    return;
+                }
+                DWM_CORNER_API_STATE.store(2, Ordering::Relaxed);
+            } else if api_state == 1 {
+                return;
             }
-            LAST_EFFECTIVE_CORNER_STATE.store(u8::from(enabled), Ordering::Relaxed);
+        } else if DWM_CORNER_API_STATE.load(Ordering::Relaxed) == 1 {
             return;
         }
 
+        // Windows 8/10 fallback. HRGN is only replaced when the effective
+        // radius or outer window dimensions change; it is not recreated every
+        // frame. This also keeps the resize-time region matched to the HWND.
         let radius = if NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed) {
             NATIVE_FRAME_CORNER_RADIUS.load(Ordering::Relaxed)
         } else if NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed) {
@@ -579,11 +612,10 @@ mod windows_backdrop {
         } else {
             0
         };
-        let _ = apply_native_window_region(hwnd, radius, false);
-        LAST_EFFECTIVE_CORNER_STATE.store(u8::from(enabled), Ordering::Relaxed);
+        let _ = apply_native_window_region(hwnd, radius);
     }
 
-    fn apply_native_window_region(hwnd: *mut c_void, radius: u32, force: bool) -> bool {
+    fn apply_native_window_region(hwnd: *mut c_void, radius: u32) -> bool {
         let mut rect = WinRect { left: 0, top: 0, right: 0, bottom: 0 };
         if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
             return false;
@@ -597,9 +629,18 @@ mod windows_backdrop {
         let key = (u64::from(width) << 32)
             | (u64::from(height.min(u16::MAX as u32)) << 16)
             | u64::from(radius.min(u16::MAX as u32));
-        if !force && LAST_WINDOW_REGION_KEY.swap(key, Ordering::Relaxed) == key {
+        if LAST_WINDOW_REGION_KEY.load(Ordering::Relaxed) == key {
             return true;
         }
+
+        // A zero-radius fallback needs no HRGN when the window was already
+        // rectangular. Just update the geometry cache while resizing.
+        let previous_radius = LAST_WINDOW_REGION_RADIUS.load(Ordering::Relaxed);
+        if radius == 0 && previous_radius == 0 {
+            LAST_WINDOW_REGION_KEY.store(key, Ordering::Relaxed);
+            return true;
+        }
+
         let region = if radius == 0 {
             std::ptr::null_mut()
         } else {
@@ -621,17 +662,24 @@ mod windows_backdrop {
         if !applied && !region.is_null() {
             unsafe { let _ = DeleteObject(region); }
         }
+        if applied {
+            LAST_WINDOW_REGION_KEY.store(key, Ordering::Relaxed);
+            LAST_WINDOW_REGION_RADIUS.store(radius, Ordering::Relaxed);
+        }
         applied
     }
 
     pub(super) fn set_frame_corner_radius(frame_active: bool, radius: f64) {
         NATIVE_FRAME_ACTIVE.store(frame_active, Ordering::Relaxed);
-        NATIVE_FRAME_CORNER_RADIUS.store(radius.max(0.0).round() as u32, Ordering::Relaxed);
+        let radius = radius.max(0.0).round() as u32;
+        NATIVE_FRAME_CORNER_RADIUS.store(radius, Ordering::Relaxed);
         let rounded = if frame_active {
-            radius > 0.0
+            radius > 0
         } else {
             NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed)
         };
+        // This is called from the per-frame UI pass. The shape function caches
+        // DWM state and only updates an HRGN when size/radius actually changes.
         apply_effective_window_shape(rounded);
     }
 
@@ -641,7 +689,16 @@ mod windows_backdrop {
             return false;
         }
         let frame_active = NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed);
-        if !frame_active {
+        let state_key = ((if frame_active { 1_u64 } else { 0 }) << 40)
+            | ((if enabled { 1_u64 } else { 0 }) << 32)
+            | u64::from(corner_radius);
+        if LAST_SHADOW_STATE_KEY.load(Ordering::Relaxed) == state_key {
+            return LAST_SHADOW_ACTIVE.load(Ordering::Relaxed);
+        }
+
+        let active = if !frame_active {
+            // Restore default DWM non-client behavior only when the ownership
+            // state changes, not on every rendered frame.
             let _ = extend_dwm_frame(hwnd, false);
             unsafe {
                 let policy = DWMNCRP_USEWINDOWSTYLE;
@@ -653,27 +710,36 @@ mod windows_backdrop {
                 );
             }
             apply_effective_window_shape(NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed));
-            return false;
-        }
+            false
+        } else {
+            // DWM owns the shadow outside the HWND. Apply the glass extension
+            // and non-client policy only when enabled/focus/frame geometry state
+            // changes, avoiding repeated frame recalculation and visible flashes.
+            let frame_extended = extend_dwm_frame(hwnd, true);
+            let nc_policy = if enabled { DWMNCRP_ENABLED } else { DWMNCRP_DISABLED };
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_NCRENDERING_POLICY,
+                    &nc_policy as *const u32 as *const c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+            apply_effective_window_shape(corner_radius > 0);
+            enabled && frame_extended
+        };
 
-        // Keep a native resize frame in the non-client area, but extend DWM's
-        // glass across it. The resulting shadow is generated by DWM outside the
-        // HWND; it is not painted into the client surface and adds no app margin.
-        // Decoration mode is applied separately when the ownership setting
-        // changes. Only refresh the DWM client glass region here; repeatedly
-        // toggling the non-client style would cause needless frame recalculation.
-        let frame_extended = extend_dwm_frame(hwnd, true);
-        let nc_policy = if enabled { DWMNCRP_ENABLED } else { DWMNCRP_DISABLED };
-        unsafe {
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_NCRENDERING_POLICY,
-                &nc_policy as *const u32 as *const c_void,
-                std::mem::size_of::<u32>() as u32,
-            );
-        }
-        apply_effective_window_shape(corner_radius > 0);
-        enabled && frame_extended
+        LAST_SHADOW_ACTIVE.store(active, Ordering::Relaxed);
+        LAST_SHADOW_STATE_KEY.store(state_key, Ordering::Relaxed);
+        active
+    }
+
+    pub(super) fn reset_cached_window_state() {
+        LAST_DWM_CORNER_PREFERENCE.store(u8::MAX, Ordering::Relaxed);
+        LAST_WINDOW_REGION_KEY.store(u64::MAX, Ordering::Relaxed);
+        LAST_WINDOW_REGION_RADIUS.store(u32::MAX, Ordering::Relaxed);
+        LAST_SHADOW_STATE_KEY.store(u64::MAX, Ordering::Relaxed);
+        LAST_SHADOW_ACTIVE.store(false, Ordering::Relaxed);
     }
 
     pub(super) fn set_application_frame_decorations() {
