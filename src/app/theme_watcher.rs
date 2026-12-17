@@ -329,7 +329,7 @@ mod platform {
         fn inotify_init1(flags: i32) -> i32;
         fn inotify_add_watch(fd: i32, path: *const c_char, mask: u32) -> i32;
         fn poll(fds: *mut PollFd, count: usize, timeout_ms: i32) -> i32;
-        fn read(fd: i32, buffer: *mut u8, count: usize) -> isize;
+        fn read(fd: i32, buffer: *mut std::ffi::c_void, count: usize) -> isize;
         fn close(fd: i32) -> i32;
     }
 
@@ -408,7 +408,7 @@ mod platform {
             let mut buffer = [0_u8; 8192];
             loop {
                 // SAFETY: buffer is writable and fd is a valid nonblocking inotify descriptor.
-                let bytes_read = unsafe { read(self.fd, buffer.as_mut_ptr(), buffer.len()) };
+                let bytes_read = unsafe { read(self.fd, buffer.as_mut_ptr().cast(), buffer.len()) };
                 if bytes_read <= 0 {
                     break;
                 }
