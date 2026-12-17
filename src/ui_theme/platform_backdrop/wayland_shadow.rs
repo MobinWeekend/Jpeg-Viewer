@@ -30,7 +30,6 @@ const SHM_MFD_CLOEXEC: u32 = 0x0001;
 static DISPLAY_PTR: AtomicUsize = AtomicUsize::new(0);
 static SURFACE_PTR: AtomicUsize = AtomicUsize::new(0);
 static SHADOW_INIT_ATTEMPTED: AtomicBool = AtomicBool::new(false);
-static SHADOW_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 // EventQueue is intentionally !Send in wayland-client. Keep the Wayland
 // protocol objects on the UI/event-loop thread that owns the native window.
@@ -272,17 +271,12 @@ pub fn initialize(display: *mut c_void, surface: *mut c_void) {
 }
 
 pub fn shutdown() {
-    SHADOW_ACTIVE.store(false, Ordering::Relaxed);
     SHADOW.with(|shadow| {
         shadow.borrow_mut().take();
     });
     DISPLAY_PTR.store(0, Ordering::Relaxed);
     SURFACE_PTR.store(0, Ordering::Relaxed);
     SHADOW_INIT_ATTEMPTED.store(false, Ordering::Relaxed);
-}
-
-pub fn is_active() -> bool {
-    SHADOW_ACTIVE.load(Ordering::Relaxed)
 }
 
 pub fn is_wayland_window() -> bool {
@@ -302,7 +296,6 @@ pub fn set_enabled(
             if let Some(shadow) = shadow.as_mut() {
                 let _ = shadow.set_enabled(false, corner_radii, style);
             }
-            SHADOW_ACTIVE.store(false, Ordering::Relaxed);
             return false;
         }
 
@@ -315,7 +308,6 @@ pub fn set_enabled(
         let active = shadow
             .as_mut()
             .is_some_and(|shadow| shadow.set_enabled(true, corner_radii, style));
-        SHADOW_ACTIVE.store(active, Ordering::Relaxed);
         active
     })
 }

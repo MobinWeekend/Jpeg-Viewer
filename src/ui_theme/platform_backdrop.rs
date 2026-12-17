@@ -51,8 +51,6 @@ static MAIN_HWND: AtomicUsize = AtomicUsize::new(0);
 static MAIN_NS_VIEW: AtomicUsize = AtomicUsize::new(0);
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 static NATIVE_BACKDROP_ACTIVE: AtomicBool = AtomicBool::new(false);
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-static NATIVE_WINDOW_SHADOW_ACTIVE: AtomicBool = AtomicBool::new(false);
 // 0 = OS corners disabled, 1 = enabled, 2 = not yet applied.
 static LAST_NATIVE_WINDOW_SHAPE: AtomicU8 = AtomicU8::new(2);
 
@@ -169,7 +167,6 @@ pub fn set_native_window_shadow(
         } else {
             x11_effects::set_shadow_enabled(enabled, corner_radii, style)
         };
-        NATIVE_WINDOW_SHADOW_ACTIVE.store(active, Ordering::Relaxed);
         return active;
     }
 
@@ -177,7 +174,6 @@ pub fn set_native_window_shadow(
     {
         let _ = style;
         let active = windows_backdrop::set_shadow_enabled(enabled, max_corner_radius_u8(corner_radii));
-        NATIVE_WINDOW_SHADOW_ACTIVE.store(active, Ordering::Relaxed);
         return active;
     }
 
@@ -185,62 +181,12 @@ pub fn set_native_window_shadow(
     {
         let _ = (corner_radii, style);
         let active = macos_backdrop::set_shadow_enabled(enabled, MAIN_NS_VIEW.load(Ordering::Relaxed));
-        NATIVE_WINDOW_SHADOW_ACTIVE.store(active, Ordering::Relaxed);
         return active;
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         let _ = (enabled, corner_radii, style);
-        false
-    }
-}
-
-/// Whether a compositor-managed shadow is currently attached to the main
-/// Wayland surface. The custom frame uses this to remove its in-surface shadow
-/// margin, making the visible border coincide with the native window geometry.
-pub fn native_window_shadow_active() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        return NATIVE_WINDOW_SHADOW_ACTIVE.load(Ordering::Relaxed);
-    }
-
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    {
-        return NATIVE_WINDOW_SHADOW_ACTIVE.load(Ordering::Relaxed);
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-    {
-        false
-    }
-}
-
-/// Whether the main native window is backed by a Wayland surface.
-/// Wayland shadows must remain compositor-owned so transparent shadow pixels
-/// never become part of the xdg_toplevel geometry used for snapping.
-pub fn is_wayland_window() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        return wayland_shadow::is_wayland_window();
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
-}
-
-/// Whether the main native window uses X11. X11 window managers own their
-/// outer shadows; KWin additionally accepts the custom external shadow tiles.
-pub fn is_x11_window() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        return x11_effects::is_available();
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    {
         false
     }
 }
@@ -446,6 +392,12 @@ mod windows_backdrop {
         size: usize,
     }
 
+    type SetWindowCompositionAttributeFn = unsafe extern "system" fn(
+        *mut c_void,
+        *mut WindowCompositionAttributeData,
+    ) -> i32;
+    type FarProc = unsafe extern "system" fn() -> isize;
+
     static NATIVE_FRAME_ACTIVE: AtomicBool = AtomicBool::new(false);
     static NATIVE_FRAME_CORNER_RADIUS: AtomicU32 = AtomicU32::new(0);
     static NATIVE_ROUNDING_PREFERENCE: AtomicBool = AtomicBool::new(false);
@@ -473,12 +425,20 @@ mod windows_backdrop {
 
     #[link(name = "user32")]
     unsafe extern "system" {
-        fn SetWindowCompositionAttribute(
-            hwnd: *mut c_void,
-            data: *mut WindowCompositionAttributeData,
-        ) -> i32;
         fn GetWindowRect(hwnd: *mut c_void, rect: *mut WinRect) -> i32;
         fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
+    }
+
+    // SetWindowCompositionAttribute is an undocumented User32 export and is
+    // intentionally resolved at runtime. Some MSVC import libraries do not
+    // provide an import thunk for it, which otherwise causes LNK2019.
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
+        fn GetProcAddress(
+            module: *mut c_void,
+            proc_name: *const u8,
+        ) -> Option<FarProc>;
     }
 
     #[link(name = "gdi32")]
@@ -501,7 +461,29 @@ mod windows_backdrop {
             data: (&mut policy as *mut AccentPolicy).cast(),
             size: std::mem::size_of::<AccentPolicy>(),
         };
-        unsafe { SetWindowCompositionAttribute(hwnd, &mut data) != 0 }
+        // SAFETY: user32.dll is loaded in every normal Windows GUI process.
+        // The symbol is optional and is only called when GetProcAddress finds it.
+        let user32_name: [u16; 11] = [
+            b'u' as u16, b's' as u16, b'e' as u16, b'r' as u16,
+            b'3' as u16, b'2' as u16, b'.' as u16, b'd' as u16,
+            b'l' as u16, b'l' as u16, 0,
+        ];
+        let set_attribute = unsafe {
+            let module = GetModuleHandleW(user32_name.as_ptr());
+            if module.is_null() {
+                return false;
+            }
+            GetProcAddress(module, b"SetWindowCompositionAttribute\0".as_ptr())
+        };
+        let Some(proc) = set_attribute else {
+            return false;
+        };
+        // GetProcAddress returns FARPROC (a generic function pointer); the
+        // exported symbol's actual signature is declared above.
+        let set_attribute: SetWindowCompositionAttributeFn = unsafe {
+            std::mem::transmute(proc)
+        };
+        unsafe { set_attribute(hwnd, &mut data) != 0 }
     }
 
     fn extend_dwm_frame(hwnd: *mut c_void, enabled: bool) -> bool {

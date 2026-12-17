@@ -326,10 +326,6 @@ pub(super) fn shutdown() {
     MAIN_WINDOW.store(0, Ordering::Relaxed);
 }
 
-pub(super) fn is_available() -> bool {
-    MAIN_WINDOW.load(Ordering::Relaxed) != 0
-}
-
 pub(super) fn set_blur_enabled(enabled: bool) -> bool {
     EFFECTS.with(|effects| {
         effects
