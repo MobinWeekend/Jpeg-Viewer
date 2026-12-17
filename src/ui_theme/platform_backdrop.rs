@@ -677,11 +677,38 @@ mod windows_backdrop {
     }
 
     pub(super) fn set_application_frame_decorations() {
-        set_frame_only_decorations();
         let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
-        if !hwnd.is_null() {
-            let _ = extend_dwm_frame(hwnd, true);
+        if hwnd.is_null() {
+            return;
         }
+
+        // Application-managed mode must not retain the OS's frame-only
+        // decoration. Keep WS_THICKFRAME solely as the native resize affordance
+        // used by BeginResize, but remove WS_BORDER and all caption decorations.
+        // Extending DWM's glass across the entire client area hides the remaining
+        // non-client resize frame visually while preserving the DWM shadow.
+        unsafe {
+            let current = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let application_managed = (current
+                & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_BORDER))
+                | WS_THICKFRAME;
+            if application_managed != current {
+                let _ = SetWindowLongPtrW(hwnd, GWL_STYLE, application_managed);
+                let _ = SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+
+        // Negative margins create a full-client glass surface without a visible
+        // standard frame. DWM continues to own the external window shadow.
+        let _ = extend_dwm_frame(hwnd, true);
     }
 
     pub(super) fn set_caption_color(color: Option<[u8; 3]>) {
@@ -784,9 +811,11 @@ mod windows_backdrop {
         let _ = extend_dwm_frame(hwnd, false);
         unsafe {
             let current = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            // WS_THICKFRAME supplies the native resize hit-test region. It
+            // already includes a sizing border, so adding WS_BORDER creates
+            // an extra thin non-client outline behind the application's frame.
             let frame_only = (current
-                & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX))
-                | WS_BORDER
+                & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_BORDER))
                 | WS_THICKFRAME;
             if frame_only != current {
                 let _ = SetWindowLongPtrW(hwnd, GWL_STYLE, frame_only);
