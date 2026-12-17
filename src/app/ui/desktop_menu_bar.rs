@@ -107,19 +107,36 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
     // app's configured main-view surface remains the fallback for compatibility.
     let dark_mode = ctx.global_style().visuals.dark_mode;
     let settings = app.settings_manager.get();
+    let custom_surface_active = crate::app::ui::main_window_custom_surface_active(ctx);
+    // With native decorations disabled, the custom title bar and menu are part
+    // of the app's shared chrome even while maximized (when the rounded parent
+    // frame itself is hidden). Keep their background source identical in both
+    // windowed and maximized states.
+    let custom_chrome = !settings.show_titlebar;
     let main_view_surface = crate::ui_theme::main_view_surface_color(
         ctx,
         &settings.main_view_background,
         settings.main_view_background_opacity,
     );
-    let background = theme_tokens
-        .as_ref()
-        .and_then(|tokens| tokens.menu_bar_background)
-        .unwrap_or(main_view_surface);
+    // The parent window frame owns the only background layer in custom-shell
+    // mode. A menu-specific fill would composite the translucent surface twice
+    // and make the menu row visibly darker/lighter than the title bar and canvas.
+    let background = if custom_chrome {
+        main_view_surface
+    } else {
+        theme_tokens
+            .as_ref()
+            .and_then(|tokens| tokens.menu_bar_background)
+            .unwrap_or(main_view_surface)
+    };
     let mut visuals = ctx.global_style().visuals.clone();
     visuals.panel_fill = background;
     visuals.window_fill = background;
-    if crate::ui_theme::os_background_blur_enabled(ctx) && !classic_menu && !flat_menu {
+    if crate::ui_theme::os_background_blur_enabled(ctx)
+        && !classic_menu
+        && !flat_menu
+        && !custom_chrome
+    {
         let alpha = |color: egui::Color32, opacity: u8| {
             let [r, g, b, _] = color.to_srgba_unmultiplied();
             egui::Color32::from_rgba_unmultiplied(r, g, b, opacity)
@@ -373,7 +390,11 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
             // one-pixel rounding overflow or a clipped strip.
             let content_width = (total_width - f32::from(frame_horizontal_inset) * 2.0).max(0.0);
             let bar_frame = egui::Frame::new()
-                .fill(fill)
+                .fill(if custom_surface_active {
+                    egui::Color32::TRANSPARENT
+                } else {
+                    fill
+                })
                 .inner_margin(egui::Margin::symmetric(frame_horizontal_inset, 0))
                 .outer_margin(egui::Margin::ZERO)
                 .stroke(egui::Stroke::NONE);

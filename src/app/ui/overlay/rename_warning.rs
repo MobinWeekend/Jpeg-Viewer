@@ -10,6 +10,7 @@ pub fn rename_warning(app: &mut ViewerApp, ctx: &egui::Context) {
         "rename_warning",
         egui::Align2::CENTER_TOP,
         egui::vec2(0.0, 42.0),
+        ctx,
     )
     .show(ctx, |ui| {
         egui::Frame::new()

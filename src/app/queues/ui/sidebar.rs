@@ -327,6 +327,8 @@ impl ViewerApp {
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+                .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
                 .show(ctx, |ui| {
                     ui.label(format!("The .jvq file contains {} item(s).", paths.len()));
                     ui.label("Add appends unique items; Replace discards the current queue.");

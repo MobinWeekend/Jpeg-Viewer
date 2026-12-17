@@ -13,6 +13,21 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+#[cfg(target_os = "linux")]
+#[path = "platform_backdrop/wayland_shadow.rs"]
+mod wayland_shadow;
+
+
+/// Visual parameters shared by the client-side and compositor-managed window shadows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeWindowShadowStyle {
+    pub offset: [i8; 2],
+    pub blur: u8,
+    pub spread: u8,
+    /// Unmultiplied sRGBA bytes.
+    pub color: [u8; 4],
+}
+
 #[cfg(target_os = "windows")]
 static MAIN_HWND: AtomicUsize = AtomicUsize::new(0);
 #[cfg(target_os = "macos")]
@@ -39,6 +54,7 @@ pub fn initialize(handle: Option<RawWindowHandle>, display: Option<RawDisplayHan
         (handle, display)
     {
         wayland_backdrop::initialize(display.display.as_ptr(), window.surface.as_ptr());
+        wayland_shadow::initialize(display.display.as_ptr(), window.surface.as_ptr());
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -46,6 +62,85 @@ pub fn initialize(handle: Option<RawWindowHandle>, display: Option<RawDisplayHan
 
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     let _ = handle;
+}
+
+/// Update the native compositor blur area in window-local egui points.
+/// `points_to_surface` converts egui points to native surface coordinates.
+pub fn set_blur_region(
+    rect: eframe::egui::Rect,
+    corner_radius: eframe::egui::CornerRadius,
+    points_to_surface: f32,
+) {
+    #[cfg(target_os = "linux")]
+    wayland_backdrop::set_blur_region(
+        rect.min.x,
+        rect.min.y,
+        rect.width(),
+        rect.height(),
+        [
+            corner_radius.nw as f32,
+            corner_radius.ne as f32,
+            corner_radius.sw as f32,
+            corner_radius.se as f32,
+        ],
+        points_to_surface,
+    );
+
+    #[cfg(not(target_os = "linux"))]
+    let _ = (rect, corner_radius, points_to_surface);
+}
+
+/// Request a compositor-managed shadow around the main window surface.
+///
+/// On Wayland, the compositor paints this outside the client surface, so it
+/// does not enlarge the geometry used for snapping. If the compositor does not
+/// advertise the required protocol version, the caller suppresses client-side
+/// shadows to preserve the same frame-aligned snapping behavior.
+pub fn set_native_window_shadow(
+    enabled: bool,
+    corner_radii: [u8; 4],
+    style: NativeWindowShadowStyle,
+) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        return wayland_shadow::set_enabled(enabled, corner_radii, style);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (enabled, corner_radii, style);
+        false
+    }
+}
+
+/// Whether a compositor-managed shadow is currently attached to the main
+/// Wayland surface. The custom frame uses this to remove its in-surface shadow
+/// margin, making the visible border coincide with the native window geometry.
+pub fn native_window_shadow_active() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        return wayland_shadow::is_active();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+/// Whether the main native window is backed by a Wayland surface.
+/// Wayland does not use a client-painted shadow fallback because that shadow
+/// becomes part of the surface bounds used by compositors for snapping.
+pub fn is_wayland_window() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        return wayland_shadow::is_wayland_window();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 /// Apply or remove the native effect. Failure is deliberately non-fatal: the UI
@@ -84,7 +179,10 @@ pub fn shutdown() {
     set_enabled(false);
 
     #[cfg(target_os = "linux")]
-    wayland_backdrop::shutdown();
+    {
+        wayland_shadow::shutdown();
+        wayland_backdrop::shutdown();
+    }
 }
 
 /// Best-effort native caption-color override. Passing `None` restores the OS default.

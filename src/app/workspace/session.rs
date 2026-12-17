@@ -49,6 +49,8 @@ impl crate::app::types::ViewerApp {
             .id(egui::Id::unique("workspace_session_restore_prompt"))
             .collapsible(false)
             .resizable(false)
+            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+            .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
             .show(ctx, |ui| {
                 ui.label("A previous JPEG Viewer workspace session is available.");
                 ui.label("Restore its tabs, Masonry collections, comparison workspaces, and viewing positions?");

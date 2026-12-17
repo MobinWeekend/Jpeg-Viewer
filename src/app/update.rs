@@ -825,21 +825,21 @@ impl eframe::App for ViewerApp {
         self.handle_window_resize(&ctx);
 
         // ========== UI RENDERING ==========
-        // The menu bar is a top panel and must be registered before sidebars and
-        // the central canvas so it reserves layout space instead of covering them.
-        self.hamburger_button_rect = None;
-        self.right_sidebar_actual_width = 0.0;
-        // Custom title-bar chrome is a real top-panel reservation, not just a
-        // foreground overlay; it therefore pushes the menu and central UI downward.
-        crate::app::ui::reserve_custom_titlebar_space(self, ui, &ctx);
-        crate::app::ui::render_desktop_menu_bar(self, ui, &ctx);
-        // Docked panels must be registered before the central panel so the image
-        // canvas is laid out in the remaining space rather than underneath them.
-        crate::app::queues::render_left_sidebar(self, ui, &ctx);
-        // Dock the active right-side tool panel before the central canvas so
-        // it receives a proper share of the available layout width.
-        self.render_editing_ui(ui, &ctx);
-        self.render_central_panel(ui, &ctx);
+        // With native decorations disabled, render the complete main interface
+        // inside one root frame. On Wayland, any supported shadow is compositor-
+        // managed and does not enlarge the client surface used for snapping.
+        let settings = self.settings_manager.get().clone();
+        let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+        let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
+        let custom_window_surface = !settings.show_titlebar && !fullscreen && !maximized;
+        crate::app::ui::show_main_window_frame(
+            ui,
+            &ctx,
+            &settings,
+            custom_window_surface,
+            |surface_ui| render_main_window_panels(self, surface_ui, &ctx),
+        );
+
         // Utility windows use native OS viewports and are independent of the
         // main viewer's panels and workspace layout.
         self.render_help_window(&ctx);
@@ -918,6 +918,8 @@ impl eframe::App for ViewerApp {
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .constrain_to(crate::app::ui::main_window_surface_rect(&ctx))
+                .max_size(crate::app::ui::main_window_surface_rect(&ctx).size())
                 .show(&ctx, |ui| {
                     ui.label("Move this file to the Trash/Recycle Bin?");
                     ui.add_space(10.0);
@@ -944,7 +946,10 @@ impl eframe::App for ViewerApp {
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         // Pop-out viewports are transparent overlays. The main UI paints its
         // own panel surfaces over the clear buffer.
-        if self.popouts.has_active_popouts() || crate::ui_theme::platform_backdrop::is_active() {
+        if !self.settings_manager.get().show_titlebar
+            || self.popouts.has_active_popouts()
+            || crate::ui_theme::platform_backdrop::is_active()
+        {
             egui::Color32::TRANSPARENT.to_normalized_gamma_f32()
         } else {
             // If the OS cannot provide a backdrop, keep the native window opaque.
@@ -953,6 +958,25 @@ impl eframe::App for ViewerApp {
             egui::Color32::from_rgb(r, g, b).to_normalized_gamma_f32()
         }
     }
+}
+
+/// Render the root panels in their required z/layout order. This helper is
+/// shared by the native-decoration path and the custom window-surface frame.
+fn render_main_window_panels(
+    app: &mut ViewerApp,
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+) {
+    app.hamburger_button_rect = None;
+    app.right_sidebar_actual_width = 0.0;
+    // The title bar and desktop menu are layout panels, not foreground overlays.
+    crate::app::ui::reserve_custom_titlebar_space(app, ui, ctx);
+    crate::app::ui::render_desktop_menu_bar(app, ui, ctx);
+    // Docked panels are registered before the central canvas so it receives the
+    // remaining space rather than rendering underneath either sidebar.
+    crate::app::queues::render_left_sidebar(app, ui, ctx);
+    app.render_editing_ui(ui, ctx);
+    app.render_central_panel(ui, ctx);
 }
 
 impl Drop for ViewerApp {

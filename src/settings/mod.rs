@@ -229,8 +229,8 @@ pub struct AppSettings {
     pub title_bar_color_mode: String,
     /// Whether title-bar color explicitly overrides the active theme.
     pub title_bar_color_mode_preference_configured: bool,
-    /// Thickness in logical points of the transparent custom window frame and resize hit areas (2-8).
-    pub custom_window_frame_thickness: f32, // Transparent resize frame thickness (2–8 px)
+    /// Thickness in logical points of the resize hit area around the custom window surface (2-8).
+    pub custom_window_frame_thickness: f32, // Resize hit area thickness (2–8 px)
     /// Center the custom title-bar caption in the remaining space between controls.
     pub center_custom_window_title: bool,
     /// Whether title centering explicitly overrides the active theme.

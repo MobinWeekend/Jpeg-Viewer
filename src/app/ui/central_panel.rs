@@ -256,9 +256,18 @@ impl ViewerApp {
             &settings.main_view_background,
             settings.main_view_background_opacity,
         );
+        // In the custom window shell, the parent frame already paints the
+        // translucent main-view surface. Painting `view_bg` here as well would
+        // alpha-composite the same color a second time and make the central
+        // area look darker/more opaque than the surrounding frame.
+        let central_fill = if crate::app::ui::main_window_custom_surface_active(ctx) {
+            egui::Color32::TRANSPARENT
+        } else {
+            view_bg
+        };
         let frame = egui::Frame::central_panel(&style)
             .inner_margin(0.0)
-            .fill(view_bg)
+            .fill(central_fill)
             .stroke(egui::Stroke::NONE);
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             // CentralPanel already excludes the actual left/right SidePanel widths.

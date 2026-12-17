@@ -408,7 +408,9 @@ mod platform {
             let mut buffer = [0_u8; 8192];
             loop {
                 // SAFETY: buffer is writable and fd is a valid nonblocking inotify descriptor.
-                let bytes_read = unsafe { read(self.fd, buffer.as_mut_ptr().cast(), buffer.len()) };
+                let bytes_read = unsafe {
+                    read(self.fd, buffer.as_mut_ptr().cast(), buffer.len())
+                };
                 if bytes_read <= 0 {
                     break;
                 }

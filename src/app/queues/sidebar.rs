@@ -943,6 +943,8 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+            .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
             .show(ctx, |ui| {
                 ui.label("Enter the new position (starting at 1):");
                 let response = ui.add(egui::TextEdit::singleline(&mut text).desired_width(100.0));
@@ -1105,6 +1107,8 @@ pub fn render_rename_dialog(app: &mut ViewerApp, ctx: &egui::Context) {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+            .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
             .show(ctx, |ui| {
                 ui.label("New filename (extension is preserved):");
                 let response = ui.add(egui::TextEdit::singleline(&mut name).desired_width(280.0));

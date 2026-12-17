@@ -77,7 +77,14 @@ pub(crate) fn sidebar_background_color(
     match external::active_theme_paint_tokens(ctx).map(|tokens| tokens.sidebar_background) {
         Some(external::ThemeSidebarBackground::Panel) => ctx.global_style().visuals.panel_fill,
         Some(external::ThemeSidebarBackground::MainView) | None => {
-            main_view_surface_color(ctx, main_view_background, opacity)
+            // In the custom window shell the parent frame owns the one main-view
+            // glass layer. Main-view-backed sidebars should reveal that layer
+            // instead of applying the same translucent color a second time.
+            if crate::app::ui::main_window_custom_surface_active(ctx) {
+                egui::Color32::TRANSPARENT
+            } else {
+                main_view_surface_color(ctx, main_view_background, opacity)
+            }
         }
     }
 }

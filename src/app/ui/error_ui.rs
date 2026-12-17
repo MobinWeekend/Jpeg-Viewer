@@ -15,6 +15,7 @@ impl ViewerApp {
             "This is an error",
             egui::Align2::CENTER_CENTER,
             egui::vec2(0.0, 0.0),
+            ui.ctx(),
         )
         .show(ui.ctx(), |ui| {
             egui::Frame::NONE

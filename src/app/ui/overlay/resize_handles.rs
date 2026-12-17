@@ -20,9 +20,9 @@ pub fn render_resize_handles(
         return;
     }
 
-    // The full root available rectangle is used instead of the remaining central
-    // panel rectangle, so handles stay on the outer native-window edges.
-    let rect = ctx.input(|input| input.viewport_rect());
+    // Resize hit areas follow the custom main surface rather than the transparent
+    // margin between that surface and the native window edge.
+    let rect = crate::app::ui::main_window_frame_rect(ctx);
     let s = if thickness.is_finite() {
         thickness.clamp(MIN_RESIZE_HANDLE_SIZE, MAX_RESIZE_HANDLE_SIZE)
     } else {
@@ -114,7 +114,7 @@ pub fn render_resize_handles(
         egui::CursorIcon::ResizeSouthEast,
     );
 
-    let radius = crate::ui_theme::window_corner_radius(ctx);
+    let radius = crate::app::ui::main_window_frame_corner_radius(ctx);
     ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::unique("jpeg_viewer_custom_window_frame"),

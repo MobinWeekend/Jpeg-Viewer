@@ -435,9 +435,8 @@ impl SettingsManager {
                     if let Some(value) = section.get("custom_window_frame_thickness")
                         && let Ok(thickness) = value.parse::<f32>()
                         && thickness.is_finite()
-                        && (2.0..=12.0).contains(&thickness)
                     {
-                        settings.custom_window_frame_thickness = thickness.clamp(4.0, 16.0);
+                        settings.custom_window_frame_thickness = thickness.clamp(2.0, 8.0);
                     }
                     if let Some(value) = section.get("center_custom_window_title") {
                         settings.center_custom_window_title = Self::parse_bool(value);

@@ -16,6 +16,15 @@ mod svg_icons;
 pub(crate) mod theme_assets;
 pub(crate) mod tricks;
 mod welcome_ui;
+mod window_frame;
+
+pub(crate) use window_frame::{
+    MAIN_WINDOW_MIN_INNER_SIZE, main_window_caption_button_corner_radius,
+    main_window_custom_surface_active, main_window_frame_corner_radius, main_window_frame_rect,
+    main_window_surface_bottom_inset,
+    main_window_surface_inset, main_window_surface_rect, main_window_surface_top_inset,
+    show_main_window_frame,
+};
 
 pub(crate) use crate::app::settings_menu::{render_settings_viewport, toggle_settings_menu};
 pub(crate) use buttons::{AppButton, button, small_button, small_icon_button};

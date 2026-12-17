@@ -94,26 +94,27 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
 
     let is_fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     let menu_offset_y = if placement == "full_width_top" {
-        if is_fullscreen && app.workspace_tab_strip_visible(ctx) {
+        let base = if is_fullscreen && app.workspace_tab_strip_visible(ctx) {
             // Fullscreen's tab row reserves the first 40px of the central view.
             52.0
         } else if is_fullscreen {
             // With only the primary Viewer tab, the workspace strip is hidden.
             MENU_OFFSET
         } else {
-            let base = if crate::app::ui::uses_desktop_menu_bar(ctx) {
+            let chrome = if crate::app::ui::uses_desktop_menu_bar(ctx) {
                 crate::app::ui::desktop_menu_bar_height(ctx) + 2.0
             } else if !app.settings_manager.settings.show_titlebar {
                 crate::app::ui::custom_titlebar_height(ctx) + 2.0
             } else {
                 2.0
             };
-            base + if app.workspace_tab_strip_visible(ctx) {
+            chrome + if app.workspace_tab_strip_visible(ctx) {
                 44.0
             } else {
                 0.0
             }
-        }
+        };
+        base + crate::app::ui::main_window_surface_top_inset(ctx)
     } else {
         get_menu_offset_y(app, ctx)
     };
@@ -194,6 +195,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     if app.inspect_mode && !hide_image_navigation {
         egui::Area::new(egui::Id::unique("inspect_channel_navigation_row"))
             .order(egui::Order::Foreground)
+            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
             .anchor(
                 egui::Align2::CENTER_TOP,
                 egui::vec2(0.0, menu_offset_y + 48.0),
@@ -288,14 +290,14 @@ fn render_main_surface_navigation_controls(
         return;
     }
 
-    // With native decorations disabled, keep this navigation group directly on
-    // the custom chrome/canvas in every non-image workspace. Home and the other
-    // views must share the same hit targets without a view-specific frame inset.
+    // Keep this navigation group inside the rounded surface in every non-image
+    // workspace. Home and the other views share the same hit targets and inset.
     let unframed_custom_titlebar = !app.settings_manager.get().show_titlebar;
 
     egui::Area::new(egui::Id::unique("main_surface_navigation_controls"))
         .order(egui::Order::Foreground)
         .fixed_pos(position)
+        .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
         .show(ctx, |ui| {
             if unframed_custom_titlebar {
                 render_main_surface_navigation_row(app, ui);
@@ -336,14 +338,9 @@ fn render_sidebar_drawer_button(app: &mut ViewerApp, ctx: &egui::Context) {
     const DRAWER_HEIGHT: f32 = 48.0;
 
     let sidebar_open = app.settings_manager.get().show_file_sidebar;
-    let viewport_size = ctx.input(|input| {
-        input
-            .viewport()
-            .inner_rect
-            .map(|rect| rect.size())
-            .unwrap_or(egui::vec2(1280.0, 800.0))
-    });
-    // Closed: flush with the window edge. Open: flush with the inner/right edge of
+    let surface_rect = crate::app::ui::main_window_surface_rect(ctx);
+    let viewport_size = surface_rect.size();
+    // Closed: flush with the main surface edge. Open: flush with the inner/right edge of
     // the left sidebar so the same affordance closes the drawer.
     let x = if sidebar_open {
         (app.sidebar_actual_width - DRAWER_WIDTH).max(0.0)
@@ -354,7 +351,8 @@ fn render_sidebar_drawer_button(app: &mut ViewerApp, ctx: &egui::Context) {
 
     egui::Area::new(egui::Id::unique("sidebar_drawer_handle"))
         .order(egui::Order::Foreground)
-        .anchor(egui::Align2::LEFT_TOP, egui::vec2(x, y))
+        .fixed_pos(surface_rect.min + egui::vec2(x, y))
+        .constrain_to(surface_rect)
         .show(ctx, |ui| {
             let (rect, response) = ui.allocate_exact_size(
                 egui::vec2(DRAWER_WIDTH, DRAWER_HEIGHT),
@@ -443,7 +441,7 @@ fn render_hamburger_menu(app: &mut ViewerApp, ctx: &egui::Context, placement: &s
         .order(egui::Order::Foreground)
         .fixed_pos(position)
         .pivot(pivot)
-        .constrain(true)
+        .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
         .show(ctx, |ui| app.render_hamburger_menu_ui(ctx, ui));
 }
 
@@ -468,19 +466,27 @@ fn get_menu_offset_y(app: &ViewerApp, ctx: &egui::Context) -> f32 {
         } else {
             crate::app::ui::custom_titlebar_height(ctx) + (MENU_OFFSET / 2.0)
         };
-        base + if app.workspace_tab_strip_visible(ctx) {
-            44.0
-        } else {
-            0.0
-        }
+        base
+            + (if app.workspace_tab_strip_visible(ctx) {
+                44.0
+            } else {
+                0.0
+            })
+            + crate::app::ui::main_window_surface_top_inset(ctx)
     }
 }
 
 /// Helper to create an overlay area – used internally by child modules.
-pub fn overlay_area(id: &'static str, anchor: egui::Align2, offset: egui::Vec2) -> egui::Area {
+pub fn overlay_area(
+    id: &'static str,
+    anchor: egui::Align2,
+    offset: egui::Vec2,
+    ctx: &egui::Context,
+) -> egui::Area {
     egui::Area::new(egui::Id::unique(id))
         .order(egui::Order::Foreground)
         .anchor(anchor, offset)
+        .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
 }
 
 /// Reserve the top layout strip for a custom title bar before docked panels are drawn.

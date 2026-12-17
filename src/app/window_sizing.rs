@@ -108,8 +108,22 @@ impl ViewerApp {
             0.0
         });
 
-        let fixed_width = left_panel + right_panel + horizontal_padding;
-        let fixed_height = top_chrome + vertical_padding;
+        let surface_insets = if settings.show_titlebar {
+            0.0
+        } else {
+            let radius = crate::app::ui::main_window_frame_corner_radius(ctx);
+            let corner_inset = [radius.nw, radius.ne, radius.sw, radius.se]
+                .into_iter()
+                .max()
+                .unwrap_or(0)
+                .min(32) as f32;
+            let inner_margin = corner_inset.max(1.0);
+            let border_inset = ctx.global_style().visuals.window_stroke.width.max(1.0).ceil();
+            crate::app::ui::main_window_surface_inset(ctx) * 2.0
+                + (inner_margin + border_inset) * 2.0
+        };
+        let fixed_width = left_panel + right_panel + horizontal_padding + surface_insets;
+        let fixed_height = top_chrome + vertical_padding + surface_insets;
         let min_image_width = (min_width - fixed_width).max(1.0);
         let max_image_width = (max_width - fixed_width).max(1.0);
         let min_image_height = (min_height - fixed_height).max(1.0);

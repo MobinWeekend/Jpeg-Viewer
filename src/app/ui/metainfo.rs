@@ -119,7 +119,7 @@ impl ViewerApp {
         let popup_response = egui::Area::new(egui::Id::unique("file_metadata_popup"))
             .order(egui::Order::Foreground)
             .fixed_pos(popup_pos)
-            .constrain(true)
+            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style())
                     .inner_margin(egui::Margin::same(10))

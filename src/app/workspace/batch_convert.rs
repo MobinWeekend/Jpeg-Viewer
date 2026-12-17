@@ -186,6 +186,8 @@ impl crate::app::types::ViewerApp {
             .default_width(540.0)
             .default_height(630.0)
             .open(&mut open)
+            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+            .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
             .show(ctx, |ui| {
                 ui.label(format!(
                     "{} selected image(s). Choose an output format and conversion options.",

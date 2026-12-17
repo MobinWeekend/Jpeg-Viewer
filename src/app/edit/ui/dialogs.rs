@@ -16,6 +16,8 @@ impl ViewerApp {
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+                .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
                 .show(ctx, |ui| {
                     ui.label(format!("Replace this existing file?\n{}", target.display()));
                     ui.label("The existing file is backed up temporarily during replacement. Embedded metadata may be lost.");
@@ -49,6 +51,8 @@ impl ViewerApp {
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+                .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
                 .show(ctx, |ui| {
                     ui.label("The current image has unsaved edits.");
                     ui.label(message);
@@ -85,6 +89,8 @@ impl ViewerApp {
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+                .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
                 .show(ctx, |ui| {
                     ui.label("Discard the working copy? The source file has not been changed unless you saved over it.");
                     ui.horizontal(|ui| {

@@ -218,7 +218,6 @@ fn main() -> eframe::Result<()> {
         // associate the window with its launcher and can restore minimized windows.
         .with_app_id("com.jpegviewer.JpegViewer")
         .with_icon(icon)
-        .with_min_inner_size(egui::vec2(512.0, 512.0))
         .with_decorations(app_settings.show_titlebar)
         // Keep an alpha-capable native surface on all desktop platforms. Linux
         // Wayland uses ext-background-effect-v1 when supported; other platforms
@@ -227,7 +226,8 @@ fn main() -> eframe::Result<()> {
         // Keep file drops enabled for platform backends. On native Wayland,
         // the pinned winit patch below supplies the missing data-device events.
         .with_drag_and_drop(true)
-        .with_resizable(true);
+        .with_resizable(true)
+        .with_min_inner_size(crate::app::ui::MAIN_WINDOW_MIN_INNER_SIZE);
 
     // A maximized Win32 window must let the window manager calculate its
     // monitor/work-area bounds. Combining a restored inner size (and position)

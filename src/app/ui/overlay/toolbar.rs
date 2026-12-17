@@ -129,10 +129,16 @@ fn apply_toolbar_foreground(ui: &mut egui::Ui, ctx: &egui::Context) {
     crate::ui_theme::apply_accent_foreground_hover(ui, base_foreground, accent, accent_mix);
 }
 
-fn overlay_area(id: &'static str, anchor: egui::Align2, offset: egui::Vec2) -> egui::Area {
+fn overlay_area(
+    id: &'static str,
+    anchor: egui::Align2,
+    offset: egui::Vec2,
+    ctx: &egui::Context,
+) -> egui::Area {
     egui::Area::new(egui::Id::unique(id))
         .order(egui::Order::Foreground)
         .anchor(anchor, offset)
+        .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
 }
 
 pub fn render_top_toolbar(
@@ -164,6 +170,7 @@ pub fn render_top_toolbar(
         .sizing_pass(sizing_changed)
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::LEFT_TOP, egui::vec2(offset_x, offset_y))
+        .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
         .show(ctx, |ui| {
             // Override the Area's previous-frame content width. The external viewport
             // budget is authoritative when compact mode is toggled back to full size.
@@ -272,10 +279,13 @@ pub fn render_bottom_toolbar(
     overlay_area(
         "toolbar_bot_center",
         egui::Align2::LEFT_BOTTOM,
-        egui::vec2(left_offset, -MENU_OFFSET),
+        egui::vec2(
+            left_offset,
+            -MENU_OFFSET - crate::app::ui::main_window_surface_bottom_inset(ctx),
+        ),
+        ctx,
     )
     .sizing_pass(sizing_changed)
-    .constrain(true)
     .show(ctx, |ui| {
         // Make the viewport-derived width the actual Area width.
         ui.set_max_width(usable_width);
@@ -337,7 +347,10 @@ pub fn render_positioned_toolbar(
     let (anchor, offset, id) = match placement {
         "floating_bottom" => (
             egui::Align2::CENTER_BOTTOM,
-            egui::vec2(center_offset_x, -MENU_OFFSET),
+            egui::vec2(
+                center_offset_x,
+                -MENU_OFFSET - crate::app::ui::main_window_surface_bottom_inset(ctx),
+            ),
             "toolbar_floating_bottom_center",
         ),
         "floating_top" => (
@@ -395,7 +408,7 @@ pub fn render_positioned_toolbar(
         .sizing_pass(sizing_changed)
         .order(egui::Order::Foreground)
         .anchor(anchor, offset)
-        .constrain(true)
+        .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
         .show(ctx, |ui| {
             let full_width_layout = placement == "full_width_top";
             // Full-width placement stretches across the central viewport; floating
@@ -693,7 +706,7 @@ pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, rig
     );
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     let (anchor, offset, id) = if placement == "floating_bottom" {
-        let top_offset = if fullscreen && app.workspace_tab_strip_visible(ctx) {
+        let top_offset = (if fullscreen && app.workspace_tab_strip_visible(ctx) {
             // Keep the fullscreen image counter below the reserved workspace tabs.
             MENU_OFFSET + 44.0
         } else if fullscreen {
@@ -719,7 +732,7 @@ pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, rig
             } else {
                 0.0
             }
-        };
+        }) + crate::app::ui::main_window_surface_top_inset(ctx);
         (
             egui::Align2::RIGHT_TOP,
             egui::vec2(-right_offset - MENU_OFFSET, top_offset),
@@ -728,12 +741,15 @@ pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, rig
     } else {
         (
             egui::Align2::RIGHT_BOTTOM,
-            egui::vec2(-right_offset, -MENU_OFFSET),
+            egui::vec2(
+                -right_offset,
+                -MENU_OFFSET - crate::app::ui::main_window_surface_bottom_inset(ctx),
+            ),
             "toolbar_bot_right",
         )
     };
 
-    overlay_area(id, anchor, offset).show(ctx, |ui| {
+    overlay_area(id, anchor, offset, ctx).show(ctx, |ui| {
         render_toolbar_ui(app, ctx, ui, 0.0, |this, ui, _budget, _row_start| {
             render_image_counter(this, ui);
         });

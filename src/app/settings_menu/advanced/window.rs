@@ -29,7 +29,7 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             let mut thickness = current;
             ui.add_enabled_ui(!app.settings_manager.get().show_titlebar, |ui| {
                 let response =
-                    crate::ui_theme::labeled_slider(ui, "Custom frame thickness", |ui| {
+                    crate::ui_theme::labeled_slider(ui, "Resize handle thickness", |ui| {
                         ui.add(crate::ui_theme::BorderedSlider::new(
                             egui::Slider::new(&mut thickness, 2.0..=8.0)
                                 .step_by(1.0)
@@ -38,12 +38,12 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     });
                 if response.changed() {
                     let _ = app.settings_manager.update(|settings| {
-                        settings.custom_window_frame_thickness = thickness.clamp(4.0, 16.0);
+                        settings.custom_window_frame_thickness = thickness.clamp(2.0, 8.0);
                     });
                     ctx.request_repaint();
                 }
             });
-            ui.label(egui::RichText::new("The invisible custom frame spans the full window edge and provides the resize hit area when native window decorations are disabled. Thickness: 2–8 px.").small().weak());
+            ui.label(egui::RichText::new("Controls the resize hit area along the rounded main surface edge when native window decorations are disabled. Thickness: 2–8 px.").small().weak());
 
             let settings = app.settings_manager.get().clone();
             let mut tabs_in_titlebar =

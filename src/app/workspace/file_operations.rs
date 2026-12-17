@@ -78,6 +78,8 @@ impl crate::app::types::ViewerApp {
             .id(egui::Id::unique("masonry_file_conflicts"))
             .collapsible(false)
             .resizable(true)
+            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+            .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
             .show(ctx, |ui| {
                 ui.label(format!("{} selected item(s) already exist in the destination:", conflicts.len()));
                 ui.label(egui::RichText::new(destination).weak());
@@ -432,6 +434,8 @@ impl crate::app::types::ViewerApp {
             .id(egui::Id::unique("masonry_delete_confirmation"))
             .collapsible(false)
             .resizable(true)
+            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+            .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
             .show(ctx, |ui| {
                 ui.label(format!(
                     "{} regular file(s) will be moved to the system trash.",

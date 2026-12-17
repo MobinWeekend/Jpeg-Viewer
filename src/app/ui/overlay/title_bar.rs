@@ -90,48 +90,26 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             }
 
             let settings = app.settings_manager.get();
-            let flat_titlebar = theme_tokens.as_ref().is_some_and(|tokens| {
-                tokens.titlebar_style == crate::ui_theme::ThemeTitlebarStyle::Flat
-            });
-            let glass = crate::ui_theme::os_background_blur_enabled(ctx)
-                && !classic_titlebar
-                && !flat_titlebar;
-            let titlebar_alpha = theme_tokens
-                .as_ref()
-                .and_then(|tokens| tokens.titlebar_opacity)
-                .map(|opacity| (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
-                .unwrap_or(198);
-            let alpha = if !glass {
-                255
-            } else if crate::ui_theme::effective_title_bar_color_mode(ctx, &settings.title_bar_color_mode) == "main_view" {
-                (crate::ui_theme::effective_main_view_opacity(ctx, settings.main_view_background_opacity) * 255.0).round() as u8
+            let custom_surface_active =
+                crate::app::ui::main_window_custom_surface_active(ctx);
+            // The custom title bar is part of the main window surface, not a
+            // separate theme-colored panel. Use exactly the same fill as the
+            // parent frame and central view, including when maximized (where
+            // the decorative frame itself is disabled).
+            let background = crate::ui_theme::main_view_surface_color(
+                ctx,
+                &settings.main_view_background,
+                settings.main_view_background_opacity,
+            );
+            let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
+            let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+            let radius = if custom_surface_active {
+                crate::app::ui::main_window_frame_corner_radius(ctx)
+            } else if maximized || fullscreen {
+                egui::CornerRadius::ZERO
             } else {
-                titlebar_alpha
+                crate::ui_theme::titlebar_corner_radius(ctx)
             };
-            let background = if settings.tricks_backdrop_enabled {
-                // The Tricks backdrop is one continuous window surface. Match
-                // the main view's base color/opacity so the texture doesn't pick
-                // up a different tint when it crosses the title-bar boundary.
-                let mut color = crate::ui_theme::main_view_background_color(
-                    &settings.main_view_background,
-                    ctx.global_style().visuals.dark_mode,
-                );
-                if crate::ui_theme::os_background_blur_enabled(ctx) {
-                    let [r, g, b, _] = color.to_srgba_unmultiplied();
-                    let opacity = (crate::ui_theme::effective_main_view_opacity(ctx, settings.main_view_background_opacity) * 255.0)
-                        .round() as u8;
-                    color = egui::Color32::from_rgba_unmultiplied(r, g, b, opacity);
-                }
-                color
-            } else {
-                crate::ui_theme::title_bar_surface_color(
-                    ctx,
-                    alpha,
-                    &crate::ui_theme::effective_title_bar_color_mode(ctx, &settings.title_bar_color_mode),
-                    &settings.main_view_background,
-                )
-            };
-            let radius = crate::ui_theme::titlebar_corner_radius(ctx);
             let visuals = ctx.global_style().visuals.clone();
             let foreground = theme_tokens
                 .as_ref()
@@ -152,9 +130,20 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             // top panel. Use it instead of a window rectangle that is not in
             // scope here; it also follows the panel's current viewport geometry.
             let panel_rect = panel_ui.max_rect();
-            panel_ui
-                .painter()
-                .rect_filled(panel_rect, radius, background);
+            if !custom_surface_active {
+                panel_ui
+                    .painter()
+                    .rect_filled(panel_rect, radius, background);
+                if let Some(border) = theme_tokens
+                    .as_ref()
+                    .and_then(|tokens| tokens.titlebar_border)
+                {
+                    panel_ui.painter().line_segment(
+                        [panel_rect.left_bottom(), panel_rect.right_bottom()],
+                        egui::Stroke::new(1.0, border),
+                    );
+                }
+            }
 
             // Reuse the same cached, asynchronously prepared Tricks backdrop as
             // the main image viewport. Paint it above the title-bar surface but
@@ -171,21 +160,9 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                 );
             }
 
-            // Border color is optional and theme-owned. Paint it after the
-            // background/backdrop so the titlebar frame remains visible over
-            // translucent or image-backed surfaces.
-            if let Some(border) = theme_tokens.as_ref().and_then(|tokens| tokens.titlebar_border) {
-                panel_ui.painter().rect_stroke(
-                    panel_rect,
-                    radius,
-                    egui::Stroke::new(visuals.window_stroke.width.max(1.0), border),
-                    egui::StrokeKind::Inside,
-                );
-            }
-
-            // The panel background above is the single surface paint. Painting
-            // this inner frame again with alpha would make its center darker than
-            // the exposed panel margins, producing a two-tone/overlapped title bar.
+            // Both the custom shell and the native-titlebar layout keep this
+            // inner frame transparent. In custom-shell mode the parent frame
+            // already supplied the only background and border.
             egui::Frame::new()
                 .fill(egui::Color32::TRANSPARENT)
                 .stroke(egui::Stroke::NONE)
@@ -448,6 +425,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             "Minimize",
                             foreground,
                             &visuals,
+                            custom_surface_active,
                         );
                         if response.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -462,6 +440,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             },
                             foreground,
                             &visuals,
+                            custom_surface_active,
                         );
                         if response.clicked() {
                             let maximized =
@@ -474,6 +453,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             "Close",
                             foreground,
                             &visuals,
+                            custom_surface_active,
                         );
                         if response.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -496,6 +476,7 @@ fn render_caption_button(
     tooltip: &str,
     foreground: egui::Color32,
     visuals: &egui::style::Visuals,
+    custom_frame_active: bool,
 ) -> egui::Response {
     let classic_titlebar =
         crate::ui_theme::active_theme_paint_tokens(ui.ctx()).is_some_and(|tokens| {
@@ -526,7 +507,12 @@ fn render_caption_button(
         egui::Color32::TRANSPARENT
     };
     let subtle_radius = crate::ui_theme::subtle_corner_radius(ui.ctx());
-    let radius = if classic_titlebar {
+    let radius = if custom_frame_active {
+        // Unlike the native-titlebar fallback, the custom shell has rounded
+        // outer geometry, so all three caption controls use four rounded
+        // corners while that shell is actually enabled.
+        crate::app::ui::main_window_caption_button_corner_radius()
+    } else if classic_titlebar {
         crate::ui_theme::square_corner_radius(ui.ctx())
     } else if is_close {
         // Keep Close square against the window's top/right edges; only soften
@@ -546,7 +532,10 @@ fn render_caption_button(
         }
     };
     ui.painter().rect_filled(rect, radius, fill);
-    if classic_titlebar {
+    if classic_titlebar && !custom_frame_active {
+        // Preserve the original square bevel when the custom frame is absent.
+        // Inside the rounded custom shell, the bevel's straight edge lines
+        // would square off the corners again, so use the rounded control fill.
         crate::ui_theme::paint_theme_bevel(ui, rect, pressed);
     } else if response.hovered() {
         let stroke = if is_close {
