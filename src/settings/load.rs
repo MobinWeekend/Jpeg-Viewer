@@ -392,6 +392,11 @@ impl SettingsManager {
                     if let Some(value) = section.get("show_titlebar") {
                         settings.show_titlebar = Self::parse_bool(value);
                     }
+                    if let Some(value) = section.get("window_frame_mode")
+                        && matches!(value, "default" | "os_managed" | "application_managed")
+                    {
+                        settings.window_frame_mode = value.to_owned();
+                    }
                     if let Some(value) = section.get("custom_titlebar_navigation") {
                         settings.custom_titlebar_navigation = Self::parse_bool(value);
                     }

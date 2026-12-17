@@ -6,6 +6,8 @@
 use eframe::egui;
 
 use crate::settings::AppSettings;
+use crate::ui_theme::platform_backdrop::NativeWindowDecorationMode;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// Minimum native client size for the main application window, in logical points.
 pub(crate) const MAIN_WINDOW_MIN_INNER_SIZE: [f32; 2] = [512.0, 512.0];
@@ -34,11 +36,14 @@ const WINDOW_FRAME_SHADOW_BLUR: u8 = 12;
 const WINDOW_FRAME_SHADOW_SPREAD: u8 = 0;
 /// Custom shadow color and opacity.
 const WINDOW_FRAME_SHADOW_COLOR: egui::Color32 = egui::Color32::from_black_alpha(88);
+/// Extra client space for antialiasing and fractional-scale rasterization of fallback shadows.
+const WINDOW_FRAME_CLIENT_SHADOW_SAFETY_MARGIN: f32 = 2.0;
 /// Multiplier applied to shadow opacity while the main window is unfocused.
 /// Lower values make the inactive window's shadow less prominent.
 const WINDOW_FRAME_UNFOCUSED_SHADOW_OPACITY: f32 = 0.55;
-/// Caption-control corner radius while the custom window frame is active.
-const WINDOW_FRAME_CAPTION_BUTTON_RADIUS: u8 = 8;
+/// Maximum caption-control corner radius while the custom window frame is active.
+/// The active theme may request anything from square (0) up to this limit.
+const WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS: u8 = 8;
 /// Minimum inner padding that keeps rectangular child panels away from rounded corners.
 const WINDOW_FRAME_MIN_CONTENT_INSET: i8 = 1;
 /// Maximum corner-derived content inset, in logical points.
@@ -75,6 +80,10 @@ const MAIN_WINDOW_FRAME_RECT_ID: &str = "jpeg_viewer_main_window_frame_rect";
 const MAIN_WINDOW_SURFACE_RECT_ID: &str = "jpeg_viewer_main_window_surface_rect";
 const MAIN_WINDOW_CUSTOM_SURFACE_ACTIVE_ID: &str = "jpeg_viewer_main_window_custom_surface_active";
 
+const DECORATION_STATE_UNINITIALIZED: u8 = u8::MAX;
+static LAST_NATIVE_DECORATION_STATE: AtomicU8 = AtomicU8::new(DECORATION_STATE_UNINITIALIZED);
+static NATIVE_DECORATION_APPLY_PENDING: AtomicBool = AtomicBool::new(false);
+
 /// Render the root surface around all main-window panels.
 ///
 /// When `custom_window_surface` is false, this simply renders the contents
@@ -89,10 +98,7 @@ pub(crate) fn show_main_window_frame(
     let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     // The custom frame is intentionally absent while maximized or fullscreen.
-    let custom_window_surface = custom_window_surface
-        && window_frame_enabled_on_current_desktop()
-        && !maximized
-        && !fullscreen;
+    let custom_window_surface = custom_window_surface && !maximized && !fullscreen;
     ctx.data_mut(|data| {
         data.insert_temp(
             egui::Id::unique(MAIN_WINDOW_CUSTOM_SURFACE_ACTIVE_ID),
@@ -105,55 +111,15 @@ pub(crate) fn show_main_window_frame(
     } else {
         egui::CornerRadius::ZERO
     };
-    let corner_radii = [
-        corner_radius.nw,
-        corner_radius.ne,
-        corner_radius.sw,
-        corner_radius.se,
-    ];
     let visuals = ctx.global_style().visuals.clone();
-    let mut configured_shadow = if WINDOW_FRAME_USE_THEME_SHADOW {
-        visuals.window_shadow
-    } else {
-        egui::epaint::Shadow {
-            offset: WINDOW_FRAME_SHADOW_OFFSET,
-            blur: WINDOW_FRAME_SHADOW_BLUR,
-            spread: WINDOW_FRAME_SHADOW_SPREAD,
-            color: WINDOW_FRAME_SHADOW_COLOR,
-        }
-    };
-    let window_focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
-    if !window_focused {
-        let [red, green, blue, alpha] = configured_shadow.color.to_srgba_unmultiplied();
-        let faded_alpha = (f32::from(alpha) * WINDOW_FRAME_UNFOCUSED_SHADOW_OPACITY)
-            .round()
-            .clamp(0.0, 255.0) as u8;
-        configured_shadow.color = egui::Color32::from_rgba_unmultiplied(
-            red,
-            green,
-            blue,
-            faded_alpha,
-        );
-    }
-    let shadow_color = configured_shadow.color.to_srgba_unmultiplied();
-    let native_shadow_style = crate::ui_theme::platform_backdrop::NativeWindowShadowStyle {
-        offset: configured_shadow.offset,
-        blur: configured_shadow.blur,
-        spread: configured_shadow.spread,
-        color: shadow_color,
-    };
-    // On Wayland, use a compositor-owned shadow. It is not part of the client
-    // surface geometry, so KWin can snap and tile using the visible frame bounds.
-    // If the compositor has no native-shadow protocol, omit the client-painted
-    // shadow rather than reintroducing a shadow-sized client surface margin.
-    let _ = crate::ui_theme::platform_backdrop::set_native_window_shadow(
-        custom_window_surface && WINDOW_FRAME_SHADOW_ENABLED && shadow_color[3] > 0,
-        corner_radii,
-        native_shadow_style,
-    );
+    // Keep the compositor shadow synchronized with the same effective radii
+    // that are used to paint the visible frame.
+    refresh_main_window_shadow(ctx);
     let native_shadow_active =
         crate::ui_theme::platform_backdrop::native_window_shadow_active();
     let is_wayland_window = crate::ui_theme::platform_backdrop::is_wayland_window();
+    let configured_shadow = effective_window_frame_shadow(ctx);
+    let shadow_color = configured_shadow.color.to_srgba_unmultiplied();
     let surface_inset = if custom_window_surface {
         main_window_surface_inset(ctx)
     } else {
@@ -342,15 +308,73 @@ fn windows_version_family() -> WindowsVersionFamily {
     }
 }
 
-/// Return the configured transparent gap around the rounded surface on
-/// platforms using a client-side shadow. Wayland keeps the full surface bounds
-/// aligned with the visible frame and delegates shadows to the compositor.
-pub(crate) fn main_window_surface_inset(_ctx: &egui::Context) -> f32 {
+/// Return the transparent native-client margin around the rounded surface.
+///
+/// Wayland shadows are owned by the compositor and therefore need no client
+/// margin. Windows and X11 use egui's client-painted shadow; reserve enough
+/// transparent area for the configured blur, spread, and offset so the shadow
+/// is not clipped at the native window's edges. `WINDOW_FRAME_WINDOW_GAP` stays
+/// the user-editable minimum gap, while larger shadows automatically get room.
+pub(crate) fn main_window_surface_inset(ctx: &egui::Context) -> f32 {
     if crate::ui_theme::platform_backdrop::is_wayland_window() {
-        0.0
-    } else {
-        WINDOW_FRAME_WINDOW_GAP.max(0.0)
+        return 0.0;
     }
+
+    let shadow = configured_window_frame_shadow(ctx);
+    let shadow_visible = WINDOW_FRAME_SHADOW_ENABLED
+        && shadow.color.to_srgba_unmultiplied()[3] > 0;
+    let shadow_inset = if shadow_visible {
+        client_shadow_inset(shadow)
+    } else {
+        0.0
+    };
+
+    WINDOW_FRAME_WINDOW_GAP
+        .max(shadow_inset)
+        .clamp(0.0, 120.0)
+}
+
+/// The same style is used for the Wayland compositor shadow and the egui
+/// fallback, keeping color, blur, spread, and offset consistent across systems.
+fn configured_window_frame_shadow(ctx: &egui::Context) -> egui::epaint::Shadow {
+    if WINDOW_FRAME_USE_THEME_SHADOW {
+        ctx.global_style().visuals.window_shadow
+    } else {
+        egui::epaint::Shadow {
+            offset: WINDOW_FRAME_SHADOW_OFFSET,
+            blur: WINDOW_FRAME_SHADOW_BLUR,
+            spread: WINDOW_FRAME_SHADOW_SPREAD,
+            color: WINDOW_FRAME_SHADOW_COLOR,
+        }
+    }
+}
+
+/// Apply the same focus-dependent opacity to compositor and client-side shadows.
+fn effective_window_frame_shadow(ctx: &egui::Context) -> egui::epaint::Shadow {
+    let mut shadow = configured_window_frame_shadow(ctx);
+    if !ctx.input(|input| input.viewport().focused.unwrap_or(true)) {
+        let [red, green, blue, alpha] = shadow.color.to_srgba_unmultiplied();
+        let faded_alpha = (f32::from(alpha) * WINDOW_FRAME_UNFOCUSED_SHADOW_OPACITY)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        shadow.color = egui::Color32::from_rgba_unmultiplied(red, green, blue, faded_alpha);
+    }
+    shadow
+}
+
+/// Outer extent required by egui's client-side shadow, in logical points.
+/// Use egui's own margin calculation so blur, spread, and directional offsets
+/// stay in sync with the renderer; add a small rasterization safety margin.
+fn client_shadow_inset(shadow: egui::epaint::Shadow) -> f32 {
+    let margin = shadow.margin();
+    (margin
+        .left
+        .max(margin.right)
+        .max(margin.top)
+        .max(margin.bottom)
+        .max(0.0)
+        + WINDOW_FRAME_CLIENT_SHADOW_SAFETY_MARGIN)
+        .ceil()
 }
 
 fn limit_corner_radius(radius: egui::CornerRadius) -> egui::CornerRadius {
@@ -367,9 +391,145 @@ pub(crate) fn main_window_frame_corner_radius(ctx: &egui::Context) -> egui::Corn
     limit_corner_radius(crate::ui_theme::window_corner_radius(ctx))
 }
 
-/// Rounded control corners used while the custom window frame is active.
-pub(crate) fn main_window_caption_button_corner_radius() -> egui::CornerRadius {
-    egui::CornerRadius::same(WINDOW_FRAME_CAPTION_BUTTON_RADIUS)
+/// Resolve caption-button rounding from the active theme's title-bar geometry.
+/// A square title-bar token stays square (0); any nonzero theme radius is applied
+/// symmetrically to all four caption-button corners and capped by the constant above.
+fn caption_button_corner_radius(theme_radius: egui::CornerRadius) -> egui::CornerRadius {
+    let radius = [theme_radius.nw, theme_radius.ne, theme_radius.sw, theme_radius.se]
+        .into_iter()
+        .max()
+        .unwrap_or(0)
+        .min(WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS);
+    egui::CornerRadius::same(radius)
+}
+
+pub(crate) fn main_window_caption_button_corner_radius(
+    ctx: &egui::Context,
+) -> egui::CornerRadius {
+    caption_button_corner_radius(crate::ui_theme::titlebar_corner_radius(ctx))
+}
+
+/// The native title bar is independent of root-frame ownership in Default mode.
+/// The two explicit modes take precedence: Application managed always uses the
+/// application's title bar; OS/DE managed uses a native title bar only when the
+/// active backend cannot request a border-only native decoration.
+pub(crate) fn uses_native_titlebar(settings: &AppSettings) -> bool {
+    match settings.window_frame_mode.as_str() {
+        "application_managed" => false,
+        "os_managed" => {
+            !crate::ui_theme::platform_backdrop::supports_frame_only_window_decorations()
+        }
+        _ => settings.show_titlebar,
+    }
+}
+
+/// Whether the decorative root frame should be rendered before maximize/fullscreen checks.
+pub(crate) fn window_frame_active_for_settings(settings: &AppSettings) -> bool {
+    match settings.window_frame_mode.as_str() {
+        "os_managed" => false,
+        "application_managed" => true,
+        _ => !settings.show_titlebar && window_frame_enabled_on_current_desktop(),
+    }
+}
+
+/// Initial and runtime native decoration request corresponding to the selected ownership mode.
+pub(crate) fn native_decorations_enabled(settings: &AppSettings) -> bool {
+    match settings.window_frame_mode.as_str() {
+        "application_managed" => false,
+        "os_managed" => true,
+        _ => settings.show_titlebar,
+    }
+}
+
+fn native_decoration_mode(settings: &AppSettings) -> NativeWindowDecorationMode {
+    match settings.window_frame_mode.as_str() {
+        "os_managed" if crate::ui_theme::platform_backdrop::supports_frame_only_window_decorations() => {
+            NativeWindowDecorationMode::FrameOnly
+        }
+        "application_managed" => NativeWindowDecorationMode::None,
+        "default" | "" => {
+            if settings.show_titlebar {
+                NativeWindowDecorationMode::Default
+            } else {
+                NativeWindowDecorationMode::None
+            }
+        }
+        _ => {
+            if settings.show_titlebar {
+                NativeWindowDecorationMode::Default
+            } else {
+                NativeWindowDecorationMode::None
+            }
+        }
+    }
+}
+
+/// Keep Winit's decoration request and native X11/Win32 frame-only override in
+/// sync. The native override is applied one frame after sending Decorations so
+/// Winit cannot immediately overwrite the platform-specific style/hint.
+pub(crate) fn sync_native_window_decorations(ctx: &egui::Context, settings: &AppSettings) {
+    let decorations_enabled = native_decorations_enabled(settings);
+    let mode = native_decoration_mode(settings);
+    let mode_code = match mode {
+        NativeWindowDecorationMode::Default => 0,
+        NativeWindowDecorationMode::FrameOnly => 1,
+        NativeWindowDecorationMode::None => 2,
+    } | (u8::from(decorations_enabled) << 2);
+
+    let previous = LAST_NATIVE_DECORATION_STATE.swap(mode_code, Ordering::Relaxed);
+    if previous != mode_code {
+        ctx.send_viewport_cmd_to(
+            egui::ViewportId::ROOT,
+            egui::ViewportCommand::Decorations(decorations_enabled),
+        );
+        NATIVE_DECORATION_APPLY_PENDING.store(true, Ordering::Relaxed);
+        ctx.request_repaint();
+        return;
+    }
+
+    if NATIVE_DECORATION_APPLY_PENDING.swap(false, Ordering::Relaxed) {
+        crate::ui_theme::platform_backdrop::set_native_window_decoration_mode(mode);
+    }
+}
+
+/// Rebuild the compositor shadow from the current effective frame radius.
+/// Settings live in a separate viewport and can change after the main frame's
+/// normal update pass, so the Settings UI calls this immediately after applying
+/// a corner-radius override as well.
+pub(crate) fn refresh_main_window_shadow(ctx: &egui::Context) {
+    let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
+    let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+    let custom_window_surface =
+        main_window_custom_surface_active(ctx) && !maximized && !fullscreen;
+    let corner_radius = if custom_window_surface {
+        main_window_frame_corner_radius(ctx)
+    } else {
+        egui::CornerRadius::ZERO
+    };
+    let corner_radii = [
+        corner_radius.nw,
+        corner_radius.ne,
+        corner_radius.sw,
+        corner_radius.se,
+    ];
+
+    let shadow = effective_window_frame_shadow(ctx);
+    let color = shadow.color.to_srgba_unmultiplied();
+    let style = crate::ui_theme::platform_backdrop::NativeWindowShadowStyle {
+        offset: shadow.offset,
+        blur: shadow.blur,
+        spread: shadow.spread,
+        color,
+    };
+
+    // A native Wayland shadow remains outside the client surface, so it cannot
+    // affect KWin's snap geometry. On unsupported compositors, do not add a
+    // client-painted shadow that would enlarge the client surface geometry.
+    let _ = crate::ui_theme::platform_backdrop::set_native_window_shadow(
+        custom_window_surface && WINDOW_FRAME_SHADOW_ENABLED && color[3] > 0,
+        corner_radii,
+        style,
+    );
 }
 
 /// Whether the current frame pass is drawing the undecorated custom window shell.
@@ -415,4 +575,66 @@ pub(crate) fn main_window_surface_top_inset(ctx: &egui::Context) -> f32 {
 pub(crate) fn main_window_surface_bottom_inset(ctx: &egui::Context) -> f32 {
     let viewport = ctx.input(|input| input.viewport_rect());
     (viewport.bottom() - main_window_surface_rect(ctx).bottom()).max(0.0)
+}
+
+#[cfg(test)]
+mod shadow_margin_tests {
+    use super::*;
+
+    #[test]
+    fn square_theme_keeps_caption_button_corners_square() {
+        assert_eq!(
+            caption_button_corner_radius(egui::CornerRadius::ZERO),
+            egui::CornerRadius::ZERO,
+        );
+    }
+
+    #[test]
+    fn rounded_theme_applies_symmetrically_and_respects_maximum() {
+        let radius = caption_button_corner_radius(egui::CornerRadius {
+            nw: 4,
+            ne: 20,
+            sw: 7,
+            se: 2,
+        });
+        assert_eq!(radius, egui::CornerRadius::same(WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS));
+    }
+
+    #[test]
+    fn caption_button_radius_uses_theme_value_below_maximum() {
+        let radius = caption_button_corner_radius(egui::CornerRadius {
+            nw: 0,
+            ne: 3,
+            sw: 2,
+            se: 1,
+        });
+        assert_eq!(radius, egui::CornerRadius::same(3));
+    }
+
+    #[test]
+    fn client_shadow_inset_uses_egui_shadow_margin_and_safety_padding() {
+        let shadow = egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 12,
+            spread: 0,
+            color: egui::Color32::from_black_alpha(88),
+        };
+
+        // egui's shadow margin is blur / 2 plus the greatest positive offset:
+        // 6 + 2, followed by the two-point clipping safety margin.
+        assert_eq!(client_shadow_inset(shadow), 10.0);
+    }
+
+    #[test]
+    fn client_shadow_inset_accounts_for_negative_offsets_and_spread() {
+        let shadow = egui::epaint::Shadow {
+            offset: [-5, -3],
+            blur: 10,
+            spread: 4,
+            color: egui::Color32::from_black_alpha(88),
+        };
+
+        // The largest side is 4 + 5 + 5 + 2.0 safety points.
+        assert_eq!(client_shadow_inset(shadow), 16.0);
+    }
 }

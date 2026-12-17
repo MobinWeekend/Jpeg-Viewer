@@ -176,7 +176,13 @@ impl WaylandShadow {
         style: ShadowStyle,
     ) -> bool {
         let extent = style.extent();
-        let corner_radii = corner_radii.map(|radius| radius.min(extent.min(u8::MAX as u32) as u8));
+        // Keep the unmodified frame radii as the cache key. The generated tile
+        // radii are extent-limited, but a user setting change must still invalidate
+        // the cached shadow geometry even when two values currently cap to the same
+        // tile radius.
+        let requested_corner_radii = corner_radii;
+        let tile_corner_radii =
+            corner_radii.map(|radius| radius.min(extent.min(u8::MAX as u32) as u8));
 
         if !enabled {
             if self.shadow.is_some() {
@@ -209,17 +215,22 @@ impl WaylandShadow {
             self.shadow_committed = false;
         }
 
-        let buffers_changed = self.corner_radii != Some(corner_radii) || self.style != Some(style);
+        let buffers_changed = shadow_buffers_changed(
+            self.corner_radii,
+            self.style,
+            requested_corner_radii,
+            style,
+        );
         if buffers_changed {
             let qh = self.queue.handle();
             let Some((new_buffers, pool)) =
-                create_shadow_buffers(&self.shm, &qh, corner_radii, style)
+                create_shadow_buffers(&self.shm, &qh, tile_corner_radii, style)
             else {
                 return false;
             };
             self.buffers.extend(new_buffers);
             pool.destroy();
-            self.corner_radii = Some(corner_radii);
+            self.corner_radii = Some(requested_corner_radii);
             self.style = Some(style);
         }
 
@@ -307,6 +318,18 @@ pub fn set_enabled(
         SHADOW_ACTIVE.store(active, Ordering::Relaxed);
         active
     })
+}
+
+/// Return whether the Wayland corner tiles need rebuilding. Keep the requested
+/// radii (rather than only extent-clamped radii) in the cache key so every
+/// effective frame-radius change refreshes the compositor geometry.
+fn shadow_buffers_changed(
+    cached_radii: Option<[u8; 4]>,
+    cached_style: Option<ShadowStyle>,
+    requested_radii: [u8; 4],
+    requested_style: ShadowStyle,
+) -> bool {
+    cached_radii != Some(requested_radii) || cached_style != Some(requested_style)
 }
 
 fn create_shadow_buffers(
@@ -600,7 +623,9 @@ impl Drop for WaylandShadow {
 
 #[cfg(test)]
 mod tests {
-    use super::rounded_corner_signed_distance;
+    use super::{
+        ShadowStyle, rounded_corner_signed_distance, shadow_buffers_changed,
+    };
 
     #[test]
     fn rounded_corner_shadow_follows_the_frame_arc() {
@@ -621,6 +646,41 @@ mod tests {
         // The shadow continues smoothly just outside both straight edges.
         assert!(rounded_corner_signed_distance(-1.0, radius, radius) > 0.0);
         assert!(rounded_corner_signed_distance(radius, -1.0, radius) > 0.0);
+    }
+
+    #[test]
+    fn rounded_shadow_contour_moves_when_the_corner_radius_changes() {
+        let point = (2.0, 2.0);
+        assert!(rounded_corner_signed_distance(point.0, point.1, 12.0) > 0.0);
+        assert!(rounded_corner_signed_distance(point.0, point.1, 4.0) < 0.0);
+    }
+
+    #[test]
+    fn changing_the_frame_radius_invalidates_cached_shadow_tiles() {
+        let style = ShadowStyle {
+            offset: [0, 2],
+            blur: 12,
+            spread: 0,
+            color: [0, 0, 0, 88],
+        };
+        assert!(!shadow_buffers_changed(
+            Some([8, 8, 8, 8]),
+            Some(style),
+            [8, 8, 8, 8],
+            style,
+        ));
+        assert!(shadow_buffers_changed(
+            Some([8, 8, 8, 8]),
+            Some(style),
+            [12, 12, 12, 12],
+            style,
+        ));
+        assert!(shadow_buffers_changed(
+            Some([12, 12, 12, 12]),
+            Some(style),
+            [12, 12, 12, 12],
+            ShadowStyle { blur: 14, ..style },
+        ));
     }
 
     #[test]

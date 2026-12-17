@@ -299,7 +299,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                 // With the custom title bar enabled, the sidebar drawer control
                 // already lives in the title bar. Keep this in-sidebar duplicate
                 // only when Windows/native decorations own the title bar.
-                if sidebar_settings.show_titlebar {
+                if crate::app::ui::uses_native_titlebar(&sidebar_settings) {
                     let hide_sidebar = ui.add(
                         egui::Button::new("")
                             .frame(false)

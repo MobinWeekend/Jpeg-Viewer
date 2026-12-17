@@ -49,7 +49,7 @@ pub fn uses_desktop_menu_bar(ctx: &egui::Context) -> bool {
 /// is disabled: the menu occupies the left side of the title bar.
 pub fn desktop_menu_bar_in_custom_titlebar(app: &ViewerApp, ctx: &egui::Context) -> bool {
     !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false))
-        && !app.settings_manager.get().show_titlebar
+        && !crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         && !crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
         && uses_desktop_menu_bar(ctx)
 }
@@ -112,17 +112,19 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
     // of the app's shared chrome even while maximized (when the rounded parent
     // frame itself is hidden). Keep their background source identical in both
     // windowed and maximized states.
-    let custom_chrome = !settings.show_titlebar;
+    let custom_chrome = !crate::app::ui::uses_native_titlebar(settings);
     let main_view_surface = crate::ui_theme::main_view_surface_color(
         ctx,
         &settings.main_view_background,
         settings.main_view_background_opacity,
     );
-    // The parent window frame owns the only background layer in custom-shell
-    // mode. A menu-specific fill would composite the translucent surface twice
-    // and make the menu row visibly darker/lighter than the title bar and canvas.
+    let titlebar_color_mode = crate::ui_theme::title_bar_color_mode(settings, ctx);
+    let titlebar_surface = crate::ui_theme::title_bar_surface_color_for_settings(ctx, settings);
+    // Custom chrome shares the selected title-bar color. Follow-main-view is
+    // still exactly the parent's single background layer, so it remains clear
+    // here rather than compositing a second translucent copy.
     let background = if custom_chrome {
-        main_view_surface
+        titlebar_surface
     } else {
         theme_tokens
             .as_ref()
@@ -367,7 +369,7 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
                 })
                 .unwrap_or(if compact_labels { 8.0 } else { 12.0 });
             let is_loading = app.is_loading();
-            let native_titlebar = app.settings_manager.get().show_titlebar;
+            let native_titlebar = crate::app::ui::uses_native_titlebar(app.settings_manager.get());
             // Keep the menu row compact in both native and custom-titlebar
             // configurations. The former full interact height created a visible
             // empty band between the menu strip and the main view.
@@ -389,8 +391,10 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
             // child so the filled frame lands on both panel edges without a
             // one-pixel rounding overflow or a clipped strip.
             let content_width = (total_width - f32::from(frame_horizontal_inset) * 2.0).max(0.0);
+            let parent_already_has_menu_surface =
+                custom_surface_active && custom_chrome && titlebar_color_mode == "main_view";
             let bar_frame = egui::Frame::new()
-                .fill(if custom_surface_active {
+                .fill(if parent_already_has_menu_surface {
                     egui::Color32::TRANSPARENT
                 } else {
                     fill

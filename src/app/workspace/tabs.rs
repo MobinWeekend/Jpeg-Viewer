@@ -639,7 +639,7 @@ impl crate::app::types::ViewerApp {
                 && tab.kind != WorkspaceTabKind::Welcome
         });
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-        let inline_titlebar_tabs = !self.settings_manager.get().show_titlebar
+        let inline_titlebar_tabs = !crate::app::ui::uses_native_titlebar(self.settings_manager.get())
             && crate::ui_theme::workspace_tabs_in_titlebar_enabled(
                 self.settings_manager.get(),
                 ctx,
@@ -671,7 +671,7 @@ impl crate::app::types::ViewerApp {
         ui: &mut egui::Ui,
         ctx: &egui::Context,
     ) -> f32 {
-        if self.settings_manager.get().show_titlebar
+        if crate::app::ui::uses_native_titlebar(self.settings_manager.get())
             || !crate::ui_theme::workspace_tabs_in_titlebar_enabled(
                 self.settings_manager.get(),
                 ctx,
@@ -1100,7 +1100,7 @@ impl crate::app::types::ViewerApp {
 
         let theme_tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
         let tab_rounding = crate::ui_theme::tab_corner_radius(ctx);
-        let native_titlebar = self.settings_manager.get().show_titlebar;
+        let native_titlebar = crate::app::ui::uses_native_titlebar(self.settings_manager.get());
         let strip_height = if native_titlebar { 40.0 } else { 48.0 };
         ui.allocate_ui_with_layout(
             egui::vec2(strip_width, strip_height),

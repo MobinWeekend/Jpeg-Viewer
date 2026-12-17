@@ -580,6 +580,11 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "caption system main color background",
     },
     SettingsSearchEntry {
+        label: "Window frame",
+        page: SettingsPage::Look,
+        keywords: "application managed os de managed window decoration border native title bar",
+    },
+    SettingsSearchEntry {
         label: "Integrate navigation into title bar",
         page: SettingsPage::Look,
         keywords: "sidebar menu previous next zoom controls",
@@ -726,6 +731,7 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
         // Look.
         "Theme for both modes" | "Appearance mode" => "look_appearance",
         "Custom user themes" => "look_custom_user_themes",
+        "Custom title bar color" | "Window frame" => "look_appearance",
         "Toolbar and navigation placement"
         | "Desktop menu bar"
         | "Navigation auto-hide"
@@ -736,7 +742,6 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
         "OS/DE blur or glass"
         | "Main view opacity"
         | "Native title bar and window frame"
-        | "Custom title bar color"
         | "OS-managed rounded corners" => "look_window",
 
         // General.
@@ -1097,7 +1102,7 @@ fn restore_preview_runtime(
     crate::app::ui::set_desktop_menu_bar_preference(ctx, &settings.desktop_menu_bar_preference);
     ctx.send_viewport_cmd_to(
         egui::ViewportId::ROOT,
-        egui::ViewportCommand::Decorations(settings.show_titlebar),
+        egui::ViewportCommand::Decorations(crate::app::ui::native_decorations_enabled(&settings)),
     );
     if let Some(runtime_snapshot) = runtime_snapshot {
         // Reset All temporarily changes native window state, pinning, and

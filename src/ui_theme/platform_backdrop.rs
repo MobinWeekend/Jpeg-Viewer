@@ -16,6 +16,20 @@ use std::sync::atomic::{AtomicU8, Ordering};
 #[cfg(target_os = "linux")]
 #[path = "platform_backdrop/wayland_shadow.rs"]
 mod wayland_shadow;
+#[cfg(target_os = "linux")]
+#[path = "platform_backdrop/x11_decorations.rs"]
+mod x11_decorations;
+
+/// Which layer owns the native window's outer frame decoration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeWindowDecorationMode {
+    /// Restore the platform's ordinary decoration behavior.
+    Default,
+    /// Ask X11/Win32 for a resize border without a native caption/title bar.
+    FrameOnly,
+    /// Remove native decoration; the application draws its own frame.
+    None,
+}
 
 
 /// Visual parameters shared by the client-side and compositor-managed window shadows.
@@ -50,11 +64,18 @@ pub fn initialize(handle: Option<RawWindowHandle>, display: Option<RawDisplayHan
     }
 
     #[cfg(target_os = "linux")]
-    if let (Some(RawWindowHandle::Wayland(window)), Some(RawDisplayHandle::Wayland(display))) =
-        (handle, display)
-    {
-        wayland_backdrop::initialize(display.display.as_ptr(), window.surface.as_ptr());
-        wayland_shadow::initialize(display.display.as_ptr(), window.surface.as_ptr());
+    match (handle, display) {
+        (Some(RawWindowHandle::Wayland(window)), Some(RawDisplayHandle::Wayland(display))) => {
+            wayland_backdrop::initialize(display.display.as_ptr(), window.surface.as_ptr());
+            wayland_shadow::initialize(display.display.as_ptr(), window.surface.as_ptr());
+        }
+        (Some(RawWindowHandle::Xlib(window)), Some(RawDisplayHandle::Xlib(_))) => {
+            x11_decorations::initialize(window.window as u32);
+        }
+        (Some(RawWindowHandle::Xcb(window)), Some(RawDisplayHandle::Xcb(_))) => {
+            x11_decorations::initialize(window.window.get());
+        }
+        _ => {}
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -141,6 +162,54 @@ pub fn is_wayland_window() -> bool {
     {
         false
     }
+}
+
+/// Whether the active native backend supports a resize-border-only decoration.
+/// X11 Motif hints and Win32 non-client styles support this; standard Wayland
+/// xdg-decoration offers only client-side or server-side decorations, not a
+/// border-only mode.
+pub fn supports_frame_only_window_decorations() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        return MAIN_HWND.load(Ordering::Relaxed) != 0;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return x11_decorations::is_available();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        false
+    }
+}
+
+/// Apply the native-decoration policy after eframe has processed the matching
+/// `ViewportCommand::Decorations` request.
+pub fn set_native_window_decoration_mode(mode: NativeWindowDecorationMode) {
+    #[cfg(target_os = "windows")]
+    match mode {
+        NativeWindowDecorationMode::Default => windows_backdrop::restore_default_decorations(),
+        NativeWindowDecorationMode::FrameOnly => windows_backdrop::set_frame_only_decorations(),
+        NativeWindowDecorationMode::None => {},
+    }
+
+    #[cfg(target_os = "linux")]
+    match mode {
+        NativeWindowDecorationMode::Default => {
+            // Remove our Motif override so the window manager follows Winit's
+            // normal decorated/undecorated request.
+            let _ = x11_decorations::clear_override();
+        }
+        NativeWindowDecorationMode::FrameOnly => {
+            let _ = x11_decorations::set_frame_only(true);
+        }
+        NativeWindowDecorationMode::None => {
+            let _ = x11_decorations::set_frame_only(false);
+        }
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    let _ = mode;
 }
 
 /// Apply or remove the native effect. Failure is deliberately non-fatal: the UI
@@ -340,6 +409,112 @@ mod windows_backdrop {
                 &text_color as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             );
+        }
+    }
+
+    const GWL_STYLE: i32 = -16;
+    const WS_BORDER: isize = 0x0080_0000;
+    const WS_CAPTION: isize = 0x00C0_0000;
+    const WS_THICKFRAME: isize = 0x0004_0000;
+    const WS_SYSMENU: isize = 0x0008_0000;
+    const WS_MINIMIZEBOX: isize = 0x0002_0000;
+    const WS_MAXIMIZEBOX: isize = 0x0001_0000;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+
+    #[cfg(target_pointer_width = "64")]
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, value: isize) -> isize;
+        fn SetWindowPos(
+            hwnd: *mut c_void,
+            insert_after: *mut c_void,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            flags: u32,
+        ) -> i32;
+    }
+
+    #[cfg(target_pointer_width = "32")]
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        #[link_name = "GetWindowLongW"]
+        fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
+        #[link_name = "SetWindowLongW"]
+        fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, value: isize) -> isize;
+        fn SetWindowPos(
+            hwnd: *mut c_void,
+            insert_after: *mut c_void,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            flags: u32,
+        ) -> i32;
+    }
+
+    pub(super) fn set_frame_only_decorations() {
+        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
+        if hwnd.is_null() {
+            return;
+        }
+        unsafe {
+            let current = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let frame_only = (current
+                & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX))
+                | WS_BORDER
+                | WS_THICKFRAME;
+            if frame_only != current {
+                let _ = SetWindowLongPtrW(hwnd, GWL_STYLE, frame_only);
+                let _ = SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+    }
+
+    pub(super) fn restore_default_decorations() {
+        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
+        if hwnd.is_null() {
+            return;
+        }
+        unsafe {
+            // Restore the standard overlapped-window caption controls that the
+            // frame-only mode removes. This is necessary because Winit may see
+            // Decorations(true) both before and after the Motif/Win32-style
+            // override and therefore have no state change to reapply itself.
+            let current = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let decorated = current
+                | WS_CAPTION
+                | WS_SYSMENU
+                | WS_MINIMIZEBOX
+                | WS_MAXIMIZEBOX
+                | WS_BORDER
+                | WS_THICKFRAME;
+            if decorated != current {
+                let _ = SetWindowLongPtrW(hwnd, GWL_STYLE, decorated);
+                let _ = SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
         }
     }
 }

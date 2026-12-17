@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 26;
+const SETTINGS_SCHEMA_VERSION: u32 = 27;
 // These preference markers were introduced in schema 20. Keep their one-time
 // migration boundary stable when later settings schemas are added.
 const THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA: u32 = 20;
@@ -217,6 +217,8 @@ pub struct AppSettings {
     pub virtual_texture_threshold: u32,
     pub tile_size: u32,
     pub show_titlebar: bool,
+    /// Window frame ownership: default, os_managed, or application_managed.
+    pub window_frame_mode: String,
     /// Integrate primary navigation controls into the custom title bar when enabled.
     pub custom_titlebar_navigation: bool,
     /// Render workspace tabs inline in the custom title-bar row.
@@ -397,6 +399,7 @@ impl Default for AppSettings {
             virtual_texture_threshold: 8192,
             tile_size: 1024,
             show_titlebar: false,
+            window_frame_mode: "default".to_string(),
             custom_titlebar_navigation: true,
             workspace_tabs_in_titlebar: true,
             workspace_tabs_in_titlebar_preference_configured: false,

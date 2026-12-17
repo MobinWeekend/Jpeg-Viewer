@@ -283,6 +283,14 @@ impl SettingsManager {
             },
         );
         section.set(
+            "window_frame_mode",
+            match settings.window_frame_mode.as_str() {
+                "os_managed" => "os_managed",
+                "application_managed" => "application_managed",
+                _ => "default",
+            },
+        );
+        section.set(
             "custom_titlebar_navigation",
             if settings.custom_titlebar_navigation {
                 "true"

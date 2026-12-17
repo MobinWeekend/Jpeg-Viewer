@@ -182,7 +182,7 @@ pub fn render_top_toolbar(
                 ui,
                 content_width,
                 |this, ui, budget, row_start| {
-                    let native_window_titlebar = this.settings_manager.get().show_titlebar;
+                    let native_window_titlebar = crate::app::ui::uses_native_titlebar(this.settings_manager.get());
                     if !this.workspace_tab_strip_hosts_hamburger(ctx)
                         && (!crate::app::ui::uses_desktop_menu_bar(ctx) || native_window_titlebar)
                     {
@@ -248,7 +248,7 @@ pub fn render_bottom_toolbar(
 
     let compact = app.compactui;
 
-    let custom_titlebar_navigation = !app.settings_manager.get().show_titlebar
+    let custom_titlebar_navigation = !crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
         && !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
 
@@ -371,7 +371,7 @@ pub fn render_positioned_toolbar(
     // Full-width layouts retain their primary row below the menu bar on Home.
     if app.image_entries.is_empty()
         && has_desktop_menu_bar
-        && !app.settings_manager.get().show_titlebar
+        && !crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         && placement != "full_width_top"
     {
         return;
@@ -515,7 +515,7 @@ fn render_full_width_primary_row(
 ) {
     let row_start = ui.next_widget_position().x;
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-    let native_window_titlebar = app.settings_manager.get().show_titlebar;
+    let native_window_titlebar = crate::app::ui::uses_native_titlebar(app.settings_manager.get());
     let hamburger_is_in_tab_strip = app.workspace_tab_strip_hosts_hamburger(ctx);
     if native_window_titlebar || (fullscreen && !hamburger_is_in_tab_strip) {
         app.render_hamburger_ui(ui);
@@ -625,7 +625,7 @@ fn render_positioned_primary_row(
             // If the sole Viewer hides the row, keep the menu reachable here.
             !app.workspace_tab_strip_visible(ctx)
         } else {
-            app.settings_manager.get().show_titlebar
+            crate::app::ui::uses_native_titlebar(app.settings_manager.get())
                 || (!has_desktop_menu_bar && (!ultra_compact || !has_images))
         };
         if has_hamburger {
@@ -719,7 +719,7 @@ pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, rig
                 } else {
                     0.0
                 }
-        } else if app.settings_manager.get().show_titlebar {
+        } else if crate::app::ui::uses_native_titlebar(app.settings_manager.get()) {
             MENU_OFFSET
                 + if app.workspace_tab_strip_visible(ctx) {
                     44.0

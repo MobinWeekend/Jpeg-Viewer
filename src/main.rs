@@ -218,7 +218,7 @@ fn main() -> eframe::Result<()> {
         // associate the window with its launcher and can restore minimized windows.
         .with_app_id("com.jpegviewer.JpegViewer")
         .with_icon(icon)
-        .with_decorations(app_settings.show_titlebar)
+        .with_decorations(crate::app::ui::native_decorations_enabled(&app_settings))
         // Keep an alpha-capable native surface on all desktop platforms. Linux
         // Wayland uses ext-background-effect-v1 when supported; other platforms
         // retain an opaque clear color unless their native backdrop is active.

@@ -111,7 +111,7 @@ impl eframe::App for ViewerApp {
         crate::ui_theme::platform_backdrop::set_native_titlebar_color(
             crate::ui_theme::native_title_bar_color(
                 ctx,
-                &appearance_settings.title_bar_color_mode,
+                &crate::ui_theme::title_bar_color_mode(&appearance_settings, ctx),
                 &appearance_settings.main_view_background,
             ),
         );
@@ -775,6 +775,10 @@ impl eframe::App for ViewerApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        crate::app::ui::sync_native_window_decorations(
+            &ctx,
+            self.settings_manager.get(),
+        );
 
         // A hidden root UI pass exists only to keep deferred child viewport
         // registrations alive. Avoid interpreting any retained input as fresh
@@ -831,7 +835,8 @@ impl eframe::App for ViewerApp {
         let settings = self.settings_manager.get().clone();
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
         let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
-        let custom_window_surface = !settings.show_titlebar && !fullscreen && !maximized;
+        let custom_window_surface =
+            crate::app::ui::window_frame_active_for_settings(&settings) && !fullscreen && !maximized;
         crate::app::ui::show_main_window_frame(
             ui,
             &ctx,
@@ -946,7 +951,7 @@ impl eframe::App for ViewerApp {
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         // Pop-out viewports are transparent overlays. The main UI paints its
         // own panel surfaces over the clear buffer.
-        if !self.settings_manager.get().show_titlebar
+        if !crate::app::ui::uses_native_titlebar(self.settings_manager.get())
             || self.popouts.has_active_popouts()
             || crate::ui_theme::platform_backdrop::is_active()
         {

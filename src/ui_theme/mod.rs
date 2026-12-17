@@ -110,13 +110,13 @@ mod preferences;
 mod profiles;
 mod style;
 
-pub(crate) use backdrop::paint_theme_bevel;
+pub(crate) use backdrop::{paint_theme_bevel, paint_theme_bevel_rounded};
 pub use backdrop::{
     disable_os_background_blur_in_fullscreen_preference, effective_main_view_opacity,
     effective_title_bar_color_mode, main_view_surface_color, native_title_bar_color,
     os_background_blur_enabled, os_background_blur_preference, os_background_blur_settings_match,
     set_disable_os_background_blur_in_fullscreen, set_os_background_blur_preference,
-    sync_os_background_blur, title_bar_surface_color,
+    sync_os_background_blur, title_bar_surface_color, title_bar_surface_color_for_settings,
 };
 pub(crate) use colors::{
     accent_override_from_name, contrast_foreground, contrast_prefers_light_text, with_alpha,

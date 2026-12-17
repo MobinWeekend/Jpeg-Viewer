@@ -20,9 +20,11 @@ pub fn render_resize_handles(
         return;
     }
 
-    // Resize hit areas follow the custom main surface rather than the transparent
-    // margin between that surface and the native window edge.
+    // The resize hit area covers the complete visible frame border and the gap
+    // between the frame and the child panels. The configurable thickness remains
+    // a minimum, so a narrow setting cannot leave part of that gap non-interactive.
     let rect = crate::app::ui::main_window_frame_rect(ctx);
+    let content_rect = crate::app::ui::main_window_surface_rect(ctx).intersect(rect);
     let s = if thickness.is_finite() {
         thickness.clamp(MIN_RESIZE_HANDLE_SIZE, MAX_RESIZE_HANDLE_SIZE)
     } else {
@@ -31,6 +33,16 @@ pub fn render_resize_handles(
     if rect.width() < s * 2.0 || rect.height() < s * 2.0 {
         return;
     }
+
+    // Child panels begin at `content_rect`; the band between their bounds and
+    // `rect` is the frame's border + internal gap. Include that entire band in
+    // the resize target, while retaining the user's configured minimum width.
+    let gap_left = (content_rect.left() - rect.left()).max(0.0);
+    let gap_right = (rect.right() - content_rect.right()).max(0.0);
+    let gap_top = (content_rect.top() - rect.top()).max(0.0);
+    let gap_bottom = (rect.bottom() - content_rect.bottom()).max(0.0);
+    let edge_x = effective_edge_width(gap_left.max(gap_right), s, rect.width());
+    let edge_y = effective_edge_width(gap_top.max(gap_bottom), s, rect.height());
 
     // Keep generous resize targets at the bottom corners, but do not let the
     // top-left resize target cover the first title-bar control. The top edge is
@@ -58,28 +70,28 @@ pub fn render_resize_handles(
     render_handle(
         ctx,
         "resize_top",
-        top_edge_rect(&rect, top_corner, top_right_exclusion, s),
+        top_edge_rect(&rect, top_corner, top_right_exclusion, edge_y),
         egui::ResizeDirection::North,
         egui::CursorIcon::ResizeVertical,
     );
     render_handle(
         ctx,
         "resize_bottom",
-        bottom_edge_rect(&rect, corner, s),
+        bottom_edge_rect(&rect, corner, edge_y),
         egui::ResizeDirection::South,
         egui::CursorIcon::ResizeVertical,
     );
     render_handle(
         ctx,
         "resize_left",
-        left_edge_rect(&rect, corner, s),
+        left_edge_rect(&rect, corner, edge_x),
         egui::ResizeDirection::West,
         egui::CursorIcon::ResizeHorizontal,
     );
     render_handle(
         ctx,
         "resize_right",
-        right_edge_rect(&rect, right_edge_corner, s),
+        right_edge_rect(&rect, right_edge_corner, edge_x),
         egui::ResizeDirection::East,
         egui::CursorIcon::ResizeHorizontal,
     );
@@ -128,6 +140,10 @@ pub fn render_resize_handles(
         ),
         egui::StrokeKind::Inside,
     );
+}
+
+fn effective_edge_width(gap: f32, configured_minimum: f32, dimension: f32) -> f32 {
+    configured_minimum.max(gap).min(dimension.max(0.0) * 0.25)
 }
 
 fn render_handle(
@@ -214,4 +230,34 @@ fn bottom_right_rect(rect: &egui::Rect, size: f32) -> egui::Rect {
         egui::pos2(rect.right() - size, rect.bottom() - size),
         rect.max,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resize_band_covers_frame_to_content_gap() {
+        let frame = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let content = frame.shrink2(egui::vec2(13.0, 11.0));
+        let edge_x = effective_edge_width(
+            (content.left() - frame.left()).max(frame.right() - content.right()),
+            4.0,
+            frame.width(),
+        );
+        let edge_y = effective_edge_width(
+            (content.top() - frame.top()).max(frame.bottom() - content.bottom()),
+            4.0,
+            frame.height(),
+        );
+
+        assert_eq!(edge_x, 13.0);
+        assert_eq!(edge_y, 11.0);
+    }
+
+    #[test]
+    fn configured_resize_thickness_is_a_minimum() {
+        assert_eq!(effective_edge_width(3.0, 8.0, 100.0), 8.0);
+        assert_eq!(effective_edge_width(10.0, 6.0, 100.0), 10.0);
+    }
 }

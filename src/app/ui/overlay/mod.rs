@@ -30,12 +30,12 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
             && !maximized
             && !fullscreen,
     );
-    let custom_titlebar = !app.settings_manager.get().show_titlebar
+    let custom_titlebar = !crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         && !fullscreen
         && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx);
     // With native decorations, Home keeps its landing-page navigation available;
     // in other workspaces the floating controls follow the navigation auto-hide state.
-    let native_window_titlebar = app.settings_manager.get().show_titlebar;
+    let native_window_titlebar = crate::app::ui::uses_native_titlebar(app.settings_manager.get());
     if desktop_menu_bar
         && ((!fullscreen && !native_window_titlebar) || app.is_home_surface_active())
     {
@@ -85,7 +85,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     // before the hamburger. In native-decoration and fullscreen modes, retain its
     // original edge-drawer position.
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-    if app.settings_manager.get().show_titlebar
+    if crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         || fullscreen
         || !crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
     {
@@ -103,7 +103,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
         } else {
             let chrome = if crate::app::ui::uses_desktop_menu_bar(ctx) {
                 crate::app::ui::desktop_menu_bar_height(ctx) + 2.0
-            } else if !app.settings_manager.settings.show_titlebar {
+            } else if !crate::app::ui::uses_native_titlebar(&app.settings_manager.settings) {
                 crate::app::ui::custom_titlebar_height(ctx) + 2.0
             } else {
                 2.0
@@ -138,7 +138,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     if hide_image_navigation {
         // Masonry, Compare and Home own the central view and do not show
         // image-navigation overlays. Native-titlebar navigation is rendered separately.
-        if app.settings_manager.get().show_titlebar && !is_fullscreen && !desktop_menu_bar {
+        if crate::app::ui::uses_native_titlebar(app.settings_manager.get()) && !is_fullscreen && !desktop_menu_bar {
             render_main_surface_navigation_controls(
                 app,
                 ctx,
@@ -244,8 +244,9 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
 }
 
 fn render_custom_frame_resize_handles(app: &ViewerApp, ctx: &egui::Context) {
-    if app.window_mouse_operation_active
-        || app.settings_manager.get().show_titlebar
+    if !crate::app::ui::main_window_custom_surface_active(ctx)
+        || app.window_mouse_operation_active
+        || crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         || ctx.input(|input| {
             input.viewport().maximized.unwrap_or(false)
                 || input.viewport().fullscreen.unwrap_or(false)
@@ -262,7 +263,7 @@ fn render_custom_frame_resize_handles(app: &ViewerApp, ctx: &egui::Context) {
         ctx,
         thickness,
         border,
-        !app.settings_manager.get().show_titlebar,
+        !crate::app::ui::uses_native_titlebar(app.settings_manager.get()),
     );
 }
 
@@ -292,7 +293,7 @@ fn render_main_surface_navigation_controls(
 
     // Keep this navigation group inside the rounded surface in every non-image
     // workspace. Home and the other views share the same hit targets and inset.
-    let unframed_custom_titlebar = !app.settings_manager.get().show_titlebar;
+    let unframed_custom_titlebar = !crate::app::ui::uses_native_titlebar(app.settings_manager.get());
 
     egui::Area::new(egui::Id::unique("main_surface_navigation_controls"))
         .order(egui::Order::Foreground)
@@ -461,7 +462,7 @@ fn get_menu_offset_y(app: &ViewerApp, ctx: &egui::Context) -> f32 {
             // Use the sum of the actually rendered top rows; inline menu/titlebar
             // mode is counted only once by desktop_menu_bar_height().
             crate::app::ui::desktop_menu_bar_height(ctx) + 2.0
-        } else if app.settings_manager.settings.show_titlebar {
+        } else if crate::app::ui::uses_native_titlebar(&app.settings_manager.settings) {
             MENU_OFFSET
         } else {
             crate::app::ui::custom_titlebar_height(ctx) + (MENU_OFFSET / 2.0)

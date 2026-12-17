@@ -41,9 +41,18 @@ pub fn title_bar_surface_color(
     color_mode: &str,
     main_view_background: &str,
 ) -> egui::Color32 {
-    let visuals = &ctx.global_style().visuals;
     let effective_mode = effective_title_bar_color_mode(ctx, color_mode);
-    let color = match effective_mode.as_str() {
+    title_bar_surface_color_resolved(ctx, opacity, &effective_mode, main_view_background)
+}
+
+fn title_bar_surface_color_resolved(
+    ctx: &egui::Context,
+    opacity: u8,
+    effective_mode: &str,
+    main_view_background: &str,
+) -> egui::Color32 {
+    let visuals = &ctx.global_style().visuals;
+    let color = match effective_mode {
         "main_view" => main_view_background_color(main_view_background, visuals.dark_mode),
         "main_color" => main_accent_color(ctx),
         _ => active_theme_paint_tokens(ctx)
@@ -61,16 +70,51 @@ pub fn title_bar_surface_color(
     )
 }
 
-/// Return a solid RGB caption override for native window decorations. `None`
-/// means the operating system should restore its own title-bar color.
+/// Resolve the title-bar surface using the user's saved choice and the active theme.
+/// The `main_view` path intentionally delegates to `main_view_surface_color` so it
+/// remains pixel-identical to the title bar's previous appearance.
+pub fn title_bar_surface_color_for_settings(
+    ctx: &egui::Context,
+    settings: &crate::settings::AppSettings,
+) -> egui::Color32 {
+    let mode = super::preferences::title_bar_color_mode(settings, ctx);
+    if mode == "main_view" {
+        return main_view_surface_color(
+            ctx,
+            &settings.main_view_background,
+            settings.main_view_background_opacity,
+        );
+    }
+
+    let opacity = if os_background_blur_enabled(ctx) {
+        active_theme_paint_tokens(ctx)
+            .and_then(|tokens| tokens.titlebar_opacity)
+            .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
+            .unwrap_or(198)
+    } else {
+        255
+    };
+    title_bar_surface_color_resolved(
+        ctx,
+        opacity,
+        &mode,
+        &settings.main_view_background,
+    )
+}
+
+/// Return a solid RGB caption override for native window decorations.
+/// `color_mode` must already be resolved against saved settings and the active
+/// theme. `None` restores the operating system's own title-bar color.
 pub fn native_title_bar_color(
     ctx: &egui::Context,
     color_mode: &str,
     main_view_background: &str,
 ) -> Option<[u8; 3]> {
     let visuals = &ctx.global_style().visuals;
-    let effective_mode = effective_title_bar_color_mode(ctx, color_mode);
-    let color = match effective_mode.as_str() {
+    // Callers pass the mode resolved from the user's saved choice and active
+    // theme. Do not resolve it again from the context cache: on the first frame,
+    // the persisted settings may be available before that cache is initialized.
+    let color = match color_mode {
         "main_view" => main_view_background_color(main_view_background, visuals.dark_mode),
         "main_color" => main_accent_color(ctx),
         _ => return None,
@@ -250,6 +294,138 @@ pub fn sync_os_background_blur(ctx: &egui::Context) -> bool {
     changed
 }
 
+/// Paint a theme-declared bevel while respecting a rounded custom-frame control.
+pub(crate) fn paint_theme_bevel_rounded(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    radius: egui::CornerRadius,
+    pressed: bool,
+) {
+    let Some(bevel) = active_theme_paint_tokens(ui.ctx()).and_then(|tokens| tokens.bevel) else {
+        return;
+    };
+    let stroke_width = bevel.stroke;
+    if stroke_width <= 0.0 || !stroke_width.is_finite() {
+        return;
+    }
+    let (top_left_outer, top_left_inner, bottom_right_inner, bottom_right_outer) = if pressed {
+        (bevel.shadow_outer, bevel.shadow_inner, bevel.highlight_inner, bevel.highlight_outer)
+    } else {
+        (bevel.highlight_outer, bevel.highlight_inner, bevel.shadow_inner, bevel.shadow_outer)
+    };
+
+    for (inset, color, top_left) in [
+        (stroke_width * 0.5, top_left_outer, true),
+        (stroke_width * 1.5, top_left_inner, true),
+        (stroke_width * 0.5, bottom_right_outer, false),
+        (stroke_width * 1.5, bottom_right_inner, false),
+    ] {
+        let bounds = rect.shrink(inset);
+        if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+            continue;
+        }
+        let radius = inset_corner_radius(radius, inset);
+        let points = rounded_bevel_side_points(bounds, radius, top_left);
+        ui.painter().add(egui::Shape::line(
+            points,
+            egui::Stroke::new(stroke_width, color),
+        ));
+    }
+}
+
+fn inset_corner_radius(radius: egui::CornerRadius, inset: f32) -> egui::CornerRadius {
+    let inset = inset.ceil().clamp(0.0, u8::MAX as f32) as u8;
+    egui::CornerRadius {
+        nw: radius.nw.saturating_sub(inset),
+        ne: radius.ne.saturating_sub(inset),
+        sw: radius.sw.saturating_sub(inset),
+        se: radius.se.saturating_sub(inset),
+    }
+}
+
+fn push_rounded_arc(
+    points: &mut Vec<egui::Pos2>,
+    center: egui::Pos2,
+    radius: f32,
+    start: f32,
+    end: f32,
+) {
+    if radius <= 0.0 {
+        return;
+    }
+    const ARC_SEGMENTS: usize = 6;
+    for step in 0..=ARC_SEGMENTS {
+        let angle = start + (end - start) * step as f32 / ARC_SEGMENTS as f32;
+        points.push(egui::pos2(
+            center.x + radius * angle.cos(),
+            center.y + radius * angle.sin(),
+        ));
+    }
+}
+
+fn rounded_bevel_side_points(
+    rect: egui::Rect,
+    radius: egui::CornerRadius,
+    top_left: bool,
+) -> Vec<egui::Pos2> {
+    const ARC_SEGMENTS: usize = 6;
+    let mut points = Vec::with_capacity(3 * ARC_SEGMENTS + 8);
+
+    let nw = f32::from(radius.nw).min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let ne = f32::from(radius.ne).min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let sw = f32::from(radius.sw).min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let se = f32::from(radius.se).min(rect.width() * 0.5).min(rect.height() * 0.5);
+
+    if top_left {
+        // Highlight path: left edge, upper-left arc, top edge, upper-right arc.
+        points.push(egui::pos2(rect.left(), rect.bottom() - sw));
+        points.push(egui::pos2(rect.left(), rect.top() + nw));
+        push_rounded_arc(
+            &mut points,
+            egui::pos2(rect.left() + nw, rect.top() + nw),
+            nw,
+            std::f32::consts::PI,
+            std::f32::consts::PI * 1.5,
+        );
+        points.push(egui::pos2(rect.right() - ne, rect.top()));
+        push_rounded_arc(
+            &mut points,
+            egui::pos2(rect.right() - ne, rect.top() + ne),
+            ne,
+            -std::f32::consts::FRAC_PI_2,
+            0.0,
+        );
+    } else {
+        // Shadow path: right edge, lower-right arc, bottom edge, lower-left arc.
+        points.push(egui::pos2(rect.right(), rect.top() + ne));
+        push_rounded_arc(
+            &mut points,
+            egui::pos2(rect.right() - ne, rect.top() + ne),
+            ne,
+            -std::f32::consts::FRAC_PI_2,
+            0.0,
+        );
+        points.push(egui::pos2(rect.right(), rect.bottom() - se));
+        push_rounded_arc(
+            &mut points,
+            egui::pos2(rect.right() - se, rect.bottom() - se),
+            se,
+            0.0,
+            std::f32::consts::FRAC_PI_2,
+        );
+        points.push(egui::pos2(rect.left() + sw, rect.bottom()));
+        push_rounded_arc(
+            &mut points,
+            egui::pos2(rect.left() + sw, rect.bottom() - sw),
+            sw,
+            std::f32::consts::FRAC_PI_2,
+            std::f32::consts::PI,
+        );
+        points.push(egui::pos2(rect.left(), rect.bottom() - sw));
+    }
+    points
+}
+
 /// Paint a theme-declared raised/sunken bevel around a control.
 /// The painter is generic; component style decides whether this should be used.
 pub(crate) fn paint_theme_bevel(ui: &egui::Ui, rect: egui::Rect, pressed: bool) {
@@ -308,6 +484,45 @@ pub(crate) fn paint_theme_bevel(ui: &egui::Ui, rect: egui::Rect, pressed: bool) 
                 egui::pos2(rect.right() - offset, rect.bottom() - offset),
             ],
             stroke,
+        );
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::{main_view_surface_color, title_bar_surface_color_for_settings};
+    use crate::settings::AppSettings;
+    use eframe::egui;
+
+    #[test]
+    fn follow_main_view_uses_the_exact_main_view_surface_color() {
+        let ctx = egui::Context::default();
+        let mut settings = AppSettings::default();
+        settings.title_bar_color_mode = "main_view".to_owned();
+        settings.title_bar_color_mode_preference_configured = true;
+        let expected = main_view_surface_color(
+            &ctx,
+            &settings.main_view_background,
+            settings.main_view_background_opacity,
+        );
+        let actual = title_bar_surface_color_for_settings(&ctx, &settings);
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn main_color_mode_uses_the_selected_accent_color() {
+        let ctx = egui::Context::default();
+        let mut settings = AppSettings::default();
+        settings.title_bar_color_mode = "main_color".to_owned();
+        settings.title_bar_color_mode_preference_configured = true;
+        let actual = title_bar_surface_color_for_settings(&ctx, &settings);
+        let [actual_red, actual_green, actual_blue, _] = actual.to_srgba_unmultiplied();
+        let [expected_red, expected_green, expected_blue, _] =
+            super::main_accent_color(&ctx).to_srgba_unmultiplied();
+        assert_eq!(
+            [actual_red, actual_green, actual_blue],
+            [expected_red, expected_green, expected_blue],
         );
     }
 }

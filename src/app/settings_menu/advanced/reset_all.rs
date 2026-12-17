@@ -153,7 +153,7 @@ fn apply_runtime_defaults(
     );
     ctx.send_viewport_cmd_to(
         egui::ViewportId::ROOT,
-        egui::ViewportCommand::Decorations(defaults.show_titlebar),
+        egui::ViewportCommand::Decorations(crate::app::ui::native_decorations_enabled(&defaults)),
     );
 
     // Rebuild the image LRU at the default capacity and invalidate all running

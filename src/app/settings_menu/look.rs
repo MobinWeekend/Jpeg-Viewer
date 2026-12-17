@@ -23,17 +23,141 @@ fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
         |ui| {
             ui.add_space(4.0);
 
-            // Keep the three primary appearance choices together and in a
-            // predictable order: mode, shared theme, then main accent color.
+            // Keep title-bar color fourth and window-frame ownership fifth in Appearance.
+            // The order is: mode, shared theme, main accent, title-bar color, frame.
             crate::app::settings_menu::general::render_theme(app, ui, ctx);
             super::external_themes::render_theme_selection(app, ui, ctx);
             crate::app::settings_menu::general::render_main_color(app, ui, ctx);
+            render_title_bar_color(app, ui, ctx);
+            render_window_frame_mode(app, ui, ctx);
 
             crate::app::settings_menu::general::render_ui_scale_and_text(app, ui, ctx);
             render_switch_appearance(app, ui, ctx);
             render_corner_radius_overrides(app, ui, ctx);
         },
     );
+}
+
+fn render_title_bar_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    let settings = app.settings_manager.get().clone();
+    let current_mode = crate::ui_theme::title_bar_color_mode(&settings, ctx);
+    let mut selected_mode = current_mode.clone();
+    let mut restore_theme_default = false;
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Title bar color");
+        egui::ComboBox::from_id_salt("title_bar_color_mode")
+            .selected_text(match selected_mode.as_str() {
+                "main_view" => "Follow main view background",
+                "main_color" => "Main color",
+                _ => "System default",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut selected_mode,
+                    "system".to_owned(),
+                    "System default",
+                );
+                ui.selectable_value(
+                    &mut selected_mode,
+                    "main_view".to_owned(),
+                    "Follow main view background",
+                );
+                ui.selectable_value(
+                    &mut selected_mode,
+                    "main_color".to_owned(),
+                    "Main color",
+                );
+            });
+        if settings.title_bar_color_mode_preference_configured
+            && crate::app::ui::small_button(ui, "Use theme default").clicked()
+        {
+            let _ = app.settings_manager.update(|settings| {
+                settings.title_bar_color_mode_preference_configured = false;
+            });
+            restore_theme_default = true;
+        }
+    });
+
+    if !restore_theme_default && selected_mode != current_mode {
+        let _ = app.settings_manager.update(|settings| {
+            settings.title_bar_color_mode = selected_mode.clone();
+            settings.title_bar_color_mode_preference_configured = true;
+        });
+    }
+
+    if restore_theme_default || selected_mode != current_mode {
+        let updated = app.settings_manager.get().clone();
+        crate::ui_theme::set_os_background_blur_preference(ctx, &updated);
+        crate::ui_theme::platform_backdrop::set_native_titlebar_color(
+            crate::ui_theme::native_title_bar_color(
+                ctx,
+                &crate::ui_theme::title_bar_color_mode(&updated, ctx),
+                &updated.main_view_background,
+            ),
+        );
+        ctx.request_repaint();
+    }
+
+    ui.label(
+        egui::RichText::new(
+            "Follow main view background keeps the existing main-view shade. System default uses the active theme's title-bar surface; Main color uses your selected accent. Native caption colors may be controlled by the operating system.",
+        )
+        .small()
+        .weak(),
+    );
+}
+
+fn render_window_frame_mode(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    let current = app.settings_manager.get().window_frame_mode.clone();
+    let mut selected = current.clone();
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Window frame");
+        egui::ComboBox::from_id_salt("window_frame_ownership")
+            .selected_text(match selected.as_str() {
+                "os_managed" => "OS/DE managed",
+                "application_managed" => "Application managed",
+                _ => "Default",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut selected, "default".to_owned(), "Default");
+                ui.selectable_value(
+                    &mut selected,
+                    "os_managed".to_owned(),
+                    "OS/DE managed",
+                );
+                ui.selectable_value(
+                    &mut selected,
+                    "application_managed".to_owned(),
+                    "Application managed",
+                );
+            });
+    });
+
+    if selected != current {
+        let _ = app.settings_manager.update(|settings| {
+            settings.window_frame_mode = selected.clone();
+        });
+        // The root viewport applies native decoration changes on its next frame.
+        ctx.request_repaint();
+    }
+
+    let explanation = match selected.as_str() {
+        "os_managed" => {
+            if crate::ui_theme::platform_backdrop::supports_frame_only_window_decorations() {
+                "The application frame is disabled. Windows and X11 receive a native resize border without a native title bar; the application keeps its own title bar."
+            } else {
+                "This backend cannot request border-only decorations. It falls back to the operating system's full native window decoration. Standard Wayland exposes server-side or client-side decorations, not frame-only decoration."
+            }
+        }
+        "application_managed" => {
+            "Native decorations are disabled and the application draws its own frame and title bar. The frame is hidden while maximized or fullscreen. This overrides the desktop-specific defaults in window_frame.rs."
+        }
+        _ => {
+            "The application follows the existing native-title-bar setting and the desktop support switches in src/app/ui/window_frame.rs."
+        }
+    };
+    ui.label(egui::RichText::new(explanation).small().weak());
 }
 
 fn render_corner_radius_overrides(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -96,6 +220,7 @@ fn render_corner_radius_overrides(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &
         });
         let updated = app.settings_manager.get().clone();
         app.apply_external_theme_from_settings(ctx, &updated);
+        crate::app::ui::refresh_main_window_shadow(ctx);
     }
 }
 

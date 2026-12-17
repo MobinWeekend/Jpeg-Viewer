@@ -98,7 +98,7 @@ impl ViewerApp {
         };
         let horizontal_padding = padding[1] + padding[3];
         let vertical_padding = padding[0] + padding[2];
-        let top_chrome = (if !settings.show_titlebar {
+        let top_chrome = (if !crate::app::ui::uses_native_titlebar(&settings) {
             crate::app::ui::custom_titlebar_height(ctx)
         } else {
             0.0
@@ -108,9 +108,7 @@ impl ViewerApp {
             0.0
         });
 
-        let surface_insets = if settings.show_titlebar {
-            0.0
-        } else {
+        let surface_insets = if crate::app::ui::window_frame_active_for_settings(&settings) {
             let radius = crate::app::ui::main_window_frame_corner_radius(ctx);
             let corner_inset = [radius.nw, radius.ne, radius.sw, radius.se]
                 .into_iter()
@@ -121,6 +119,8 @@ impl ViewerApp {
             let border_inset = ctx.global_style().visuals.window_stroke.width.max(1.0).ceil();
             crate::app::ui::main_window_surface_inset(ctx) * 2.0
                 + (inner_margin + border_inset) * 2.0
+        } else {
+            0.0
         };
         let fixed_width = left_panel + right_panel + horizontal_padding + surface_insets;
         let fixed_height = top_chrome + vertical_padding + surface_insets;

@@ -38,7 +38,7 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=26"));
+    assert!(saved.contains("schema_version=27"));
     let _ = fs::remove_file(path);
 }
 
@@ -84,6 +84,41 @@ fn graphics_renderer_preference_round_trips_and_invalid_values_default_to_glow()
     let loaded = SettingsManager::load_from_file(&path, &mut error);
     assert!(error.is_none());
     assert_eq!(loaded.graphics_renderer, "glow");
+
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn window_frame_ownership_round_trips_and_invalid_values_default() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-frame-mode-{unique}.ini"));
+
+    let defaults = AppSettings::default();
+    assert_eq!(defaults.window_frame_mode, "default");
+
+    for mode in ["default", "os_managed", "application_managed"] {
+        let mut settings = defaults.clone();
+        settings.window_frame_mode = mode.to_owned();
+        SettingsManager::save_to_file(&path, &settings).unwrap();
+
+        let mut error = None;
+        let loaded = SettingsManager::load_from_file(&path, &mut error);
+        assert!(error.is_none());
+        assert_eq!(loaded.window_frame_mode, mode);
+    }
+
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=27\nwindow_frame_mode=invalid\n",
+    )
+    .unwrap();
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.window_frame_mode, "default");
 
     let _ = fs::remove_file(path);
 }
