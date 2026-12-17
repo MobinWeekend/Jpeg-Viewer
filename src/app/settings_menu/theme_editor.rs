@@ -1131,31 +1131,35 @@ fn save_working_copy_as_new_user_theme(app: &mut ViewerApp, ctx: &egui::Context)
         }
     };
 
-    let _ = app.settings_manager.update(|settings| {
-        if registered.supports(ThemeMode::Light) && registered.supports(ThemeMode::Dark) {
-            settings.external_theme_use_separate_modes = false;
+    let supports_both_modes =
+        registered.supports(ThemeMode::Light) && registered.supports(ThemeMode::Dark);
+    if supports_both_modes {
+        let _ = app.settings_manager.update(|settings| {
             settings.external_theme_id = id.clone();
-        } else {
-            settings.external_theme_use_separate_modes = true;
-            if registered.supports(ThemeMode::Light) {
-                settings.external_theme_light_id = id.clone();
-            }
-            if registered.supports(ThemeMode::Dark) {
-                settings.external_theme_dark_id = id.clone();
-            }
-        }
-    });
-    let settings = app.settings_manager.get().clone();
-    app.apply_external_theme_from_settings(ctx, &settings);
+            settings.external_theme_light_id = id.clone();
+            settings.external_theme_dark_id = id.clone();
+            settings.external_theme_use_separate_modes = false;
+            settings.look_preference = "auto".to_owned();
+        });
+        let settings = app.settings_manager.get().clone();
+        app.apply_external_theme_from_settings(ctx, &settings);
+    }
     app.theme_editor.target_file = Some(theme_file.clone());
     app.theme_editor.asset_root = Some(destination.clone());
     app.theme_editor.source_label = Some(theme_file.display().to_string());
     validate_working_copy(&mut app.theme_editor);
     app.theme_selection_error = None;
-    app.theme_management_status = Some(format!(
-        "Saved '{}' as a new user theme and selected it. Future edits can be saved over this theme.",
-        registered.metadata.name
-    ));
+    app.theme_management_status = Some(if supports_both_modes {
+        format!(
+            "Saved '{}' as a new user theme and selected it for both appearance modes. Future edits can be saved over this theme.",
+            registered.metadata.name
+        )
+    } else {
+        format!(
+            "Saved '{}' as a user theme. It was not selected because it does not provide both Light and Dark variants.",
+            registered.metadata.name
+        )
+    });
     ctx.request_repaint();
 }
 
@@ -1623,28 +1627,34 @@ fn save_modified_settings_as_new_theme(
     };
 
     let selected_id = registered.metadata.id.clone();
-    let _ = app.settings_manager.update(|current| {
-        if registered.supports(ThemeMode::Light) && registered.supports(ThemeMode::Dark) {
+    let supports_both_modes =
+        registered.supports(ThemeMode::Light) && registered.supports(ThemeMode::Dark);
+    if supports_both_modes {
+        let _ = app.settings_manager.update(|current| {
             current.external_theme_use_separate_modes = false;
             current.external_theme_id = selected_id.clone();
-        } else {
-            current.external_theme_use_separate_modes = true;
-            if registered.supports(ThemeMode::Light) {
-                current.external_theme_light_id = selected_id.clone();
-            }
-            if registered.supports(ThemeMode::Dark) {
-                current.external_theme_dark_id = selected_id.clone();
-            }
-        }
-    });
-    clear_saved_theme_overrides(app, ctx);
-    let updated = app.settings_manager.get().clone();
-    app.apply_external_theme_from_settings(ctx, &updated);
+            current.external_theme_light_id = selected_id.clone();
+            current.external_theme_dark_id = selected_id.clone();
+            current.look_preference = "auto".to_owned();
+        });
+    }
+    if supports_both_modes {
+        clear_saved_theme_overrides(app, ctx);
+        let updated = app.settings_manager.get().clone();
+        app.apply_external_theme_from_settings(ctx, &updated);
+    }
     app.theme_selection_error = None;
-    app.theme_management_status = Some(format!(
-        "Saved the modified settings as new user theme '{}'. The new theme is now selected.",
-        registered.metadata.name
-    ));
+    app.theme_management_status = Some(if supports_both_modes {
+        format!(
+            "Saved the modified settings as new user theme '{}'. It is now selected for both appearance modes.",
+            registered.metadata.name
+        )
+    } else {
+        format!(
+            "Saved the modified settings as new user theme '{}'. It was not selected because it does not provide both Light and Dark variants.",
+            registered.metadata.name
+        )
+    });
     ctx.data_mut(|data| {
         data.remove::<String>(egui::Id::unique((
             "jpeg_viewer_modified_theme_new_id",

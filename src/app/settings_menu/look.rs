@@ -9,6 +9,8 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     render_appearance(app, ui, ctx);
     render_layout(app, ui, ctx);
     render_window(app, ui, ctx);
+    ui.add_space(8.0);
+    super::external_themes::render_custom_user_themes(app, ui, ctx);
 }
 
 fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -20,128 +22,15 @@ fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
         true,
         |ui| {
             ui.add_space(4.0);
-            let settings = app.settings_manager.get().clone();
-            let current = settings.look_preference.clone();
-            let mut selected = current.clone();
 
-            ui.horizontal(|ui| {
-                ui.label("Look profile");
-                egui::ComboBox::from_id_salt("look_profile")
-                    .selected_text(profile_label(&selected))
-                    .width((ui.available_width() - 8.0).max(150.0))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut selected,
-                            "auto".to_owned(),
-                            "Automatic (detect desktop)",
-                        );
-                        ui.selectable_value(&mut selected, "native".to_owned(), "JPEG Viewer");
-                        ui.selectable_value(&mut selected, "cosmic".to_owned(), "COSMIC design");
-                        ui.selectable_value(
-                            &mut selected,
-                            "gnome".to_owned(),
-                            "GNOME / Adwaita design",
-                        );
-                        ui.selectable_value(
-                            &mut selected,
-                            "win98".to_owned(),
-                            "Windows 98 classic",
-                        );
-                    });
-            });
-
-            if selected != current {
-                let _ = app.settings_manager.update(|settings| {
-                    crate::ui_theme::set_look_preference(settings, &selected);
-                });
-                crate::ui_theme::set_look_profile(ctx, &selected);
-                let settings = app.settings_manager.get().clone();
-                ctx.set_theme(crate::ui_theme::effective_theme_preference(
-                    &settings.theme_preference,
-                    &selected,
-                ));
-                ctx.set_fonts(crate::ui_theme::font_definitions_for_platform());
-                crate::ui_theme::apply_polished_style_with_options(
-                    ctx,
-                    &settings.ui_accent_color,
-                    settings.ui_scale,
-                    settings.ui_text_scale,
-                );
-                app.apply_external_theme_from_settings(ctx, &settings);
-            }
-
-            let effective = crate::ui_theme::resolve_look_profile(&selected);
-            ui.label(
-                egui::RichText::new(format!("Active profile: {}", effective_label(effective)))
-                    .small()
-                    .weak(),
-            );
-            let description = match effective {
-                "cosmic" => {
-                    "COSMIC-style surfaces, rounded controls, desktop spacing, and Open Sans when installed."
-                }
-                "gnome" => {
-                    "Adwaita-style surfaces, control states, desktop accent color, and Adwaita Sans when available."
-                }
-                "win98" => {
-                    "Classic gray surfaces, square controls, raised/sunken borders, and the Windows 98 menu layout."
-                }
-                _ => "The original JPEG Viewer visual design.",
-            };
-            ui.label(egui::RichText::new(description).small().weak());
-            ui.label(
-            egui::RichText::new(
-                "The Look profile selects a bundled appearance preset. The active theme can also provide layout defaults; explicit settings override them.",
-            )
-            .small()
-            .weak(),
-        );
-
-            super::external_themes::render(app, ui, ctx);
-
-            ui.separator();
+            // Keep the three primary appearance choices together and in a
+            // predictable order: mode, shared theme, then main accent color.
             crate::app::settings_menu::general::render_theme(app, ui, ctx);
-            crate::app::settings_menu::general::render_ui_appearance(app, ui, ctx);
+            super::external_themes::render_theme_selection(app, ui, ctx);
+            crate::app::settings_menu::general::render_main_color(app, ui, ctx);
 
+            crate::app::settings_menu::general::render_ui_scale_and_text(app, ui, ctx);
             render_switch_appearance(app, ui, ctx);
-
-            ui.add_space(6.0);
-            ui.separator();
-            ui.horizontal(|ui| {
-                let current = app.settings_manager.get().favorite_icon_style.clone();
-                let (icon_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                crate::app::ui::paint_svg_icon(
-                    ui,
-                    icon_rect,
-                    crate::app::ui::favorite_svg_icon(&current, true),
-                    egui::Color32::WHITE,
-                );
-                ui.label(egui::RichText::new("Favorites icon").strong());
-                let mut selected = current.clone();
-                egui::ComboBox::from_id_salt("favorite_icon_style")
-                    .selected_text(if selected == "heart" {
-                        "Colored heart"
-                    } else {
-                        "Colored star"
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut selected, "star".to_owned(), "Colored star");
-                        ui.selectable_value(&mut selected, "heart".to_owned(), "Colored heart");
-                    });
-                if selected != current {
-                    let _ = app
-                        .settings_manager
-                        .update(|settings| settings.favorite_icon_style = selected);
-                }
-            });
-            ui.label(
-                egui::RichText::new(
-                    "Favorites use an outlined icon when adding and a filled icon when removing.",
-                )
-                .small()
-                .weak(),
-            );
             render_corner_radius_overrides(app, ui, ctx);
         },
     );
@@ -401,59 +290,7 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             };
             ui.label(egui::RichText::new(note).small().weak());
 
-            ui.add_space(6.0);
-            ui.separator();
-            ui.label(egui::RichText::new("Navigation UI elements").strong());
-            let settings = app.settings_manager.get().clone();
-            let mut show_metadata = crate::ui_theme::navigation_metadata_enabled(&settings, ctx);
-            ui.horizontal(|ui| {
-                if crate::ui_theme::switch(ui, &mut show_metadata, "Show image metadata") {
-                    let _ = app.settings_manager.update(|settings| {
-                        settings.navigation_ui_show_metadata = show_metadata;
-                        settings.navigation_ui_show_metadata_preference_configured = true;
-                    });
-                    if !show_metadata {
-                        app.file_metadata_open = false;
-                    }
-                    ctx.request_repaint();
-                }
-                if settings.navigation_ui_show_metadata_preference_configured
-                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
-                {
-                    let _ = app.settings_manager.update(|settings| {
-                        settings.navigation_ui_show_metadata_preference_configured = false;
-                    });
-                    if !crate::ui_theme::navigation_metadata_enabled(
-                        app.settings_manager.get(),
-                        ctx,
-                    ) {
-                        app.file_metadata_open = false;
-                    }
-                    ctx.request_repaint();
-                }
-            });
 
-            let settings = app.settings_manager.get().clone();
-            let mut show_counter =
-                crate::ui_theme::navigation_image_counter_enabled(&settings, ctx);
-            ui.horizontal(|ui| {
-                if crate::ui_theme::switch(ui, &mut show_counter, "Show image counter") {
-                    let _ = app.settings_manager.update(|settings| {
-                        settings.navigation_ui_show_image_counter = show_counter;
-                        settings.navigation_ui_show_image_counter_preference_configured = true;
-                    });
-                    ctx.request_repaint();
-                }
-                if settings.navigation_ui_show_image_counter_preference_configured
-                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
-                {
-                    let _ = app.settings_manager.update(|settings| {
-                        settings.navigation_ui_show_image_counter_preference_configured = false;
-                    });
-                    ctx.request_repaint();
-                }
-            });
-            ui.label(egui::RichText::new("These options independently control the metadata button and the current/total image counter in the navigation UI. The active theme supplies their defaults until you change them.").small().weak());
         },
     );
 }
@@ -647,25 +484,6 @@ fn render_window(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             super::advanced::window::render(app, ui, ctx);
         },
     );
-}
-
-fn profile_label(profile: &str) -> &'static str {
-    match profile {
-        "native" => "JPEG Viewer",
-        "cosmic" => "COSMIC design",
-        "gnome" => "GNOME / Adwaita design",
-        "win98" => "Windows 98 classic",
-        _ => "Automatic (detect desktop)",
-    }
-}
-
-fn effective_label(profile: &str) -> &'static str {
-    match profile {
-        "cosmic" => "COSMIC design",
-        "gnome" => "GNOME / Adwaita design",
-        "win98" => "Windows 98 classic",
-        _ => "JPEG Viewer",
-    }
 }
 
 fn auto_hide_label(preference: &str) -> &'static str {

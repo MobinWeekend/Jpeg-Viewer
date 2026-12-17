@@ -38,7 +38,7 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=25"));
+    assert!(saved.contains("schema_version=26"));
     let _ = fs::remove_file(path);
 }
 
@@ -387,7 +387,8 @@ fn main_ui_placement_preference_round_trips() {
     let mut settings = AppSettings::default();
     settings.main_ui_placement_preference = "cosmic".to_string();
     settings.desktop_menu_bar_preference = "off".to_string();
-    settings.look_preference = "win98".to_string();
+    settings.look_preference = "auto".to_string();
+    settings.external_theme_id = "win98".to_string();
     settings.main_view_background_opacity = 0.45;
     settings.win98_dialup_enabled = false;
     settings.win98_dialup_preference_configured = true;
@@ -403,7 +404,8 @@ fn main_ui_placement_preference_round_trips() {
     assert!(error.is_none());
     assert_eq!(loaded.main_ui_placement_preference, "cosmic");
     assert_eq!(loaded.desktop_menu_bar_preference, "off");
-    assert_eq!(loaded.look_preference, "win98");
+    assert_eq!(loaded.look_preference, "auto");
+    assert_eq!(loaded.external_theme_id, "win98");
     assert_eq!(loaded.main_view_background_opacity, 0.45);
     assert!(!loaded.win98_dialup_enabled);
     assert!(loaded.win98_dialup_preference_configured);
@@ -726,7 +728,7 @@ fn external_theme_selection_settings_round_trip_and_reject_invalid_ids() {
     let path = std::env::temp_dir().join(format!("jpeg-viewer-theme-settings-{}.ini", unique));
     fs::write(
         &path,
-        "[Settings]\nexternal_theme_id=cosmic\nexternal_theme_light_id=gnome\nexternal_theme_dark_id=win98\nexternal_theme_use_separate_modes=true\nauto_reload_external_themes=true\n",
+        "[Settings]\nschema_version=26\nexternal_theme_id=cosmic\nexternal_theme_light_id=cosmic\nexternal_theme_dark_id=cosmic\nexternal_theme_use_separate_modes=false\nauto_reload_external_themes=true\n",
     )
     .unwrap();
 
@@ -734,20 +736,20 @@ fn external_theme_selection_settings_round_trip_and_reject_invalid_ids() {
     let loaded = SettingsManager::load_from_file(&path, &mut error);
     assert!(error.is_none());
     assert_eq!(loaded.external_theme_id, "cosmic");
-    assert_eq!(loaded.external_theme_light_id, "gnome");
-    assert_eq!(loaded.external_theme_dark_id, "win98");
-    assert!(loaded.external_theme_use_separate_modes);
+    assert_eq!(loaded.external_theme_light_id, "cosmic");
+    assert_eq!(loaded.external_theme_dark_id, "cosmic");
+    assert!(!loaded.external_theme_use_separate_modes);
     assert!(loaded.auto_reload_external_themes);
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
     assert!(saved.contains("external_theme_id=cosmic"));
-    assert!(saved.contains("external_theme_use_separate_modes=true"));
+    assert!(saved.contains("external_theme_use_separate_modes=false"));
     assert!(saved.contains("auto_reload_external_themes=true"));
 
     fs::write(
         &path,
-        "[Settings]\nexternal_theme_id=../unsafe\nexternal_theme_light_id=UpperCase\nexternal_theme_dark_id=dark\n",
+        "[Settings]\nschema_version=26\nexternal_theme_id=../unsafe\nexternal_theme_light_id=UpperCase\nexternal_theme_dark_id=dark\n",
     )
     .unwrap();
     let mut error = None;
@@ -755,6 +757,45 @@ fn external_theme_selection_settings_round_trip_and_reject_invalid_ids() {
     assert_eq!(invalid.external_theme_id, "auto");
     assert_eq!(invalid.external_theme_light_id, "auto");
     assert_eq!(invalid.external_theme_dark_id, "dark");
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn legacy_look_profile_and_split_themes_migrate_to_one_shared_theme() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-shared-theme-migration-{unique}.ini"));
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=25\nlook_preference=cosmic\nexternal_theme_id=auto\nexternal_theme_light_id=gnome\nexternal_theme_dark_id=win98\nexternal_theme_use_separate_modes=true\n",
+    )
+    .unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.external_theme_id, "cosmic");
+    assert_eq!(loaded.external_theme_light_id, "cosmic");
+    assert_eq!(loaded.external_theme_dark_id, "cosmic");
+    assert!(!loaded.external_theme_use_separate_modes);
+    assert_eq!(loaded.look_preference, "auto");
+
+    // An explicit shared theme takes precedence over an old Look profile.
+    fs::write(
+        &path,
+        "[Settings]\nschema_version=25\nlook_preference=cosmic\nexternal_theme_id=gnome\nexternal_theme_light_id=cosmic\nexternal_theme_dark_id=win98\nexternal_theme_use_separate_modes=true\n",
+    )
+    .unwrap();
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert_eq!(loaded.external_theme_id, "gnome");
+    assert_eq!(loaded.external_theme_light_id, "gnome");
+    assert_eq!(loaded.external_theme_dark_id, "gnome");
+    assert!(!loaded.external_theme_use_separate_modes);
+    assert_eq!(loaded.look_preference, "auto");
+
     let _ = fs::remove_file(path);
 }
 

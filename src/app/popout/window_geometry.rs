@@ -4,7 +4,7 @@ impl PopoutWindow {
     pub(super) fn automatic_window_movement_supported() -> bool {
         #[cfg(target_os = "linux")]
         {
-            !crate::platform::wayland_pointer_recovery::is_running_on_wayland()
+            !crate::platform::linux_pointer_recovery::is_running_on_wayland()
         }
         #[cfg(not(target_os = "linux"))]
         {

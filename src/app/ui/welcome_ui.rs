@@ -124,7 +124,7 @@ impl ViewerApp {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
             #[cfg(target_os = "linux")]
-            crate::platform::wayland_pointer_recovery::after_native_window_operation(ctx);
+            crate::platform::linux_pointer_recovery::after_native_window_operation(ctx);
         }
 
         // Keep background Masonry dimension results current, while the shared

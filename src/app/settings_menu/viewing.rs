@@ -1,4 +1,4 @@
-//! Main-view zoom, padding, and image-aware window sizing settings.
+//! Main-view appearance, navigation, zoom, padding, and image-aware window sizing settings.
 use crate::app::types::ViewerApp;
 use crate::settings::AppSettings;
 use eframe::egui;
@@ -63,6 +63,10 @@ pub(crate) fn apply_fit_window_padding(
 
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(4.0);
+    render_main_view_background(app, ui);
+    ui.separator();
+    render_navigation_options(app, ui, ctx);
+    ui.separator();
     render_image_fit_mode(app, ui, ctx);
     ui.separator();
     crate::app::settings_menu::section(
@@ -94,6 +98,177 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         "Window sizing",
         true,
         |ui| render_window_sizing(app, ui, ctx),
+    );
+}
+
+fn render_main_view_background(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    crate::app::settings_menu::section(
+        ui,
+        "viewing_main_view",
+        crate::app::ui::SvgIcon::Viewing,
+        "Main view",
+        true,
+        |ui| {
+            ui.add_space(4.0);
+            let settings = app.settings_manager.get().clone();
+            let mut background = settings.main_view_background.clone();
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Background").strong());
+                egui::ComboBox::from_id_salt("main_view_background")
+                    .selected_text(if background.starts_with("custom:#") {
+                        "Custom"
+                    } else if background == "light" {
+                        "Light"
+                    } else if background == "theme" {
+                        "Follow theme"
+                    } else {
+                        "Dark"
+                    })
+                    .width((ui.available_width() - 8.0).max(170.0))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut background,
+                            "theme".to_string(),
+                            "Follow theme",
+                        );
+                        ui.selectable_value(&mut background, "dark".to_string(), "Dark");
+                        ui.selectable_value(&mut background, "light".to_string(), "Light");
+                        ui.selectable_value(
+                            &mut background,
+                            "custom:#202020".to_string(),
+                            "Custom",
+                        );
+                    });
+                if background.starts_with("custom:#") {
+                    let mut color = super::general::parse_setting_color(&background);
+                    if ui.color_edit_button_srgba(&mut color).changed() {
+                        background = format!(
+                            "custom:#{:02X}{:02X}{:02X}",
+                            color.r(),
+                            color.g(),
+                            color.b()
+                        );
+                    }
+                }
+            });
+            if background != settings.main_view_background {
+                let _ = app.settings_manager.update(|settings| {
+                    settings.main_view_background = background;
+                });
+            }
+        },
+    );
+}
+
+fn render_navigation_options(
+    app: &mut ViewerApp,
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+) {
+    crate::app::settings_menu::section(
+        ui,
+        "viewing_navigation",
+        crate::app::ui::SvgIcon::Viewing,
+        "Navigation",
+        true,
+        |ui| {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let current = app.settings_manager.get().favorite_icon_style.clone();
+                let (icon_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                crate::app::ui::paint_svg_icon(
+                    ui,
+                    icon_rect,
+                    crate::app::ui::favorite_svg_icon(&current, true),
+                    egui::Color32::WHITE,
+                );
+                ui.label(egui::RichText::new("Favorites icon").strong());
+                let mut selected = current.clone();
+                egui::ComboBox::from_id_salt("favorite_icon_style")
+                    .selected_text(if selected == "heart" {
+                        "Colored heart"
+                    } else {
+                        "Colored star"
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut selected, "star".to_owned(), "Colored star");
+                        ui.selectable_value(&mut selected, "heart".to_owned(), "Colored heart");
+                    });
+                if selected != current {
+                    let _ = app
+                        .settings_manager
+                        .update(|settings| settings.favorite_icon_style = selected);
+                }
+            });
+            ui.label(
+                egui::RichText::new(
+                    "Favorites use an outlined icon when adding and a filled icon when removing.",
+                )
+                .small()
+                .weak(),
+            );
+
+            ui.add_space(6.0);
+            ui.separator();
+            ui.label(egui::RichText::new("Navigation UI elements").strong());
+            let settings = app.settings_manager.get().clone();
+            let mut show_metadata = crate::ui_theme::navigation_metadata_enabled(&settings, ctx);
+            ui.horizontal(|ui| {
+                if crate::ui_theme::switch(ui, &mut show_metadata, "Show image metadata") {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.navigation_ui_show_metadata = show_metadata;
+                        settings.navigation_ui_show_metadata_preference_configured = true;
+                    });
+                    if !show_metadata {
+                        app.file_metadata_open = false;
+                    }
+                    ctx.request_repaint();
+                }
+                if settings.navigation_ui_show_metadata_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.navigation_ui_show_metadata_preference_configured = false;
+                    });
+                    if !crate::ui_theme::navigation_metadata_enabled(
+                        app.settings_manager.get(),
+                        ctx,
+                    ) {
+                        app.file_metadata_open = false;
+                    }
+                    ctx.request_repaint();
+                }
+            });
+
+            let settings = app.settings_manager.get().clone();
+            let mut show_counter =
+                crate::ui_theme::navigation_image_counter_enabled(&settings, ctx);
+            ui.horizontal(|ui| {
+                if crate::ui_theme::switch(ui, &mut show_counter, "Show image counter") {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.navigation_ui_show_image_counter = show_counter;
+                        settings.navigation_ui_show_image_counter_preference_configured = true;
+                    });
+                    ctx.request_repaint();
+                }
+                if settings.navigation_ui_show_image_counter_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.navigation_ui_show_image_counter_preference_configured = false;
+                    });
+                    ctx.request_repaint();
+                }
+            });
+            ui.label(
+                egui::RichText::new(
+                    "These options independently control the metadata button and the current/total image counter in the navigation UI. The active theme supplies their defaults until you change them.",
+                )
+                .small()
+                .weak(),
+            );
+        },
     );
 }
 

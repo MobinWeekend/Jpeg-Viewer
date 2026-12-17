@@ -306,12 +306,6 @@ pub fn resolve_choice_preference<'a>(
     }
 }
 
-/// Theme selection must mutate only the selected look. Independent user
-/// settings and their override markers are intentionally left untouched.
-pub fn set_look_preference(settings: &mut AppSettings, selection: &str) {
-    settings.look_preference = selection.to_owned();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,25 +340,6 @@ mod tests {
                 source: PreferenceSource::ApplicationDefault,
             }
         );
-    }
-
-    #[test]
-    fn switching_look_does_not_change_independent_settings_or_overrides() {
-        let mut settings = AppSettings::default();
-        settings.theme_preference = "dark".to_owned();
-        settings.custom_titlebar_navigation = false;
-        settings.custom_titlebar_navigation_preference_configured = true;
-        settings.os_background_blur = false;
-        settings.os_background_blur_preference_configured = true;
-
-        set_look_preference(&mut settings, "win98");
-
-        assert_eq!(settings.look_preference, "win98");
-        assert_eq!(settings.theme_preference, "dark");
-        assert!(!settings.custom_titlebar_navigation);
-        assert!(settings.custom_titlebar_navigation_preference_configured);
-        assert!(!settings.os_background_blur);
-        assert!(settings.os_background_blur_preference_configured);
     }
 
     #[test]

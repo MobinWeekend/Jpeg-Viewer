@@ -121,9 +121,9 @@ pub use preferences::{
     PreferenceSource, active_theme_feature_preferences, center_custom_window_title_enabled,
     custom_titlebar_navigation_enabled, main_view_background_opacity,
     native_window_rounding_enabled, navigation_image_counter_enabled, navigation_metadata_enabled,
-    resolve_choice_preference, resolve_custom_titlebar_navigation, set_look_preference,
-    set_switch_style_preference, set_theme_feature_preferences, switch_style_override,
-    title_bar_color_mode, workspace_tabs_in_titlebar_enabled,
+    resolve_choice_preference, resolve_custom_titlebar_navigation, set_switch_style_preference,
+    set_theme_feature_preferences, switch_style_override, title_bar_color_mode,
+    workspace_tabs_in_titlebar_enabled,
 };
 pub use profiles::{
     current_look_profile, effective_theme_preference, navigation_auto_hide_enabled,

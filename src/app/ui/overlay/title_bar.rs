@@ -412,7 +412,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         {
                             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                             #[cfg(target_os = "linux")]
-                            crate::platform::wayland_pointer_recovery::after_native_window_operation(
+                            crate::platform::linux_pointer_recovery::after_native_window_operation(
                                 ctx,
                             );
                         }

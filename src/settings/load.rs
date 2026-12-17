@@ -1,6 +1,7 @@
 use super::{
     AppSettings, CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA, PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA,
-    SETTINGS_SCHEMA_VERSION, SettingsManager, THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA,
+    SETTINGS_SCHEMA_VERSION, SHARED_THEME_SELECTION_SCHEMA, SettingsManager,
+    THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA,
     WINDOW_GEOMETRY_NORMALIZED_SCHEMA,
 };
 use ini::Ini;
@@ -902,8 +903,7 @@ impl SettingsManager {
                         settings.theme_preference = value.to_string();
                     }
                     // External theme IDs are stable schema IDs, never display names or paths.
-                    // "auto" keeps the legacy profile as the selected theme until the user
-                    // chooses an installed or imported external theme.
+                    // "auto" resolves to the current desktop's default bundled theme.
                     let valid_theme_id = |value: &str| {
                         value == "auto"
                             || (!value.is_empty()
@@ -936,7 +936,7 @@ impl SettingsManager {
                     if let Some(value) = section.get("auto_reload_external_themes") {
                         settings.auto_reload_external_themes = Self::parse_bool(value);
                     }
-                    // Look profile. Invalid or absent values safely fall back to automatic detection.
+                    // Legacy look preference. Invalid or absent values safely fall back to automatic detection.
                     if let Some(value) = section.get("look_preference")
                         && ["auto", "native", "cosmic", "gnome", "win98"].contains(&value)
                     {
@@ -1075,6 +1075,30 @@ impl SettingsManager {
                     {
                         settings.win98_dialup_preference_configured = false;
                     }
+                }
+
+                // Schema 26 replaces the separate legacy Look profile and
+                // split Light/Dark selectors with one shared theme selection.
+                // Preserve an explicitly chosen legacy profile by translating
+                // it into the equivalent bundled theme when no shared theme had
+                // already been selected. Then collapse old per-mode selections
+                // to that shared value and leave the legacy field at Automatic.
+                if loaded_schema_version < SHARED_THEME_SELECTION_SCHEMA {
+                    if settings.external_theme_id == "auto"
+                        && settings.look_preference != "auto"
+                    {
+                        settings.external_theme_id = match settings.look_preference.as_str() {
+                            "cosmic" => "cosmic",
+                            "gnome" => "gnome",
+                            "win98" => "win98",
+                            _ => "jpeg-viewer",
+                        }
+                        .to_owned();
+                    }
+                    settings.external_theme_use_separate_modes = false;
+                    settings.external_theme_light_id = settings.external_theme_id.clone();
+                    settings.external_theme_dark_id = settings.external_theme_id.clone();
+                    settings.look_preference = "auto".to_owned();
                 }
 
                 settings

@@ -3,11 +3,12 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 25;
+const SETTINGS_SCHEMA_VERSION: u32 = 26;
 // These preference markers were introduced in schema 20. Keep their one-time
 // migration boundary stable when later settings schemas are added.
 const THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA: u32 = 20;
 const PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA: u32 = 15;
+const SHARED_THEME_SELECTION_SCHEMA: u32 = 26;
 const CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA: u32 = 14;
 const WINDOW_GEOMETRY_NORMALIZED_SCHEMA: u32 = 4;
 
@@ -124,17 +125,17 @@ pub struct AppSettings {
     pub start_fullscreen: bool,
     pub start_centered: bool,
     pub theme_preference: String,
-    /// Theme used for both appearance modes, or "auto" to follow the legacy Look profile.
+    /// Theme used for both appearance modes, or "auto" to use the desktop-selected default.
     pub external_theme_id: String,
-    /// Light-mode theme ID used when separate appearance themes are enabled.
+    /// Deprecated compatibility mirror of `external_theme_id`.
     pub external_theme_light_id: String,
-    /// Dark-mode theme ID used when separate appearance themes are enabled.
+    /// Deprecated compatibility mirror of `external_theme_id`.
     pub external_theme_dark_id: String,
-    /// Select separate theme files for Light and Dark instead of one shared theme.
+    /// Deprecated compatibility flag; current settings use one theme for both modes.
     pub external_theme_use_separate_modes: bool,
     /// Reload selected external theme files after native filesystem change notifications.
     pub auto_reload_external_themes: bool,
-    /// Visual design profile: auto, native, cosmic, or gnome.
+    /// Legacy visual design profile retained for settings-file compatibility.
     pub look_preference: String,
     /// Main toolbar layout: auto, native, floating_bottom, floating_top, or full_width_top.
     /// Legacy cosmic/gnome/win98 values remain readable as compatibility aliases.

@@ -83,7 +83,7 @@ impl ViewerApp {
             self.sidebar_drag_index = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
             #[cfg(target_os = "linux")]
-            crate::platform::wayland_pointer_recovery::after_native_window_operation(ctx);
+            crate::platform::linux_pointer_recovery::after_native_window_operation(ctx);
             ctx.set_cursor_icon(cursor);
         } else if alt && move_enabled {
             self.window_mouse_operation_active = true;
@@ -93,7 +93,7 @@ impl ViewerApp {
             self.sidebar_drag_index = None;
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
             #[cfg(target_os = "linux")]
-            crate::platform::wayland_pointer_recovery::after_native_window_operation(ctx);
+            crate::platform::linux_pointer_recovery::after_native_window_operation(ctx);
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
         }
     }
@@ -188,7 +188,7 @@ impl ViewerApp {
                 self.main_view_window_drag_active = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 #[cfg(target_os = "linux")]
-                crate::platform::wayland_pointer_recovery::after_native_window_operation(ctx);
+                crate::platform::linux_pointer_recovery::after_native_window_operation(ctx);
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
                 return;
             }

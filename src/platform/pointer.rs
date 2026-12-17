@@ -12,7 +12,7 @@ use eframe::egui;
 /// Linux-only avoids compiling an unused Windows implementation.
 #[cfg(target_os = "linux")]
 pub fn global_position_available() -> bool {
-    !crate::platform::wayland_pointer_recovery::is_running_on_wayland()
+    !crate::platform::linux_pointer_recovery::is_running_on_wayland()
 }
 
 /// Return the global pointer position in the same logical desktop coordinates
@@ -57,7 +57,7 @@ fn windows_global_position(ctx: &egui::Context) -> Option<egui::Pos2> {
 
 #[cfg(target_os = "linux")]
 fn x11_global_position() -> Option<egui::Pos2> {
-    if crate::platform::wayland_pointer_recovery::is_running_on_wayland() {
+    if crate::platform::linux_pointer_recovery::is_running_on_wayland() {
         return None;
     }
 

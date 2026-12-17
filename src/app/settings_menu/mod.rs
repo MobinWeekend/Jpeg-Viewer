@@ -270,24 +270,24 @@ struct SettingsSearchEntry {
 /// highlights it. This index stays separate from the INI storage schema.
 const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     SettingsSearchEntry {
-        label: "Look profile",
+        label: "Theme for both modes",
         page: SettingsPage::Look,
-        keywords: "appearance theme desktop COSMIC GNOME Adwaita Windows 98 classic style",
+        keywords: "theme selection light dark appearance bundled imported user theme",
     },
     SettingsSearchEntry {
-        label: "External theme selection",
+        label: "Custom user themes",
         page: SettingsPage::Look,
-        keywords: "external theme import export browse light dark separate variant reload installed user theme folder",
+        keywords: "import export edit reload delete theme file user theme folder",
     },
     SettingsSearchEntry {
-        label: "Light or dark theme",
+        label: "Appearance mode",
         page: SettingsPage::Look,
-        keywords: "colors brightness dark mode light mode theme appearance",
+        keywords: "colors brightness dark mode light mode system appearance",
     },
     SettingsSearchEntry {
-        label: "Accent color",
+        label: "Main color",
         page: SettingsPage::Look,
-        keywords: "main color highlight selection tint custom color",
+        keywords: "accent highlight selection tint custom color",
     },
     SettingsSearchEntry {
         label: "UI scale",
@@ -301,7 +301,7 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     },
     SettingsSearchEntry {
         label: "Favorites icon",
-        page: SettingsPage::Look,
+        page: SettingsPage::Viewing,
         keywords: "star heart bookmark favorite symbol",
     },
     SettingsSearchEntry {
@@ -321,7 +321,7 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     },
     SettingsSearchEntry {
         label: "Navigation UI elements",
-        page: SettingsPage::Look,
+        page: SettingsPage::Viewing,
         keywords: "metadata exif image information file details image counter index total visibility show hide",
     },
     SettingsSearchEntry {
@@ -550,13 +550,8 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "loaded successfully error diagnostics",
     },
     SettingsSearchEntry {
-        label: "Main color and custom accent",
-        page: SettingsPage::Look,
-        keywords: "accent color palette custom picker teal blue purple orange rose green yellow red",
-    },
-    SettingsSearchEntry {
         label: "Main view background",
-        page: SettingsPage::Look,
+        page: SettingsPage::Viewing,
         keywords: "light dark follow theme custom canvas behind image",
     },
     SettingsSearchEntry {
@@ -729,10 +724,11 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
 fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
     match entry.label {
         // Look.
+        "Theme for both modes" | "Appearance mode" => "look_appearance",
+        "Custom user themes" => "look_custom_user_themes",
         "Toolbar and navigation placement"
         | "Desktop menu bar"
         | "Navigation auto-hide"
-        | "Navigation UI elements"
         | "Workspace tabs in title bar"
         | "Center window title"
         | "Click title to rename"
@@ -757,6 +753,8 @@ fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
         | "Single-instance mode" => "general_startup",
 
         // Viewing.
+        "Favorites icon" | "Navigation UI elements" => "viewing_navigation",
+        "Main view background" => "viewing_main_view",
         "Transparency checkerboard" | "Checkerboard size and brightness" => "viewing_transparency",
         "Fit images to Window" | "Fit only big images to Window" => "viewing_fit_mode",
         "Zoom sensitivity"

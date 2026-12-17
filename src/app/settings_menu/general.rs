@@ -1,7 +1,6 @@
 //! General settings:
 //! - Invert scroll zoom
 //! - Texture filter
-//! - Theme
 //! - Startup fullscreen
 //! - Sorting method
 
@@ -281,58 +280,53 @@ fn reload_current_image_for_filter(app: &mut ViewerApp, ctx: &egui::Context) {
 
 // Theme
 pub(crate) fn render_theme(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
-    crate::app::settings_menu::subsection_heading(
-        ui,
-        crate::app::ui::SvgIcon::Palette,
-        "Appearance mode",
-    );
-    ui.label(
-        egui::RichText::new(
-            "Controls Light, Dark, or System appearance independently of the selected external theme.",
-        )
-        .small()
-        .weak(),
-    );
+    let current_theme = app.settings_manager.get().theme_preference.clone();
+    let mut theme = current_theme.clone();
     ui.horizontal(|ui| {
-        ui.add_space(8.0);
-
-        // Read current theme from settings (not from ctx directly)
-        let current_theme = app.settings_manager.get().theme_preference.clone();
-        let mut theme = current_theme.clone();
-
+        ui.label(egui::RichText::new("Appearance mode").strong());
         egui::ComboBox::from_id_salt("theme")
             .selected_text(theme_label_str(&theme))
+            .width((ui.available_width() - 8.0).max(170.0))
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut theme, "system".to_string(), "Follow System");
                 ui.selectable_value(&mut theme, "light".to_string(), "Light");
                 ui.selectable_value(&mut theme, "dark".to_string(), "Dark");
             });
-
-        if theme != current_theme {
-            // Update settings
-            let _ = app.settings_manager.update(|settings| {
-                settings.theme_preference = theme.clone();
-            });
-
-            // Apply to egui context
-            let s = app.settings_manager.get().clone();
-            let theme_pref =
-                crate::ui_theme::effective_theme_preference(&theme, &s.look_preference);
-            ctx.set_theme(theme_pref);
-            // Refresh desktop-specific settings such as COSMIC's light/dark frost option.
-            crate::ui_theme::set_look_profile(ctx, &s.look_preference);
-            app.sync_external_theme_mode(ctx);
-            crate::ui_theme::apply_polished_style_with_options(
-                ctx,
-                &s.ui_accent_color,
-                s.ui_scale,
-                s.ui_text_scale,
-            );
-        }
     });
+    ui.label(
+        egui::RichText::new(
+            "Choose whether JPEG Viewer uses the system, Light, or Dark appearance. The selected theme supplies both color variants.",
+        )
+        .small()
+        .weak(),
+    );
+
+    if theme != current_theme {
+        let _ = app.settings_manager.update(|settings| {
+            settings.theme_preference = theme.clone();
+        });
+
+        let settings = app.settings_manager.get().clone();
+        let theme_pref =
+            crate::ui_theme::effective_theme_preference(&theme, &settings.look_preference);
+        ctx.set_theme(theme_pref);
+        crate::ui_theme::set_look_profile(ctx, &settings.look_preference);
+        app.sync_external_theme_mode(ctx);
+        crate::ui_theme::apply_polished_style_with_options(
+            ctx,
+            &settings.ui_accent_color,
+            settings.ui_scale,
+            settings.ui_text_scale,
+        );
+    }
 }
 
-pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+/// UI density and typography controls, shown after the three primary appearance choices.
+pub(crate) fn render_ui_scale_and_text(
+    app: &mut ViewerApp,
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+) {
     ui.separator();
     crate::app::settings_menu::subsection_heading(
         ui,
@@ -392,11 +386,19 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
         );
         ctx.data_mut(|d| d.remove::<f32>(text_scale_id));
     }
+}
 
+/// Main accent selection is intentionally separate so it can be the third
+/// control after Appearance mode and the shared Light/Dark theme selector.
+pub(crate) fn render_main_color(
+    app: &mut ViewerApp,
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+) {
     let current_accent = app.settings_manager.get().ui_accent_color.clone();
     let mut accent = current_accent.clone();
     ui.horizontal(|ui| {
-        ui.label("Main color");
+        ui.label(egui::RichText::new("Main color").strong());
         egui::ComboBox::from_id_salt("ui_accent_color")
             .selected_text(if accent.starts_with("custom:#") {
                 "Custom"
@@ -414,6 +416,7 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
                     _ => "Teal",
                 }
             })
+            .width((ui.available_width() - 8.0).max(170.0))
             .show_ui(ui, |ui| {
                 ui.selectable_value(
                     &mut accent,
@@ -460,51 +463,9 @@ pub(crate) fn render_ui_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: 
             s.ui_text_scale,
         );
     }
-
-    ui.separator();
-    crate::app::settings_menu::subsection_heading(
-        ui,
-        crate::app::ui::SvgIcon::Viewing,
-        "Main view",
-    );
-    let settings = app.settings_manager.get().clone();
-    let mut bg = settings.main_view_background.clone();
-    ui.horizontal(|ui| {
-        ui.label("Background");
-        egui::ComboBox::from_id_salt("main_view_background")
-            .selected_text(if bg.starts_with("custom:#") {
-                "Custom"
-            } else if bg == "light" {
-                "Light"
-            } else if bg == "theme" {
-                "Follow theme"
-            } else {
-                "Dark"
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut bg, "theme".to_string(), "Follow theme");
-                ui.selectable_value(&mut bg, "dark".to_string(), "Dark");
-                ui.selectable_value(&mut bg, "light".to_string(), "Light");
-                ui.selectable_value(&mut bg, "custom:#202020".to_string(), "Custom");
-            });
-        if bg.starts_with("custom:#") {
-            let mut color = parse_setting_color(&bg);
-            if ui.color_edit_button_srgba(&mut color).changed() {
-                bg = format!(
-                    "custom:#{:02X}{:02X}{:02X}",
-                    color.r(),
-                    color.g(),
-                    color.b()
-                );
-            }
-        }
-    });
-    if bg != settings.main_view_background {
-        let _ = app.settings_manager.update(|s| s.main_view_background = bg);
-    }
 }
 
-fn parse_setting_color(value: &str) -> egui::Color32 {
+pub(super) fn parse_setting_color(value: &str) -> egui::Color32 {
     let hex = value.split_once('#').map(|(_, h)| h).unwrap_or("00857B");
     if hex.len() == 6 {
         egui::Color32::from_rgb(

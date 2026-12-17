@@ -9,8 +9,8 @@ pub mod thumbnails;
 #[cfg(target_os = "linux")]
 pub mod linux_thumbnails;
 
-// Temporary egui 0.33 / winit 0.30 Wayland pointer-release workaround.
+// Linux native-window pointer-release recovery for Wayland and KDE X11.
 #[cfg(target_os = "linux")]
-pub mod wayland_pointer_recovery;
+pub mod linux_pointer_recovery;
 
 pub mod pointer;

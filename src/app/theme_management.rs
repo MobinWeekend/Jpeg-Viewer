@@ -21,16 +21,11 @@ impl ViewerApp {
         ctx: &egui::Context,
         settings: &AppSettings,
     ) {
+        // "auto" resolves to the desktop-selected default theme. The legacy
+        // profile field is no longer user-selectable in Settings.
         let fallback_id = legacy_theme_id(&settings.look_preference);
-        let (requested_light, requested_dark) = if settings.external_theme_use_separate_modes {
-            (
-                resolve_auto_theme_id(&settings.external_theme_light_id, fallback_id),
-                resolve_auto_theme_id(&settings.external_theme_dark_id, fallback_id),
-            )
-        } else {
-            let shared = resolve_auto_theme_id(&settings.external_theme_id, fallback_id);
-            (shared, shared)
-        };
+        let shared = resolve_auto_theme_id(&settings.external_theme_id, fallback_id);
+        let (requested_light, requested_dark) = (shared, shared);
 
         let mode = current_theme_mode(ctx);
         let mut notices = Vec::new();
@@ -342,7 +337,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn automatic_selection_tracks_the_legacy_look_profile() {
+    fn automatic_selection_tracks_the_desktop_default_compatibility_value() {
         assert_eq!(legacy_theme_id("native"), "jpeg-viewer");
         assert_eq!(legacy_theme_id("cosmic"), "cosmic");
         assert_eq!(legacy_theme_id("gnome"), "gnome");
@@ -350,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn separate_theme_selection_does_not_depend_on_color_mode() {
+    fn explicit_theme_selection_is_independent_of_color_mode() {
         let fallback = "jpeg-viewer";
         assert_eq!(resolve_auto_theme_id("cosmic", fallback), "cosmic");
         assert_eq!(resolve_auto_theme_id("auto", fallback), fallback);

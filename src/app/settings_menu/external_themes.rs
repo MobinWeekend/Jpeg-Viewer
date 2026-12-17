@@ -15,109 +15,78 @@ const MAX_THEME_BUNDLE_BYTES: u64 = 64 * 1024 * 1024;
 const DELETE_THEME_CONFIRMATION_ID: &str = "jpeg_viewer_delete_user_theme_confirmation";
 const DELETE_THEME_SELECTION_ID: &str = "jpeg_viewer_delete_user_theme_selection";
 
-pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+pub(crate) fn render_theme_selection(
+    app: &mut ViewerApp,
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+) {
+    let settings = app.settings_manager.get().clone();
+    let mut selected = settings.external_theme_id.clone();
+    let selected_supports_both_modes = selected == "auto"
+        || app.theme_registry.get(&selected).is_some_and(|definition| {
+            definition.supports(ThemeMode::Light) && definition.supports(ThemeMode::Dark)
+        });
+    if !selected_supports_both_modes {
+        selected = "auto".to_owned();
+    }
+    render_theme_combo(
+        ui,
+        "Theme for both modes",
+        "external_theme_both_modes",
+        &mut selected,
+        None,
+        &app.theme_registry,
+    );
+
+    // The settings UI now exposes one theme for both Light and Dark. Keep the
+    // old INI fields synchronized so older builds do not see a stale split
+    // selection, and stop using the legacy Look profile as a second selector.
+    let changed = selected != settings.external_theme_id
+        || settings.external_theme_use_separate_modes
+        || settings.external_theme_light_id != selected
+        || settings.external_theme_dark_id != selected
+        || settings.look_preference != "auto";
+    if changed {
+        let _ = app.settings_manager.update(|current| {
+            current.external_theme_id = selected.clone();
+            current.external_theme_light_id = selected.clone();
+            current.external_theme_dark_id = selected.clone();
+            current.external_theme_use_separate_modes = false;
+            current.look_preference = "auto".to_owned();
+        });
+        app.theme_management_status = None;
+        let updated = app.settings_manager.get().clone();
+        app.apply_external_theme_from_settings(ctx, &updated);
+    }
+}
+
+/// Keep theme file operations and editing out of the main appearance controls.
+/// The shared theme selector remains visible near the top of the Look page;
+/// these advanced user-theme tools are deliberately placed in a separate,
+/// initially collapsed dropdown at the bottom of that page.
+pub(crate) fn render_custom_user_themes(
+    app: &mut ViewerApp,
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+) {
     crate::app::settings_menu::section(
         ui,
-        "external_themes",
+        "look_custom_user_themes",
         crate::app::ui::SvgIcon::Palette,
-        "External themes",
-        true,
+        "Custom user themes",
+        false,
         |ui| {
             ui.add_space(4.0);
             ui.label(
                 egui::RichText::new(
-                    "Choose installed theme files independently from the application layout profile.",
+                    "Import, edit, reload, export, and remove themes stored in your user theme folder.",
                 )
                 .small()
                 .weak(),
             );
-
             let settings = app.settings_manager.get().clone();
-            let mut changed = false;
-            let mut separate = settings.external_theme_use_separate_modes;
-            if ui
-                .checkbox(&mut separate, "Use different themes for Light and Dark")
-                .on_hover_text("When disabled, one theme must provide both appearance variants.")
-                .changed()
-            {
-                let active_shared = app
-                    .theme_registry
-                    .active_selection()
-                    .map(|selection| selection.active.theme_id.clone())
-                    .filter(|id| {
-                        app.theme_registry.get(id).is_some_and(|definition| {
-                            definition.supports(ThemeMode::Light)
-                                && definition.supports(ThemeMode::Dark)
-                        })
-                    })
-                    .unwrap_or_else(|| look_profile_theme_id(&settings.look_preference).to_owned());
-                let _ = app.settings_manager.update(|current| {
-                    if separate && !current.external_theme_use_separate_modes {
-                        current.external_theme_light_id = current.external_theme_id.clone();
-                        current.external_theme_dark_id = current.external_theme_id.clone();
-                    } else if !separate && current.external_theme_use_separate_modes {
-                        current.external_theme_id = active_shared.clone();
-                    }
-                    current.external_theme_use_separate_modes = separate;
-                });
-                changed = true;
-            }
-
-            let settings = app.settings_manager.get().clone();
-            if settings.external_theme_use_separate_modes {
-                let mut light_id = settings.external_theme_light_id.clone();
-                let mut dark_id = settings.external_theme_dark_id.clone();
-                render_theme_combo(
-                    ui,
-                    "Light theme",
-                    "external_theme_light",
-                    &mut light_id,
-                    Some(ThemeMode::Light),
-                    &app.theme_registry,
-                );
-                render_theme_combo(
-                    ui,
-                    "Dark theme",
-                    "external_theme_dark",
-                    &mut dark_id,
-                    Some(ThemeMode::Dark),
-                    &app.theme_registry,
-                );
-                if light_id != settings.external_theme_light_id
-                    || dark_id != settings.external_theme_dark_id
-                {
-                    let _ = app.settings_manager.update(|current| {
-                        current.external_theme_light_id = light_id;
-                        current.external_theme_dark_id = dark_id;
-                    });
-                    changed = true;
-                }
-            } else {
-                let mut theme_id = settings.external_theme_id.clone();
-                render_theme_combo(
-                    ui,
-                    "Theme for both modes",
-                    "external_theme_both",
-                    &mut theme_id,
-                    None,
-                    &app.theme_registry,
-                );
-                if theme_id != settings.external_theme_id {
-                    let _ = app.settings_manager.update(|current| {
-                        current.external_theme_id = theme_id;
-                    });
-                    changed = true;
-                }
-            }
-
-            if changed {
-                app.theme_management_status = None;
-                let settings = app.settings_manager.get().clone();
-                app.apply_external_theme_from_settings(ctx, &settings);
-            }
 
             ui.add_space(6.0);
-            ui.separator();
             render_active_theme_information(app, ui, ctx);
             super::theme_editor::render_user_theme_changes(app, ui, ctx);
             render_delete_user_theme_control(app, ui, ctx);
@@ -139,7 +108,7 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                     .any(|id| app.theme_registry.get(id).is_some_and(|definition| matches!(&definition.origin, ThemeOrigin::File(_))));
                 if ui
                     .add(crate::app::ui::AppButton::new("Reload selected").enabled(can_reload))
-                    .on_hover_text("Reload selected user themes from their original files")
+                    .on_hover_text("Reload selected user theme files from their original locations")
                     .clicked()
                 {
                     reload_selected_themes(app, ctx);
@@ -192,8 +161,8 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                     open_user_theme_folder(app);
                 }
                 if ui
-                    .add(crate::app::ui::AppButton::new("Restore theme defaults"))
-                    .on_hover_text("Follow the legacy Look profile again; does not change Light/Dark/System mode")
+                    .add(crate::app::ui::AppButton::new("Restore automatic theme"))
+                    .on_hover_text("Return to the automatic desktop theme for both Light and Dark modes")
                     .clicked()
                 {
                     let _ = app.settings_manager.update(|settings| {
@@ -201,11 +170,12 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                         settings.external_theme_light_id = "auto".to_owned();
                         settings.external_theme_dark_id = "auto".to_owned();
                         settings.external_theme_use_separate_modes = false;
+                        settings.look_preference = "auto".to_owned();
                     });
-                    let settings = app.settings_manager.get().clone();
-                    app.apply_external_theme_from_settings(ctx, &settings);
+                    let updated = app.settings_manager.get().clone();
+                    app.apply_external_theme_from_settings(ctx, &updated);
                     app.theme_management_status = if app.theme_selection_error.is_none() {
-                        Some("Theme selection now follows the current Look profile.".to_owned())
+                        Some("Theme selection now follows the automatic desktop default.".to_owned())
                     } else {
                         None
                     };
@@ -250,15 +220,6 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
     );
 }
 
-fn look_profile_theme_id(look_preference: &str) -> &'static str {
-    match crate::ui_theme::resolve_look_profile(look_preference) {
-        "cosmic" => "cosmic",
-        "gnome" => "gnome",
-        "win98" => "win98",
-        _ => "jpeg-viewer",
-    }
-}
-
 fn render_theme_combo(
     ui: &mut egui::Ui,
     label: &str,
@@ -273,7 +234,7 @@ fn render_theme_combo(
             .selected_text(theme_label(selected, registry))
             .width((ui.available_width() - 8.0).max(170.0))
             .show_ui(ui, |ui| {
-                ui.selectable_value(selected, "auto".to_owned(), "Follow Look profile");
+                ui.selectable_value(selected, "auto".to_owned(), "Automatic (desktop default)");
                 for (id, definition) in registry.iter() {
                     let supported = match required_mode {
                         Some(mode) => definition.supports(mode),
@@ -296,7 +257,7 @@ fn render_theme_combo(
 
 fn theme_label(selected: &str, registry: &crate::ui_theme::external::ThemeRegistry) -> String {
     if selected == "auto" {
-        "Follow Look profile".to_owned()
+        "Automatic (desktop default)".to_owned()
     } else {
         registry
             .get(selected)
@@ -328,13 +289,9 @@ fn render_active_theme_information(app: &ViewerApp, ui: &mut egui::Ui, ctx: &egu
     } else {
         &selection.light_theme_id
     };
-    let inactive = if dark {
-        &selection.light_theme_id
-    } else {
-        &selection.dark_theme_id
-    };
-
-    ui.label(egui::RichText::new(format!("Active {mode_label} theme")).strong());
+    ui.label(
+        egui::RichText::new(format!("Active {mode_label} variant of the shared theme")).strong(),
+    );
     if let Some(definition) = app.theme_registry.get(active) {
         let modified = super::theme_editor::active_user_theme_is_modified(app);
         let active_name = if modified {
@@ -372,16 +329,6 @@ fn render_active_theme_information(app: &ViewerApp, ui: &mut egui::Ui, ctx: &egu
         ));
     }
 
-    let inactive_label = app
-        .theme_registry
-        .get(inactive)
-        .map(|definition| format!("{} · {}", definition.metadata.name, inactive))
-        .unwrap_or_else(|| inactive.clone());
-    ui.label(
-        egui::RichText::new(format!("Other appearance: {inactive_label}"))
-            .small()
-            .weak(),
-    );
 }
 
 fn render_theme_preview_image(ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -502,25 +449,26 @@ fn import_theme(app: &mut ViewerApp, ctx: &egui::Context) {
         }
     };
 
-    let _ = app.settings_manager.update(|settings| {
-        if imported.supports(ThemeMode::Light) && imported.supports(ThemeMode::Dark) {
-            settings.external_theme_use_separate_modes = false;
+    let supports_both_modes =
+        imported.supports(ThemeMode::Light) && imported.supports(ThemeMode::Dark);
+    if supports_both_modes {
+        let _ = app.settings_manager.update(|settings| {
             settings.external_theme_id = id.clone();
-        } else {
-            settings.external_theme_use_separate_modes = true;
-            if imported.supports(ThemeMode::Light) {
-                settings.external_theme_light_id = id.clone();
-            }
-            if imported.supports(ThemeMode::Dark) {
-                settings.external_theme_dark_id = id.clone();
-            }
-        }
-    });
-    let settings = app.settings_manager.get().clone();
-    app.apply_external_theme_from_settings(ctx, &settings);
-    app.theme_management_status = Some(format!(
-        "Imported theme '{id}' into the user theme directory."
-    ));
+            settings.external_theme_light_id = id.clone();
+            settings.external_theme_dark_id = id.clone();
+            settings.external_theme_use_separate_modes = false;
+            settings.look_preference = "auto".to_owned();
+        });
+        let settings = app.settings_manager.get().clone();
+        app.apply_external_theme_from_settings(ctx, &settings);
+        app.theme_management_status = Some(format!(
+            "Imported theme '{id}' and selected it for both appearance modes."
+        ));
+    } else {
+        app.theme_management_status = Some(format!(
+            "Imported theme '{id}'. It is available in the user theme folder, but it was not selected because it does not provide both Light and Dark variants."
+        ));
+    }
 }
 
 fn reload_selected_themes(app: &mut ViewerApp, ctx: &egui::Context) {
@@ -752,7 +700,7 @@ fn render_delete_theme_confirmation(app: &mut ViewerApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.label(format!("Delete '{name}' and its theme assets from the user theme folder?"));
             ui.label(
-                egui::RichText::new("This cannot be undone. Any Light/Dark selection using this theme will fall back to the Look profile.")
+                egui::RichText::new("This cannot be undone. If this is the shared theme, JPEG Viewer will fall back to the automatic desktop theme for both appearance modes.")
                     .small()
                     .weak(),
             );
@@ -806,22 +754,18 @@ fn delete_user_theme(app: &mut ViewerApp, ctx: &egui::Context, id: &str) {
         app.theme_editor.clear();
     }
     let _ = app.settings_manager.update(|settings| {
-        if settings.external_theme_use_separate_modes {
-            if settings.external_theme_light_id == id {
-                settings.external_theme_light_id = "auto".to_owned();
-            }
-            if settings.external_theme_dark_id == id {
-                settings.external_theme_dark_id = "auto".to_owned();
-            }
-        } else if settings.external_theme_id == id {
+        if settings.external_theme_id == id {
             settings.external_theme_id = "auto".to_owned();
+            settings.external_theme_light_id = "auto".to_owned();
+            settings.external_theme_dark_id = "auto".to_owned();
+            settings.external_theme_use_separate_modes = false;
         }
     });
     let settings = app.settings_manager.get().clone();
     app.apply_external_theme_from_settings(ctx, &settings);
     app.theme_selection_error = None;
     app.theme_management_status = Some(format!(
-        "Deleted user theme '{id}'. Any appearance mode that used it now follows the Look profile."
+        "Deleted user theme '{id}'. Both appearance modes now follow the automatic desktop theme."
     ));
     ctx.request_repaint();
 }
