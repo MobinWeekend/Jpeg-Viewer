@@ -346,6 +346,20 @@ pub fn maintain_native_window_decorations() {
     windows_backdrop::maintain_application_frame_decorations();
 }
 
+/// Publish the custom title bar's maximize-button bounds to Windows so the
+/// native non-client hit test can return HTMAXBUTTON and enable Snap Layouts.
+/// The rectangle is in egui points relative to the main client area.
+pub fn set_native_maximize_button_hit_rect(
+    rect: Option<eframe::egui::Rect>,
+    native_pixels_per_point: f32,
+) {
+    #[cfg(target_os = "windows")]
+    windows_backdrop::set_maximize_button_hit_rect(rect, native_pixels_per_point);
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = (rect, native_pixels_per_point);
+}
+
 /// Apply or remove the native effect. Failure is deliberately non-fatal: the UI
 /// keeps its translucent fallback when the OS/compositor does not support blur.
 pub fn set_enabled(enabled: bool) {
@@ -443,7 +457,8 @@ mod windows_backdrop {
     use super::MAIN_HWND;
     use std::ffi::c_void;
     use std::sync::atomic::{
-        AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
+        AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, AtomicUsize,
+        Ordering,
     };
 
     const DWM_COLOR_DEFAULT: u32 = u32::MAX;
@@ -515,9 +530,9 @@ mod windows_backdrop {
     static LAST_DWM_CORNER_PREFERENCE: AtomicU8 = AtomicU8::new(u8::MAX);
     static LAST_WINDOW_REGION_KEY: AtomicU64 = AtomicU64::new(u64::MAX);
     static LAST_WINDOW_REGION_RADIUS: AtomicU32 = AtomicU32::new(u32::MAX);
-    // Snapshot only the style bits this backend overrides. Restoring those bits
-    // is safer than OR-ing caption styles into a WS_POPUP window, which can
-    // produce a hybrid overlapped/popup HWND after switching ownership modes.
+    // Snapshot the original Winit style bits before applying the frameless
+    // window-management styles. Switching back restores this exact baseline
+    // instead of leaving the HWND with a hybrid style from both modes.
     static WINIT_STYLE_BASELINE: AtomicIsize = AtomicIsize::new(isize::MIN);
     // SetWindowSubclass is installed on the HWND's owning UI thread. The
     // callback filters Winit style changes but deliberately forwards
@@ -527,6 +542,19 @@ mod windows_backdrop {
     // Set only after the app-managed non-client layout has received one
     // SWP_FRAMECHANGED recalculation. Reset before each decoration transition.
     static APPLICATION_FRAME_LAYOUT_APPLIED: AtomicBool = AtomicBool::new(false);
+    // The title bar is rendered in the client area, but Windows needs its
+    // maximize button exposed as HTMAXBUTTON for the Windows 11 Snap Layouts
+    // flyout. Store the client-relative physical-pixel rectangle atomically:
+    // WM_NCHITTEST runs on the window thread while egui publishes each frame.
+    static MAXIMIZE_BUTTON_HIT_TEST_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static MAXIMIZE_BUTTON_LEFT: AtomicI32 = AtomicI32::new(0);
+    static MAXIMIZE_BUTTON_TOP: AtomicI32 = AtomicI32::new(0);
+    static MAXIMIZE_BUTTON_RIGHT: AtomicI32 = AtomicI32::new(0);
+    static MAXIMIZE_BUTTON_BOTTOM: AtomicI32 = AtomicI32::new(0);
+    // HTMAXBUTTON converts the usual client click into non-client input. Track
+    // that press ourselves so the native caption button is not painted over the
+    // app button, while still performing a normal maximize/restore on release.
+    static MAXIMIZE_BUTTON_PRESSED: AtomicBool = AtomicBool::new(false);
 
     #[link(name = "dwmapi")]
     unsafe extern "system" {
@@ -547,10 +575,40 @@ mod windows_backdrop {
         bottom: i32,
     }
 
+    #[repr(C)]
+    struct WinPoint {
+        x: i32,
+        y: i32,
+    }
+
+    #[repr(C)]
+    struct WinMinMaxInfo {
+        reserved: WinPoint,
+        max_size: WinPoint,
+        max_position: WinPoint,
+        min_track_size: WinPoint,
+        max_track_size: WinPoint,
+    }
+
+    #[repr(C)]
+    struct WinMonitorInfo {
+        size: u32,
+        monitor: WinRect,
+        work: WinRect,
+        flags: u32,
+    }
+
     #[link(name = "user32")]
     unsafe extern "system" {
         fn GetWindowRect(hwnd: *mut c_void, rect: *mut WinRect) -> i32;
+        fn ScreenToClient(hwnd: *mut c_void, point: *mut WinPoint) -> i32;
         fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
+        fn MonitorFromWindow(hwnd: *mut c_void, flags: u32) -> *mut c_void;
+        fn GetMonitorInfoW(monitor: *mut c_void, info: *mut WinMonitorInfo) -> i32;
+        fn IsZoomed(hwnd: *mut c_void) -> i32;
+        fn ShowWindow(hwnd: *mut c_void, command: i32) -> i32;
+        fn SetCapture(hwnd: *mut c_void) -> *mut c_void;
+        fn ReleaseCapture() -> i32;
     }
 
     type SubclassProc = unsafe extern "system" fn(
@@ -941,6 +999,8 @@ mod windows_backdrop {
             }
         }
         APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
+        MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(false, Ordering::Release);
+        MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
         LAST_DWM_CORNER_PREFERENCE.store(u8::MAX, Ordering::Relaxed);
         LAST_WINDOW_REGION_KEY.store(u64::MAX, Ordering::Relaxed);
         LAST_WINDOW_REGION_RADIUS.store(u32::MAX, Ordering::Relaxed);
@@ -950,14 +1010,30 @@ mod windows_backdrop {
     }
 
     fn application_managed_style(current: isize) -> isize {
-        (current
-            & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_BORDER))
-            | WS_THICKFRAME
+        // Winit uses a frameless WM_NCCALCSIZE layout for Decorations(false),
+        // so these styles do not force a second visible title bar. Keep the
+        // overlapped-window capabilities that Windows relies on for Aero Snap,
+        // the Win+Z Snap Layouts menu, taskbar/window commands, and minimize /
+        // maximize animations. WS_MAXIMIZEBOX requires WS_SYSMENU.
+        current | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME
     }
 
     const APP_FRAME_SUBCLASS_ID: usize = 0x4A_56_57_46;
+    const WM_GETMINMAXINFO: u32 = 0x0024;
+    const WM_CANCELMODE: u32 = 0x001F;
+    const WM_NCHITTEST: u32 = 0x0084;
     const WM_NCDESTROY: u32 = 0x0082;
+    const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+    const WM_NCLBUTTONUP: u32 = 0x00A2;
+    const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
     const WM_STYLECHANGING: u32 = 0x007C;
+    const WM_MOUSEMOVE: u32 = 0x0200;
+    const WM_LBUTTONUP: u32 = 0x0202;
+    const WM_CAPTURECHANGED: u32 = 0x0215;
+    const HTMAXBUTTON: isize = 9;
+    const SW_MAXIMIZE: i32 = 3;
+    const SW_RESTORE: i32 = 9;
+    const MONITOR_DEFAULTTONEAREST: u32 = 0x0000_0002;
 
     #[repr(C)]
     struct Win32StyleStruct {
@@ -968,6 +1044,122 @@ mod windows_backdrop {
     fn application_frame_subclass_active() -> bool {
         NATIVE_DECORATIONS_INITIALIZED.load(Ordering::Acquire)
             && !NATIVE_DECORATIONS_ENABLED.load(Ordering::Acquire)
+    }
+
+    pub(super) fn set_maximize_button_hit_rect(
+        rect: Option<eframe::egui::Rect>,
+        native_pixels_per_point: f32,
+    ) {
+        let Some(rect) = rect.filter(|rect| {
+            rect.left().is_finite()
+                && rect.top().is_finite()
+                && rect.right().is_finite()
+                && rect.bottom().is_finite()
+                && rect.width() > 0.0
+                && rect.height() > 0.0
+                && native_pixels_per_point.is_finite()
+                && native_pixels_per_point > 0.0
+        }) else {
+            MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(false, Ordering::Release);
+            return;
+        };
+
+        let scale = native_pixels_per_point;
+        MAXIMIZE_BUTTON_LEFT.store((rect.left() * scale).floor() as i32, Ordering::Relaxed);
+        MAXIMIZE_BUTTON_TOP.store((rect.top() * scale).floor() as i32, Ordering::Relaxed);
+        MAXIMIZE_BUTTON_RIGHT.store((rect.right() * scale).ceil() as i32, Ordering::Relaxed);
+        MAXIMIZE_BUTTON_BOTTOM.store((rect.bottom() * scale).ceil() as i32, Ordering::Relaxed);
+        MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(true, Ordering::Release);
+    }
+
+    fn is_maximize_button_client_point(x: i32, y: i32) -> bool {
+        MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.load(Ordering::Acquire)
+            && x >= MAXIMIZE_BUTTON_LEFT.load(Ordering::Relaxed)
+            && x < MAXIMIZE_BUTTON_RIGHT.load(Ordering::Relaxed)
+            && y >= MAXIMIZE_BUTTON_TOP.load(Ordering::Relaxed)
+            && y < MAXIMIZE_BUTTON_BOTTOM.load(Ordering::Relaxed)
+    }
+
+    fn unpack_mouse_point(lparam: isize) -> WinPoint {
+        // Mouse coordinates are signed 16-bit values. Preserve negatives for
+        // captured drags that move outside the client area.
+        let packed = lparam as u32;
+        WinPoint {
+            x: (packed as u16 as i16) as i32,
+            y: ((packed >> 16) as u16 as i16) as i32,
+        }
+    }
+
+    fn is_maximize_button_hit(hwnd: *mut c_void, lparam: isize) -> bool {
+        if !MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.load(Ordering::Acquire) {
+            return false;
+        }
+        let mut point = unpack_mouse_point(lparam);
+        if unsafe { ScreenToClient(hwnd, &mut point) } == 0 {
+            return false;
+        }
+        is_maximize_button_client_point(point.x, point.y)
+    }
+
+    fn toggle_native_maximize_state(hwnd: *mut c_void) {
+        if hwnd.is_null() {
+            return;
+        }
+        let command = if unsafe { IsZoomed(hwnd) } != 0 {
+            SW_RESTORE
+        } else {
+            SW_MAXIMIZE
+        };
+        // ShowWindow drives the normal Win32 size/state messages, which Winit
+        // observes to keep egui's viewport maximized state synchronized.
+        unsafe {
+            let _ = ShowWindow(hwnd, command);
+        }
+    }
+
+    fn apply_monitor_work_area_maximize_bounds(
+        hwnd: *mut c_void,
+        min_max_info: *mut WinMinMaxInfo,
+    ) -> bool {
+        if hwnd.is_null() || min_max_info.is_null() {
+            return false;
+        }
+
+        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        if monitor.is_null() {
+            return false;
+        }
+
+        let mut info = WinMonitorInfo {
+            size: std::mem::size_of::<WinMonitorInfo>() as u32,
+            monitor: WinRect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            work: WinRect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            flags: 0,
+        };
+        if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+            return false;
+        }
+
+        // MINMAXINFO uses work-area coordinates relative to the monitor's
+        // origin. This also handles monitors positioned left of or above the
+        // primary display, where the corresponding coordinates can be negative.
+        unsafe {
+            (*min_max_info).max_position.x = info.work.left - info.monitor.left;
+            (*min_max_info).max_position.y = info.work.top - info.monitor.top;
+            (*min_max_info).max_size.x = info.work.right - info.work.left;
+            (*min_max_info).max_size.y = info.work.bottom - info.work.top;
+        }
+        true
     }
 
     unsafe extern "system" fn application_frame_subclass_proc(
@@ -991,6 +1183,47 @@ mod windows_backdrop {
         }
 
         match message {
+            // The custom maximize control is drawn in the client area. Expose
+            // only that rectangle as a native maximize button so Windows 11 can
+            // show Snap Layouts on hover. Windows sends non-client button
+            // messages after this hit-test, so handle the click ourselves too:
+            // forwarding WM_NCLBUTTONDOWN to the default procedure paints a
+            // second, native-looking maximize button over the app's own control.
+            WM_NCHITTEST if is_maximize_button_hit(hwnd, lparam) => HTMAXBUTTON,
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wparam as isize == HTMAXBUTTON => {
+                MAXIMIZE_BUTTON_PRESSED.store(true, Ordering::Release);
+                // Capture converts the eventual release into WM_LBUTTONUP even
+                // if the pointer leaves the non-client button while pressed.
+                unsafe {
+                    let _ = SetCapture(hwnd);
+                }
+                0
+            }
+            WM_NCLBUTTONUP if MAXIMIZE_BUTTON_PRESSED.swap(false, Ordering::AcqRel) => {
+                let clicked = is_maximize_button_hit(hwnd, lparam);
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
+                if clicked {
+                    toggle_native_maximize_state(hwnd);
+                }
+                0
+            }
+            WM_MOUSEMOVE if MAXIMIZE_BUTTON_PRESSED.load(Ordering::Acquire) => 0,
+            WM_LBUTTONUP if MAXIMIZE_BUTTON_PRESSED.swap(false, Ordering::AcqRel) => {
+                let point = unpack_mouse_point(lparam);
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
+                if is_maximize_button_client_point(point.x, point.y) {
+                    toggle_native_maximize_state(hwnd);
+                }
+                0
+            }
+            WM_CANCELMODE | WM_CAPTURECHANGED => {
+                MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
+                unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+            }
             // Winit owns WM_NCCALCSIZE and the related non-client messages.
             // Its Windows backend contains important custom-frame handling:
             // it adjusts the client rect for the compositor shadow and clamps
@@ -1000,11 +1233,21 @@ mod windows_backdrop {
             // surface; Winit documents that this can let DWM get ahead of the
             // rendered surface during interactive resizing.
             //
-            // Winit may change the HWND style while maximizing/restoring. Edit
-            // the proposed style before USER32 applies it, retaining the
-            // resize capability and preventing caption/border styles from
-            // reintroducing a native title bar behind the application UI.
-            WM_STYLECHANGING if wparam as isize == GWL_STYLE && lparam != 0 => {
+            // Let Winit process the maximize request first, then make the
+            // work-area bounds authoritative. Custom-framed HWNDs can
+            // otherwise be maximized to the full monitor while the taskbar is
+            // kept above them, which makes the taskbar appear to be rendered
+            // through/under the window on some Windows configurations.
+            WM_GETMINMAXINFO if lparam != 0 => {
+                let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+                apply_monitor_work_area_maximize_bounds(hwnd, lparam as *mut WinMinMaxInfo);
+                result
+            }
+            // Winit may change the HWND style while maximizing/restoring. Keep
+            // the native window-management capability bits before USER32 applies
+            // the style. Winit's frameless WM_NCCALCSIZE still owns the client
+            // layout, so the application-drawn title bar remains visible.
+            WM_STYLECHANGING if wparam as isize == GWL_STYLE as isize && lparam != 0 => {
                 let style = lparam as *mut Win32StyleStruct;
                 unsafe {
                     (*style).style_new =
@@ -1101,6 +1344,7 @@ mod windows_backdrop {
         NATIVE_DECORATIONS_ENABLED.store(native_decorations_enabled, Ordering::Release);
         NATIVE_DECORATIONS_INITIALIZED.store(true, Ordering::Release);
         APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
+        MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
 
         if !native_decorations_enabled {
             // Install the style-filtering subclass before sending Decorations(false).
@@ -1122,8 +1366,9 @@ mod windows_backdrop {
             return;
         }
         // Install the style filter before changing styles. Winit remains the
-        // owner of non-client layout and paint messages; only the style updates
-        // are filtered so caption/border styles cannot reappear on restore.
+        // owner of non-client layout and paint messages; the filter preserves
+        // the caption/system-menu/min-max capabilities needed by Windows while
+        // Winit's WM_NCCALCSIZE keeps the visible title bar application-drawn.
         if !ensure_application_frame_subclass(hwnd) {
             // Without the subclass, keeping WS_THICKFRAME can expose the legacy
             // non-client border. Do not manufacture a hybrid native frame if
@@ -1311,6 +1556,8 @@ mod windows_backdrop {
         NATIVE_DECORATIONS_ENABLED.store(native_decorations_enabled, Ordering::Relaxed);
         NATIVE_DECORATIONS_INITIALIZED.store(true, Ordering::Relaxed);
         APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
+        MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(false, Ordering::Release);
+        MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
         let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
         if hwnd.is_null() {
             return;
@@ -1332,27 +1579,22 @@ mod windows_backdrop {
     #[cfg(test)]
     mod tests {
         use super::{
-            WS_BORDER, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
+            WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
             WS_THICKFRAME, application_managed_style,
         };
 
         #[test]
-        fn application_managed_style_removes_native_caption_but_keeps_resize_frame() {
+        fn application_managed_style_keeps_native_window_management_capabilities() {
             let unrelated = 0x4000_0000_isize;
-            let original = unrelated
-                | WS_BORDER
-                | WS_CAPTION
+            let original = unrelated;
+            let result = application_managed_style(original);
+            let required = WS_CAPTION
                 | WS_THICKFRAME
                 | WS_SYSMENU
                 | WS_MINIMIZEBOX
                 | WS_MAXIMIZEBOX;
-            let result = application_managed_style(original);
 
-            assert_eq!(
-                result & (WS_CAPTION | WS_BORDER | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX),
-                0
-            );
-            assert_ne!(result & WS_THICKFRAME, 0);
+            assert_eq!(result & required, required);
             assert_eq!(result & unrelated, unrelated);
         }
 

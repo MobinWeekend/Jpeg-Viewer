@@ -26,6 +26,9 @@ pub fn custom_titlebar_height(ctx: &egui::Context) -> f32 {
 }
 
 pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    // Clear first so hidden/fullscreen/native-titlebar frames cannot leave a
+    // stale client-relative native maximize hit area behind.
+    crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(None, 1.0);
     if crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         || ctx.input(|input| input.viewport().fullscreen.unwrap_or(false))
     {
@@ -57,6 +60,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             egui::vec2(BTN_GSIZE * 1.99, BTN_GSIZE * 1.6),
         )
     };
+    let mut maximize_button_rect = None;
     let panel_response = egui::Panel::top("jpeg_viewer_custom_titlebar")
         // the look of the title bar
         .show_separator_line(false)
@@ -464,6 +468,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             &visuals,
                             custom_surface_active,
                         );
+                        maximize_button_rect = Some(response.rect);
                         if response.clicked() {
                             let maximized =
                                 ctx.input(|input| input.viewport().maximized.unwrap_or(false));
@@ -490,6 +495,15 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             panel_response.response.rect.height(),
         );
     });
+    if let Some(rect) = maximize_button_rect {
+        let native_pixels_per_point = ctx
+            .input(|input| input.viewport().native_pixels_per_point)
+            .unwrap_or_else(|| ctx.pixels_per_point());
+        crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(
+            Some(rect),
+            native_pixels_per_point,
+        );
+    }
 }
 
 fn render_caption_button(
