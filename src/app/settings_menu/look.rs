@@ -145,7 +145,9 @@ fn render_window_frame_mode(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
     let explanation = match selected.as_str() {
         "os_managed" => {
             if crate::ui_theme::platform_backdrop::supports_frame_only_window_decorations() {
-                "The application frame is disabled. Windows and X11 receive a native resize border without a native title bar; the application keeps its own title bar."
+                "The application frame is disabled. X11 receives a native resize border without a native title bar; the application keeps its own title bar."
+            } else if cfg!(target_os = "windows") {
+                "The application frame and application title bar are disabled. Windows does not provide a supported border-only decoration mode: OS/DE managed therefore uses the normal Windows-native frame and title bar. This avoids the legacy frame produced by a captionless WS_THICKFRAME window."
             } else {
                 "This backend cannot request border-only decorations. It falls back to the operating system's full native window decoration. Standard Wayland exposes server-side or client-side decorations, not frame-only decoration."
             }

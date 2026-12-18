@@ -28,7 +28,9 @@ mod x11_effects;
 pub enum NativeWindowDecorationMode {
     /// Restore the platform's ordinary decoration behavior.
     Default,
-    /// Ask X11/Win32 for a resize border without a native caption/title bar.
+    /// Ask X11 for a resize border without a native caption/title bar.
+    /// Windows deliberately does not use this mode: WS_THICKFRAME without a
+    /// caption produces a legacy non-client frame on current Windows builds.
     FrameOnly,
     /// Remove native decoration; the application draws its own frame.
     None,
@@ -212,17 +214,18 @@ fn max_corner_radius_u8(radii: [u8; 4]) -> u8 {
 }
 
 /// Whether the active native backend supports a resize-border-only decoration.
-/// X11 Motif hints and Win32 non-client styles support this; standard Wayland
-/// xdg-decoration offers only client-side or server-side decorations, not a
-/// border-only mode.
+/// X11 Motif hints can request this. Windows' WS_THICKFRAME is not treated as a
+/// border-only decoration: on modern Windows it creates a legacy non-client
+/// frame when the caption renderer is suppressed. Standard Wayland decoration
+/// offers only client-side or server-side decorations.
 pub fn supports_frame_only_window_decorations() -> bool {
     #[cfg(target_os = "windows")]
     {
-        return MAIN_HWND.load(Ordering::Relaxed) != 0;
+        false
     }
     #[cfg(target_os = "linux")]
     {
-        return x11_decorations::is_available();
+        x11_decorations::is_available()
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
@@ -246,8 +249,12 @@ pub fn set_native_window_decoration_mode(
                     native_decorations_enabled,
                 )
             }
+            // Windows does not have a stable native border-only style. If a
+            // FrameOnly request ever reaches this backend, prefer the normal
+            // OS decoration over manufacturing a captionless WS_THICKFRAME
+            // window (which produces the classic Windows 7-style frame).
             NativeWindowDecorationMode::FrameOnly => {
-                windows_backdrop::set_frame_only_decorations()
+                windows_backdrop::restore_default_decorations(winit_style_changed, true)
             }
             NativeWindowDecorationMode::None => {
                 windows_backdrop::set_application_frame_decorations()
@@ -430,9 +437,9 @@ mod windows_backdrop {
     // decorative egui frame. An undecorated window still needs resize styles,
     // but DWM must not paint a native border/caption beneath its client surface.
     static NATIVE_DECORATIONS_ENABLED: AtomicBool = AtomicBool::new(false);
-    // DWM non-client painting is separate from ownership of the resize border.
-    // FrameOnly keeps WS_THICKFRAME for native resize hit tests, but suppresses
-    // DWM's captionless non-client strip so it cannot appear as a black bar.
+    // DWM non-client painting follows the actual decoration owner. Windows
+    // OS-managed mode uses the complete native frame; application-managed
+    // mode suppresses native rendering for its transparent client surface.
     static DWM_NONCLIENT_RENDERING_ALLOWED: AtomicBool = AtomicBool::new(false);
     // Keep the requested backdrop separate from whether the last API call
     // succeeded, so mode transitions can retry/reapply the material.
@@ -566,7 +573,7 @@ mod windows_backdrop {
                 );
             }
             let _ = set_accent_state(hwnd, ACCENT_DISABLED);
-            set_dwm_border_hidden(hwnd);
+            set_dwm_border_for_current_mode(hwnd);
             return false;
         }
 
@@ -581,7 +588,7 @@ mod windows_backdrop {
         };
         if dwm_result >= 0 {
             let _ = set_accent_state(hwnd, ACCENT_DISABLED);
-            set_dwm_border_hidden(hwnd);
+            set_dwm_border_for_current_mode(hwnd);
             return true;
         }
 
@@ -590,7 +597,7 @@ mod windows_backdrop {
         // policy. Try Acrylic first, then the older blur-behind state.
         let active = set_accent_state(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND)
             || set_accent_state(hwnd, ACCENT_ENABLE_BLURBEHIND);
-        set_dwm_border_hidden(hwnd);
+        set_dwm_border_for_current_mode(hwnd);
         active
     }
 
@@ -603,21 +610,31 @@ mod windows_backdrop {
         let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
         if !hwnd.is_null() {
             // Some Windows builds restore the accent border when the backdrop
-            // is re-applied. Keep the application surface borderless afterward.
-            set_dwm_border_hidden(hwnd);
+            // is re-applied. Reassert the border policy for the current owner:
+            // native Windows border for OS-managed mode, no border for app mode.
+            set_dwm_border_for_current_mode(hwnd);
         }
         active
     }
 
-    fn set_dwm_border_hidden(hwnd: *mut c_void) {
-        // DWMWA_COLOR_NONE suppresses the one-pixel DWM outline that otherwise
-        // appears as a white line around frameless/transparent windows on Win11.
-        let no_border = DWM_COLOR_NONE;
+    fn set_dwm_border_for_current_mode(hwnd: *mut c_void) {
+        // Preserve Windows' own border when it owns window decorations. Only
+        // suppress the DWM outline for application-managed, borderless windows.
+        // Before the first decoration transition, leave the OS default alone
+        // rather than briefly hiding the border of an initially decorated HWND.
+        if !NATIVE_DECORATIONS_INITIALIZED.load(Ordering::Relaxed) {
+            return;
+        }
+        let border_color = if NATIVE_DECORATIONS_ENABLED.load(Ordering::Relaxed) {
+            DWM_COLOR_DEFAULT
+        } else {
+            DWM_COLOR_NONE
+        };
         unsafe {
             let _ = DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_BORDER_COLOR,
-                &no_border as *const u32 as *const c_void,
+                &border_color as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             );
         }
@@ -639,7 +656,17 @@ mod windows_backdrop {
         // Windows 11 DWM owns the corner clipping, so do not repeatedly call
         // SetWindowRgn(hwnd, NULL): that resets the window region and can cause
         // a visible rectangular frame to flash behind the rounded client.
-        let preference = if enabled { 2_u8 } else { 1_u8 };
+        // Let DWM choose its normal Windows 11 corner treatment whenever the
+        // OS owns decorations. Explicit round/square preferences are only for
+        // the application's borderless surface.
+        let native_decorations = NATIVE_DECORATIONS_ENABLED.load(Ordering::Relaxed);
+        let preference = if native_decorations {
+            0_u8 // DWMWCP_DEFAULT
+        } else if enabled {
+            2_u8 // DWMWCP_ROUND
+        } else {
+            1_u8 // DWMWCP_DONOTROUND
+        };
         let api_state = DWM_CORNER_API_STATE.load(Ordering::Relaxed);
         if api_state != 2 {
             let previous = LAST_DWM_CORNER_PREFERENCE.load(Ordering::Relaxed);
@@ -659,7 +686,7 @@ mod windows_backdrop {
                     // DWM's transparent border is disabled once, alongside the
                     // first successful corner request. The compositor shadow
                     // remains owned by DWM and stays outside the HWND.
-                    set_dwm_border_hidden(hwnd);
+                    set_dwm_border_for_current_mode(hwnd);
                     return;
                 }
                 DWM_CORNER_API_STATE.store(2, Ordering::Relaxed);
@@ -673,7 +700,9 @@ mod windows_backdrop {
         // Windows 8/10 fallback. HRGN is only replaced when the effective
         // radius or outer window dimensions change; it is not recreated every
         // frame. This also keeps the resize-time region matched to the HWND.
-        let radius = if NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed) {
+        let radius = if NATIVE_DECORATIONS_ENABLED.load(Ordering::Relaxed) {
+            0
+        } else if NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed) {
             NATIVE_FRAME_CORNER_RADIUS.load(Ordering::Relaxed)
         } else if NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed) {
             8
@@ -806,7 +835,7 @@ mod windows_backdrop {
         // The Windows 10 accent policy / Windows 11 system-backdrop attribute
         // provide the client-area material without exposing a native frame.
         let _ = extend_dwm_frame(hwnd, false);
-        set_dwm_border_hidden(hwnd);
+        set_dwm_border_for_current_mode(hwnd);
         apply_effective_window_shape(if frame_active {
             corner_radius > 0
         } else {
@@ -844,11 +873,10 @@ mod windows_backdrop {
             return;
         }
 
-        // Keep WS_THICKFRAME so Win32/Winit can continue to provide edge resize,
-        // Aero Snap, and native window tracking. Remove the caption/menu/border
-        // styles and explicitly suppress DWM non-client rendering. Without the
-        // latter, DWM can draw a second caption/frame underneath the transparent
-        // egui client surface even after WS_CAPTION has been removed.
+        // Application-managed mode intentionally removes the complete native
+        // caption/border. Keep WS_THICKFRAME for Win32 resize tracking and Aero
+        // Snap; suppress DWM non-client rendering so it cannot paint a legacy
+        // frame underneath the transparent egui client surface.
         capture_winit_style(hwnd);
         unsafe {
             let current = GetWindowLongPtrW(hwnd, GWL_STYLE);
@@ -1013,50 +1041,6 @@ mod windows_backdrop {
         }
     }
 
-    pub(super) fn set_frame_only_decorations() {
-        NATIVE_DECORATIONS_ENABLED.store(true, Ordering::Relaxed);
-        DWM_NONCLIENT_RENDERING_ALLOWED.store(false, Ordering::Relaxed);
-        NATIVE_DECORATIONS_INITIALIZED.store(true, Ordering::Relaxed);
-        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
-        if hwnd.is_null() {
-            return;
-        }
-        let _ = extend_dwm_frame(hwnd, false);
-        capture_winit_style(hwnd);
-        unsafe {
-            let current = GetWindowLongPtrW(hwnd, GWL_STYLE);
-            // OS/DE-managed mode intentionally retains the native resize frame,
-            // but removes the native caption and its system buttons.
-            let frame_only = (current
-                & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_BORDER))
-                | WS_THICKFRAME;
-            if frame_only != current {
-                let _ = SetWindowLongPtrW(hwnd, GWL_STYLE, frame_only);
-                let _ = SetWindowPos(
-                    hwnd,
-                    std::ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                );
-            }
-            // The native style continues to provide resize hit tests, but DWM
-            // must not paint the captionless non-client strip. That strip is the
-            // black band visible above the glass surface in FrameOnly mode.
-            let policy = DWMNCRP_DISABLED;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_NCRENDERING_POLICY,
-                &policy as *const u32 as *const c_void,
-                std::mem::size_of::<u32>() as u32,
-            );
-        }
-        set_dwm_border_hidden(hwnd);
-        LAST_SHADOW_STATE_KEY.store(u64::MAX, Ordering::Relaxed);
-    }
-
     pub(super) fn restore_default_decorations(
         winit_style_changed: bool,
         native_decorations_enabled: bool,
@@ -1070,9 +1054,8 @@ mod windows_backdrop {
         }
 
         // Winit owns style changes whenever the Decorations boolean changed.
-        // If only the ownership mode changed (for example FrameOnly -> Default,
-        // both decorated=true), Winit sees no boolean diff, so restore exactly
-        // the style snapshot taken immediately before our last override.
+        // If the boolean did not change, restore the saved Winit style bits from
+        // an earlier application-managed transition, if one exists.
         if winit_style_changed {
             WINIT_STYLE_BASELINE.store(isize::MIN, Ordering::Relaxed);
         } else {
@@ -1080,10 +1063,10 @@ mod windows_backdrop {
         }
         let _ = extend_dwm_frame(hwnd, false);
         unsafe {
-            // Even when Winit's default mode is undecorated, DWM must not
-            // reconstruct the non-client border from WS_THICKFRAME. The app
-            // owns edge hit-testing in that state; only native-decorated mode
-            // should let DWM render native non-client visuals.
+            // Native-decorated windows use the complete Windows non-client
+            // frame. Borderless application-managed windows keep DWM's
+            // non-client renderer disabled so no legacy frame can appear under
+            // the transparent client surface.
             let policy = if native_decorations_enabled {
                 DWMNCRP_USEWINDOWSTYLE
             } else {
@@ -1095,16 +1078,9 @@ mod windows_backdrop {
                 &policy as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             );
-            // Do not restore DWM's default one-pixel accent border: it is the
-            // white line visible along the top edge of the custom/translucent UI.
-            let no_border = DWM_COLOR_NONE;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_BORDER_COLOR,
-                &no_border as *const u32 as *const c_void,
-                std::mem::size_of::<u32>() as u32,
-            );
         }
+        set_dwm_border_for_current_mode(hwnd);
+        apply_effective_window_shape(false);
         LAST_SHADOW_STATE_KEY.store(u64::MAX, Ordering::Relaxed);
     }
 }
@@ -1411,3 +1387,13 @@ mod macos_backdrop {
 
 #[cfg(target_os = "linux")]
 mod wayland_backdrop;
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_decoration_tests {
+    #[test]
+    fn windows_uses_full_native_decorations_in_os_managed_mode() {
+        // A captionless WS_THICKFRAME window produces a legacy frame on current
+        // Windows releases, so the app must use the normal native decoration.
+        assert!(!super::supports_frame_only_window_decorations());
+    }
+}

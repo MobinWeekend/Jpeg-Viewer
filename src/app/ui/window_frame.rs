@@ -406,9 +406,10 @@ pub(crate) fn main_window_caption_button_corner_radius(
 }
 
 /// The native title bar is independent of root-frame ownership in Default mode.
-/// The two explicit modes take precedence: Application managed always uses the
-/// application's title bar; OS/DE managed uses a native title bar only when the
-/// active backend cannot request a border-only native decoration.
+/// Application managed always uses the application's title bar. OS/DE managed
+/// uses a native title bar on Windows and on backends without border-only
+/// decoration support; X11 can retain the application's title bar with a
+/// compositor-managed resize border.
 pub(crate) fn uses_native_titlebar(settings: &AppSettings) -> bool {
     match settings.window_frame_mode.as_str() {
         "application_managed" => false,
@@ -437,11 +438,22 @@ pub(crate) fn native_decorations_enabled(settings: &AppSettings) -> bool {
     }
 }
 
+fn os_managed_decoration_mode(frame_only_supported: bool) -> NativeWindowDecorationMode {
+    if frame_only_supported {
+        NativeWindowDecorationMode::FrameOnly
+    } else {
+        // On Windows, border-only WS_THICKFRAME styling produces a legacy
+        // native frame. Use the normal OS decoration instead. This is also
+        // the only supported mode on standard Wayland.
+        NativeWindowDecorationMode::Default
+    }
+}
+
 fn native_decoration_mode(settings: &AppSettings) -> NativeWindowDecorationMode {
     match settings.window_frame_mode.as_str() {
-        "os_managed" if crate::ui_theme::platform_backdrop::supports_frame_only_window_decorations() => {
-            NativeWindowDecorationMode::FrameOnly
-        }
+        "os_managed" => os_managed_decoration_mode(
+            crate::ui_theme::platform_backdrop::supports_frame_only_window_decorations(),
+        ),
         "application_managed" => NativeWindowDecorationMode::None,
         "default" | "" => {
             if settings.show_titlebar {
@@ -460,9 +472,9 @@ fn native_decoration_mode(settings: &AppSettings) -> NativeWindowDecorationMode 
     }
 }
 
-/// Keep Winit's decoration request and native X11/Win32 frame-only override in
-/// sync. The native override is applied one frame after sending Decorations so
-/// Winit cannot immediately overwrite the platform-specific style/hint.
+/// Keep Winit's decoration request and native X11 frame-only override in sync.
+/// The native override is applied one frame after sending Decorations so Winit
+/// cannot immediately overwrite the platform-specific hint.
 pub(crate) fn sync_native_window_decorations(ctx: &egui::Context, settings: &AppSettings) {
     let decorations_enabled = native_decorations_enabled(settings);
     let mode = native_decoration_mode(settings);
@@ -588,6 +600,18 @@ pub(crate) fn main_window_surface_bottom_inset(ctx: &egui::Context) -> f32 {
 #[cfg(test)]
 mod shadow_margin_tests {
     use super::*;
+
+    #[test]
+    fn os_managed_uses_frame_only_when_the_backend_supports_it() {
+        assert_eq!(
+            os_managed_decoration_mode(true),
+            NativeWindowDecorationMode::FrameOnly,
+        );
+        assert_eq!(
+            os_managed_decoration_mode(false),
+            NativeWindowDecorationMode::Default,
+        );
+    }
 
     #[test]
     fn caption_button_subtle_radius_allows_square_themes() {
