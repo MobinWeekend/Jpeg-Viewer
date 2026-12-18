@@ -1,4 +1,4 @@
-use super::{AppSettings, SettingsManager};
+use super::{AppSettings, SettingsManager, SETTINGS_SCHEMA_VERSION};
 use std::fs;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -43,7 +43,7 @@ fn legacy_settings_load_with_defaults_and_are_versioned_on_save() {
 
     SettingsManager::save_to_file(&path, &loaded).unwrap();
     let saved = fs::read_to_string(&path).unwrap();
-    assert!(saved.contains("schema_version=27"));
+    assert!(saved.contains(&format!("schema_version={SETTINGS_SCHEMA_VERSION}")));
     let _ = fs::remove_file(path);
 }
 
