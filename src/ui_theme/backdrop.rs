@@ -9,6 +9,8 @@ const OS_BACKGROUND_BLUR_CONFIGURED_ID: &str =
     "jpeg_viewer_os_background_blur_preference_configured";
 const OS_BACKGROUND_BLUR_FULLSCREEN_DISABLE_ID: &str =
     "jpeg_viewer_os_background_blur_fullscreen_disable";
+const OS_BACKGROUND_BLUR_TILED_DISABLE_ID: &str =
+    "jpeg_viewer_os_background_blur_tiled_disable";
 const OS_BACKGROUND_BLUR_APPLIED_ID: &str = "jpeg_viewer_os_background_blur_applied";
 const OS_BACKGROUND_BLUR_LAST_EFFECTIVE_ID: &str = "jpeg_viewer_os_background_blur_last_effective";
 const MAIN_VIEW_OPACITY_ID: &str = "jpeg_viewer_main_view_opacity";
@@ -247,14 +249,53 @@ pub fn disable_os_background_blur_in_fullscreen_preference(ctx: &egui::Context) 
     })
 }
 
+/// Control whether an OS-reported snapped/arranged window suppresses the glass effect.
+pub fn set_disable_os_background_blur_when_tiled(ctx: &egui::Context, disabled: bool) {
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            egui::Id::unique(OS_BACKGROUND_BLUR_TILED_DISABLE_ID),
+            disabled,
+        );
+    });
+    sync_os_background_blur(ctx);
+}
+
+pub fn disable_os_background_blur_when_tiled_preference(ctx: &egui::Context) -> bool {
+    ctx.data(|data| {
+        data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_TILED_DISABLE_ID))
+            .unwrap_or(true)
+    })
+}
+
+/// Query the platform's explicit native snapped/arranged state. Do not infer
+/// tiling from monitor edges or window dimensions: those heuristics misclassify
+/// intentionally sized windows and cannot reliably distinguish compositor state.
+fn native_window_is_arranged(ctx: &egui::Context) -> bool {
+    let (fullscreen, maximized) = ctx.input(|input| {
+        let viewport = input.viewport();
+        (
+            viewport.fullscreen.unwrap_or(false),
+            viewport.maximized.unwrap_or(false),
+        )
+    });
+
+    // Fullscreen and ordinary full-window maximize keep their separate behavior.
+    if fullscreen || maximized {
+        return false;
+    }
+
+    crate::ui_theme::platform_backdrop::is_native_window_arranged()
+}
+
 /// Whether glass is currently effective for drawing UI surfaces. This returns false
 /// when the preference is off, the active theme or desktop does not permit the
-/// effect, or fullscreen suppression is enabled while the viewport is fullscreen.
+/// effect, or the configured fullscreen/native-arrangement suppression is active.
 pub fn os_background_blur_enabled(ctx: &egui::Context) -> bool {
     let requested = os_background_blur_preference(ctx);
-    let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-    let suppressed_in_fullscreen =
-        fullscreen && disable_os_background_blur_in_fullscreen_preference(ctx);
+    if !requested {
+        return false;
+    }
+
     // The compositor's own frosted-window setting is cached as a platform
     // capability. Rendering only consumes this generic allow/deny value; it does
     // not inspect a theme or desktop identity.
@@ -263,7 +304,18 @@ pub fn os_background_blur_enabled(ctx: &egui::Context) -> bool {
         .unwrap_or(true);
     let theme_allows_transparency =
         super::preferences::active_theme_feature_preferences(ctx).supports_window_transparency;
-    requested && desktop_allows_frosted && theme_allows_transparency && !suppressed_in_fullscreen
+    if !desktop_allows_frosted || !theme_allows_transparency {
+        return false;
+    }
+
+    let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+    let suppressed_in_fullscreen =
+        fullscreen && disable_os_background_blur_in_fullscreen_preference(ctx);
+    let suppressed_when_tiled = !fullscreen
+        && disable_os_background_blur_when_tiled_preference(ctx)
+        && native_window_is_arranged(ctx);
+
+    !suppressed_in_fullscreen && !suppressed_when_tiled
 }
 
 /// Synchronize the native backdrop with the effective UI preference. Returns true if

@@ -361,6 +361,19 @@ pub fn set_native_maximize_button_hit_rect(
     let _ = (ctx, rect, native_pixels_per_point);
 }
 
+/// Publish the custom title bar's caption-control cluster so resize-border
+/// hit testing does not steal clicks from its minimize or close buttons.
+pub fn set_native_caption_buttons_hit_rect(
+    rect: Option<eframe::egui::Rect>,
+    native_pixels_per_point: f32,
+) {
+    #[cfg(target_os = "windows")]
+    windows_backdrop::set_caption_buttons_hit_rect(rect, native_pixels_per_point);
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = (rect, native_pixels_per_point);
+}
+
 /// Whether Windows currently reports the custom maximize caption button as hovered.
 /// The OS sends non-client mouse messages for HTMAXBUTTON, not egui's usual client
 /// pointer events, so the Windows backend mirrors that state into the caption UI.
@@ -447,9 +460,20 @@ pub fn set_native_titlebar_color(color: Option<[u8; 3]>) {
 /// clipping. Linux window managers/compositors own this policy and cannot be
 /// reliably overridden by an application, especially under Wayland.
 ///
-/// On Windows, keep the requested DWM preference stable while maximized or
-/// fullscreen: DWM rounds only when appropriate. Windows 8/10 use a manual
-/// region fallback, which is made rectangular for those states.
+/// Tell the Windows backend when the HWND is in true fullscreen mode.
+/// Unlike ordinary maximization, borderless fullscreen must explicitly opt out
+/// of DWM corner rounding so the top corners cover the entire display.
+pub fn set_native_window_fullscreen(fullscreen: bool) {
+    #[cfg(target_os = "windows")]
+    windows_backdrop::set_fullscreen(fullscreen);
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = fullscreen;
+}
+
+/// Keep the requested DWM preference stable for ordinary maximization. True
+/// fullscreen is tracked separately and explicitly disables DWM corner rounding.
+/// Windows 8/10 use a manual region fallback, made rectangular in both states.
 pub fn set_native_window_shape(enabled: bool, maximized_or_fullscreen: bool) {
     let requested = native_window_shape_state_key(enabled, maximized_or_fullscreen);
     if LAST_NATIVE_WINDOW_SHAPE.swap(requested, Ordering::Relaxed) == requested {
@@ -467,6 +491,22 @@ pub fn set_native_window_shape(enabled: bool, maximized_or_fullscreen: bool) {
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = (enabled, maximized_or_fullscreen);
+}
+
+/// Query an explicit OS-reported snapped/arranged state.
+///
+/// Windows exposes this through User32's `IsWindowArranged` API. Other platforms
+/// return false until their windowing backend exposes a native tiled-state signal;
+/// no monitor-edge or viewport-size inference is performed.
+pub fn is_native_window_arranged() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows_backdrop::is_native_window_arranged()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
 }
 
 /// Whether the native system/compositor backdrop was successfully requested and is enabled.
@@ -539,6 +579,7 @@ mod windows_backdrop {
         *mut WindowCompositionAttributeData,
     ) -> i32;
     type FarProc = unsafe extern "system" fn() -> isize;
+    type IsWindowArrangedFn = unsafe extern "system" fn(*mut c_void) -> i32;
 
     static NATIVE_FRAME_ACTIVE: AtomicBool = AtomicBool::new(false);
     // Decoration ownership is independent of the decorative egui frame. In
@@ -548,6 +589,9 @@ mod windows_backdrop {
     // Keep DWM's one-pixel border suppressed while maximized/fullscreen, even
     // when a backdrop or decoration-mode refresh reapplies the normal policy.
     static NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+    // Fullscreen is tracked separately from ordinary maximization because
+    // Windows 11 may still round a borderless fullscreen HWND with DWMWCP_ROUND.
+    static NATIVE_WINDOW_FULLSCREEN: AtomicBool = AtomicBool::new(false);
     // Keep the requested backdrop separate from whether the last API call
     // succeeded, so mode transitions can retry/reapply the material.
     static BACKDROP_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -569,8 +613,9 @@ mod windows_backdrop {
     // instead of leaving the HWND with a hybrid style from both modes.
     static WINIT_STYLE_BASELINE: AtomicIsize = AtomicIsize::new(isize::MIN);
     // SetWindowSubclass is installed on the HWND's owning UI thread. The
-    // callback filters Winit style changes and forwards non-client layout/paint
-    // to Winit, correcting only its documented one-pixel undecorated top inset.
+    // callback filters Winit style changes, supplies the native sizing-border
+    // hit tests for the client-drawn frame, and forwards non-client layout/paint
+    // to Winit while correcting its documented one-pixel top inset.
     static APPLICATION_FRAME_SUBCLASS_HWND: AtomicUsize = AtomicUsize::new(0);
     // Set only after the app-managed non-client layout has received one
     // SWP_FRAMECHANGED recalculation. Reset before each decoration transition.
@@ -584,6 +629,13 @@ mod windows_backdrop {
     static MAXIMIZE_BUTTON_TOP: AtomicI32 = AtomicI32::new(0);
     static MAXIMIZE_BUTTON_RIGHT: AtomicI32 = AtomicI32::new(0);
     static MAXIMIZE_BUTTON_BOTTOM: AtomicI32 = AtomicI32::new(0);
+    // Keep the other two custom caption controls in client space so native edge
+    // hit testing cannot steal their clicks where they touch the top/right edge.
+    static CAPTION_BUTTONS_HIT_TEST_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static CAPTION_BUTTONS_LEFT: AtomicI32 = AtomicI32::new(0);
+    static CAPTION_BUTTONS_TOP: AtomicI32 = AtomicI32::new(0);
+    static CAPTION_BUTTONS_RIGHT: AtomicI32 = AtomicI32::new(0);
+    static CAPTION_BUTTONS_BOTTOM: AtomicI32 = AtomicI32::new(0);
     // HTMAXBUTTON converts client mouse input into non-client input. Mirror the
     // resulting native hover/press state back into egui so the custom button can
     // still render its normal interactive states.
@@ -650,6 +702,8 @@ mod windows_backdrop {
     unsafe extern "system" {
         fn GetWindowRect(hwnd: *mut c_void, rect: *mut WinRect) -> i32;
         fn ScreenToClient(hwnd: *mut c_void, point: *mut WinPoint) -> i32;
+        fn GetDpiForWindow(hwnd: *mut c_void) -> u32;
+        fn GetSystemMetricsForDpi(index: i32, dpi: u32) -> i32;
         fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
         fn MonitorFromWindow(hwnd: *mut c_void, flags: u32) -> *mut c_void;
         fn GetMonitorInfoW(
@@ -858,6 +912,23 @@ mod windows_backdrop {
         set_dwm_border_color(hwnd, border_color);
     }
 
+    pub(super) fn set_fullscreen(fullscreen: bool) {
+        if NATIVE_WINDOW_FULLSCREEN.swap(fullscreen, Ordering::AcqRel) == fullscreen {
+            return;
+        }
+
+        let hwnd = MAIN_HWND.load(Ordering::Acquire) as *mut c_void;
+        if hwnd.is_null() {
+            return;
+        }
+
+        // Explicitly opt out while fullscreen, then restore the configured
+        // native decoration/corner policy when leaving fullscreen. DWM's
+        // DWMWCP_ROUND is only a request to round "if appropriate" and can
+        // leave borderless fullscreen windows with rounded display corners.
+        apply_effective_window_shape(NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed));
+    }
+
     pub(super) fn set_window_shape(enabled: bool, maximized_or_fullscreen: bool) {
         NATIVE_ROUNDING_PREFERENCE.store(enabled, Ordering::Relaxed);
         NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN
@@ -871,12 +942,13 @@ mod windows_backdrop {
             set_dwm_border_for_current_mode(hwnd);
         }
         if maximized_or_fullscreen {
-            // DWMWCP_ROUND means "round if appropriate". Leave the existing
-            // DWM preference untouched during maximize/fullscreen transitions;
-            // DWM will suppress rounding while maximized and restore it when
-            // the window returns to its normal size. Older Windows versions
-            // need an explicit rectangular HRGN because they lack this policy.
-            if DWM_CORNER_API_STATE.load(Ordering::Relaxed) == 2 {
+            if NATIVE_WINDOW_FULLSCREEN.load(Ordering::Acquire) {
+                // Unlike an ordinary maximized window, a borderless fullscreen
+                // window needs an explicit DWMWCP_DONOTROUND request.
+                apply_effective_window_shape(enabled);
+            } else if DWM_CORNER_API_STATE.load(Ordering::Relaxed) == 2 {
+                // Windows 8/10 lack the DWM corner-preference API. Keep the
+                // fallback region rectangular while ordinarily maximized.
                 let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
                 if !hwnd.is_null() {
                     let _ = apply_native_window_region(hwnd, 0);
@@ -897,12 +969,13 @@ mod windows_backdrop {
         // then only send an attribute when its requested value changes. On
         // Windows 11 DWM owns the corner clipping, so do not repeatedly call
         // SetWindowRgn(hwnd, NULL): that resets the window region and can cause
-        // a visible rectangular frame to flash behind the rounded client.
-        // Let DWM choose its normal Windows 11 corner treatment whenever the
-        // OS owns decorations. Explicit round/square preferences are only for
-        // the application's borderless surface.
+        // a visible rectangular frame to flash. Let DWM choose its normal
+        // policy for OS-owned decorations, except that true fullscreen always
+        // opts out of rounding so the HWND fills the display's top corners.
         let native_decorations = NATIVE_DECORATIONS_ENABLED.load(Ordering::Relaxed);
-        let preference = if native_decorations {
+        let preference = if NATIVE_WINDOW_FULLSCREEN.load(Ordering::Acquire) {
+            1_u8 // DWMWCP_DONOTROUND while fullscreen
+        } else if native_decorations {
             0_u8 // DWMWCP_DEFAULT
         } else if enabled {
             2_u8 // DWMWCP_ROUND
@@ -942,7 +1015,10 @@ mod windows_backdrop {
         // Windows 8/10 fallback. HRGN is only replaced when the effective
         // radius or outer window dimensions change; it is not recreated every
         // frame. This also keeps the resize-time region matched to the HWND.
-        let radius = if NATIVE_DECORATIONS_ENABLED.load(Ordering::Relaxed) {
+        let radius = if NATIVE_WINDOW_FULLSCREEN.load(Ordering::Acquire)
+            || NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN.load(Ordering::Acquire)
+            || NATIVE_DECORATIONS_ENABLED.load(Ordering::Relaxed)
+        {
             0
         } else if NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed) {
             NATIVE_FRAME_CORNER_RADIUS.load(Ordering::Relaxed)
@@ -1017,12 +1093,12 @@ mod windows_backdrop {
         let radius = radius.max(0.0).round() as u32;
         NATIVE_FRAME_CORNER_RADIUS.store(radius, Ordering::Relaxed);
 
-        // Do not change DWM corner policy as the window enters or leaves the
-        // maximized/fullscreen state. DWMWCP_ROUND explicitly means "round if
-        // appropriate"; DWM knows that maximized windows should be square and
-        // will restore the requested rounding automatically on restore. On
-        // Windows 8/10, which lack the DWM corner API, clear the fallback HRGN
-        // while maximized and recreate it when the window is restored.
+        // Ordinary maximization keeps the current DWM policy: Windows 11
+        // suppresses rounding for maximized windows and restores the requested
+        // policy after restore. True fullscreen is handled separately by
+        // set_fullscreen(), which explicitly opts out of rounding. On Windows
+        // 8/10, clear the fallback HRGN while maximized/fullscreen and recreate
+        // it when the window returns to its normal state.
         if maximized_or_fullscreen {
             if DWM_CORNER_API_STATE.load(Ordering::Relaxed) == 2 {
                 let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
@@ -1068,6 +1144,7 @@ mod windows_backdrop {
         }
         APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
         MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(false, Ordering::Release);
+        CAPTION_BUTTONS_HIT_TEST_ACTIVE.store(false, Ordering::Release);
         set_maximize_button_hovered(false);
         MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
         LAST_DWM_CORNER_PREFERENCE.store(u8::MAX, Ordering::Relaxed);
@@ -1076,6 +1153,7 @@ mod windows_backdrop {
         NATIVE_DECORATIONS_ENABLED.store(false, Ordering::Relaxed);
         NATIVE_DECORATIONS_INITIALIZED.store(false, Ordering::Relaxed);
         NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN.store(false, Ordering::Relaxed);
+        NATIVE_WINDOW_FULLSCREEN.store(false, Ordering::Relaxed);
         WINIT_STYLE_BASELINE.store(isize::MIN, Ordering::Relaxed);
     }
 
@@ -1105,6 +1183,17 @@ mod windows_backdrop {
     const WM_LBUTTONUP: u32 = 0x0202;
     const WM_CAPTURECHANGED: u32 = 0x0215;
     const HTMAXBUTTON: isize = 9;
+    const HTLEFT: isize = 10;
+    const HTRIGHT: isize = 11;
+    const HTTOP: isize = 12;
+    const HTTOPLEFT: isize = 13;
+    const HTTOPRIGHT: isize = 14;
+    const HTBOTTOM: isize = 15;
+    const HTBOTTOMLEFT: isize = 16;
+    const HTBOTTOMRIGHT: isize = 17;
+    const SM_CXSIZEFRAME: i32 = 32;
+    const SM_CYSIZEFRAME: i32 = 33;
+    const SM_CXPADDEDBORDER: i32 = 92;
     const TME_HOVER: u32 = 0x0000_0001;
     const TME_LEAVE: u32 = 0x0000_0002;
     const TME_NONCLIENT: u32 = 0x0000_0010;
@@ -1152,6 +1241,32 @@ mod windows_backdrop {
         MAXIMIZE_BUTTON_RIGHT.store((rect.right() * scale).ceil() as i32, Ordering::Relaxed);
         MAXIMIZE_BUTTON_BOTTOM.store((rect.bottom() * scale).ceil() as i32, Ordering::Relaxed);
         MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(true, Ordering::Release);
+    }
+
+    pub(super) fn set_caption_buttons_hit_rect(
+        rect: Option<eframe::egui::Rect>,
+        native_pixels_per_point: f32,
+    ) {
+        let Some(rect) = rect.filter(|rect| {
+            rect.left().is_finite()
+                && rect.top().is_finite()
+                && rect.right().is_finite()
+                && rect.bottom().is_finite()
+                && rect.width() > 0.0
+                && rect.height() > 0.0
+                && native_pixels_per_point.is_finite()
+                && native_pixels_per_point > 0.0
+        }) else {
+            CAPTION_BUTTONS_HIT_TEST_ACTIVE.store(false, Ordering::Release);
+            return;
+        };
+
+        let scale = native_pixels_per_point;
+        CAPTION_BUTTONS_LEFT.store((rect.left() * scale).floor() as i32, Ordering::Relaxed);
+        CAPTION_BUTTONS_TOP.store((rect.top() * scale).floor() as i32, Ordering::Relaxed);
+        CAPTION_BUTTONS_RIGHT.store((rect.right() * scale).ceil() as i32, Ordering::Relaxed);
+        CAPTION_BUTTONS_BOTTOM.store((rect.bottom() * scale).ceil() as i32, Ordering::Relaxed);
+        CAPTION_BUTTONS_HIT_TEST_ACTIVE.store(true, Ordering::Release);
     }
 
     pub(super) fn maximize_button_hovered() -> bool {
@@ -1221,6 +1336,92 @@ mod windows_backdrop {
             return false;
         }
         is_maximize_button_client_point(point.x, point.y)
+    }
+
+    fn is_caption_buttons_client_point(x: i32, y: i32) -> bool {
+        CAPTION_BUTTONS_HIT_TEST_ACTIVE.load(Ordering::Acquire)
+            && x >= CAPTION_BUTTONS_LEFT.load(Ordering::Relaxed)
+            && x < CAPTION_BUTTONS_RIGHT.load(Ordering::Relaxed)
+            && y >= CAPTION_BUTTONS_TOP.load(Ordering::Relaxed)
+            && y < CAPTION_BUTTONS_BOTTOM.load(Ordering::Relaxed)
+    }
+
+    /// Return the native sizing-border hit test for the custom-framed window.
+    ///
+    /// Winit keeps the HWND's client surface frameless through WM_NCCALCSIZE.
+    /// That means the usual DefWindowProc frame hit test is not sufficient for
+    /// every custom-frame configuration, even though WS_THICKFRAME is retained.
+    /// Recreate the sizing border using the window's DPI-scaled Win32 metrics so
+    /// Windows receives HTTOP/HTBOTTOM/etc. The OS can then handle dragging,
+    /// resizing, and its native non-client double-click actions (vertical
+    /// maximize on the top/bottom edge) without app-side size calculations.
+    fn resize_border_hit_test(hwnd: *mut c_void, lparam: isize) -> Option<isize> {
+        if hwnd.is_null()
+            || NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN.load(Ordering::Acquire)
+            || unsafe { IsZoomed(hwnd) } != 0
+        {
+            return None;
+        }
+
+        let mut rect = WinRect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return None;
+        }
+
+        let point = unpack_mouse_point(lparam);
+        if point.x < rect.left
+            || point.x >= rect.right
+            || point.y < rect.top
+            || point.y >= rect.bottom
+        {
+            return None;
+        }
+
+        // The custom minimize/close controls sit against the top/right edges.
+        // Keep their whole hit area client-side; the maximize button is handled
+        // earlier with HTMAXBUTTON for Windows 11 Snap Layouts.
+        if CAPTION_BUTTONS_HIT_TEST_ACTIVE.load(Ordering::Acquire) {
+            let mut client_point = WinPoint { x: point.x, y: point.y };
+            if unsafe { ScreenToClient(hwnd, &mut client_point) } != 0
+                && is_caption_buttons_client_point(client_point.x, client_point.y)
+            {
+                return None;
+            }
+        }
+
+        let dpi = match unsafe { GetDpiForWindow(hwnd) } {
+            0 => 96,
+            value => value,
+        };
+        let padded_border = unsafe { GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) }.max(0);
+        let border_x = unsafe { GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) }
+            .max(1)
+            .saturating_add(padded_border);
+        let border_y = unsafe { GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) }
+            .max(1)
+            .saturating_add(padded_border);
+
+        let on_left = point.x < rect.left.saturating_add(border_x);
+        let on_right = point.x >= rect.right.saturating_sub(border_x);
+        let on_top = point.y < rect.top.saturating_add(border_y);
+        let on_bottom = point.y >= rect.bottom.saturating_sub(border_y);
+
+        match (on_top, on_bottom, on_left, on_right) {
+            (true, _, true, _) => Some(HTTOPLEFT),
+            (true, _, _, true) => Some(HTTOPRIGHT),
+            (_, true, true, _) => Some(HTBOTTOMLEFT),
+            (_, true, _, true) => Some(HTBOTTOMRIGHT),
+            (true, _, _, _) => Some(HTTOP),
+            (_, true, _, _) => Some(HTBOTTOM),
+            (_, _, true, _) => Some(HTLEFT),
+            (_, _, _, true) => Some(HTRIGHT),
+            _ => None,
+        }
     }
 
     fn toggle_native_maximize_state(hwnd: *mut c_void) {
@@ -1308,9 +1509,13 @@ mod windows_backdrop {
                 } != 0;
 
                 if is_maximize_button_hit(hwnd, lparam) {
+                    // Preserve the app-drawn caption button, even if its visual
+                    // bounds approach the top resize strip.
                     HTMAXBUTTON
                 } else if dwm_handled {
                     dwm_result
+                } else if let Some(resize_hit) = resize_border_hit_test(hwnd, lparam) {
+                    resize_hit
                 } else {
                     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
                 }
@@ -1377,6 +1582,13 @@ mod windows_backdrop {
                     let _ = SetCapture(hwnd);
                 }
                 0
+            }
+            // Sizing-border presses and double-clicks must continue through
+            // Winit to DefWindowProc. In particular, DefWindowProc handles the
+            // native HTTOP/HTBOTTOM double-click action that vertically
+            // maximizes/restores a resizable window.
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => {
+                unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
             }
             WM_NCLBUTTONUP if MAXIMIZE_BUTTON_PRESSED.swap(false, Ordering::AcqRel) => {
                 let clicked = is_maximize_button_hit(hwnd, lparam);
@@ -1537,9 +1749,9 @@ mod windows_backdrop {
 
     /// Winit's style changes are filtered by WM_STYLECHANGING, so this per-loop
     /// check only reinstalls the subclass if the root HWND has been recreated.
-    /// Non-client layout/paint messages are delegated to Winit; the callback
-    /// only removes its documented one-pixel top inset from the resulting rect.
-    /// It never calls SetWindowPos or forces a non-client repaint while resizing.
+    /// Non-client layout/paint messages are delegated to Winit; this subclass
+    /// adds DPI-aware resize-edge hit tests and removes only Winit's documented
+    /// one-pixel top inset. It never forces a non-client repaint while resizing.
     pub(super) fn maintain_application_frame_decorations() {
         if !application_frame_subclass_active() {
             return;
@@ -1563,9 +1775,9 @@ mod windows_backdrop {
 
         if !native_decorations_enabled {
             // Install the style-filtering subclass before sending Decorations(false).
-            // Non-client layout and paint messages are intentionally forwarded to
-            // Winit, which handles resize borders and compositor shadow in its
-            // own WM_NCCALCSIZE implementation.
+            // Non-client layout and paint messages are forwarded to Winit. This
+            // subclass supplies the sizing-border hit tests that the client-drawn
+            // frame needs, while Winit retains its compositor-shadow calculation.
             let hwnd = MAIN_HWND.load(Ordering::Acquire) as *mut c_void;
             if !hwnd.is_null() && ensure_application_frame_subclass(hwnd) {
                 capture_winit_style(hwnd);
@@ -1634,6 +1846,41 @@ mod windows_backdrop {
         // the client surface; Windows 10's Accent Acrylic is also a client-area
         // effect. Extending the DWM frame over the whole client area is known to
         // make interactive resizing janky because DWM can get ahead of the app.
+    }
+
+    /// Return the native Snap Assist/Snap Layouts state without guessing from geometry.
+    /// IsWindowArranged is an optional User32 export on Windows 10 version 1903+.
+    pub(super) fn is_native_window_arranged() -> bool {
+        let hwnd = MAIN_HWND.load(Ordering::Acquire) as *mut c_void;
+        if hwnd.is_null() {
+            return false;
+        }
+
+        static IS_WINDOW_ARRANGED_API: OnceLock<Option<IsWindowArrangedFn>> = OnceLock::new();
+        let function = IS_WINDOW_ARRANGED_API.get_or_init(|| {
+            const USER32_NAME: [u16; 11] = [
+                b'u' as u16, b's' as u16, b'e' as u16, b'r' as u16,
+                b'3' as u16, b'2' as u16, b'.' as u16, b'd' as u16,
+                b'l' as u16, b'l' as u16, 0,
+            ];
+            // SAFETY: user32.dll is loaded in every normal Windows GUI process.
+            let module = unsafe { GetModuleHandleW(USER32_NAME.as_ptr()) };
+            if module.is_null() {
+                return None;
+            }
+            // The API is intentionally resolved dynamically because Microsoft
+            // does not provide an import-library/header declaration for it.
+            let procedure = unsafe {
+                GetProcAddress(module, b"IsWindowArranged\0".as_ptr())
+            }?;
+            // SAFETY: IsWindowArranged has the documented BOOL(HWND) signature.
+            Some(unsafe { std::mem::transmute::<FarProc, IsWindowArrangedFn>(procedure) })
+        });
+
+        function.as_ref().is_some_and(|is_arranged| {
+            // SAFETY: hwnd is the root HWND retained from the live Winit window.
+            unsafe { is_arranged(hwnd) != 0 }
+        })
     }
 
     pub(super) fn set_caption_color(color: Option<[u8; 3]>) {

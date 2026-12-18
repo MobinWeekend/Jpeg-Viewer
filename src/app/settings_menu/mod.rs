@@ -1096,6 +1096,10 @@ fn restore_preview_runtime(
         ctx,
         settings.disable_os_background_blur_in_fullscreen,
     );
+    crate::ui_theme::set_disable_os_background_blur_when_tiled(
+        ctx,
+        settings.disable_os_background_blur_when_tiled,
+    );
     let maximized_or_fullscreen = ctx.input(|input| {
         input.viewport().maximized.unwrap_or(false)
             || input.viewport().fullscreen.unwrap_or(false)

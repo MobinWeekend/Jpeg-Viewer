@@ -1012,6 +1012,9 @@ impl SettingsManager {
                     if let Some(value) = section.get("disable_os_background_blur_in_fullscreen") {
                         settings.disable_os_background_blur_in_fullscreen = Self::parse_bool(value);
                     }
+                    if let Some(value) = section.get("disable_os_background_blur_when_tiled") {
+                        settings.disable_os_background_blur_when_tiled = Self::parse_bool(value);
+                    }
                     // Main toolbar/navigation placement is independently selectable.
                     if let Some(value) = section.get("main_ui_placement_preference")
                         && [

@@ -471,6 +471,14 @@ impl SettingsManager {
                 "false"
             },
         );
+        section.set(
+            "disable_os_background_blur_when_tiled",
+            if settings.disable_os_background_blur_when_tiled {
+                "true"
+            } else {
+                "false"
+            },
+        );
         section.set("ui_scale", settings.ui_scale.to_string());
         section.set("ui_text_scale", settings.ui_text_scale.to_string());
         section.set("ui_accent_color", &settings.ui_accent_color);

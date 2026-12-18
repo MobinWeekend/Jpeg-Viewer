@@ -3,6 +3,11 @@ use std::fs;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[test]
+fn native_tiling_blur_suppression_defaults_to_enabled() {
+    assert!(AppSettings::default().disable_os_background_blur_when_tiled);
+}
+
+#[test]
 fn test_parse_bool() {
     assert!(SettingsManager::parse_bool("true"));
     assert!(SettingsManager::parse_bool("TRUE"));
@@ -456,6 +461,7 @@ fn main_ui_placement_preference_round_trips() {
     settings.os_background_blur = false;
     settings.os_background_blur_preference_configured = true;
     settings.disable_os_background_blur_in_fullscreen = false;
+    settings.disable_os_background_blur_when_tiled = false;
     SettingsManager::save_to_file(&path, &settings).unwrap();
     let loaded = SettingsManager::load_from_file(&path, &mut error);
     assert!(error.is_none());
@@ -466,6 +472,7 @@ fn main_ui_placement_preference_round_trips() {
     assert!(!loaded.os_background_blur);
     assert!(loaded.os_background_blur_preference_configured);
     assert!(!loaded.disable_os_background_blur_in_fullscreen);
+    assert!(!loaded.disable_os_background_blur_when_tiled);
 
     let _ = fs::remove_file(path);
 }

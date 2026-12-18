@@ -558,6 +558,33 @@ fn render_window(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
             ui.label(egui::RichText::new("Fullscreen uses the opaque fallback when enabled; the normal backdrop preference is restored on exit.").small().weak());
 
+            let mut disable_blur_tiled = app
+                .settings_manager
+                .get()
+                .disable_os_background_blur_when_tiled;
+            if crate::ui_theme::switch(
+                ui,
+                &mut disable_blur_tiled,
+                "Disable OS/DE blur or glass when natively snapped",
+            ) {
+                let _ = app.settings_manager.update(|settings| {
+                    settings.disable_os_background_blur_when_tiled = disable_blur_tiled
+                });
+                crate::ui_theme::set_disable_os_background_blur_when_tiled(
+                    ctx,
+                    disable_blur_tiled,
+                );
+                let settings = app.settings_manager.get().clone();
+                crate::ui_theme::apply_polished_style_with_options(
+                    ctx,
+                    &settings.ui_accent_color,
+                    settings.ui_scale,
+                    settings.ui_text_scale,
+                );
+                ctx.request_repaint();
+            }
+            ui.label(egui::RichText::new("Uses Windows native snapped-window state (Windows 10 version 1903 and newer). Other OS/DEs and vertical-only sizing are not inferred from monitor edges or window dimensions.").small().weak());
+
             let settings = app.settings_manager.get().clone();
             let effective_opacity = crate::ui_theme::main_view_background_opacity(&settings, ctx);
             let mut opacity_percent = (effective_opacity * 100.0).round() as i32;

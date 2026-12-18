@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SETTINGS_SCHEMA_VERSION: u32 = 27;
+const SETTINGS_SCHEMA_VERSION: u32 = 28;
 // These preference markers were introduced in schema 20. Keep their one-time
 // migration boundary stable when later settings schemas are added.
 const THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA: u32 = 20;
@@ -162,6 +162,8 @@ pub struct AppSettings {
     pub os_background_blur_preference_configured: bool,
     /// Temporarily disable OS/DE blur while fullscreen to reduce visual overhead.
     pub disable_os_background_blur_in_fullscreen: bool,
+    /// Temporarily disable OS/DE blur while the OS reports the window as snapped/arranged.
+    pub disable_os_background_blur_when_tiled: bool,
     /// Global UI zoom factor (0.75–1.50).
     pub ui_scale: f32,
     /// Text-only scale multiplier (0.80–1.40).
@@ -362,6 +364,7 @@ impl Default for AppSettings {
             os_background_blur: true,
             os_background_blur_preference_configured: false,
             disable_os_background_blur_in_fullscreen: true,
+            disable_os_background_blur_when_tiled: true,
             ui_scale: 1.0,
             ui_text_scale: 1.0,
             ui_accent_color: "auto".to_string(),

@@ -198,6 +198,10 @@ fn apply_runtime_defaults(
         ctx,
         defaults.disable_os_background_blur_in_fullscreen,
     );
+    crate::ui_theme::set_disable_os_background_blur_when_tiled(
+        ctx,
+        defaults.disable_os_background_blur_when_tiled,
+    );
     crate::ui_theme::sync_os_background_blur(ctx);
     let maximized_or_fullscreen = ctx.input(|input| {
         input.viewport().maximized.unwrap_or(false)

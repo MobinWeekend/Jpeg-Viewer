@@ -37,6 +37,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             None,
             1.0,
         );
+        crate::ui_theme::platform_backdrop::set_native_caption_buttons_hit_rect(None, 1.0);
         // Clear cached geometry when the custom title bar is not being rendered;
         // otherwise callers can mistake an old windowed height for live layout.
         ctx.data_mut(|data| {
@@ -66,6 +67,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
         )
     };
     let mut maximize_button_rect = None;
+    let mut caption_buttons_rect = None;
     let panel_response = egui::Panel::top("jpeg_viewer_custom_titlebar")
         // the look of the title bar
         .show_separator_line(false)
@@ -451,7 +453,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             }
                         });
 
-                        let response = render_caption_button(
+                        let minimize_response = render_caption_button(
                             ui,
                             CaptionControl::Minimize,
                             "Minimize",
@@ -459,10 +461,10 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             &visuals,
                             custom_surface_active,
                         );
-                        if response.clicked() {
+                        if minimize_response.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
-                        let response = render_caption_button(
+                        let maximize_response = render_caption_button(
                             ui,
                             CaptionControl::Maximize,
                             if ctx.input(|input| input.viewport().maximized.unwrap_or(false)) {
@@ -474,13 +476,13 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             &visuals,
                             custom_surface_active,
                         );
-                        maximize_button_rect = Some(response.rect);
-                        if response.clicked() {
+                        maximize_button_rect = Some(maximize_response.rect);
+                        if maximize_response.clicked() {
                             let maximized =
                                 ctx.input(|input| input.viewport().maximized.unwrap_or(false));
                             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
                         }
-                        let response = render_caption_button(
+                        let close_response = render_caption_button(
                             ui,
                             CaptionControl::Close,
                             "Close",
@@ -488,7 +490,13 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             &visuals,
                             custom_surface_active,
                         );
-                        if response.clicked() {
+                        caption_buttons_rect = Some(
+                            minimize_response
+                                .rect
+                                .union(maximize_response.rect)
+                                .union(close_response.rect),
+                        );
+                        if close_response.clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                         app.compactui = previous_compact;
@@ -517,6 +525,13 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             1.0,
         );
     }
+    let native_pixels_per_point = ctx
+        .input(|input| input.viewport().native_pixels_per_point)
+        .unwrap_or_else(|| ctx.pixels_per_point());
+    crate::ui_theme::platform_backdrop::set_native_caption_buttons_hit_rect(
+        caption_buttons_rect,
+        native_pixels_per_point,
+    );
 }
 
 fn render_caption_button(

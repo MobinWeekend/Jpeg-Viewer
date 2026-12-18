@@ -135,6 +135,15 @@ impl eframe::App for ViewerApp {
             );
             backdrop_preference_changed = true;
         }
+        if crate::ui_theme::disable_os_background_blur_when_tiled_preference(ctx)
+            != appearance_settings.disable_os_background_blur_when_tiled
+        {
+            crate::ui_theme::set_disable_os_background_blur_when_tiled(
+                ctx,
+                appearance_settings.disable_os_background_blur_when_tiled,
+            );
+            backdrop_preference_changed = true;
+        }
         let backdrop_effective_changed = crate::ui_theme::sync_os_background_blur(ctx);
         if backdrop_preference_changed || backdrop_effective_changed {
             crate::ui_theme::apply_polished_style_with_options(

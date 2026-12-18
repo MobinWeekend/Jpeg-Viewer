@@ -176,6 +176,10 @@ fn app_creator(
                 &cc.egui_ctx,
                 settings.disable_os_background_blur_in_fullscreen,
             );
+            crate::ui_theme::set_disable_os_background_blur_when_tiled(
+                &cc.egui_ctx,
+                settings.disable_os_background_blur_when_tiled,
+            );
             crate::app::ui::set_desktop_menu_bar_preference(
                 &cc.egui_ctx,
                 &settings.desktop_menu_bar_preference,

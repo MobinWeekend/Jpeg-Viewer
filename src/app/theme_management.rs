@@ -279,6 +279,10 @@ impl ViewerApp {
             ctx,
             settings.disable_os_background_blur_in_fullscreen,
         );
+        crate::ui_theme::set_disable_os_background_blur_when_tiled(
+            ctx,
+            settings.disable_os_background_blur_when_tiled,
+        );
         crate::ui_theme::sync_os_background_blur(ctx);
 
         let options = ThemeApplyOptions {

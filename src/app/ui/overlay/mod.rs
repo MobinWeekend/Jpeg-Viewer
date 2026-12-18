@@ -23,10 +23,9 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
             input.viewport().fullscreen.unwrap_or(false),
         )
     });
-    // Keep the requested native corner preference stable across maximize/restore.
-    // DWM interprets DWMWCP_ROUND as "round if appropriate" and suppresses
-    // rounding itself while maximized. The backend clears HRGN only on older
-    // Windows versions that lack the DWM corner-preference API.
+    // Keep fullscreen distinct from ordinary maximization: Windows 11 can
+    // otherwise retain rounded top corners on a borderless fullscreen HWND.
+    crate::ui_theme::platform_backdrop::set_native_window_fullscreen(fullscreen);
     crate::ui_theme::platform_backdrop::set_native_window_shape(
         crate::ui_theme::native_window_rounding_enabled(app.settings_manager.get(), ctx),
         maximized || fullscreen,

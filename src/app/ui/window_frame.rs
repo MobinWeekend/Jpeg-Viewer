@@ -10,7 +10,7 @@ use crate::ui_theme::platform_backdrop::NativeWindowDecorationMode;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// Minimum native client size for the main application window, in logical points.
-pub(crate) const MAIN_WINDOW_MIN_INNER_SIZE: [f32; 2] = [512.0, 512.0];
+pub(crate) const MAIN_WINDOW_MIN_INNER_SIZE: [f32; 2] = [620.0, 512.0];
 
 /// Fixed transparent gap between the native window edge and the custom frame, in logical points.
 /// This is independent of the active theme and the frame corner radius.
@@ -113,8 +113,7 @@ pub(crate) fn show_main_window_frame(
         egui::CornerRadius::ZERO
     };
     let visuals = ctx.global_style().visuals.clone();
-    let external_shadow_backend =
-        crate::ui_theme::platform_backdrop::uses_external_window_shadow();
+    let external_shadow_backend = crate::ui_theme::platform_backdrop::uses_external_window_shadow();
     let configured_shadow = effective_window_frame_shadow(ctx);
     let shadow_color = configured_shadow.color.to_srgba_unmultiplied();
     let surface_inset = if custom_window_surface {
@@ -139,12 +138,10 @@ pub(crate) fn show_main_window_frame(
     let inner_margin = if WINDOW_FRAME_USE_THEME_CORNER_INSET {
         theme_corner_inset.max(WINDOW_FRAME_MIN_CONTENT_INSET)
     } else {
-        WINDOW_FRAME_CONTENT_INSET
-            .round()
-            .clamp(
-                WINDOW_FRAME_MIN_CONTENT_INSET as f32,
-                WINDOW_FRAME_MAX_CORNER_INSET as f32,
-            ) as i8
+        WINDOW_FRAME_CONTENT_INSET.round().clamp(
+            WINDOW_FRAME_MIN_CONTENT_INSET as f32,
+            WINDOW_FRAME_MAX_CORNER_INSET as f32,
+        ) as i8
     };
     let stroke_width = ctx
         .global_style()
@@ -187,14 +184,12 @@ pub(crate) fn show_main_window_frame(
             &settings.main_view_background,
             settings.main_view_background_opacity,
         );
-        let shadow = if external_shadow_backend
-            || !WINDOW_FRAME_SHADOW_ENABLED
-            || shadow_color[3] == 0
-        {
-            egui::epaint::Shadow::NONE
-        } else {
-            configured_shadow
-        };
+        let shadow =
+            if external_shadow_backend || !WINDOW_FRAME_SHADOW_ENABLED || shadow_color[3] == 0 {
+                egui::epaint::Shadow::NONE
+            } else {
+                configured_shadow
+            };
 
         egui::Frame::new()
             .fill(surface_fill)
@@ -321,17 +316,14 @@ pub(crate) fn main_window_surface_inset(ctx: &egui::Context) -> f32 {
     }
 
     let shadow = configured_window_frame_shadow(ctx);
-    let shadow_visible = WINDOW_FRAME_SHADOW_ENABLED
-        && shadow.color.to_srgba_unmultiplied()[3] > 0;
+    let shadow_visible = WINDOW_FRAME_SHADOW_ENABLED && shadow.color.to_srgba_unmultiplied()[3] > 0;
     let shadow_inset = if shadow_visible {
         client_shadow_inset(shadow)
     } else {
         0.0
     };
 
-    WINDOW_FRAME_WINDOW_GAP
-        .max(shadow_inset)
-        .clamp(0.0, 120.0)
+    WINDOW_FRAME_WINDOW_GAP.max(shadow_inset).clamp(0.0, 120.0)
 }
 
 /// The same style is used for the Wayland compositor shadow and the egui
@@ -397,9 +389,7 @@ fn caption_button_corner_radius(subtle_radius: u8) -> egui::CornerRadius {
     egui::CornerRadius::same(subtle_radius.min(WINDOW_FRAME_MAX_CAPTION_BUTTON_RADIUS))
 }
 
-pub(crate) fn main_window_caption_button_corner_radius(
-    ctx: &egui::Context,
-) -> egui::CornerRadius {
+pub(crate) fn main_window_caption_button_corner_radius(ctx: &egui::Context) -> egui::CornerRadius {
     // In the application-managed shell, caption controls follow the theme's
     // semantic Subtle preset rather than its title-bar/window outer radius.
     // This lets square/classic themes (including Win98) keep square controls.
@@ -491,8 +481,8 @@ pub(crate) fn sync_native_window_decorations(ctx: &egui::Context, settings: &App
         // changes, tell the backend whether Winit will actually rewrite the
         // Win32 style; if the decoration boolean stays the same, the backend
         // must restore its saved pre-override style itself.
-        let winit_style_changed = previous != DECORATION_STATE_UNINITIALIZED
-            && (previous & 0b100) != (mode_code & 0b100);
+        let winit_style_changed =
+            previous != DECORATION_STATE_UNINITIALIZED && (previous & 0b100) != (mode_code & 0b100);
         NATIVE_DECORATION_STYLE_CHANGED.store(winit_style_changed, Ordering::Relaxed);
         crate::ui_theme::platform_backdrop::prepare_native_window_decoration_mode(
             mode,
@@ -515,7 +505,6 @@ pub(crate) fn sync_native_window_decorations(ctx: &egui::Context, settings: &App
             native_decorations_enabled(settings),
         );
     }
-
 }
 
 /// Rebuild the compositor shadow from the current effective frame radius.
@@ -525,8 +514,7 @@ pub(crate) fn sync_native_window_decorations(ctx: &egui::Context, settings: &App
 pub(crate) fn refresh_main_window_shadow(ctx: &egui::Context) {
     let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-    let custom_window_surface =
-        main_window_custom_surface_active(ctx) && !maximized && !fullscreen;
+    let custom_window_surface = main_window_custom_surface_active(ctx) && !maximized && !fullscreen;
     let corner_radius = if custom_window_surface {
         main_window_frame_corner_radius(ctx)
     } else {
