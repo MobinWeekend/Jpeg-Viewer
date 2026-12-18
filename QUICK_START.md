@@ -109,8 +109,8 @@ Open the sidebar and choose **Browse**, **Queue**, **Favorites**, or **Info**.
 
 ## Masonry and Compare
 
-- Open **Masonry** from the desktop menu bar or its workspace controls to browse the current collection. It automatically scrolls to and highlights the image that was being viewed. Folder Masonry collections update when an image is moved into or out of a loaded folder, and deleted images are removed from the grid.
-- Open **Compare** from the desktop menu-bar button or the hamburger menu. The current image fills the first pane when one is loaded; otherwise both panes start empty. Drop image files into the Compare area or choose **Add Images…** to select several files at once. Empty panes offer the same picker, and additional selected images create more panes.
+- Open **Masonry** from the custom-titlebar icon, the native-titlebar desktop menu, or the workspace controls to browse the current collection. It automatically scrolls to and highlights the image that was being viewed. Folder Masonry collections update when an image is moved into or out of a loaded folder, and deleted images are removed from the grid.
+- Open **View → Compare** from the desktop menu bar or **Compare** from the hamburger menu. The current image fills the first pane when one is loaded; otherwise both panes start empty. Drop image files into the Compare area or choose **Add Images…** to select several files at once. Empty panes offer the same picker, and additional selected images create more panes.
 - Use **Columns** or **Rows** to change the layout. **Sync pan** and **Sync zoom** control linked movement, while the two anchors in each pane can align matching points across images.
 
 ## Pop out an Image tab

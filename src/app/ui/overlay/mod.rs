@@ -41,8 +41,9 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     {
         app.hamburger_menu_open = false;
     }
-    // Sidebar drawer handle is separate from the navigation toolbar and follows
-    // the same visibility state, regardless of desktop menu-bar preference.
+    // The edge drawer is a fallback for layouts where the custom title bar does
+    // not already host the sidebar toggle; native-titlebar and fullscreen modes
+    // continue to use the overlay handle.
     let placement = crate::ui_theme::resolve_main_ui_placement(
         &app.settings_manager.get().main_ui_placement_preference,
         ctx,
@@ -81,14 +82,20 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
         return;
     }
 
-    // In windowed custom-titlebar mode the sidebar toggle lives inside the titlebar
-    // before the hamburger. In native-decoration and fullscreen modes, retain its
-    // original edge-drawer position.
+    // The titlebar owns the sidebar toggle both when navigation is integrated
+    // there and when a theme places its desktop menu in that same row (COSMIC,
+    // GNOME, and similar layouts). Keep the edge drawer only for native-titlebar
+    // windows or fullscreen, where the custom titlebar is absent.
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-    if crate::app::ui::uses_native_titlebar(app.settings_manager.get())
-        || fullscreen
-        || !crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
-    {
+    let titlebar_hosts_sidebar = !native_window_titlebar
+        && !fullscreen
+        && (custom_titlebar
+            || crate::app::ui::desktop_menu_bar_in_custom_titlebar(app, ctx));
+    if should_render_sidebar_drawer_button(
+        native_window_titlebar,
+        fullscreen,
+        titlebar_hosts_sidebar,
+    ) {
         render_sidebar_drawer_button(app, ctx);
     }
 
@@ -340,6 +347,14 @@ pub fn render_hamburger_button(app: &mut ViewerApp, ctx: &egui::Context) {
 }
  */
 
+fn should_render_sidebar_drawer_button(
+    native_window_titlebar: bool,
+    fullscreen: bool,
+    custom_titlebar_has_sidebar: bool,
+) -> bool {
+    native_window_titlebar || fullscreen || !custom_titlebar_has_sidebar
+}
+
 /// Navigation actions for non-image surfaces. Keep the hamburger and Masonry
 /// controls in one row wherever this entry point is shown, independent of whether
 /// the window uses native or custom decorations. A desktop menu bar hosts its own
@@ -559,4 +574,26 @@ pub fn reserve_custom_titlebar_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx
 
 pub fn custom_titlebar_height(ctx: &egui::Context) -> f32 {
     title_bar::custom_titlebar_height(ctx)
+}
+
+#[cfg(test)]
+mod sidebar_drawer_visibility_tests {
+    use super::should_render_sidebar_drawer_button;
+
+    #[test]
+    fn custom_titlebar_owns_the_drawer_in_windowed_mode() {
+        assert!(!should_render_sidebar_drawer_button(false, false, true));
+    }
+
+    #[test]
+    fn fullscreen_keeps_the_drawer_when_custom_titlebar_is_absent() {
+        assert!(should_render_sidebar_drawer_button(false, true, false));
+        assert!(should_render_sidebar_drawer_button(false, true, true));
+    }
+
+    #[test]
+    fn native_titlebar_and_unhosted_custom_titlebar_keep_the_drawer() {
+        assert!(should_render_sidebar_drawer_button(true, false, false));
+        assert!(should_render_sidebar_drawer_button(false, false, false));
+    }
 }

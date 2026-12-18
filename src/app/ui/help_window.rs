@@ -510,7 +510,7 @@ impl ViewerApp {
             "Print images and Masonry selections with Best Fit, Masonry Grid, Nesting, physical sizing, halftone preview, and PDF export",
             "Batch-convert Masonry selections to seven output formats with size limits, configurable worker threads, and destination choices",
             "Loaded Folder Masonry views update after file moves and deletes",
-            "Compare from the desktop menu bar or hamburger; drop images or add multiple files with the picker",
+            "Open Compare from View → Compare or the hamburger menu; drop images or add multiple files with the picker",
             "Independent comparison workspaces with per-pane removal, synchronized pan/zoom, right-click anchor placement, split reordering, and anchor-based rotation/alignment",
             "Save and load .jvq queues; reorder queue and favorite entries",
             "Edit supported raster files: crop, rotate, flip, adjust color, undo/redo, and export",
@@ -561,7 +561,7 @@ impl ViewerApp {
                 for item in [
                     "Drag an image, folder, or supported archive into the window to open it.",
                     "Use File → Open Folder + Subfolders to include nested folders.",
-                    "Open Compare from the desktop menu bar or hamburger; drop images or choose Add Images…",
+                    "Open Compare from View → Compare or the hamburger menu; drop images or choose Add Images…",
                     "Open an Image tab's POP-OUT status button to show the right-hand controls sidebar for its floating window, click-through, size, DVD and Ball tricks",
                     "In Ball mode, right-drag the pop-out image to throw it; left-drag moves the window",
                     "Press F5 to open Settings. Press F1 in the viewer to open Help & About.",

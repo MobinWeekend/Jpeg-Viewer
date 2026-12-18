@@ -551,44 +551,30 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
     trigger_style.visuals.widgets.open.bg_stroke = egui::Stroke::NONE;
     *ui.style_mut() = trigger_style;
 
-    // Masonry and Compare are first-class desktop-menu-bar actions, not
-    // separate toolbar/titlebar controls. Use the same transparent top-level
-    // trigger treatment as File/Edit/View in every decoration mode.
-    let masonry_active =
-        app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Masonry;
-    let masonry_enabled = app.masonry_toggle_available();
-    let masonry_toggle = crate::app::ui::AppMenu::item_enabled_selected(
-        ui,
-        masonry_enabled,
-        masonry_active,
-        "Masonry",
-    )
-    .on_hover_text(if masonry_active {
-        "Return to Viewer"
-    } else {
-        "Open current entries in Masonry"
-    });
-    if masonry_toggle.clicked() {
-        app.activate_masonry_from_navigation_button();
-    }
-
-    if crate::app::ui::AppMenu::item(ui, "Compare")
-        .on_hover_text("Open the side-by-side image comparison workspace")
-        .clicked()
-    {
-        let entries = if app.is_home_surface_active() {
-            Vec::new()
+    // Frameless windows put Masonry in the custom title bar as an icon-only
+    // action. Native-titlebar windows have no such row, so retain the menu item
+    // there rather than removing the only desktop-menu entry point.
+    if crate::app::ui::uses_native_titlebar(app.settings_manager.get()) {
+        let masonry_active =
+            app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Masonry;
+        let masonry_enabled = app.masonry_toggle_available();
+        let masonry_toggle = crate::app::ui::AppMenu::item_enabled_selected(
+            ui,
+            masonry_enabled,
+            masonry_active,
+            "Masonry",
+        )
+        .on_hover_text(if masonry_active {
+            "Return to Viewer"
         } else {
-            app.image_entries
-                .get(app.current_index)
-                .cloned()
-                .into_iter()
-                .collect()
-        };
-        app.open_compare_workspace(entries);
+            "Open current entries in Masonry"
+        });
+        if masonry_toggle.clicked() {
+            app.activate_masonry_from_navigation_button();
+        }
     }
 
-    // Keep the conventional desktop menu order. Home belongs only in File.
+    // Keep the conventional File/Edit/View structure, with Compare under View.
     crate::app::ui::AppMenu::menu_button(ui, "File", |ui| {
         if crate::app::ui::AppMenu::item(ui, "Open File…").clicked() {
             app.handle_command(ctx, ViewerCommand::OpenFile);
@@ -778,6 +764,22 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             }
         }
         crate::app::ui::AppMenu::separator(ui);
+        if crate::app::ui::AppMenu::item(ui, "Compare")
+            .on_hover_text("Open the side-by-side image comparison workspace")
+            .clicked()
+        {
+            let entries = if app.is_home_surface_active() {
+                Vec::new()
+            } else {
+                app.image_entries
+                    .get(app.current_index)
+                    .cloned()
+                    .into_iter()
+                    .collect()
+            };
+            app.open_compare_workspace(entries);
+            ui.close();
+        }
         if crate::app::ui::AppMenu::item_enabled(
             ui,
             !app.image_entries.is_empty(),

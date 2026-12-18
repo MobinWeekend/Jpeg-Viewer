@@ -235,69 +235,50 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx);
                         let inner_available = ui.available_width().max(0.0);
                         let has_desktop_menu = crate::app::ui::uses_desktop_menu_bar(ctx);
+                        // Keep this decision shared with the desktop-menu panel so
+                        // the sidebar/Masonry controls and the menu always use the
+                        // same custom-titlebar layout mode.
                         let inline_desktop_menu =
-                            !integrate_navigation && has_desktop_menu;
+                            crate::app::ui::desktop_menu_bar_in_custom_titlebar(app, ctx);
                         let compact = inner_available < 900.0;
                         let action_budget = (inner_available - controls_width).max(0.0);
                         let ultra_compact = action_budget < 300.0;
                         let previous_compact = app.compactui;
                         app.compactui = compact;
 
-                        // Sidebar access precedes the menu, but the menu is the
-                        // highest-priority control and is never removed for width.
-                        let sidebar_button_width = if integrate_navigation && inner_available >= 270.0 {
-                            theme_tokens
-                                .as_ref()
-                                .map(|tokens| tokens.titlebar_navigation_slot_width)
-                                .unwrap_or(28.0)
-                        } else {
-                            0.0
-                        };
+                        // The custom title bar owns the sidebar affordance whenever
+                        // navigation is integrated or the desktop menu is inline.
+                        // This keeps the drawer button beside Masonry instead of
+                        // duplicating it as a floating edge handle in the main view.
+                        let titlebar_hosts_sidebar = integrate_navigation || inline_desktop_menu;
                         let nav_gap = if ultra_compact { 2.0 } else if compact { 5.0 } else { 10.0 };
-                        if sidebar_button_width > 0.0 {
-                            ui.add_space(8.0); //fixed space
+                        if titlebar_hosts_sidebar {
+                            ui.add_space(8.0);
                             app.sidebar_drawer_ui(ctx, ui);
                         }
 
-                        // If the custom title bar is not hosting navigation controls,
-                        // host the desktop menu in this same row, on the left. It is
-                        // not registered as a second top panel in this configuration.
-                        if inline_desktop_menu {
-                            ui.add_space(nav_gap * 2.0);
-                            crate::app::ui::render_desktop_menu_bar_in_titlebar(
-                                app,
-                                ctx,
-                                ui,
-                                row_height,
-                                (inner_available - controls_width).max(0.0),
-                            );
-                        }
-
-                        // Keep the hamburger and Masonry entry point on one shared
-                        // compact surface across Home and the other workspace views.
-                        // The desktop menu bar already provides these entry points, so
-                        // neither control is duplicated when it is enabled.
+                        // Masonry is an icon-only title-bar action, not a text menu
+                        // entry. Keep it immediately after the sidebar toggle and
+                        // before File/Edit/View in inline desktop-menu mode.
                         let masonry_active = app.workspace.active_kind()
                             == crate::app::workspace::WorkspaceTabKind::Masonry;
-                        let can_toggle_masonry = !has_desktop_menu && app.masonry_toggle_available();
-                        if (integrate_navigation && !has_desktop_menu) || can_toggle_masonry {
-                            // Keep the hamburger and Masonry switch in the same compact
-                            // group in every workspace, matching Home's spacing, padding,
-                            // and hit targets instead of laying them out independently.
+                        let masonry_enabled = app.masonry_toggle_available();
+                        let show_masonry_toggle = has_desktop_menu || masonry_enabled;
+                        if (integrate_navigation && !has_desktop_menu) || show_masonry_toggle {
                             ui.add_space(nav_gap / 2.0);
                             ui.horizontal_centered(|group| {
                                 group.spacing_mut().item_spacing.x = 2.0;
                                 if integrate_navigation && !has_desktop_menu {
                                     app.render_hamburger_ui(group);
                                 }
-                                if can_toggle_masonry {
+                                if show_masonry_toggle {
                                     let tip = if masonry_active {
                                         "Return to Viewer"
                                     } else {
                                         "Open current entries in Masonry"
                                     };
                                     if crate::app::ui::masonry_toggle_button(
-                                        group, masonry_active, true, 30.0,
+                                        group, masonry_active, masonry_enabled, 30.0,
                                     )
                                     .on_hover_text(tip)
                                     .clicked()
@@ -306,6 +287,22 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                                     }
                                 }
                             });
+                        }
+
+                        // The inline menu follows the icon-only title-bar actions.
+                        // It remains content-sized so the rest of the row can be used
+                        // for workspace tabs and the draggable window-title region.
+                        if inline_desktop_menu {
+                            ui.add_space(nav_gap);
+                            let menu_available_width =
+                                (ui.available_width() - controls_width).max(0.0);
+                            crate::app::ui::render_desktop_menu_bar_in_titlebar(
+                                app,
+                                ctx,
+                                ui,
+                                row_height,
+                                menu_available_width,
+                            );
                         }
 
                         if integrate_navigation
