@@ -23,12 +23,13 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
             input.viewport().fullscreen.unwrap_or(false),
         )
     });
-    // OS-managed corner rounding is disabled in maximized and fullscreen modes.
-    // Restore the user's preference automatically when the window is restored.
+    // Keep the requested native corner preference stable across maximize/restore.
+    // DWM interprets DWMWCP_ROUND as "round if appropriate" and suppresses
+    // rounding itself while maximized. The backend clears HRGN only on older
+    // Windows versions that lack the DWM corner-preference API.
     crate::ui_theme::platform_backdrop::set_native_window_shape(
-        crate::ui_theme::native_window_rounding_enabled(app.settings_manager.get(), ctx)
-            && !maximized
-            && !fullscreen,
+        crate::ui_theme::native_window_rounding_enabled(app.settings_manager.get(), ctx),
+        maximized || fullscreen,
     );
     let custom_titlebar = !crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         && !fullscreen

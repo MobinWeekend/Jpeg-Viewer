@@ -172,6 +172,7 @@ pub(crate) fn show_main_window_frame(
         corner_radius,
         points_to_surface,
         custom_window_surface,
+        maximized || fullscreen,
     );
     // Update native shadow geometry only after the platform backend received
     // this frame's active flag and effective corner radius.

@@ -130,7 +130,8 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                         settings.native_window_rounding_preference_configured = true;
                     });
                     crate::ui_theme::platform_backdrop::set_native_window_shape(
-                        native_rounding && !maximized_or_fullscreen,
+                        native_rounding,
+                        maximized_or_fullscreen,
                     );
                     ctx.request_repaint();
                 }
@@ -145,7 +146,8 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                         ctx,
                     );
                     crate::ui_theme::platform_backdrop::set_native_window_shape(
-                        enabled && !maximized_or_fullscreen,
+                        enabled,
+                        maximized_or_fullscreen,
                     );
                     ctx.request_repaint();
                 }

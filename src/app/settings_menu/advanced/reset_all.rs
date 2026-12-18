@@ -199,7 +199,14 @@ fn apply_runtime_defaults(
         defaults.disable_os_background_blur_in_fullscreen,
     );
     crate::ui_theme::sync_os_background_blur(ctx);
-    crate::ui_theme::platform_backdrop::set_native_window_shape(defaults.native_window_rounding);
+    let maximized_or_fullscreen = ctx.input(|input| {
+        input.viewport().maximized.unwrap_or(false)
+            || input.viewport().fullscreen.unwrap_or(false)
+    });
+    crate::ui_theme::platform_backdrop::set_native_window_shape(
+        defaults.native_window_rounding,
+        maximized_or_fullscreen,
+    );
     crate::app::ui::set_desktop_menu_bar_preference(ctx, &defaults.desktop_menu_bar_preference);
     crate::ui_theme::apply_polished_style_with_options(
         ctx,

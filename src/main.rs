@@ -102,8 +102,13 @@ fn app_creator(
             .and_then(|mut manager| manager.take())
             .unwrap_or_else(settings::SettingsManager::new);
 
+        let initial_window_maximized_or_fullscreen = {
+            let settings = settings_manager.get();
+            settings.window_maximized || settings.start_fullscreen
+        };
         crate::ui_theme::platform_backdrop::set_native_window_shape(
             settings_manager.get().native_window_rounding,
+            initial_window_maximized_or_fullscreen,
         );
 
         let mut app = ViewerApp::new(settings_manager);

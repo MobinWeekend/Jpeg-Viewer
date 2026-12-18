@@ -1096,8 +1096,13 @@ fn restore_preview_runtime(
         ctx,
         settings.disable_os_background_blur_in_fullscreen,
     );
+    let maximized_or_fullscreen = ctx.input(|input| {
+        input.viewport().maximized.unwrap_or(false)
+            || input.viewport().fullscreen.unwrap_or(false)
+    });
     crate::ui_theme::platform_backdrop::set_native_window_shape(
         crate::ui_theme::native_window_rounding_enabled(&settings, ctx),
+        maximized_or_fullscreen,
     );
     crate::app::ui::set_desktop_menu_bar_preference(ctx, &settings.desktop_menu_bar_preference);
     ctx.send_viewport_cmd_to(

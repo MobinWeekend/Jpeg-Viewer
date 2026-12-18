@@ -53,8 +53,34 @@ static MAIN_HWND: AtomicUsize = AtomicUsize::new(0);
 static MAIN_NS_VIEW: AtomicUsize = AtomicUsize::new(0);
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 static NATIVE_BACKDROP_ACTIVE: AtomicBool = AtomicBool::new(false);
-// 0 = OS corners disabled, 1 = enabled, 2 = not yet applied.
-static LAST_NATIVE_WINDOW_SHAPE: AtomicU8 = AtomicU8::new(2);
+// Encodes requested rounding (bit 0) and maximized/fullscreen state (bit 1).
+// u8::MAX means no platform state has been applied yet.
+static LAST_NATIVE_WINDOW_SHAPE: AtomicU8 = AtomicU8::new(u8::MAX);
+
+fn native_window_shape_state_key(enabled: bool, maximized_or_fullscreen: bool) -> u8 {
+    u8::from(enabled) | (u8::from(maximized_or_fullscreen) << 1)
+}
+
+#[cfg(test)]
+mod native_window_shape_state_tests {
+    use super::native_window_shape_state_key;
+
+    #[test]
+    fn shape_cache_distinguishes_maximized_state_from_user_preference() {
+        assert_ne!(
+            native_window_shape_state_key(true, false),
+            native_window_shape_state_key(true, true),
+        );
+        assert_ne!(
+            native_window_shape_state_key(false, false),
+            native_window_shape_state_key(false, true),
+        );
+        assert_ne!(
+            native_window_shape_state_key(true, false),
+            native_window_shape_state_key(false, false),
+        );
+    }
+}
 
 /// Retain the root OS view handle so the preference can be changed at runtime.
 pub fn initialize(handle: Option<RawWindowHandle>, display: Option<RawDisplayHandle>) {
@@ -105,6 +131,7 @@ pub fn set_blur_region(
     corner_radius: eframe::egui::CornerRadius,
     points_to_surface: f32,
     custom_frame_active: bool,
+    maximized_or_fullscreen: bool,
 ) {
     #[cfg(target_os = "linux")]
     {
@@ -114,6 +141,7 @@ pub fn set_blur_region(
             corner_radius.sw as f32,
             corner_radius.se as f32,
         ];
+        let _ = maximized_or_fullscreen;
         if wayland_shadow::is_wayland_window() {
             wayland_backdrop::set_blur_region(
                 rect.min.x,
@@ -139,12 +167,13 @@ pub fn set_blur_region(
         windows_backdrop::set_frame_corner_radius(
             custom_frame_active,
             max_corner_radius(corner_radius),
+            maximized_or_fullscreen,
         );
     }
 
     #[cfg(target_os = "macos")]
     {
-        let _ = (rect, points_to_surface);
+        let _ = (rect, points_to_surface, maximized_or_fullscreen);
         macos_backdrop::set_frame_corner_radius(
             custom_frame_active,
             max_corner_radius(corner_radius),
@@ -152,7 +181,13 @@ pub fn set_blur_region(
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
-    let _ = (rect, corner_radius, points_to_surface, custom_frame_active);
+    let _ = (
+        rect,
+        corner_radius,
+        points_to_surface,
+        custom_frame_active,
+        maximized_or_fullscreen,
+    );
 }
 
 /// Request a compositor-managed shadow around the main window surface.
@@ -346,20 +381,27 @@ pub fn set_native_titlebar_color(color: Option<[u8; 3]>) {
 /// preference; macOS can provide native NSWindow shadow with rounded content
 /// clipping. Linux window managers/compositors own this policy and cannot be
 /// reliably overridden by an application, especially under Wayland.
-pub fn set_native_window_shape(enabled: bool) {
-    let requested = u8::from(enabled);
+///
+/// On Windows, keep the requested DWM preference stable while maximized or
+/// fullscreen: DWM rounds only when appropriate. Windows 8/10 use a manual
+/// region fallback, which is made rectangular for those states.
+pub fn set_native_window_shape(enabled: bool, maximized_or_fullscreen: bool) {
+    let requested = native_window_shape_state_key(enabled, maximized_or_fullscreen);
     if LAST_NATIVE_WINDOW_SHAPE.swap(requested, Ordering::Relaxed) == requested {
         return;
     }
 
     #[cfg(target_os = "windows")]
-    windows_backdrop::set_window_shape(enabled);
+    windows_backdrop::set_window_shape(enabled, maximized_or_fullscreen);
 
     #[cfg(target_os = "macos")]
-    macos_backdrop::set_window_shape(enabled, MAIN_NS_VIEW.load(Ordering::Relaxed));
+    macos_backdrop::set_window_shape(
+        enabled && !maximized_or_fullscreen,
+        MAIN_NS_VIEW.load(Ordering::Relaxed),
+    );
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _ = enabled;
+    let _ = (enabled, maximized_or_fullscreen);
 }
 
 /// Whether the native system/compositor backdrop was successfully requested and is enabled.
@@ -391,7 +433,6 @@ mod windows_backdrop {
     const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
     const DWMWA_NCRENDERING_POLICY: u32 = 2;
-    const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
     const DWMWA_BORDER_COLOR: u32 = 34;
     const DWMSBT_NONE: u32 = 1;
     const DWMSBT_TRANSIENTWINDOW: u32 = 3;
@@ -438,31 +479,22 @@ mod windows_backdrop {
     // decorative egui frame. An undecorated window still needs resize styles,
     // but DWM must not paint a native border/caption beneath its client surface.
     static NATIVE_DECORATIONS_ENABLED: AtomicBool = AtomicBool::new(false);
-    // DWM non-client painting follows the actual decoration owner. Windows
-    // OS-managed mode uses the complete native frame; application-managed
-    // mode suppresses native rendering for its transparent client surface.
-    static DWM_NONCLIENT_RENDERING_ALLOWED: AtomicBool = AtomicBool::new(false);
     // Keep the requested backdrop separate from whether the last API call
     // succeeded, so mode transitions can retry/reapply the material.
     static BACKDROP_REQUESTED: AtomicBool = AtomicBool::new(false);
     // Do not guess the startup decoration state from a default bool. The first
-    // shadow refresh can happen before the deferred Winit decoration command is
-    // applied; changing DWM policy in that gap causes a one-frame frame flash.
+    // backdrop/border request can happen before the deferred Winit decoration
+    // command is applied; changing DWM policy in that gap can flash a stale frame.
     static NATIVE_DECORATIONS_INITIALIZED: AtomicBool = AtomicBool::new(false);
     static NATIVE_FRAME_CORNER_RADIUS: AtomicU32 = AtomicU32::new(0);
     static NATIVE_ROUNDING_PREFERENCE: AtomicBool = AtomicBool::new(false);
-    // Native DWM/HRGN state is updated from the frame renderer. Cache every
-    // applied value so we never reconfigure the HWND on every egui frame; doing
-    // so can make DWM briefly show the old non-client frame behind the client.
+    // Native DWM/HRGN corner state is updated from the frame renderer. Cache
+    // every applied value so the HWND is not reconfigured on every egui frame.
     // 0 = DWM corner API not tested, 1 = supported, 2 = unavailable.
     static DWM_CORNER_API_STATE: AtomicU8 = AtomicU8::new(0);
     static LAST_DWM_CORNER_PREFERENCE: AtomicU8 = AtomicU8::new(u8::MAX);
     static LAST_WINDOW_REGION_KEY: AtomicU64 = AtomicU64::new(u64::MAX);
     static LAST_WINDOW_REGION_RADIUS: AtomicU32 = AtomicU32::new(u32::MAX);
-    static LAST_SHADOW_STATE_KEY: AtomicU64 = AtomicU64::new(u64::MAX);
-    static LAST_SHADOW_ACTIVE: AtomicBool = AtomicBool::new(false);
-    // 0 = DWM transitions enabled, 1 = forced disabled, u8::MAX = unknown.
-    static LAST_DWM_TRANSITION_POLICY: AtomicU8 = AtomicU8::new(u8::MAX);
     // Snapshot only the style bits this backend overrides. Restoring those bits
     // is safer than OR-ing caption styles into a WS_POPUP window, which can
     // produce a hybrid overlapped/popup HWND after switching ownership modes.
@@ -613,30 +645,6 @@ mod windows_backdrop {
         active
     }
 
-    fn set_window_transitions_for_decoration_mode(hwnd: *mut c_void, native_decorations: bool) {
-        // DWM's activation transition can flash a borderless transparent HWND
-        // while it changes its active/inactive visual state. The application
-        // keeps a stable client surface, so disable those transitions only
-        // while it owns the window frame. Restore the OS default when Windows
-        // owns the complete native frame.
-        let policy = u8::from(!native_decorations);
-        if LAST_DWM_TRANSITION_POLICY.load(Ordering::Relaxed) == policy {
-            return;
-        }
-        let forced_disabled = if native_decorations { 0_i32 } else { 1_i32 };
-        let applied = unsafe {
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_TRANSITIONS_FORCEDISABLED,
-                &forced_disabled as *const i32 as *const c_void,
-                std::mem::size_of::<i32>() as u32,
-            ) >= 0
-        };
-        if applied {
-            LAST_DWM_TRANSITION_POLICY.store(policy, Ordering::Relaxed);
-        }
-    }
-
     /// Decoration/style changes can reset composition attributes. Reapply the
     /// user's current backdrop request after Winit and our native style updates
     /// have both completed.
@@ -676,8 +684,22 @@ mod windows_backdrop {
         }
     }
 
-    pub(super) fn set_window_shape(enabled: bool) {
+    pub(super) fn set_window_shape(enabled: bool, maximized_or_fullscreen: bool) {
         NATIVE_ROUNDING_PREFERENCE.store(enabled, Ordering::Relaxed);
+        if maximized_or_fullscreen {
+            // DWMWCP_ROUND means "round if appropriate". Leave the existing
+            // DWM preference untouched during maximize/fullscreen transitions;
+            // DWM will suppress rounding while maximized and restore it when
+            // the window returns to its normal size. Older Windows versions
+            // need an explicit rectangular HRGN because they lack this policy.
+            if DWM_CORNER_API_STATE.load(Ordering::Relaxed) == 2 {
+                let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
+                if !hwnd.is_null() {
+                    let _ = apply_native_window_region(hwnd, 0);
+                }
+            }
+            return;
+        }
         apply_effective_window_shape(enabled);
     }
 
@@ -802,108 +824,64 @@ mod windows_backdrop {
         applied
     }
 
-    pub(super) fn set_frame_corner_radius(frame_active: bool, radius: f64) {
+    pub(super) fn set_frame_corner_radius(
+        frame_active: bool,
+        radius: f64,
+        maximized_or_fullscreen: bool,
+    ) {
         NATIVE_FRAME_ACTIVE.store(frame_active, Ordering::Relaxed);
         let radius = radius.max(0.0).round() as u32;
         NATIVE_FRAME_CORNER_RADIUS.store(radius, Ordering::Relaxed);
+
+        // Do not change DWM corner policy as the window enters or leaves the
+        // maximized/fullscreen state. DWMWCP_ROUND explicitly means "round if
+        // appropriate"; DWM knows that maximized windows should be square and
+        // will restore the requested rounding automatically on restore. On
+        // Windows 8/10, which lack the DWM corner API, clear the fallback HRGN
+        // while maximized and recreate it when the window is restored.
+        if maximized_or_fullscreen {
+            if DWM_CORNER_API_STATE.load(Ordering::Relaxed) == 2 {
+                let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
+                if !hwnd.is_null() {
+                    let _ = apply_native_window_region(hwnd, 0);
+                }
+            }
+            return;
+        }
+
         let rounded = if frame_active {
             radius > 0
         } else {
             NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed)
         };
-        // This is called from the per-frame UI pass. The shape function caches
-        // DWM state and only updates an HRGN when size/radius actually changes.
+        // DWM state is changed only when the effective corner preference
+        // changes. The fallback HRGN is replaced only when its geometry changes.
         apply_effective_window_shape(rounded);
     }
 
-    pub(super) fn set_shadow_enabled(enabled: bool, corner_radius: u8) -> bool {
-        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
-        if hwnd.is_null() {
-            return false;
-        }
-
-        // Winit creates the HWND before our runtime decoration policy is applied.
-        // Leave DWM's initial style untouched until the matching decoration mode
-        // has completed its deferred application on the next UI frame.
-        if !NATIVE_DECORATIONS_INITIALIZED.load(Ordering::Relaxed) {
-            return false;
-        }
-
-        let frame_active = NATIVE_FRAME_ACTIVE.load(Ordering::Relaxed);
-        let native_decorations_enabled =
-            NATIVE_DECORATIONS_ENABLED.load(Ordering::Relaxed);
-        let allow_nonclient_rendering =
-            DWM_NONCLIENT_RENDERING_ALLOWED.load(Ordering::Relaxed);
-        let state_key = ((if frame_active { 1_u64 } else { 0 }) << 42)
-            | ((if native_decorations_enabled { 1_u64 } else { 0 }) << 41)
-            | ((if allow_nonclient_rendering { 1_u64 } else { 0 }) << 40)
-            | ((if enabled { 1_u64 } else { 0 }) << 32)
-            | u64::from(corner_radius);
-        if LAST_SHADOW_STATE_KEY.load(Ordering::Relaxed) == state_key {
-            return LAST_SHADOW_ACTIVE.load(Ordering::Relaxed);
-        }
-
-        // A transparent custom client must not have DWM paint the native
-        // non-client frame underneath it. In particular, DWMNCRP_ENABLED was
-        // forcing the caption/frame renderer back on, which is visible through
-        // this application's transparent client surface and looks like a
-        // second window behind the real one. Keep WS_THICKFRAME for native
-        // resize/Aero Snap behavior, but suppress non-client rendering whenever
-        // the application owns the undecorated client surface—even if its
-        // optional decorative parent frame is currently disabled.
-        let policy = if allow_nonclient_rendering {
-            DWMNCRP_USEWINDOWSTYLE
-        } else {
-            DWMNCRP_DISABLED
-        };
-        let policy_applied = unsafe {
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_NCRENDERING_POLICY,
-                &policy as *const u32 as *const c_void,
-                std::mem::size_of::<u32>() as u32,
-            ) >= 0
-        };
-
-        // DwmExtendFrameIntoClientArea is deliberately not used for the
-        // application-managed surface: Microsoft's DWM documentation states
-        // that disabling non-client rendering also disables this extension.
-        // The Windows 10 accent policy / Windows 11 system-backdrop attribute
-        // provide the client-area material without exposing a native frame.
-        let _ = extend_dwm_frame(hwnd, false);
-        set_dwm_border_for_current_mode(hwnd);
-        apply_effective_window_shape(if frame_active {
-            corner_radius > 0
-        } else {
-            NATIVE_ROUNDING_PREFERENCE.load(Ordering::Relaxed)
-        });
-
-        // `enabled` records the desired outer shadow state. DWM decides whether
-        // a shadow is available for the current frame policy; importantly, we
-        // do not re-enable non-client rendering merely to force a shadow,
-        // because doing so reintroduces the duplicate frame beneath the client.
-        let active = enabled && policy_applied && native_decorations_enabled;
-        LAST_SHADOW_ACTIVE.store(active, Ordering::Relaxed);
-        LAST_SHADOW_STATE_KEY.store(state_key, Ordering::Relaxed);
-        active
+    pub(super) fn set_shadow_enabled(_enabled: bool, _corner_radius: u8) -> bool {
+        // Windows owns the window shadow. Decoration mode is configured once
+        // by set_native_window_decoration_mode; do not reapply
+        // DWMWA_NCRENDERING_POLICY or DwmExtendFrameIntoClientArea from this
+        // per-frame shadow refresh. Those are frame-composition operations,
+        // not shadow toggles, and reissuing them while maximizing/restoring can
+        // force DWM to rebuild the non-client surface and visibly flash it.
+        // The HWND's WS_THICKFRAME/DWM settings leave the OS shadow under DWM
+        // control; this backend does not create an additional client shadow.
+        false
     }
 
     pub(super) fn reset_cached_window_state() {
         LAST_DWM_CORNER_PREFERENCE.store(u8::MAX, Ordering::Relaxed);
         LAST_WINDOW_REGION_KEY.store(u64::MAX, Ordering::Relaxed);
         LAST_WINDOW_REGION_RADIUS.store(u32::MAX, Ordering::Relaxed);
-        LAST_SHADOW_STATE_KEY.store(u64::MAX, Ordering::Relaxed);
-        LAST_SHADOW_ACTIVE.store(false, Ordering::Relaxed);
-        LAST_DWM_TRANSITION_POLICY.store(u8::MAX, Ordering::Relaxed);
         NATIVE_DECORATIONS_ENABLED.store(false, Ordering::Relaxed);
-        DWM_NONCLIENT_RENDERING_ALLOWED.store(false, Ordering::Relaxed);
         NATIVE_DECORATIONS_INITIALIZED.store(false, Ordering::Relaxed);
         WINIT_STYLE_BASELINE.store(isize::MIN, Ordering::Relaxed);
     }
 
     pub(super) fn set_application_frame_decorations() {
         NATIVE_DECORATIONS_ENABLED.store(false, Ordering::Relaxed);
-        DWM_NONCLIENT_RENDERING_ALLOWED.store(false, Ordering::Relaxed);
         NATIVE_DECORATIONS_INITIALIZED.store(true, Ordering::Relaxed);
         let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
         if hwnd.is_null() {
@@ -951,8 +929,6 @@ mod windows_backdrop {
         // Do not extend DWM's native frame into the client. The app supplies
         // its own glass/acrylic material through set_enabled().
         let _ = extend_dwm_frame(hwnd, false);
-        set_window_transitions_for_decoration_mode(hwnd, false);
-        LAST_SHADOW_STATE_KEY.store(u64::MAX, Ordering::Relaxed);
     }
 
     pub(super) fn set_caption_color(color: Option<[u8; 3]>) {
@@ -1083,7 +1059,6 @@ mod windows_backdrop {
         native_decorations_enabled: bool,
     ) {
         NATIVE_DECORATIONS_ENABLED.store(native_decorations_enabled, Ordering::Relaxed);
-        DWM_NONCLIENT_RENDERING_ALLOWED.store(native_decorations_enabled, Ordering::Relaxed);
         NATIVE_DECORATIONS_INITIALIZED.store(true, Ordering::Relaxed);
         let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
         if hwnd.is_null() {
@@ -1117,8 +1092,6 @@ mod windows_backdrop {
         }
         set_dwm_border_for_current_mode(hwnd);
         apply_effective_window_shape(false);
-        set_window_transitions_for_decoration_mode(hwnd, native_decorations_enabled);
-        LAST_SHADOW_STATE_KEY.store(u64::MAX, Ordering::Relaxed);
     }
 }
 
