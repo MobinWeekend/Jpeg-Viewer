@@ -7,6 +7,12 @@ use std::time::Instant;
 
 impl eframe::App for ViewerApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        // Winit can restore WS_CAPTION/WS_BORDER while processing native
+        // maximize/restore and sizing transitions. Maintain the app-managed
+        // Windows style from the logic pass so the unwanted non-client frame
+        // cannot reappear during interactive resizing or a hidden root viewport.
+        crate::ui_theme::platform_backdrop::maintain_native_window_decorations();
+
         // System appearance can change without opening Settings. This switch
         // uses the already-resolved Light/Dark variants and does not read files.
         self.sync_external_theme_mode(ctx);

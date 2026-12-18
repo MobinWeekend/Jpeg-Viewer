@@ -322,7 +322,28 @@ pub fn set_native_window_decoration_mode(
 
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     let _ = (mode, winit_style_changed, native_decorations_enabled);
+}
 
+/// Prepare Windows' native window procedure before Winit applies a decoration
+/// transition. This ordering is important: the subclass must be active before
+/// Winit changes GWL_STYLE, otherwise Windows can briefly paint the legacy
+/// non-client frame during the transition.
+pub fn prepare_native_window_decoration_mode(
+    mode: NativeWindowDecorationMode,
+    native_decorations_enabled: bool,
+) {
+    #[cfg(target_os = "windows")]
+    windows_backdrop::prepare_decoration_mode(mode, native_decorations_enabled);
+
+    #[cfg(not(target_os = "windows"))]
+    let _ = (mode, native_decorations_enabled);
+}
+
+/// Keep the application-managed Windows non-client subclass installed. The
+/// check is cheap and does not recalculate the native frame on each UI pass.
+pub fn maintain_native_window_decorations() {
+    #[cfg(target_os = "windows")]
+    windows_backdrop::maintain_application_frame_decorations();
 }
 
 /// Apply or remove the native effect. Failure is deliberately non-fatal: the UI
@@ -421,7 +442,9 @@ pub fn is_active() -> bool {
 mod windows_backdrop {
     use super::MAIN_HWND;
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering};
+    use std::sync::atomic::{
+        AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
+    };
 
     const DWM_COLOR_DEFAULT: u32 = u32::MAX;
     static LAST_CAPTION_COLOR: AtomicU32 = AtomicU32::new(u32::MAX - 1);
@@ -432,12 +455,9 @@ mod windows_backdrop {
     const DWMWA_TEXT_COLOR: u32 = 36;
     const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-    const DWMWA_NCRENDERING_POLICY: u32 = 2;
     const DWMWA_BORDER_COLOR: u32 = 34;
     const DWMSBT_NONE: u32 = 1;
     const DWMSBT_TRANSIENTWINDOW: u32 = 3;
-    const DWMNCRP_USEWINDOWSTYLE: u32 = 0;
-    const DWMNCRP_DISABLED: u32 = 1;
     const DWM_COLOR_NONE: u32 = u32::MAX - 1;
 
     const WCA_ACCENT_POLICY: u32 = 19;
@@ -475,9 +495,9 @@ mod windows_backdrop {
     type FarProc = unsafe extern "system" fn() -> isize;
 
     static NATIVE_FRAME_ACTIVE: AtomicBool = AtomicBool::new(false);
-    // Native non-client rendering must follow decoration ownership, not the
-    // decorative egui frame. An undecorated window still needs resize styles,
-    // but DWM must not paint a native border/caption beneath its client surface.
+    // Decoration ownership is independent of the decorative egui frame. In
+    // application-managed mode a window subclass consumes native non-client
+    // layout/paint messages while retaining the resize style for Win32 sizing.
     static NATIVE_DECORATIONS_ENABLED: AtomicBool = AtomicBool::new(false);
     // Keep the requested backdrop separate from whether the last API call
     // succeeded, so mode transitions can retry/reapply the material.
@@ -499,6 +519,14 @@ mod windows_backdrop {
     // is safer than OR-ing caption styles into a WS_POPUP window, which can
     // produce a hybrid overlapped/popup HWND after switching ownership modes.
     static WINIT_STYLE_BASELINE: AtomicIsize = AtomicIsize::new(isize::MIN);
+    // SetWindowSubclass is installed on the HWND's owning UI thread. The
+    // callback filters Winit style changes but deliberately forwards
+    // WM_NCCALCSIZE/WM_NCPAINT to Winit's own procedure so its resize and
+    // compositor-shadow logic remains intact.
+    static APPLICATION_FRAME_SUBCLASS_HWND: AtomicUsize = AtomicUsize::new(0);
+    // Set only after the app-managed non-client layout has received one
+    // SWP_FRAMECHANGED recalculation. Reset before each decoration transition.
+    static APPLICATION_FRAME_LAYOUT_APPLIED: AtomicBool = AtomicBool::new(false);
 
     #[link(name = "dwmapi")]
     unsafe extern "system" {
@@ -523,6 +551,36 @@ mod windows_backdrop {
     unsafe extern "system" {
         fn GetWindowRect(hwnd: *mut c_void, rect: *mut WinRect) -> i32;
         fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
+    }
+
+    type SubclassProc = unsafe extern "system" fn(
+        hwnd: *mut c_void,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        subclass_id: usize,
+        ref_data: usize,
+    ) -> isize;
+
+    #[link(name = "comctl32")]
+    unsafe extern "system" {
+        fn SetWindowSubclass(
+            hwnd: *mut c_void,
+            subclass_proc: Option<SubclassProc>,
+            subclass_id: usize,
+            ref_data: usize,
+        ) -> i32;
+        fn RemoveWindowSubclass(
+            hwnd: *mut c_void,
+            subclass_proc: Option<SubclassProc>,
+            subclass_id: usize,
+        ) -> i32;
+        fn DefSubclassProc(
+            hwnd: *mut c_void,
+            message: u32,
+            wparam: usize,
+            lparam: isize,
+        ) -> isize;
     }
 
     // SetWindowCompositionAttribute is an undocumented User32 export and is
@@ -872,12 +930,188 @@ mod windows_backdrop {
     }
 
     pub(super) fn reset_cached_window_state() {
+        let subclass_hwnd = APPLICATION_FRAME_SUBCLASS_HWND.swap(0, Ordering::AcqRel);
+        if subclass_hwnd != 0 {
+            unsafe {
+                let _ = RemoveWindowSubclass(
+                    subclass_hwnd as *mut c_void,
+                    Some(application_frame_subclass_proc),
+                    APP_FRAME_SUBCLASS_ID,
+                );
+            }
+        }
+        APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
         LAST_DWM_CORNER_PREFERENCE.store(u8::MAX, Ordering::Relaxed);
         LAST_WINDOW_REGION_KEY.store(u64::MAX, Ordering::Relaxed);
         LAST_WINDOW_REGION_RADIUS.store(u32::MAX, Ordering::Relaxed);
         NATIVE_DECORATIONS_ENABLED.store(false, Ordering::Relaxed);
         NATIVE_DECORATIONS_INITIALIZED.store(false, Ordering::Relaxed);
         WINIT_STYLE_BASELINE.store(isize::MIN, Ordering::Relaxed);
+    }
+
+    fn application_managed_style(current: isize) -> isize {
+        (current
+            & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_BORDER))
+            | WS_THICKFRAME
+    }
+
+    const APP_FRAME_SUBCLASS_ID: usize = 0x4A_56_57_46;
+    const WM_NCDESTROY: u32 = 0x0082;
+    const WM_STYLECHANGING: u32 = 0x007C;
+
+    #[repr(C)]
+    struct Win32StyleStruct {
+        style_old: u32,
+        style_new: u32,
+    }
+
+    fn application_frame_subclass_active() -> bool {
+        NATIVE_DECORATIONS_INITIALIZED.load(Ordering::Acquire)
+            && !NATIVE_DECORATIONS_ENABLED.load(Ordering::Acquire)
+    }
+
+    unsafe extern "system" fn application_frame_subclass_proc(
+        hwnd: *mut c_void,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        _subclass_id: usize,
+        _ref_data: usize,
+    ) -> isize {
+        if !application_frame_subclass_active() {
+            if message == WM_NCDESTROY {
+                let _ = APPLICATION_FRAME_SUBCLASS_HWND.compare_exchange(
+                    hwnd as usize,
+                    0,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+            }
+            return unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+        }
+
+        match message {
+            // Winit owns WM_NCCALCSIZE and the related non-client messages.
+            // Its Windows backend contains important custom-frame handling:
+            // it adjusts the client rect for the compositor shadow and clamps
+            // maximized bounds to the monitor work area. Consuming these
+            // messages here bypasses that logic and makes live resizing janky.
+            // In particular, do not draw/extend DWM glass over the whole client
+            // surface; Winit documents that this can let DWM get ahead of the
+            // rendered surface during interactive resizing.
+            //
+            // Winit may change the HWND style while maximizing/restoring. Edit
+            // the proposed style before USER32 applies it, retaining the
+            // resize capability and preventing caption/border styles from
+            // reintroducing a native title bar behind the application UI.
+            WM_STYLECHANGING if wparam as isize == GWL_STYLE && lparam != 0 => {
+                let style = lparam as *mut Win32StyleStruct;
+                unsafe {
+                    (*style).style_new =
+                        application_managed_style((*style).style_new as isize) as u32;
+                }
+                unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+            }
+            WM_NCDESTROY => {
+                let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+                let _ = APPLICATION_FRAME_SUBCLASS_HWND.compare_exchange(
+                    hwnd as usize,
+                    0,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+                result
+            }
+            _ => unsafe { DefSubclassProc(hwnd, message, wparam, lparam) },
+        }
+    }
+
+    fn ensure_application_frame_subclass(hwnd: *mut c_void) -> bool {
+        let hwnd_value = hwnd as usize;
+        if APPLICATION_FRAME_SUBCLASS_HWND.load(Ordering::Acquire) == hwnd_value {
+            return true;
+        }
+
+        let previous = APPLICATION_FRAME_SUBCLASS_HWND.load(Ordering::Acquire);
+        if previous != 0 && previous != hwnd_value {
+            // If the previous HWND has already been destroyed, this call simply
+            // fails. If it is still alive, remove our callback before switching.
+            unsafe {
+                let _ = RemoveWindowSubclass(
+                    previous as *mut c_void,
+                    Some(application_frame_subclass_proc),
+                    APP_FRAME_SUBCLASS_ID,
+                );
+            }
+        }
+
+        let installed = unsafe {
+            SetWindowSubclass(
+                hwnd,
+                Some(application_frame_subclass_proc),
+                APP_FRAME_SUBCLASS_ID,
+                0,
+            ) != 0
+        };
+        if installed {
+            APPLICATION_FRAME_SUBCLASS_HWND.store(hwnd_value, Ordering::Release);
+        }
+        installed
+    }
+
+    fn remove_application_frame_subclass(hwnd: *mut c_void) {
+        let hwnd_value = hwnd as usize;
+        if APPLICATION_FRAME_SUBCLASS_HWND.load(Ordering::Acquire) != hwnd_value {
+            return;
+        }
+        unsafe {
+            let _ = RemoveWindowSubclass(
+                hwnd,
+                Some(application_frame_subclass_proc),
+                APP_FRAME_SUBCLASS_ID,
+            );
+        }
+        let _ = APPLICATION_FRAME_SUBCLASS_HWND.compare_exchange(
+            hwnd_value,
+            0,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+    }
+
+    /// Winit's style changes are filtered by WM_STYLECHANGING, so this per-loop
+    /// check only reinstalls the subclass if the root HWND has been recreated.
+    /// Non-client layout/paint messages pass through to Winit unchanged.
+    /// It never calls SetWindowPos or forces a non-client repaint while resizing.
+    pub(super) fn maintain_application_frame_decorations() {
+        if !application_frame_subclass_active() {
+            return;
+        }
+        let hwnd = MAIN_HWND.load(Ordering::Acquire) as *mut c_void;
+        if !hwnd.is_null() {
+            let _ = ensure_application_frame_subclass(hwnd);
+        }
+    }
+
+    pub(super) fn prepare_decoration_mode(
+        mode: super::NativeWindowDecorationMode,
+        native_decorations_enabled: bool,
+    ) {
+        let _ = mode;
+        NATIVE_DECORATIONS_ENABLED.store(native_decorations_enabled, Ordering::Release);
+        NATIVE_DECORATIONS_INITIALIZED.store(true, Ordering::Release);
+        APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
+
+        if !native_decorations_enabled {
+            // Install the style-filtering subclass before sending Decorations(false).
+            // Non-client layout and paint messages are intentionally forwarded to
+            // Winit, which handles resize borders and compositor shadow in its
+            // own WM_NCCALCSIZE implementation.
+            let hwnd = MAIN_HWND.load(Ordering::Acquire) as *mut c_void;
+            if !hwnd.is_null() && ensure_application_frame_subclass(hwnd) {
+                capture_winit_style(hwnd);
+            }
+        }
     }
 
     pub(super) fn set_application_frame_decorations() {
@@ -887,18 +1121,27 @@ mod windows_backdrop {
         if hwnd.is_null() {
             return;
         }
-        // Application-managed mode intentionally removes the complete native
-        // caption/border. Keep WS_THICKFRAME for Win32 resize tracking and Aero
-        // Snap; suppress DWM non-client rendering so it cannot paint a legacy
-        // frame underneath the transparent egui client surface.
+        // Install the style filter before changing styles. Winit remains the
+        // owner of non-client layout and paint messages; only the style updates
+        // are filtered so caption/border styles cannot reappear on restore.
+        if !ensure_application_frame_subclass(hwnd) {
+            // Without the subclass, keeping WS_THICKFRAME can expose the legacy
+            // non-client border. Do not manufacture a hybrid native frame if
+            // the platform helper cannot be installed.
+            return;
+        }
         capture_winit_style(hwnd);
-        unsafe {
-            let current = GetWindowLongPtrW(hwnd, GWL_STYLE);
-            let application_managed = (current
-                & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_BORDER))
-                | WS_THICKFRAME;
-            if application_managed != current {
+        let current = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
+        let application_managed = application_managed_style(current);
+        if application_managed != current {
+            unsafe {
                 let _ = SetWindowLongPtrW(hwnd, GWL_STYLE, application_managed);
+            }
+        }
+        let needs_frame_recalculation = application_managed != current
+            || !APPLICATION_FRAME_LAYOUT_APPLIED.swap(true, Ordering::AcqRel);
+        if needs_frame_recalculation {
+            unsafe {
                 let _ = SetWindowPos(
                     hwnd,
                     std::ptr::null_mut(),
@@ -909,14 +1152,14 @@ mod windows_backdrop {
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                 );
             }
+        }
 
-            let policy = DWMNCRP_DISABLED;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_NCRENDERING_POLICY,
-                &policy as *const u32 as *const c_void,
-                std::mem::size_of::<u32>() as u32,
-            );
+        unsafe {
+            // Suppress only the accent border. Leave DWM's non-client rendering
+            // policy at its system default: Winit owns WM_NCCALCSIZE and keeps
+            // its native resize-shadow workaround. Forcing a DWM frame policy
+            // or extending the DWM frame across the entire client area causes
+            // compositor-ahead resize artifacts on Windows.
             let no_border = DWM_COLOR_NONE;
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -926,9 +1169,11 @@ mod windows_backdrop {
             );
         }
 
-        // Do not extend DWM's native frame into the client. The app supplies
-        // its own glass/acrylic material through set_enabled().
-        let _ = extend_dwm_frame(hwnd, false);
+        // Do not call DwmExtendFrameIntoClientArea with negative margins here.
+        // Windows 11's DWMWA_SYSTEMBACKDROP_TYPE supplies Desktop Acrylic behind
+        // the client surface; Windows 10's Accent Acrylic is also a client-area
+        // effect. Extending the DWM frame over the whole client area is known to
+        // make interactive resizing janky because DWM can get ahead of the app.
     }
 
     pub(super) fn set_caption_color(color: Option<[u8; 3]>) {
@@ -1028,7 +1273,12 @@ mod windows_backdrop {
 
     fn capture_winit_style(hwnd: *mut c_void) {
         let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
-        WINIT_STYLE_BASELINE.store(style & WINDOW_STYLE_OVERRIDE_MASK, Ordering::Relaxed);
+        let _ = WINIT_STYLE_BASELINE.compare_exchange(
+            isize::MIN,
+            style & WINDOW_STYLE_OVERRIDE_MASK,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
     }
 
     fn restore_winit_style(hwnd: *mut c_void) {
@@ -1060,10 +1310,12 @@ mod windows_backdrop {
     ) {
         NATIVE_DECORATIONS_ENABLED.store(native_decorations_enabled, Ordering::Relaxed);
         NATIVE_DECORATIONS_INITIALIZED.store(true, Ordering::Relaxed);
+        APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
         let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
         if hwnd.is_null() {
             return;
         }
+        remove_application_frame_subclass(hwnd);
         // Winit owns style changes whenever the Decorations boolean changed.
         // If the boolean did not change, restore the saved Winit style bits from
         // an earlier application-managed transition, if one exists.
@@ -1073,25 +1325,43 @@ mod windows_backdrop {
             restore_winit_style(hwnd);
         }
         let _ = extend_dwm_frame(hwnd, false);
-        unsafe {
-            // Native-decorated windows use the complete Windows non-client
-            // frame. Borderless application-managed windows keep DWM's
-            // non-client renderer disabled so no legacy frame can appear under
-            // the transparent client surface.
-            let policy = if native_decorations_enabled {
-                DWMNCRP_USEWINDOWSTYLE
-            } else {
-                DWMNCRP_DISABLED
-            };
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_NCRENDERING_POLICY,
-                &policy as *const u32 as *const c_void,
-                std::mem::size_of::<u32>() as u32,
-            );
-        }
         set_dwm_border_for_current_mode(hwnd);
         apply_effective_window_shape(false);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{
+            WS_BORDER, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
+            WS_THICKFRAME, application_managed_style,
+        };
+
+        #[test]
+        fn application_managed_style_removes_native_caption_but_keeps_resize_frame() {
+            let unrelated = 0x4000_0000_isize;
+            let original = unrelated
+                | WS_BORDER
+                | WS_CAPTION
+                | WS_THICKFRAME
+                | WS_SYSMENU
+                | WS_MINIMIZEBOX
+                | WS_MAXIMIZEBOX;
+            let result = application_managed_style(original);
+
+            assert_eq!(
+                result & (WS_CAPTION | WS_BORDER | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX),
+                0
+            );
+            assert_ne!(result & WS_THICKFRAME, 0);
+            assert_eq!(result & unrelated, unrelated);
+        }
+
+        #[test]
+        fn application_managed_style_is_idempotent() {
+            let initial = WS_THICKFRAME | 0x4000_0000_isize;
+            let once = application_managed_style(initial);
+            assert_eq!(application_managed_style(once), once);
+        }
     }
 }
 

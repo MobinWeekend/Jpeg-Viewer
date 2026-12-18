@@ -494,6 +494,10 @@ pub(crate) fn sync_native_window_decorations(ctx: &egui::Context, settings: &App
         let winit_style_changed = previous != DECORATION_STATE_UNINITIALIZED
             && (previous & 0b100) != (mode_code & 0b100);
         NATIVE_DECORATION_STYLE_CHANGED.store(winit_style_changed, Ordering::Relaxed);
+        crate::ui_theme::platform_backdrop::prepare_native_window_decoration_mode(
+            mode,
+            decorations_enabled,
+        );
         ctx.send_viewport_cmd_to(
             egui::ViewportId::ROOT,
             egui::ViewportCommand::Decorations(decorations_enabled),
@@ -511,6 +515,7 @@ pub(crate) fn sync_native_window_decorations(ctx: &egui::Context, settings: &App
             native_decorations_enabled(settings),
         );
     }
+
 }
 
 /// Rebuild the compositor shadow from the current effective frame radius.
