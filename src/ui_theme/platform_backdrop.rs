@@ -391,6 +391,7 @@ mod windows_backdrop {
     const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
     const DWMWA_NCRENDERING_POLICY: u32 = 2;
+    const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
     const DWMWA_BORDER_COLOR: u32 = 34;
     const DWMSBT_NONE: u32 = 1;
     const DWMSBT_TRANSIENTWINDOW: u32 = 3;
@@ -460,6 +461,8 @@ mod windows_backdrop {
     static LAST_WINDOW_REGION_RADIUS: AtomicU32 = AtomicU32::new(u32::MAX);
     static LAST_SHADOW_STATE_KEY: AtomicU64 = AtomicU64::new(u64::MAX);
     static LAST_SHADOW_ACTIVE: AtomicBool = AtomicBool::new(false);
+    // 0 = DWM transitions enabled, 1 = forced disabled, u8::MAX = unknown.
+    static LAST_DWM_TRANSITION_POLICY: AtomicU8 = AtomicU8::new(u8::MAX);
     // Snapshot only the style bits this backend overrides. Restoring those bits
     // is safer than OR-ing caption styles into a WS_POPUP window, which can
     // produce a hybrid overlapped/popup HWND after switching ownership modes.
@@ -562,6 +565,7 @@ mod windows_backdrop {
         if hwnd.is_null() {
             return false;
         }
+
         if !enabled {
             let backdrop = DWMSBT_NONE;
             unsafe {
@@ -577,6 +581,12 @@ mod windows_backdrop {
             return false;
         }
 
+        // Use the supported DWM system backdrop in both decoration modes.
+        // DWMSBT_TRANSIENTWINDOW is Desktop Acrylic and covers the entire HWND,
+        // including the client area. Do not set DWMSBT_NONE for a borderless
+        // HWND and then rely on the legacy Accent API: Windows 11 can cancel
+        // that legacy Acrylic during DirectComposition presentation, leaving
+        // the transparent client with no frost effect.
         let backdrop = DWMSBT_TRANSIENTWINDOW;
         let dwm_result = unsafe {
             DwmSetWindowAttribute(
@@ -587,18 +597,44 @@ mod windows_backdrop {
             )
         };
         if dwm_result >= 0 {
+            // Avoid two independent material providers fighting over the same
+            // redirected surface. DWM owns the material on Windows 11.
             let _ = set_accent_state(hwnd, ACCENT_DISABLED);
             set_dwm_border_for_current_mode(hwnd);
             return true;
         }
 
-        // Windows 10 (and builds before the Windows 11 system-backdrop API)
-        // can still provide compositor blur through the undocumented accent
-        // policy. Try Acrylic first, then the older blur-behind state.
+        // Windows 10 and Windows 11 builds predating DWMSBT_TRANSIENTWINDOW
+        // fall back to the legacy Accent Acrylic API. This branch is reached
+        // only when the supported DWM system-backdrop attribute is unavailable.
         let active = set_accent_state(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND)
             || set_accent_state(hwnd, ACCENT_ENABLE_BLURBEHIND);
         set_dwm_border_for_current_mode(hwnd);
         active
+    }
+
+    fn set_window_transitions_for_decoration_mode(hwnd: *mut c_void, native_decorations: bool) {
+        // DWM's activation transition can flash a borderless transparent HWND
+        // while it changes its active/inactive visual state. The application
+        // keeps a stable client surface, so disable those transitions only
+        // while it owns the window frame. Restore the OS default when Windows
+        // owns the complete native frame.
+        let policy = u8::from(!native_decorations);
+        if LAST_DWM_TRANSITION_POLICY.load(Ordering::Relaxed) == policy {
+            return;
+        }
+        let forced_disabled = if native_decorations { 0_i32 } else { 1_i32 };
+        let applied = unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                &forced_disabled as *const i32 as *const c_void,
+                std::mem::size_of::<i32>() as u32,
+            ) >= 0
+        };
+        if applied {
+            LAST_DWM_TRANSITION_POLICY.store(policy, Ordering::Relaxed);
+        }
     }
 
     /// Decoration/style changes can reset composition attributes. Reapply the
@@ -858,6 +894,7 @@ mod windows_backdrop {
         LAST_WINDOW_REGION_RADIUS.store(u32::MAX, Ordering::Relaxed);
         LAST_SHADOW_STATE_KEY.store(u64::MAX, Ordering::Relaxed);
         LAST_SHADOW_ACTIVE.store(false, Ordering::Relaxed);
+        LAST_DWM_TRANSITION_POLICY.store(u8::MAX, Ordering::Relaxed);
         NATIVE_DECORATIONS_ENABLED.store(false, Ordering::Relaxed);
         DWM_NONCLIENT_RENDERING_ALLOWED.store(false, Ordering::Relaxed);
         NATIVE_DECORATIONS_INITIALIZED.store(false, Ordering::Relaxed);
@@ -872,7 +909,6 @@ mod windows_backdrop {
         if hwnd.is_null() {
             return;
         }
-
         // Application-managed mode intentionally removes the complete native
         // caption/border. Keep WS_THICKFRAME for Win32 resize tracking and Aero
         // Snap; suppress DWM non-client rendering so it cannot paint a legacy
@@ -915,6 +951,7 @@ mod windows_backdrop {
         // Do not extend DWM's native frame into the client. The app supplies
         // its own glass/acrylic material through set_enabled().
         let _ = extend_dwm_frame(hwnd, false);
+        set_window_transitions_for_decoration_mode(hwnd, false);
         LAST_SHADOW_STATE_KEY.store(u64::MAX, Ordering::Relaxed);
     }
 
@@ -1052,7 +1089,6 @@ mod windows_backdrop {
         if hwnd.is_null() {
             return;
         }
-
         // Winit owns style changes whenever the Decorations boolean changed.
         // If the boolean did not change, restore the saved Winit style bits from
         // an earlier application-managed transition, if one exists.
@@ -1081,6 +1117,7 @@ mod windows_backdrop {
         }
         set_dwm_border_for_current_mode(hwnd);
         apply_effective_window_shape(false);
+        set_window_transitions_for_decoration_mode(hwnd, native_decorations_enabled);
         LAST_SHADOW_STATE_KEY.store(u64::MAX, Ordering::Relaxed);
     }
 }
