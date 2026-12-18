@@ -350,14 +350,44 @@ pub fn maintain_native_window_decorations() {
 /// native non-client hit test can return HTMAXBUTTON and enable Snap Layouts.
 /// The rectangle is in egui points relative to the main client area.
 pub fn set_native_maximize_button_hit_rect(
+    ctx: &eframe::egui::Context,
     rect: Option<eframe::egui::Rect>,
     native_pixels_per_point: f32,
 ) {
     #[cfg(target_os = "windows")]
-    windows_backdrop::set_maximize_button_hit_rect(rect, native_pixels_per_point);
+    windows_backdrop::set_maximize_button_hit_rect(ctx, rect, native_pixels_per_point);
 
     #[cfg(not(target_os = "windows"))]
-    let _ = (rect, native_pixels_per_point);
+    let _ = (ctx, rect, native_pixels_per_point);
+}
+
+/// Whether Windows currently reports the custom maximize caption button as hovered.
+/// The OS sends non-client mouse messages for HTMAXBUTTON, not egui's usual client
+/// pointer events, so the Windows backend mirrors that state into the caption UI.
+pub fn native_maximize_button_hovered() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        return windows_backdrop::maximize_button_hovered();
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+/// Whether the custom maximize caption button is currently held by a native
+/// non-client mouse press.
+pub fn native_maximize_button_pressed() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        return windows_backdrop::maximize_button_pressed();
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
 }
 
 /// Apply or remove the native effect. Failure is deliberately non-fatal: the UI
@@ -460,6 +490,7 @@ mod windows_backdrop {
         AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, AtomicUsize,
         Ordering,
     };
+    use std::sync::OnceLock;
 
     const DWM_COLOR_DEFAULT: u32 = u32::MAX;
     static LAST_CAPTION_COLOR: AtomicU32 = AtomicU32::new(u32::MAX - 1);
@@ -514,6 +545,9 @@ mod windows_backdrop {
     // application-managed mode a window subclass consumes native non-client
     // layout/paint messages while retaining the resize style for Win32 sizing.
     static NATIVE_DECORATIONS_ENABLED: AtomicBool = AtomicBool::new(false);
+    // Keep DWM's one-pixel border suppressed while maximized/fullscreen, even
+    // when a backdrop or decoration-mode refresh reapplies the normal policy.
+    static NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN: AtomicBool = AtomicBool::new(false);
     // Keep the requested backdrop separate from whether the last API call
     // succeeded, so mode transitions can retry/reapply the material.
     static BACKDROP_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -535,9 +569,8 @@ mod windows_backdrop {
     // instead of leaving the HWND with a hybrid style from both modes.
     static WINIT_STYLE_BASELINE: AtomicIsize = AtomicIsize::new(isize::MIN);
     // SetWindowSubclass is installed on the HWND's owning UI thread. The
-    // callback filters Winit style changes but deliberately forwards
-    // WM_NCCALCSIZE/WM_NCPAINT to Winit's own procedure so its resize and
-    // compositor-shadow logic remains intact.
+    // callback filters Winit style changes and forwards non-client layout/paint
+    // to Winit, correcting only its documented one-pixel undecorated top inset.
     static APPLICATION_FRAME_SUBCLASS_HWND: AtomicUsize = AtomicUsize::new(0);
     // Set only after the app-managed non-client layout has received one
     // SWP_FRAMECHANGED recalculation. Reset before each decoration transition.
@@ -551,6 +584,14 @@ mod windows_backdrop {
     static MAXIMIZE_BUTTON_TOP: AtomicI32 = AtomicI32::new(0);
     static MAXIMIZE_BUTTON_RIGHT: AtomicI32 = AtomicI32::new(0);
     static MAXIMIZE_BUTTON_BOTTOM: AtomicI32 = AtomicI32::new(0);
+    // HTMAXBUTTON converts client mouse input into non-client input. Mirror the
+    // resulting native hover/press state back into egui so the custom button can
+    // still render its normal interactive states.
+    static MAXIMIZE_BUTTON_HOVERED: AtomicBool = AtomicBool::new(false);
+    // Context::request_repaint is thread-safe. Retain the root context so the
+    // native subclass can repaint immediately when WM_NCMOUSEMOVE/LEAVE changes
+    // the mirrored caption-button state.
+    static MAXIMIZE_BUTTON_REPAINT_CONTEXT: OnceLock<eframe::egui::Context> = OnceLock::new();
     // HTMAXBUTTON converts the usual client click into non-client input. Track
     // that press ourselves so the native caption button is not painted over the
     // app button, while still performing a normal maximize/restore on release.
@@ -565,6 +606,13 @@ mod windows_backdrop {
             cb_attribute: u32,
         ) -> i32;
         fn DwmExtendFrameIntoClientArea(hwnd: *mut c_void, margins: *const DwmMargins) -> i32;
+        fn DwmDefWindowProc(
+            hwnd: *mut c_void,
+            message: u32,
+            wparam: usize,
+            lparam: isize,
+            result: *mut isize,
+        ) -> i32;
     }
 
     #[repr(C)]
@@ -582,6 +630,14 @@ mod windows_backdrop {
     }
 
     #[repr(C)]
+    struct WinTrackMouseEvent {
+        cb_size: u32,
+        dw_flags: u32,
+        hwnd_track: *mut c_void,
+        dw_hover_time: u32,
+    }
+
+    #[repr(C)]
     struct WinMinMaxInfo {
         reserved: WinPoint,
         max_size: WinPoint,
@@ -590,25 +646,21 @@ mod windows_backdrop {
         max_track_size: WinPoint,
     }
 
-    #[repr(C)]
-    struct WinMonitorInfo {
-        size: u32,
-        monitor: WinRect,
-        work: WinRect,
-        flags: u32,
-    }
-
     #[link(name = "user32")]
     unsafe extern "system" {
         fn GetWindowRect(hwnd: *mut c_void, rect: *mut WinRect) -> i32;
         fn ScreenToClient(hwnd: *mut c_void, point: *mut WinPoint) -> i32;
         fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
         fn MonitorFromWindow(hwnd: *mut c_void, flags: u32) -> *mut c_void;
-        fn GetMonitorInfoW(monitor: *mut c_void, info: *mut WinMonitorInfo) -> i32;
+        fn GetMonitorInfoW(
+            monitor: *mut c_void,
+            info: *mut crate::platform::monitors::WindowsMonitorInfoExW,
+        ) -> i32;
         fn IsZoomed(hwnd: *mut c_void) -> i32;
         fn ShowWindow(hwnd: *mut c_void, command: i32) -> i32;
         fn SetCapture(hwnd: *mut c_void) -> *mut c_void;
         fn ReleaseCapture() -> i32;
+        fn TrackMouseEvent(event_track: *mut WinTrackMouseEvent) -> i32;
     }
 
     type SubclassProc = unsafe extern "system" fn(
@@ -777,19 +829,7 @@ mod windows_backdrop {
         active
     }
 
-    fn set_dwm_border_for_current_mode(hwnd: *mut c_void) {
-        // Preserve Windows' own border when it owns window decorations. Only
-        // suppress the DWM outline for application-managed, borderless windows.
-        // Before the first decoration transition, leave the OS default alone
-        // rather than briefly hiding the border of an initially decorated HWND.
-        if !NATIVE_DECORATIONS_INITIALIZED.load(Ordering::Relaxed) {
-            return;
-        }
-        let border_color = if NATIVE_DECORATIONS_ENABLED.load(Ordering::Relaxed) {
-            DWM_COLOR_DEFAULT
-        } else {
-            DWM_COLOR_NONE
-        };
+    fn set_dwm_border_color(hwnd: *mut c_void, border_color: u32) {
         unsafe {
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -800,8 +840,36 @@ mod windows_backdrop {
         }
     }
 
+    fn set_dwm_border_for_current_mode(hwnd: *mut c_void) {
+        // Preserve Windows' own border when it owns window decorations. Only
+        // suppress the DWM outline for application-managed, borderless windows.
+        // Before the first decoration transition, leave the OS default alone
+        // rather than briefly hiding the border of an initially decorated HWND.
+        if !NATIVE_DECORATIONS_INITIALIZED.load(Ordering::Relaxed) {
+            return;
+        }
+        let border_color = if NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN.load(Ordering::Relaxed) {
+            DWM_COLOR_NONE
+        } else if NATIVE_DECORATIONS_ENABLED.load(Ordering::Relaxed) {
+            DWM_COLOR_DEFAULT
+        } else {
+            DWM_COLOR_NONE
+        };
+        set_dwm_border_color(hwnd, border_color);
+    }
+
     pub(super) fn set_window_shape(enabled: bool, maximized_or_fullscreen: bool) {
         NATIVE_ROUNDING_PREFERENCE.store(enabled, Ordering::Relaxed);
+        NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN
+            .store(maximized_or_fullscreen, Ordering::Relaxed);
+        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
+        if !hwnd.is_null() {
+            // DWM can retain its one-pixel outline even after Winit switches the
+            // HWND to a borderless fullscreen style. Suppress it while maximized
+            // or fullscreen; the current-mode helper restores it when returning
+            // to windowed mode and also respects this state during theme/mode refreshes.
+            set_dwm_border_for_current_mode(hwnd);
+        }
         if maximized_or_fullscreen {
             // DWMWCP_ROUND means "round if appropriate". Leave the existing
             // DWM preference untouched during maximize/fullscreen transitions;
@@ -1000,12 +1068,14 @@ mod windows_backdrop {
         }
         APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
         MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(false, Ordering::Release);
+        set_maximize_button_hovered(false);
         MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
         LAST_DWM_CORNER_PREFERENCE.store(u8::MAX, Ordering::Relaxed);
         LAST_WINDOW_REGION_KEY.store(u64::MAX, Ordering::Relaxed);
         LAST_WINDOW_REGION_RADIUS.store(u32::MAX, Ordering::Relaxed);
         NATIVE_DECORATIONS_ENABLED.store(false, Ordering::Relaxed);
         NATIVE_DECORATIONS_INITIALIZED.store(false, Ordering::Relaxed);
+        NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN.store(false, Ordering::Relaxed);
         WINIT_STYLE_BASELINE.store(isize::MIN, Ordering::Relaxed);
     }
 
@@ -1021,16 +1091,24 @@ mod windows_backdrop {
     const APP_FRAME_SUBCLASS_ID: usize = 0x4A_56_57_46;
     const WM_GETMINMAXINFO: u32 = 0x0024;
     const WM_CANCELMODE: u32 = 0x001F;
+    const WM_NCCALCSIZE: u32 = 0x0083;
     const WM_NCHITTEST: u32 = 0x0084;
     const WM_NCDESTROY: u32 = 0x0082;
+    const WM_NCMOUSEMOVE: u32 = 0x00A0;
+    const WM_NCMOUSEHOVER: u32 = 0x02A0;
     const WM_NCLBUTTONDOWN: u32 = 0x00A1;
     const WM_NCLBUTTONUP: u32 = 0x00A2;
     const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
+    const WM_NCMOUSELEAVE: u32 = 0x02A2;
     const WM_STYLECHANGING: u32 = 0x007C;
     const WM_MOUSEMOVE: u32 = 0x0200;
     const WM_LBUTTONUP: u32 = 0x0202;
     const WM_CAPTURECHANGED: u32 = 0x0215;
     const HTMAXBUTTON: isize = 9;
+    const TME_HOVER: u32 = 0x0000_0001;
+    const TME_LEAVE: u32 = 0x0000_0002;
+    const TME_NONCLIENT: u32 = 0x0000_0010;
+    const HOVER_DEFAULT: u32 = 0xFFFF_FFFF;
     const SW_MAXIMIZE: i32 = 3;
     const SW_RESTORE: i32 = 9;
     const MONITOR_DEFAULTTONEAREST: u32 = 0x0000_0002;
@@ -1047,6 +1125,7 @@ mod windows_backdrop {
     }
 
     pub(super) fn set_maximize_button_hit_rect(
+        ctx: &eframe::egui::Context,
         rect: Option<eframe::egui::Rect>,
         native_pixels_per_point: f32,
     ) {
@@ -1061,15 +1140,58 @@ mod windows_backdrop {
                 && native_pixels_per_point > 0.0
         }) else {
             MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(false, Ordering::Release);
+            set_maximize_button_hovered(false);
+            MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
             return;
         };
 
+        MAXIMIZE_BUTTON_REPAINT_CONTEXT.get_or_init(|| ctx.clone());
         let scale = native_pixels_per_point;
         MAXIMIZE_BUTTON_LEFT.store((rect.left() * scale).floor() as i32, Ordering::Relaxed);
         MAXIMIZE_BUTTON_TOP.store((rect.top() * scale).floor() as i32, Ordering::Relaxed);
         MAXIMIZE_BUTTON_RIGHT.store((rect.right() * scale).ceil() as i32, Ordering::Relaxed);
         MAXIMIZE_BUTTON_BOTTOM.store((rect.bottom() * scale).ceil() as i32, Ordering::Relaxed);
         MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(true, Ordering::Release);
+    }
+
+    pub(super) fn maximize_button_hovered() -> bool {
+        MAXIMIZE_BUTTON_HOVERED.load(Ordering::Acquire)
+    }
+
+    pub(super) fn maximize_button_pressed() -> bool {
+        MAXIMIZE_BUTTON_PRESSED.load(Ordering::Acquire)
+    }
+
+    fn set_maximize_button_hovered(hovered: bool) {
+        if MAXIMIZE_BUTTON_HOVERED.swap(hovered, Ordering::AcqRel) != hovered
+            && let Some(ctx) = MAXIMIZE_BUTTON_REPAINT_CONTEXT.get()
+        {
+            ctx.request_repaint();
+        }
+    }
+
+    fn track_nonclient_mouse_hover_and_leave(hwnd: *mut c_void) {
+        let mut tracking = WinTrackMouseEvent {
+            cb_size: std::mem::size_of::<WinTrackMouseEvent>() as u32,
+            dw_flags: TME_HOVER | TME_LEAVE | TME_NONCLIENT,
+            hwnd_track: hwnd,
+            dw_hover_time: HOVER_DEFAULT,
+        };
+        unsafe {
+            let _ = TrackMouseEvent(&mut tracking);
+        }
+    }
+
+    fn track_nonclient_mouse_leave(hwnd: *mut c_void) {
+        let mut tracking = WinTrackMouseEvent {
+            cb_size: std::mem::size_of::<WinTrackMouseEvent>() as u32,
+            dw_flags: TME_LEAVE | TME_NONCLIENT,
+            hwnd_track: hwnd,
+            dw_hover_time: 0,
+        };
+        unsafe {
+            let _ = TrackMouseEvent(&mut tracking);
+        }
     }
 
     fn is_maximize_button_client_point(x: i32, y: i32) -> bool {
@@ -1130,21 +1252,13 @@ mod windows_backdrop {
             return false;
         }
 
-        let mut info = WinMonitorInfo {
-            size: std::mem::size_of::<WinMonitorInfo>() as u32,
-            monitor: WinRect {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            },
-            work: WinRect {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            },
-            flags: 0,
+        let mut info = crate::platform::monitors::WindowsMonitorInfoExW {
+            cb_size: std::mem::size_of::<crate::platform::monitors::WindowsMonitorInfoExW>()
+                as u32,
+            rc_monitor: crate::platform::monitors::WindowsMonitorRect::default(),
+            rc_work: crate::platform::monitors::WindowsMonitorRect::default(),
+            dw_flags: 0,
+            sz_device: [0; 32],
         };
         if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
             return false;
@@ -1154,10 +1268,10 @@ mod windows_backdrop {
         // origin. This also handles monitors positioned left of or above the
         // primary display, where the corresponding coordinates can be negative.
         unsafe {
-            (*min_max_info).max_position.x = info.work.left - info.monitor.left;
-            (*min_max_info).max_position.y = info.work.top - info.monitor.top;
-            (*min_max_info).max_size.x = info.work.right - info.work.left;
-            (*min_max_info).max_size.y = info.work.bottom - info.work.top;
+            (*min_max_info).max_position.x = info.rc_work.left - info.rc_monitor.left;
+            (*min_max_info).max_position.y = info.rc_work.top - info.rc_monitor.top;
+            (*min_max_info).max_size.x = info.rc_work.right - info.rc_work.left;
+            (*min_max_info).max_size.y = info.rc_work.bottom - info.rc_work.top;
         }
         true
     }
@@ -1183,15 +1297,80 @@ mod windows_backdrop {
         }
 
         match message {
-            // The custom maximize control is drawn in the client area. Expose
-            // only that rectangle as a native maximize button so Windows 11 can
-            // show Snap Layouts on hover. Windows sends non-client button
-            // messages after this hit-test, so handle the click ourselves too:
-            // forwarding WM_NCLBUTTONDOWN to the default procedure paints a
-            // second, native-looking maximize button over the app's own control.
-            WM_NCHITTEST if is_maximize_button_hit(hwnd, lparam) => HTMAXBUTTON,
+            // DWM must receive WM_NCHITTEST first for a custom frame. Its result
+            // is retained for native caption areas; our client-side maximize
+            // rectangle then overrides the hit test with HTMAXBUTTON so Windows
+            // 11 can identify the app-drawn button as the real maximize control.
+            WM_NCHITTEST => {
+                let mut dwm_result = 0_isize;
+                let dwm_handled = unsafe {
+                    DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result)
+                } != 0;
+
+                if is_maximize_button_hit(hwnd, lparam) {
+                    HTMAXBUTTON
+                } else if dwm_handled {
+                    dwm_result
+                } else {
+                    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+                }
+            }
+            WM_NCMOUSEMOVE => {
+                // wParam is the hit-test result for this pointer position. It is
+                // more reliable here than repeating the screen/client conversion
+                // from lParam, and is the same HTMAXBUTTON value DWM sees.
+                let over_maximize = wparam as isize == HTMAXBUTTON;
+                set_maximize_button_hovered(over_maximize);
+                if over_maximize {
+                    track_nonclient_mouse_hover_and_leave(hwnd);
+                }
+
+                let mut dwm_result = 0_isize;
+                if unsafe {
+                    DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result)
+                } != 0
+                {
+                    dwm_result
+                } else {
+                    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+                }
+            }
+            WM_NCMOUSEHOVER => {
+                if wparam as isize == HTMAXBUTTON {
+                    set_maximize_button_hovered(true);
+                    // Hover tracking ends when WM_NCMOUSEHOVER is delivered;
+                    // keep leave notifications active while the pointer remains
+                    // over the custom non-client maximize target.
+                    track_nonclient_mouse_leave(hwnd);
+                }
+
+                let mut dwm_result = 0_isize;
+                if unsafe {
+                    DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result)
+                } != 0
+                {
+                    dwm_result
+                } else {
+                    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+                }
+            }
+            WM_NCMOUSELEAVE => {
+                set_maximize_button_hovered(false);
+                let mut dwm_result = 0_isize;
+                if unsafe {
+                    DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result)
+                } != 0
+                {
+                    dwm_result
+                } else {
+                    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+                }
+            }
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wparam as isize == HTMAXBUTTON => {
                 MAXIMIZE_BUTTON_PRESSED.store(true, Ordering::Release);
+                if let Some(ctx) = MAXIMIZE_BUTTON_REPAINT_CONTEXT.get() {
+                    ctx.request_repaint();
+                }
                 // Capture converts the eventual release into WM_LBUTTONUP even
                 // if the pointer leaves the non-client button while pressed.
                 unsafe {
@@ -1201,6 +1380,9 @@ mod windows_backdrop {
             }
             WM_NCLBUTTONUP if MAXIMIZE_BUTTON_PRESSED.swap(false, Ordering::AcqRel) => {
                 let clicked = is_maximize_button_hit(hwnd, lparam);
+                if let Some(ctx) = MAXIMIZE_BUTTON_REPAINT_CONTEXT.get() {
+                    ctx.request_repaint();
+                }
                 unsafe {
                     let _ = ReleaseCapture();
                 }
@@ -1209,7 +1391,16 @@ mod windows_backdrop {
                 }
                 0
             }
-            WM_MOUSEMOVE if MAXIMIZE_BUTTON_PRESSED.load(Ordering::Acquire) => 0,
+            WM_MOUSEMOVE => {
+                // The pointer has crossed back into the client area, so it is no
+                // longer over the non-client maximize hit target.
+                set_maximize_button_hovered(false);
+                if MAXIMIZE_BUTTON_PRESSED.load(Ordering::Acquire) {
+                    0
+                } else {
+                    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+                }
+            }
             WM_LBUTTONUP if MAXIMIZE_BUTTON_PRESSED.swap(false, Ordering::AcqRel) => {
                 let point = unpack_mouse_point(lparam);
                 unsafe {
@@ -1222,17 +1413,39 @@ mod windows_backdrop {
             }
             WM_CANCELMODE | WM_CAPTURECHANGED => {
                 MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
+                set_maximize_button_hovered(false);
+                if let Some(ctx) = MAXIMIZE_BUTTON_REPAINT_CONTEXT.get() {
+                    ctx.request_repaint();
+                }
                 unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
             }
             // Winit owns WM_NCCALCSIZE and the related non-client messages.
             // Its Windows backend contains important custom-frame handling:
             // it adjusts the client rect for the compositor shadow and clamps
-            // maximized bounds to the monitor work area. Consuming these
-            // messages here bypasses that logic and makes live resizing janky.
+            // maximized bounds to the monitor work area. Delegate first so that
+            // logic and its live-resize behavior remain intact. The WM_NCCALCSIZE
+            // arm below only removes the specifically documented one-pixel top
+            // inset; it does not replace Winit's non-client calculation.
             // In particular, do not draw/extend DWM glass over the whole client
             // surface; Winit documents that this can let DWM get ahead of the
             // rendered surface during interactive resizing.
             //
+            // Winit's undecorated-shadow workaround moves the client rect down
+            // by exactly one physical pixel, which it documents as a black
+            // one-pixel line at the top of the window. Keep Winit's shadow and
+            // resize handling, but undo only that exact top-edge adjustment.
+            // Comparing before/after is important: WM_NCCALCSIZE is also used
+            // for maximize and DPI transitions, where Winit applies other
+            // legitimate geometry changes that must remain untouched.
+            WM_NCCALCSIZE if wparam != 0 && lparam != 0 => {
+                let client_rect = lparam as *mut WinRect;
+                let original_top = unsafe { (*client_rect).top };
+                let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+                if unsafe { (*client_rect).top } == original_top.saturating_add(1) {
+                    unsafe { (*client_rect).top = original_top; }
+                }
+                result
+            }
             // Let Winit process the maximize request first, then make the
             // work-area bounds authoritative. Custom-framed HWNDs can
             // otherwise be maximized to the full monitor while the taskbar is
@@ -1324,7 +1537,8 @@ mod windows_backdrop {
 
     /// Winit's style changes are filtered by WM_STYLECHANGING, so this per-loop
     /// check only reinstalls the subclass if the root HWND has been recreated.
-    /// Non-client layout/paint messages pass through to Winit unchanged.
+    /// Non-client layout/paint messages are delegated to Winit; the callback
+    /// only removes its documented one-pixel top inset from the resulting rect.
     /// It never calls SetWindowPos or forces a non-client repaint while resizing.
     pub(super) fn maintain_application_frame_decorations() {
         if !application_frame_subclass_active() {
@@ -1344,6 +1558,7 @@ mod windows_backdrop {
         NATIVE_DECORATIONS_ENABLED.store(native_decorations_enabled, Ordering::Release);
         NATIVE_DECORATIONS_INITIALIZED.store(true, Ordering::Release);
         APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
+        set_maximize_button_hovered(false);
         MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
 
         if !native_decorations_enabled {
@@ -1557,6 +1772,7 @@ mod windows_backdrop {
         NATIVE_DECORATIONS_INITIALIZED.store(true, Ordering::Relaxed);
         APPLICATION_FRAME_LAYOUT_APPLIED.store(false, Ordering::Release);
         MAXIMIZE_BUTTON_HIT_TEST_ACTIVE.store(false, Ordering::Release);
+        set_maximize_button_hovered(false);
         MAXIMIZE_BUTTON_PRESSED.store(false, Ordering::Release);
         let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
         if hwnd.is_null() {

@@ -26,12 +26,17 @@ pub fn custom_titlebar_height(ctx: &egui::Context) -> f32 {
 }
 
 pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
-    // Clear first so hidden/fullscreen/native-titlebar frames cannot leave a
-    // stale client-relative native maximize hit area behind.
-    crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(None, 1.0);
     if crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         || ctx.input(|input| input.viewport().fullscreen.unwrap_or(false))
     {
+        // Clear only when this frame genuinely stops rendering the custom
+        // titlebar. Clearing on every frame would discard native hover state
+        // while the mouse is stationary over the maximize button.
+        crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(
+            ctx,
+            None,
+            1.0,
+        );
         // Clear cached geometry when the custom title bar is not being rendered;
         // otherwise callers can mistake an old windowed height for live layout.
         ctx.data_mut(|data| {
@@ -82,6 +87,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             //panel_ui.set_clip_rect(panel_ui.max_rect());
 
             if ctx.input(|input| input.viewport().minimized.unwrap_or(false)) {
+                maximize_button_rect = None;
                 return;
             }
 
@@ -500,8 +506,15 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             .input(|input| input.viewport().native_pixels_per_point)
             .unwrap_or_else(|| ctx.pixels_per_point());
         crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(
+            ctx,
             Some(rect),
             native_pixels_per_point,
+        );
+    } else {
+        crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(
+            ctx,
+            None,
+            1.0,
         );
     }
 }
@@ -527,7 +540,13 @@ fn render_caption_button(
         egui::vec2(BTN_GSIZE * 2.0, BTN_GSIZE * 1.5)
     };
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let pressed = response.is_pointer_button_down_on();
+    let native_maximize_button = matches!(control, CaptionControl::Maximize);
+    let hovered = response.hovered()
+        || (native_maximize_button
+            && crate::ui_theme::platform_backdrop::native_maximize_button_hovered());
+    let pressed = response.is_pointer_button_down_on()
+        || (native_maximize_button
+            && crate::ui_theme::platform_backdrop::native_maximize_button_pressed());
     let is_close = matches!(control, CaptionControl::Close);
     let close_hover = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
         .and_then(|tokens| tokens.caption_close_hover)
@@ -537,7 +556,7 @@ fn render_caption_button(
     } else if classic_titlebar {
         // Classic caption controls remain gray on hover; only Close turns red.
         visuals.widgets.inactive.bg_fill
-    } else if response.hovered() {
+    } else if hovered {
         visuals.widgets.hovered.bg_fill
     } else {
         egui::Color32::TRANSPARENT
@@ -576,7 +595,7 @@ fn render_caption_button(
         } else {
             crate::ui_theme::paint_theme_bevel(ui, rect, pressed);
         }
-    } else if response.hovered() {
+    } else if hovered {
         let stroke = if is_close {
             egui::Stroke::NONE
         } else {

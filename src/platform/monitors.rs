@@ -180,33 +180,37 @@ fn enumerate_platform_monitors() -> Vec<MonitorInfo> {
 }
 
 #[cfg(target_os = "windows")]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct WindowsMonitorRect {
+    pub(crate) left: i32,
+    pub(crate) top: i32,
+    pub(crate) right: i32,
+    pub(crate) bottom: i32,
+}
+
+/// Shared Win32 MONITORINFOEXW layout. Keep this type shared by every
+/// GetMonitorInfoW declaration so Rust can verify that the FFI signatures agree.
+#[cfg(target_os = "windows")]
+#[repr(C)]
+pub(crate) struct WindowsMonitorInfoExW {
+    pub(crate) cb_size: u32,
+    pub(crate) rc_monitor: WindowsMonitorRect,
+    pub(crate) rc_work: WindowsMonitorRect,
+    pub(crate) dw_flags: u32,
+    pub(crate) sz_device: [u16; 32],
+}
+
+#[cfg(target_os = "windows")]
 fn enumerate_windows_monitors() -> Vec<MonitorInfo> {
     use std::ffi::c_void;
     use std::mem::size_of;
     use std::ptr;
 
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    struct Rect {
-        left: i32,
-        top: i32,
-        right: i32,
-        bottom: i32,
-    }
-
-    #[repr(C)]
-    struct MonitorInfoExW {
-        cb_size: u32,
-        rc_monitor: Rect,
-        rc_work: Rect,
-        dw_flags: u32,
-        sz_device: [u16; 32],
-    }
-
     type MonitorCallback = unsafe extern "system" fn(
         monitor: *mut c_void,
         hdc: *mut c_void,
-        rect: *mut Rect,
+        rect: *mut WindowsMonitorRect,
         data: isize,
     ) -> i32;
 
@@ -214,11 +218,11 @@ fn enumerate_windows_monitors() -> Vec<MonitorInfo> {
     unsafe extern "system" {
         fn EnumDisplayMonitors(
             hdc: *mut c_void,
-            clip_rect: *const Rect,
+            clip_rect: *const WindowsMonitorRect,
             callback: Option<MonitorCallback>,
             data: isize,
         ) -> i32;
-        fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfoExW) -> i32;
+        fn GetMonitorInfoW(monitor: *mut c_void, info: *mut WindowsMonitorInfoExW) -> i32;
     }
 
     #[link(name = "Shcore")]
@@ -234,14 +238,14 @@ fn enumerate_windows_monitors() -> Vec<MonitorInfo> {
     unsafe extern "system" fn collect_monitor(
         monitor: *mut c_void,
         _hdc: *mut c_void,
-        _rect: *mut Rect,
+        _rect: *mut WindowsMonitorRect,
         data: isize,
     ) -> i32 {
         let monitors = unsafe { &mut *(data as *mut Vec<MonitorInfo>) };
-        let mut info = MonitorInfoExW {
-            cb_size: size_of::<MonitorInfoExW>() as u32,
-            rc_monitor: Rect::default(),
-            rc_work: Rect::default(),
+        let mut info = WindowsMonitorInfoExW {
+            cb_size: size_of::<WindowsMonitorInfoExW>() as u32,
+            rc_monitor: WindowsMonitorRect::default(),
+            rc_work: WindowsMonitorRect::default(),
             dw_flags: 0,
             sz_device: [0; 32],
         };
