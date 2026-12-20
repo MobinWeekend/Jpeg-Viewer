@@ -7,16 +7,124 @@ use crate::imaging::helpers::is_supported_image;
 use eframe::egui;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Collect supported images recursively from a folder in stable path order.
 pub(crate) fn collect_folder_images(root: &Path) -> Vec<PathBuf> {
+    collect_folder_images_impl(root, None).unwrap_or_default()
+}
+
+/// Find the same first image that `collect_folder_images(root).into_iter().next()`
+/// would return, without collecting every image path or building metadata-cache
+/// entries for the entire folder. Entries are visited in path order, and the
+/// search stops as soon as the first supported image is found.
+pub(crate) fn find_first_folder_image(root: &Path) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    static FIRST_HOME_FOLDER_PREVIEW_SCAN: AtomicBool = AtomicBool::new(false);
+    #[cfg(debug_assertions)]
+    let preview_scan_timer =
+        (!FIRST_HOME_FOLDER_PREVIEW_SCAN.swap(true, Ordering::Relaxed)).then(|| {
+            crate::app::ui::debug_window::startup_timer(
+                "Find first sorted image in first Home folder preview",
+            )
+        });
+
+    let mut directories_visited = 0usize;
+    let mut entries_examined = 0usize;
+    let mut stack = vec![sorted_directory_entries(root)];
+
+    let result = loop {
+        let next_entry = match stack.last_mut() {
+            Some(entries) => entries.next(),
+            None => break None,
+        };
+        let Some(entry) = next_entry else {
+            stack.pop();
+            continue;
+        };
+        entries_examined = entries_examined.saturating_add(1);
+
+        let path = entry.path();
+        // Use the same DirEntry metadata semantics as the existing recursive
+        // collector so linked entries are treated consistently.
+        #[cfg(debug_assertions)]
+        crate::io_metrics::metadata_query();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+
+        if metadata.is_dir() {
+            directories_visited = directories_visited.saturating_add(1);
+            let children = sorted_directory_entries(&path);
+            if !children.as_slice().is_empty() {
+                stack.push(children);
+            }
+        } else if metadata.is_file() && is_supported_image(&path) {
+            let info = crate::imaging::source_info::IndexedFileInfo::from_path_and_metadata(
+                path.clone(),
+                &metadata,
+            );
+            crate::imaging::source_info::insert(info);
+            break Some(path);
+        }
+    };
+
+    #[cfg(debug_assertions)]
+    if let Some(timer) = preview_scan_timer {
+        let first_image = result
+            .as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "none".to_owned());
+        timer.finish(format!(
+            "Visited {directories_visited} directories and examined {entries_examined} entries; first image: {first_image}"
+        ));
+    }
+
+    result
+}
+
+/// Read one directory and sort only its immediate entries. Depth-first traversal
+/// in this order matches the global PathBuf ordering used by collect_folder_images,
+/// while allowing the preview lookup to stop at the first supported image.
+fn sorted_directory_entries(folder: &Path) -> std::vec::IntoIter<fs::DirEntry> {
+    let mut entries: Vec<fs::DirEntry> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .collect();
+    entries.sort_by_key(|entry| entry.path());
+    entries.into_iter()
+}
+
+/// Cancellable variant used by startup session restoration. `None` means the
+/// caller requested cancellation; inaccessible directories remain non-fatal.
+pub(crate) fn collect_folder_images_cancellable(
+    root: &Path,
+    cancellation: &AtomicBool,
+) -> Option<Vec<PathBuf>> {
+    collect_folder_images_impl(root, Some(cancellation))
+}
+
+fn collect_folder_images_impl(
+    root: &Path,
+    cancellation: Option<&AtomicBool>,
+) -> Option<Vec<PathBuf>> {
     let mut stack = vec![root.to_path_buf()];
     let mut found = Vec::new();
     while let Some(folder) = stack.pop() {
+        if cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            return None;
+        }
         let Ok(entries) = fs::read_dir(&folder) else {
             continue;
         };
-        for entry in entries.flatten() {
+        for entry in entries {
+            if cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+                return None;
+            }
+            let Ok(entry) = entry else {
+                continue;
+            };
             let path = entry.path();
             // One directory-entry metadata snapshot supplies both the type
             // decision and the filesystem fields retained for sorting/UI.
@@ -37,8 +145,14 @@ pub(crate) fn collect_folder_images(root: &Path) -> Vec<PathBuf> {
             }
         }
     }
+    if cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        return None;
+    }
     found.sort();
-    found
+    if cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        return None;
+    }
+    Some(found)
 }
 
 impl ViewerApp {
@@ -516,5 +630,50 @@ impl ViewerApp {
         self.queue_status = Some(format!(
             "Remapped {remapped} item(s); {still_missing} remain unavailable."
         ));
+    }
+}
+
+#[cfg(test)]
+mod startup_restore_cancellation_tests {
+    use super::{
+        collect_folder_images, collect_folder_images_cancellable, find_first_folder_image,
+    };
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::AtomicBool;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_dir(label: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("jpeg-viewer-{label}-{stamp}"))
+    }
+
+    #[test]
+    fn recursive_folder_scan_stops_before_filesystem_access_when_cancelled() {
+        let cancellation = AtomicBool::new(true);
+        assert!(collect_folder_images_cancellable(Path::new("."), &cancellation).is_none());
+    }
+
+    #[test]
+    fn first_folder_preview_matches_global_path_sort_order() {
+        let root = unique_temp_dir("home-preview-order");
+        let nested = root.join("a-folder");
+        let deeper = nested.join("subfolder");
+        fs::create_dir_all(&deeper).unwrap();
+        fs::write(root.join("later.jpg"), b"").unwrap();
+        fs::write(root.join("a-image.jpg"), b"").unwrap();
+        fs::write(nested.join("z.jpg"), b"").unwrap();
+        fs::write(deeper.join("first-in-depth.jpg"), b"").unwrap();
+        fs::write(nested.join("a.jpg"), b"").unwrap();
+
+        let expected = collect_folder_images(&root).into_iter().next();
+        let actual = find_first_folder_image(&root);
+        assert_eq!(actual, expected);
+        assert_eq!(actual, Some(nested.join("a.jpg")));
+
+        let _ = fs::remove_dir_all(root);
     }
 }

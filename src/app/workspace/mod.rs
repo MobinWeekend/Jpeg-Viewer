@@ -244,6 +244,12 @@ pub(crate) struct WorkspaceManager {
     pub session_checked: bool,
     pub session_prompt: bool,
     pub pending_session: Option<RestorableSession>,
+    /// Preserve the startup preference captured before the asynchronous read began.
+    pub session_restore_requires_confirmation: bool,
+    /// One-shot result channel for asynchronous session loading/preparation.
+    pub session_restore_receiver: Option<Receiver<SessionRestoreMessage>>,
+    /// Cancellation shared with the currently running startup restore worker.
+    pub session_restore_cancellation: Option<Arc<AtomicBool>>,
     /// Tab currently being dragged in the browser-style workspace strip.
     dragging_tab_id: Option<u64>,
     /// Full-resolution comparison images rendered through the same tiled texture system as the main viewer.
@@ -286,6 +292,9 @@ impl Default for WorkspaceManager {
             session_checked: false,
             session_prompt: false,
             pending_session: None,
+            session_restore_requires_confirmation: false,
+            session_restore_receiver: None,
+            session_restore_cancellation: None,
             dragging_tab_id: None,
             compare_images: HashMap::new(),
             compare_pending: HashSet::new(),
@@ -344,6 +353,11 @@ impl WorkspaceManager {
     }
 }
 pub(crate) type RestorableSession = (Vec<WorkspaceTab>, u64, u64, Option<u64>);
+
+pub(crate) enum SessionRestoreMessage {
+    Loaded(Option<RestorableSession>),
+    Prepared(RestorableSession),
+}
 
 struct PendingFileOperation {
     entries: Vec<ImageEntry>,

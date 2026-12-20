@@ -9,8 +9,7 @@ const OS_BACKGROUND_BLUR_CONFIGURED_ID: &str =
     "jpeg_viewer_os_background_blur_preference_configured";
 const OS_BACKGROUND_BLUR_FULLSCREEN_DISABLE_ID: &str =
     "jpeg_viewer_os_background_blur_fullscreen_disable";
-const OS_BACKGROUND_BLUR_TILED_DISABLE_ID: &str =
-    "jpeg_viewer_os_background_blur_tiled_disable";
+const OS_BACKGROUND_BLUR_TILED_DISABLE_ID: &str = "jpeg_viewer_os_background_blur_tiled_disable";
 const OS_BACKGROUND_BLUR_APPLIED_ID: &str = "jpeg_viewer_os_background_blur_applied";
 const OS_BACKGROUND_BLUR_LAST_EFFECTIVE_ID: &str = "jpeg_viewer_os_background_blur_last_effective";
 const MAIN_VIEW_OPACITY_ID: &str = "jpeg_viewer_main_view_opacity";
@@ -96,12 +95,7 @@ pub fn title_bar_surface_color_for_settings(
     } else {
         255
     };
-    title_bar_surface_color_resolved(
-        ctx,
-        opacity,
-        &mode,
-        &settings.main_view_background,
-    )
+    title_bar_surface_color_resolved(ctx, opacity, &mode, &settings.main_view_background)
 }
 
 /// Return a solid RGB caption override for native window decorations.
@@ -361,9 +355,19 @@ pub(crate) fn paint_theme_bevel_rounded(
         return;
     }
     let (top_left_outer, top_left_inner, bottom_right_inner, bottom_right_outer) = if pressed {
-        (bevel.shadow_outer, bevel.shadow_inner, bevel.highlight_inner, bevel.highlight_outer)
+        (
+            bevel.shadow_outer,
+            bevel.shadow_inner,
+            bevel.highlight_inner,
+            bevel.highlight_outer,
+        )
     } else {
-        (bevel.highlight_outer, bevel.highlight_inner, bevel.shadow_inner, bevel.shadow_outer)
+        (
+            bevel.highlight_outer,
+            bevel.highlight_inner,
+            bevel.shadow_inner,
+            bevel.shadow_outer,
+        )
     };
 
     for (inset, color, top_left) in [
@@ -423,10 +427,18 @@ fn rounded_bevel_side_points(
     const ARC_SEGMENTS: usize = 6;
     let mut points = Vec::with_capacity(3 * ARC_SEGMENTS + 8);
 
-    let nw = f32::from(radius.nw).min(rect.width() * 0.5).min(rect.height() * 0.5);
-    let ne = f32::from(radius.ne).min(rect.width() * 0.5).min(rect.height() * 0.5);
-    let sw = f32::from(radius.sw).min(rect.width() * 0.5).min(rect.height() * 0.5);
-    let se = f32::from(radius.se).min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let nw = f32::from(radius.nw)
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5);
+    let ne = f32::from(radius.ne)
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5);
+    let sw = f32::from(radius.sw)
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5);
+    let se = f32::from(radius.se)
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5);
 
     if top_left {
         // Highlight path: left edge, upper-left arc, top edge, upper-right arc.
@@ -539,7 +551,6 @@ pub(crate) fn paint_theme_bevel(ui: &egui::Ui, rect: egui::Rect, pressed: bool) 
         );
     }
 }
-
 
 #[cfg(test)]
 mod tests {

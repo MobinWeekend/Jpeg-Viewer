@@ -3,6 +3,7 @@ use crate::imaging::sort::{SortMethod, sort_images};
 use crate::imaging::source_info::IndexedFileInfo;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // ========== Directory Loading ==========
 
@@ -46,11 +47,71 @@ pub fn load_directory_images(path: &Path, sort_method: SortMethod) -> Vec<PathBu
     files.into_iter().map(|info| info.path).collect()
 }
 
+/// Cancellable directory enumeration for startup restoration workers.
+/// Inaccessible directories preserve the existing empty-directory behavior;
+/// `None` is reserved for explicit cancellation.
+pub fn load_directory_images_cancellable(
+    path: &Path,
+    sort_method: SortMethod,
+    cancellation: &AtomicBool,
+) -> Option<Vec<PathBuf>> {
+    if cancellation.load(Ordering::Acquire) {
+        return None;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return Some(Vec::new());
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        if cancellation.load(Ordering::Acquire) {
+            return None;
+        }
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let image_path = entry.path();
+        if !is_supported_image(&image_path) {
+            continue;
+        }
+        #[cfg(debug_assertions)]
+        crate::io_metrics::metadata_query();
+        let Ok(metadata) = fs::metadata(&image_path) else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        let info = IndexedFileInfo::from_path_and_metadata(image_path, &metadata);
+        crate::imaging::source_info::insert(info.clone());
+        files.push(info);
+    }
+    if cancellation.load(Ordering::Acquire) {
+        return None;
+    }
+    sort_images(&mut files, sort_method);
+    if cancellation.load(Ordering::Acquire) {
+        return None;
+    }
+    Some(files.into_iter().map(|info| info.path).collect())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::load_directory_file_infos;
+    use super::{load_directory_file_infos, load_directory_images_cancellable};
+    use crate::imaging::sort::SortMethod;
     use std::fs;
+    use std::path::Path;
+    use std::sync::atomic::AtomicBool;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn cancellable_directory_load_stops_before_filesystem_access_when_cancelled() {
+        let cancellation = AtomicBool::new(true);
+        assert!(
+            load_directory_images_cancellable(Path::new("."), SortMethod::Natural, &cancellation,)
+                .is_none()
+        );
+    }
 
     #[test]
     fn directory_index_collects_filesystem_fields_without_parsing_image_contents() {

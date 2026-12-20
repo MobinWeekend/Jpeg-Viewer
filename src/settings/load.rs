@@ -1,8 +1,7 @@
 use super::{
     AppSettings, CURRENT_WINDOW_MONITOR_DEFAULT_SCHEMA, PROFILE_DERIVED_OVERRIDE_MARKERS_SCHEMA,
     SETTINGS_SCHEMA_VERSION, SHARED_THEME_SELECTION_SCHEMA, SettingsManager,
-    THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA,
-    WINDOW_GEOMETRY_NORMALIZED_SCHEMA,
+    THEME_PREFERENCE_OVERRIDE_MARKERS_SCHEMA, WINDOW_GEOMETRY_NORMALIZED_SCHEMA,
 };
 use ini::Ini;
 use std::fs;
@@ -87,13 +86,31 @@ fn load_transition_parameters(
 }
 
 impl SettingsManager {
-    /// Load settings from an INI file. Any read error is recorded in `error_out`.
+    /// Compatibility wrapper used by settings tests and internal callers that
+    /// only need the resulting settings, not the persisted schema version.
+    #[allow(dead_code)] //This acctually gets used!
     pub(super) fn load_from_file(path: &PathBuf, error_out: &mut Option<String>) -> AppSettings {
+        Self::load_from_file_with_schema(path, error_out).0
+    }
+
+    /// Load settings and return the schema version found in the same parsed INI
+    /// document. This avoids parsing settings.ini twice during application startup.
+    pub(super) fn load_from_file_with_schema(
+        path: &PathBuf,
+        error_out: &mut Option<String>,
+    ) -> (AppSettings, u32) {
+        #[cfg(debug_assertions)]
+        let settings_parse_timer =
+            crate::app::ui::debug_window::startup_timer("Read and parse settings.ini");
+
         if !path.exists() {
-            return AppSettings::default();
+            #[cfg(debug_assertions)]
+            settings_parse_timer
+                .finish("No settings file existed; defaults selected without an INI read");
+            return (AppSettings::default(), 0);
         }
 
-        match Ini::load_from_file(path) {
+        let result = match Ini::load_from_file(path) {
             Ok(conf) => {
                 let mut settings = AppSettings::default();
                 let mut loaded_schema_version = 0_u32;
@@ -1091,9 +1108,7 @@ impl SettingsManager {
                 // already been selected. Then collapse old per-mode selections
                 // to that shared value and leave the legacy field at Automatic.
                 if loaded_schema_version < SHARED_THEME_SELECTION_SCHEMA {
-                    if settings.external_theme_id == "auto"
-                        && settings.look_preference != "auto"
-                    {
+                    if settings.external_theme_id == "auto" && settings.look_preference != "auto" {
                         settings.external_theme_id = match settings.look_preference.as_str() {
                             "cosmic" => "cosmic",
                             "gnome" => "gnome",
@@ -1108,7 +1123,7 @@ impl SettingsManager {
                     settings.look_preference = "auto".to_owned();
                 }
 
-                settings
+                (settings, loaded_schema_version)
             }
             Err(e) => {
                 eprintln!("Error loading settings from {:?}: {}", path, e);
@@ -1136,9 +1151,16 @@ impl SettingsManager {
                         eprintln!("Preserved malformed settings file at {:?}", backup);
                     }
                 }
-                AppSettings::default()
+                (AppSettings::default(), 0)
             }
-        }
+        };
+
+        #[cfg(debug_assertions)]
+        settings_parse_timer.finish(
+            "Existing settings file parsed or recovered; schema version returned with settings",
+        );
+
+        result
     }
 
     /// Parse a string to boolean (supports various formats)

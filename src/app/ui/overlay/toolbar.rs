@@ -182,7 +182,8 @@ pub fn render_top_toolbar(
                 ui,
                 content_width,
                 |this, ui, budget, row_start| {
-                    let native_window_titlebar = crate::app::ui::uses_native_titlebar(this.settings_manager.get());
+                    let native_window_titlebar =
+                        crate::app::ui::uses_native_titlebar(this.settings_manager.get());
                     if !this.workspace_tab_strip_hosts_hamburger(ctx)
                         && (!crate::app::ui::uses_desktop_menu_bar(ctx) || native_window_titlebar)
                     {
@@ -248,9 +249,10 @@ pub fn render_bottom_toolbar(
 
     let compact = app.compactui;
 
-    let custom_titlebar_navigation = !crate::app::ui::uses_native_titlebar(app.settings_manager.get())
-        && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
-        && !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+    let custom_titlebar_navigation =
+        !crate::app::ui::uses_native_titlebar(app.settings_manager.get())
+            && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx)
+            && !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
 
     // In custom-titlebar mode, the lower strip only hosts optional GIF controls
     // and metadata. Do not construct its frame when both are absent and no

@@ -1,4 +1,3 @@
-use ini::Ini;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -465,33 +464,36 @@ impl SettingsManager {
     /// Create a new SettingsManager that loads settings from the default location
     pub fn new() -> Self {
         let path = Self::get_settings_path();
-        // Capture the stored schema before load_from_file applies any in-memory
-        // migrations, so we can persist the geometry normalization exactly once.
-        let stored_schema_version = Ini::load_from_file(&path)
-            .ok()
-            .and_then(|config| {
-                config
-                    .section(Some("Settings"))
-                    .and_then(|section| section.get("schema_version"))
-                    .and_then(|value| value.parse::<u32>().ok())
-            })
-            .unwrap_or(0);
-
+        // Parse the INI once and return the stored schema version alongside the
+        // migrated in-memory settings. The original schema is needed to decide
+        // whether a migration should be persisted, but does not require a second
+        // read and parse of the same file.
         let mut error: Option<String> = None;
-        let settings = Self::load_from_file(&path, &mut error);
+        let (settings, stored_schema_version) = Self::load_from_file_with_schema(&path, &mut error);
         // Create a settings file on first run, and recover from a malformed file
         // without silently destroying the user's original configuration.
         if !path.exists() {
+            #[cfg(debug_assertions)]
+            let settings_write_timer =
+                crate::app::ui::debug_window::startup_timer("Create initial settings.ini");
             if let Err(e) = Self::save_to_file(&path, &settings) {
                 eprintln!("Warning: Could not save default settings: {}", e);
                 error = Some(format!("Could not save default settings: {}", e));
             }
+            #[cfg(debug_assertions)]
+            settings_write_timer.finish("Initial settings file creation completed");
         } else if stored_schema_version < SETTINGS_SCHEMA_VERSION {
-            // Persist one-time settings migrations. save_to_file preserves unrelated/unknown INI keys.
+            // Persist one-time settings migrations. save_to_file rereads the file
+            // so unknown keys and unrelated sections remain intact.
+            #[cfg(debug_assertions)]
+            let settings_write_timer =
+                crate::app::ui::debug_window::startup_timer("Persist settings schema migration");
             if let Err(e) = Self::save_to_file(&path, &settings) {
                 eprintln!("Warning: Could not persist migrated settings: {}", e);
                 error = Some(format!("Could not persist migrated settings: {}", e));
             }
+            #[cfg(debug_assertions)]
+            settings_write_timer.finish("Settings schema migration persistence completed");
         }
 
         Self {

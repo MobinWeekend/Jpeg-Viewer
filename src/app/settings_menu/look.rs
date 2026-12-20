@@ -53,21 +53,13 @@ fn render_title_bar_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Co
                 _ => "System default",
             })
             .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut selected_mode,
-                    "system".to_owned(),
-                    "System default",
-                );
+                ui.selectable_value(&mut selected_mode, "system".to_owned(), "System default");
                 ui.selectable_value(
                     &mut selected_mode,
                     "main_view".to_owned(),
                     "Follow main view background",
                 );
-                ui.selectable_value(
-                    &mut selected_mode,
-                    "main_color".to_owned(),
-                    "Main color",
-                );
+                ui.selectable_value(&mut selected_mode, "main_color".to_owned(), "Main color");
             });
         if settings.title_bar_color_mode_preference_configured
             && crate::app::ui::small_button(ui, "Use theme default").clicked()
@@ -121,11 +113,7 @@ fn render_window_frame_mode(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             })
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut selected, "default".to_owned(), "Default");
-                ui.selectable_value(
-                    &mut selected,
-                    "os_managed".to_owned(),
-                    "OS/DE managed",
-                );
+                ui.selectable_value(&mut selected, "os_managed".to_owned(), "OS/DE managed");
                 ui.selectable_value(
                     &mut selected,
                     "application_managed".to_owned(),
@@ -416,8 +404,6 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 }
             };
             ui.label(egui::RichText::new(note).small().weak());
-
-
         },
     );
 }
@@ -570,10 +556,7 @@ fn render_window(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 let _ = app.settings_manager.update(|settings| {
                     settings.disable_os_background_blur_when_tiled = disable_blur_tiled
                 });
-                crate::ui_theme::set_disable_os_background_blur_when_tiled(
-                    ctx,
-                    disable_blur_tiled,
-                );
+                crate::ui_theme::set_disable_os_background_blur_when_tiled(ctx, disable_blur_tiled);
                 let settings = app.settings_manager.get().clone();
                 crate::ui_theme::apply_polished_style_with_options(
                     ctx,

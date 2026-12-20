@@ -285,6 +285,16 @@ impl crate::app::types::ViewerApp {
     }
 
     pub(crate) fn activate_workspace_tab(&mut self, id: u64) {
+        self.activate_workspace_tab_internal(id, false);
+    }
+
+    /// Activate a session-restored tab whose sources were already validated by
+    /// the session preparation worker, avoiding repeated filesystem metadata work.
+    pub(crate) fn activate_workspace_tab_with_prevalidated_sources(&mut self, id: u64) {
+        self.activate_workspace_tab_internal(id, true);
+    }
+
+    fn activate_workspace_tab_internal(&mut self, id: u64, sources_prevalidated: bool) {
         let Some(target_index) = self.workspace.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
@@ -326,7 +336,11 @@ impl crate::app::types::ViewerApp {
                         .zip(entries.iter())
                         .all(|(current, restored)| current.get_id() == restored.get_id());
                 if !same_viewer_item {
-                    self.set_image_entries_preserving_cache(entries, index);
+                    if sources_prevalidated {
+                        self.set_image_entries_preserving_cache_prevalidated(entries, index);
+                    } else {
+                        self.set_image_entries_preserving_cache(entries, index);
+                    }
                 }
                 self.zoom = zoom.max(0.01);
                 self.pan = pan;
@@ -639,12 +653,13 @@ impl crate::app::types::ViewerApp {
                 && tab.kind != WorkspaceTabKind::Welcome
         });
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-        let inline_titlebar_tabs = !crate::app::ui::uses_native_titlebar(self.settings_manager.get())
-            && crate::ui_theme::workspace_tabs_in_titlebar_enabled(
-                self.settings_manager.get(),
-                ctx,
-            )
-            && !fullscreen;
+        let inline_titlebar_tabs =
+            !crate::app::ui::uses_native_titlebar(self.settings_manager.get())
+                && crate::ui_theme::workspace_tabs_in_titlebar_enabled(
+                    self.settings_manager.get(),
+                    ctx,
+                )
+                && !fullscreen;
         has_secondary_tabs && !inline_titlebar_tabs && (!fullscreen || self.overlay_visible)
     }
 

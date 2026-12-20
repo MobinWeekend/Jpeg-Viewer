@@ -78,7 +78,6 @@ fn app_creator(
     startup_paths: Vec<std::path::PathBuf>,
     settings_manager: Arc<Mutex<Option<settings::SettingsManager>>>,
     instance_server: Arc<Mutex<Option<crate::platform::instance::InstanceServer>>>,
-    initial_font_definitions: egui::FontDefinitions,
     active_graphics_renderer: &'static str,
     fallback_reason: Option<String>,
     runtime_fallback_signal: Arc<Mutex<Option<String>>>,
@@ -86,7 +85,26 @@ fn app_creator(
     &eframe::CreationContext<'_>,
 ) -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
     move |cc| {
-        cc.egui_ctx.set_fonts(initial_font_definitions);
+        #[cfg(debug_assertions)]
+        crate::app::ui::debug_window::finish_native_startup_measurement(format!(
+            "{} renderer and native viewport ready; eframe invoked the app creator",
+            active_graphics_renderer
+        ));
+        #[cfg(debug_assertions)]
+        crate::app::ui::debug_window::record_startup_event_once(
+            "Application creator entered",
+            format!("active renderer: {active_graphics_renderer}"),
+        );
+
+        // Do not install a generic platform font set here. The selected theme is
+        // applied before this creator returns, and its complete font definitions
+        // include the platform fallback. Building them there avoids resolving
+        // system fonts once here and then resolving them again for the active theme.
+
+        #[cfg(debug_assertions)]
+        let platform_window_timer = crate::app::ui::debug_window::startup_timer(
+            "Initialize native platform window integration",
+        );
         let raw_display_handle = cc.display_handle().ok().map(|display| display.as_raw());
         #[cfg(target_os = "linux")]
         crate::platform::linux_pointer_recovery::initialize(raw_display_handle.clone());
@@ -95,12 +113,20 @@ fn app_creator(
             cc.window_handle().ok().map(|window| window.as_raw()),
             raw_display_handle,
         );
+        #[cfg(debug_assertions)]
+        platform_window_timer
+            .finish("Platform pointer recovery and backdrop initialization completed");
 
+        #[cfg(debug_assertions)]
+        let settings_transfer_timer =
+            crate::app::ui::debug_window::startup_timer("Acquire initialized settings manager");
         let settings_manager = settings_manager
             .lock()
             .ok()
             .and_then(|mut manager| manager.take())
             .unwrap_or_else(settings::SettingsManager::new);
+        #[cfg(debug_assertions)]
+        settings_transfer_timer.finish("Settings manager transferred into app creator");
 
         let initial_window_maximized_or_fullscreen = {
             let settings = settings_manager.get();
@@ -111,7 +137,14 @@ fn app_creator(
             initial_window_maximized_or_fullscreen,
         );
 
+        #[cfg(debug_assertions)]
+        let app_construction_timer =
+            crate::app::ui::debug_window::startup_timer("Construct ViewerApp");
         let mut app = ViewerApp::new(settings_manager);
+        #[cfg(debug_assertions)]
+        app_construction_timer.finish(
+            "ViewerApp::new completed; includes theme discovery and app state construction",
+        );
         app.active_graphics_renderer = active_graphics_renderer.to_owned();
         app.graphics_renderer_fallback_reason = fallback_reason;
         app.wgpu_graphics_diagnostics = cc.wgpu_render_state.as_ref().map(|render_state| {
@@ -151,6 +184,9 @@ fn app_creator(
             // Wake the event loop when another process forwards an open request.
             server.set_repaint_context(cc.egui_ctx.clone());
         }
+        #[cfg(debug_assertions)]
+        let startup_paths_timer =
+            crate::app::ui::debug_window::startup_timer("Process command-line startup paths");
         if app.instance_server.is_some() {
             // Delay startup processing slightly so separate file-manager
             // activations can be combined with this process's first path.
@@ -158,8 +194,15 @@ fn app_creator(
         } else {
             open_startup_paths(&mut app, startup_paths, &cc.egui_ctx);
         }
+        #[cfg(debug_assertions)]
+        startup_paths_timer
+            .finish("Startup path dispatch completed; any image decoding continues asynchronously");
 
         // Apply saved theme.
+        #[cfg(debug_assertions)]
+        let saved_theme_timer = crate::app::ui::debug_window::startup_timer(
+            "Apply saved appearance and external theme",
+        );
         let saved_settings = app.settings_manager.get().clone();
         let theme_pref = crate::ui_theme::effective_theme_preference(
             &saved_settings.theme_preference,
@@ -192,16 +235,38 @@ fn app_creator(
             );
             app.apply_external_theme_from_settings(&cc.egui_ctx, &settings);
         }
+        #[cfg(debug_assertions)]
+        saved_theme_timer.finish("Saved look profile, style and selected external theme applied");
+        #[cfg(debug_assertions)]
+        crate::app::ui::debug_window::record_startup_event_once(
+            "Initial application setup completed",
+            "ViewerApp constructed and saved appearance applied",
+        );
 
         Ok(Box::new(app))
     }
 }
 
 fn main() -> eframe::Result<()> {
+    #[cfg(debug_assertions)]
+    crate::app::ui::debug_window::initialize_startup_metrics();
+
+    #[cfg(debug_assertions)]
+    let settings_timer = crate::app::ui::debug_window::startup_timer("Load application settings");
     let settings_manager = settings::SettingsManager::new();
+    #[cfg(debug_assertions)]
+    settings_timer.finish("SettingsManager::new completed");
     let app_settings = settings_manager.get().clone();
     let startup_paths: Vec<std::path::PathBuf> =
         std::env::args_os().skip(1).map(Into::into).collect();
+    #[cfg(debug_assertions)]
+    crate::app::ui::debug_window::record_startup_event_once(
+        "Command-line arguments parsed",
+        format!("{} startup argument(s)", startup_paths.len()),
+    );
+    #[cfg(debug_assertions)]
+    let single_instance_timer =
+        crate::app::ui::debug_window::startup_timer("Single-instance arbitration");
     let instance_server = if app_settings.single_instance_enabled {
         match crate::platform::instance::launch_or_forward(
             settings_manager.path(),
@@ -219,8 +284,27 @@ fn main() -> eframe::Result<()> {
     } else {
         None
     };
+    #[cfg(debug_assertions)]
+    single_instance_timer.finish(if app_settings.single_instance_enabled {
+        if instance_server.is_some() {
+            "This process owns the single-instance endpoint"
+        } else {
+            "No server retained (forwarded or startup exited)"
+        }
+    } else {
+        "Single-instance mode disabled"
+    });
 
+    #[cfg(debug_assertions)]
+    let icon_timer = crate::app::ui::debug_window::startup_timer("Load application window icon");
     let icon = application_window_icon_data();
+    #[cfg(debug_assertions)]
+    icon_timer.finish("Embedded PNG decoded and converted to icon data");
+
+    #[cfg(debug_assertions)]
+    let viewport_timer = crate::app::ui::debug_window::startup_timer(
+        "Prepare native window and viewport configuration",
+    );
 
     let mut viewport = egui::ViewportBuilder::default()
         // Match the Linux desktop entry ID so Wayland compositors (including COSMIC)
@@ -278,9 +362,9 @@ fn main() -> eframe::Result<()> {
         viewport = viewport.with_maximized(true);
     }
 
-    // Build fonts once before starting the event loop. Desktop font discovery is
-    // runtime-only and silently falls back to egui defaults when unavailable.
-    let initial_font_definitions = crate::ui_theme::font_definitions_for_platform();
+    #[cfg(debug_assertions)]
+    viewport_timer
+        .finish("Window decorations, geometry, monitor placement and viewport options prepared");
 
     // Keep move-only startup resources available for a second run_native call
     // after either WGPU initialization failure or an uncaptured runtime WGPU error.
@@ -295,19 +379,41 @@ fn main() -> eframe::Result<()> {
         };
         crate::app::set_mipmap_backend(renderer_name);
 
-        eframe::run_native(
+        #[cfg(debug_assertions)]
+        crate::app::ui::debug_window::begin_native_startup_measurement(format!(
+            "Initialize native window and {renderer_name} renderer"
+        ));
+        #[cfg(debug_assertions)]
+        crate::app::ui::debug_window::record_startup_event_once(
+            "Native event-loop startup requested",
+            format!("renderer attempt: {renderer_name}"),
+        );
+
+        let result = eframe::run_native(
             "JPEG Viewer",
             native_options(viewport.clone(), renderer),
             Box::new(app_creator(
                 startup_paths.clone(),
                 Arc::clone(&settings_manager_slot),
                 Arc::clone(&instance_server_slot),
-                initial_font_definitions.clone(),
                 renderer_name,
                 fallback_reason,
                 Arc::clone(&runtime_fallback_signal),
             )),
-        )
+        );
+
+        #[cfg(debug_assertions)]
+        if result.is_err() {
+            crate::app::ui::debug_window::finish_native_startup_measurement(
+                "Renderer/native initialization failed before app creator entry",
+            );
+        } else {
+            crate::app::ui::debug_window::finish_native_startup_measurement(
+                "eframe returned without consuming the native startup timer",
+            );
+        }
+
+        result
     };
 
     if app_settings.graphics_renderer == "glow" {

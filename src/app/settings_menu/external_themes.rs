@@ -15,37 +15,54 @@ const MAX_THEME_BUNDLE_BYTES: u64 = 64 * 1024 * 1024;
 const DELETE_THEME_CONFIRMATION_ID: &str = "jpeg_viewer_delete_user_theme_confirmation";
 const DELETE_THEME_SELECTION_ID: &str = "jpeg_viewer_delete_user_theme_selection";
 
-pub(crate) fn render_theme_selection(
-    app: &mut ViewerApp,
-    ui: &mut egui::Ui,
-    ctx: &egui::Context,
-) {
+pub(crate) fn render_theme_selection(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    app.ensure_complete_theme_catalog(ctx);
     let settings = app.settings_manager.get().clone();
     let mut selected = settings.external_theme_id.clone();
     let selected_supports_both_modes = selected == "auto"
         || app.theme_registry.get(&selected).is_some_and(|definition| {
             definition.supports(ThemeMode::Light) && definition.supports(ThemeMode::Dark)
         });
-    if !selected_supports_both_modes {
+    if app.theme_registry.discovery_complete() && !selected_supports_both_modes {
         selected = "auto".to_owned();
     }
-    render_theme_combo(
-        ui,
-        "Theme for both modes",
-        "external_theme_both_modes",
-        &mut selected,
-        None,
-        &app.theme_registry,
-    );
+    ui.add_enabled_ui(app.theme_registry.discovery_complete(), |ui| {
+        render_theme_combo(
+            ui,
+            "Theme for both modes",
+            "external_theme_both_modes",
+            &mut selected,
+            None,
+            &app.theme_registry,
+        );
+    });
+    if let Some(error) = app.theme_discovery_error.clone() {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(ui.visuals().error_fg_color, &error);
+            if ui.button("Retry theme discovery").clicked() {
+                app.retry_complete_theme_catalog(ctx);
+            }
+        });
+    } else if !app.theme_registry.discovery_complete() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(
+                egui::RichText::new("Discovering installed themes…")
+                    .small()
+                    .weak(),
+            );
+        });
+    }
 
     // The settings UI now exposes one theme for both Light and Dark. Keep the
     // old INI fields synchronized so older builds do not see a stale split
     // selection, and stop using the legacy Look profile as a second selector.
-    let changed = selected != settings.external_theme_id
-        || settings.external_theme_use_separate_modes
-        || settings.external_theme_light_id != selected
-        || settings.external_theme_dark_id != selected
-        || settings.look_preference != "auto";
+    let changed = app.theme_registry.discovery_complete()
+        && (selected != settings.external_theme_id
+            || settings.external_theme_use_separate_modes
+            || settings.external_theme_light_id != selected
+            || settings.external_theme_dark_id != selected
+            || settings.look_preference != "auto");
     if changed {
         let _ = app.settings_manager.update(|current| {
             current.external_theme_id = selected.clone();
@@ -69,6 +86,7 @@ pub(crate) fn render_custom_user_themes(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
 ) {
+    app.ensure_complete_theme_catalog(ctx);
     crate::app::settings_menu::section(
         ui,
         "look_custom_user_themes",
@@ -84,6 +102,20 @@ pub(crate) fn render_custom_user_themes(
                 .small()
                 .weak(),
             );
+            if !app.theme_registry.discovery_complete() {
+                if let Some(error) = app.theme_discovery_error.clone() {
+                    ui.colored_label(ui.visuals().error_fg_color, &error);
+                    if ui.button("Retry theme discovery").clicked() {
+                        app.retry_complete_theme_catalog(ctx);
+                    }
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Installed theme catalog is loading. Theme-management tools will be available when discovery completes.");
+                    });
+                }
+                return;
+            }
             let settings = app.settings_manager.get().clone();
 
             ui.add_space(6.0);
@@ -162,7 +194,9 @@ pub(crate) fn render_custom_user_themes(
                 }
                 if ui
                     .add(crate::app::ui::AppButton::new("Restore automatic theme"))
-                    .on_hover_text("Return to the automatic desktop theme for both Light and Dark modes")
+                    .on_hover_text(
+                        "Return to the automatic desktop theme for both Light and Dark modes",
+                    )
                     .clicked()
                 {
                     let _ = app.settings_manager.update(|settings| {
@@ -175,7 +209,9 @@ pub(crate) fn render_custom_user_themes(
                     let updated = app.settings_manager.get().clone();
                     app.apply_external_theme_from_settings(ctx, &updated);
                     app.theme_management_status = if app.theme_selection_error.is_none() {
-                        Some("Theme selection now follows the automatic desktop default.".to_owned())
+                        Some(
+                            "Theme selection now follows the automatic desktop default.".to_owned(),
+                        )
                     } else {
                         None
                     };
@@ -328,7 +364,6 @@ fn render_active_theme_information(app: &ViewerApp, ui: &mut egui::Ui, ctx: &egu
             "Selected theme '{active}' is unavailable; the fallback remains active."
         ));
     }
-
 }
 
 fn render_theme_preview_image(ui: &mut egui::Ui, ctx: &egui::Context) {

@@ -7,6 +7,8 @@ use std::time::Instant;
 
 impl eframe::App for ViewerApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        #[cfg(debug_assertions)]
+        let first_logic_pass_timer = crate::app::ui::debug_window::first_logic_pass_timer();
         // Winit can restore WS_CAPTION/WS_BORDER while processing native
         // maximize/restore and sizing transitions. Maintain the app-managed
         // Windows style from the logic pass so the unwanted non-client frame
@@ -153,10 +155,10 @@ impl eframe::App for ViewerApp {
                 appearance_settings.ui_text_scale,
             );
         }
-        // Restore a previous session before processing new external opens. Explicit
-        // launch arguments were installed before the first frame and are detected by
-        // check_workspace_session_restore, so they take precedence over restoration.
-        self.check_workspace_session_restore();
+        // Start any previous-session restore only after Home has rendered its first
+        // frame. Explicit launch arguments are checked before background restoration
+        // begins, and any later user workspace changes take precedence over its result.
+        self.check_workspace_session_restore(ctx);
 
         // A forwarded launch can include many selected files. Process its request
         // on the UI thread so it uses the same selected-files path as drag-and-drop.
@@ -786,14 +788,18 @@ impl eframe::App for ViewerApp {
         // Prepare mipmaps for one cached neighbour at a time after navigation
         // settles. Current-image mip work is prioritized by this scheduler.
         self.prepare_next_cached_mipmap(ctx);
+
+        #[cfg(debug_assertions)]
+        if let Some(timer) = first_logic_pass_timer {
+            timer.finish(
+                "First eframe logic() pass completed; includes startup restoration checks and initial app-state processing",
+            );
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        crate::app::ui::sync_native_window_decorations(
-            &ctx,
-            self.settings_manager.get(),
-        );
+        crate::app::ui::sync_native_window_decorations(&ctx, self.settings_manager.get());
 
         // A hidden root UI pass exists only to keep deferred child viewport
         // registrations alive. Avoid interpreting any retained input as fresh
@@ -813,6 +819,10 @@ impl eframe::App for ViewerApp {
             self.popouts.render_viewports(&ctx);
             return;
         }
+
+        #[cfg(debug_assertions)]
+        let first_visible_ui_pass_timer =
+            crate::app::ui::debug_window::first_visible_ui_pass_timer();
 
         // Sample only visible main-viewer UI passes. The Debug viewport repaints
         // independently and must not inflate or distort the viewer's frame graph.
@@ -850,8 +860,9 @@ impl eframe::App for ViewerApp {
         let settings = self.settings_manager.get().clone();
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
         let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
-        let custom_window_surface =
-            crate::app::ui::window_frame_active_for_settings(&settings) && !fullscreen && !maximized;
+        let custom_window_surface = crate::app::ui::window_frame_active_for_settings(&settings)
+            && !fullscreen
+            && !maximized;
         crate::app::ui::show_main_window_frame(
             ui,
             &ctx,
@@ -961,6 +972,13 @@ impl eframe::App for ViewerApp {
         // callbacks have registered their TextureIds, but before eframe locks
         // its renderer to upload egui's paint jobs.
         super::texture_mipmap::process_wgpu_frame_uploads(frame.wgpu_render_state());
+
+        #[cfg(debug_assertions)]
+        if let Some(timer) = first_visible_ui_pass_timer {
+            timer.finish(
+                "First visible root UI pass completed; egui content and paint callbacks were composed, but OS presentation is not observable here",
+            );
+        }
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
@@ -982,11 +1000,7 @@ impl eframe::App for ViewerApp {
 
 /// Render the root panels in their required z/layout order. This helper is
 /// shared by the native-decoration path and the custom window-surface frame.
-fn render_main_window_panels(
-    app: &mut ViewerApp,
-    ui: &mut egui::Ui,
-    ctx: &egui::Context,
-) {
+fn render_main_window_panels(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     app.hamburger_button_rect = None;
     app.right_sidebar_actual_width = 0.0;
     // The title bar and desktop menu are layout panels, not foreground overlays.
@@ -1001,6 +1015,13 @@ fn render_main_window_panels(
 
 impl Drop for ViewerApp {
     fn drop(&mut self) {
+        // Ask startup restoration workers to stop before releasing the app state
+        // they would otherwise be preparing. The workers own their data snapshots
+        // and never access ViewerApp directly, so no join is required here.
+        if let Some(cancellation) = self.workspace.session_restore_cancellation.take() {
+            cancellation.store(true, std::sync::atomic::Ordering::Release);
+        }
+        self.workspace.session_restore_receiver = None;
         // A Settings session is transactional: process teardown must not turn
         // live-preview edits into a disk save when Save was never pressed.
         if let Some(snapshot) = self.settings_session_snapshot.take() {

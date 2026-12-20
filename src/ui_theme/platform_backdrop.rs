@@ -36,7 +36,6 @@ pub enum NativeWindowDecorationMode {
     None,
 }
 
-
 /// Visual parameters shared by the client-side and compositor-managed window shadows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeWindowShadowStyle {
@@ -214,14 +213,16 @@ pub fn set_native_window_shadow(
     #[cfg(target_os = "windows")]
     {
         let _ = style;
-        let active = windows_backdrop::set_shadow_enabled(enabled, max_corner_radius_u8(corner_radii));
+        let active =
+            windows_backdrop::set_shadow_enabled(enabled, max_corner_radius_u8(corner_radii));
         return active;
     }
 
     #[cfg(target_os = "macos")]
     {
         let _ = (corner_radii, style);
-        let active = macos_backdrop::set_shadow_enabled(enabled, MAIN_NS_VIEW.load(Ordering::Relaxed));
+        let active =
+            macos_backdrop::set_shadow_enabled(enabled, MAIN_NS_VIEW.load(Ordering::Relaxed));
         return active;
     }
 
@@ -235,7 +236,11 @@ pub fn set_native_window_shadow(
 /// These native backends provide shadows outside the client surface. Never
 /// reserve egui shadow padding in the native window geometry on these systems.
 pub fn uses_external_window_shadow() -> bool {
-    cfg!(any(target_os = "linux", target_os = "windows", target_os = "macos"))
+    cfg!(any(
+        target_os = "linux",
+        target_os = "windows",
+        target_os = "macos"
+    ))
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -278,12 +283,10 @@ pub fn set_native_window_decoration_mode(
     #[cfg(target_os = "windows")]
     {
         match mode {
-            NativeWindowDecorationMode::Default => {
-                windows_backdrop::restore_default_decorations(
-                    winit_style_changed,
-                    native_decorations_enabled,
-                )
-            }
+            NativeWindowDecorationMode::Default => windows_backdrop::restore_default_decorations(
+                winit_style_changed,
+                native_decorations_enabled,
+            ),
             // Windows does not have a stable native border-only style. If a
             // FrameOnly request ever reaches this backend, prefer the normal
             // OS decoration over manufacturing a captionless WS_THICKFRAME
@@ -526,11 +529,10 @@ pub fn is_active() -> bool {
 mod windows_backdrop {
     use super::MAIN_HWND;
     use std::ffi::c_void;
-    use std::sync::atomic::{
-        AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, AtomicUsize,
-        Ordering,
-    };
     use std::sync::OnceLock;
+    use std::sync::atomic::{
+        AtomicBool, AtomicI32, AtomicIsize, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering,
+    };
 
     const DWM_COLOR_DEFAULT: u32 = u32::MAX;
     static LAST_CAPTION_COLOR: AtomicU32 = AtomicU32::new(u32::MAX - 1);
@@ -574,10 +576,8 @@ mod windows_backdrop {
         size: usize,
     }
 
-    type SetWindowCompositionAttributeFn = unsafe extern "system" fn(
-        *mut c_void,
-        *mut WindowCompositionAttributeData,
-    ) -> i32;
+    type SetWindowCompositionAttributeFn =
+        unsafe extern "system" fn(*mut c_void, *mut WindowCompositionAttributeData) -> i32;
     type FarProc = unsafe extern "system" fn() -> isize;
     type IsWindowArrangedFn = unsafe extern "system" fn(*mut c_void) -> i32;
 
@@ -739,12 +739,7 @@ mod windows_backdrop {
             subclass_proc: Option<SubclassProc>,
             subclass_id: usize,
         ) -> i32;
-        fn DefSubclassProc(
-            hwnd: *mut c_void,
-            message: u32,
-            wparam: usize,
-            lparam: isize,
-        ) -> isize;
+        fn DefSubclassProc(hwnd: *mut c_void, message: u32, wparam: usize, lparam: isize) -> isize;
     }
 
     // SetWindowCompositionAttribute is an undocumented User32 export and is
@@ -753,15 +748,19 @@ mod windows_backdrop {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
-        fn GetProcAddress(
-            module: *mut c_void,
-            proc_name: *const u8,
-        ) -> Option<FarProc>;
+        fn GetProcAddress(module: *mut c_void, proc_name: *const u8) -> Option<FarProc>;
     }
 
     #[link(name = "gdi32")]
     unsafe extern "system" {
-        fn CreateRoundRectRgn(left: i32, top: i32, right: i32, bottom: i32, ellipse_width: i32, ellipse_height: i32) -> *mut c_void;
+        fn CreateRoundRectRgn(
+            left: i32,
+            top: i32,
+            right: i32,
+            bottom: i32,
+            ellipse_width: i32,
+            ellipse_height: i32,
+        ) -> *mut c_void;
         fn DeleteObject(object: *mut c_void) -> i32;
     }
 
@@ -782,9 +781,17 @@ mod windows_backdrop {
         // SAFETY: user32.dll is loaded in every normal Windows GUI process.
         // The symbol is optional and is only called when GetProcAddress finds it.
         let user32_name: [u16; 11] = [
-            b'u' as u16, b's' as u16, b'e' as u16, b'r' as u16,
-            b'3' as u16, b'2' as u16, b'.' as u16, b'd' as u16,
-            b'l' as u16, b'l' as u16, 0,
+            b'u' as u16,
+            b's' as u16,
+            b'e' as u16,
+            b'r' as u16,
+            b'3' as u16,
+            b'2' as u16,
+            b'.' as u16,
+            b'd' as u16,
+            b'l' as u16,
+            b'l' as u16,
+            0,
         ];
         let set_attribute = unsafe {
             let module = GetModuleHandleW(user32_name.as_ptr());
@@ -798,17 +805,25 @@ mod windows_backdrop {
         };
         // GetProcAddress returns FARPROC (a generic function pointer); the
         // exported symbol's actual signature is declared above.
-        let set_attribute: SetWindowCompositionAttributeFn = unsafe {
-            std::mem::transmute(proc)
-        };
+        let set_attribute: SetWindowCompositionAttributeFn = unsafe { std::mem::transmute(proc) };
         unsafe { set_attribute(hwnd, &mut data) != 0 }
     }
 
     fn extend_dwm_frame(hwnd: *mut c_void, enabled: bool) -> bool {
         let margins = if enabled {
-            DwmMargins { left: -1, right: -1, top: -1, bottom: -1 }
+            DwmMargins {
+                left: -1,
+                right: -1,
+                top: -1,
+                bottom: -1,
+            }
         } else {
-            DwmMargins { left: 0, right: 0, top: 0, bottom: 0 }
+            DwmMargins {
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: 0,
+            }
         };
         unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) >= 0 }
     }
@@ -931,8 +946,7 @@ mod windows_backdrop {
 
     pub(super) fn set_window_shape(enabled: bool, maximized_or_fullscreen: bool) {
         NATIVE_ROUNDING_PREFERENCE.store(enabled, Ordering::Relaxed);
-        NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN
-            .store(maximized_or_fullscreen, Ordering::Relaxed);
+        NATIVE_WINDOW_MAXIMIZED_OR_FULLSCREEN.store(maximized_or_fullscreen, Ordering::Relaxed);
         let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
         if !hwnd.is_null() {
             // DWM can retain its one-pixel outline even after Winit switches the
@@ -1031,7 +1045,12 @@ mod windows_backdrop {
     }
 
     fn apply_native_window_region(hwnd: *mut c_void, radius: u32) -> bool {
-        let mut rect = WinRect { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut rect = WinRect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
         if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
             return false;
         }
@@ -1075,7 +1094,9 @@ mod windows_backdrop {
         }
         let applied = unsafe { SetWindowRgn(hwnd, region, 1) != 0 };
         if !applied && !region.is_null() {
-            unsafe { let _ = DeleteObject(region); }
+            unsafe {
+                let _ = DeleteObject(region);
+            }
         }
         if applied {
             LAST_WINDOW_REGION_KEY.store(key, Ordering::Relaxed);
@@ -1386,7 +1407,10 @@ mod windows_backdrop {
         // Keep their whole hit area client-side; the maximize button is handled
         // earlier with HTMAXBUTTON for Windows 11 Snap Layouts.
         if CAPTION_BUTTONS_HIT_TEST_ACTIVE.load(Ordering::Acquire) {
-            let mut client_point = WinPoint { x: point.x, y: point.y };
+            let mut client_point = WinPoint {
+                x: point.x,
+                y: point.y,
+            };
             if unsafe { ScreenToClient(hwnd, &mut client_point) } != 0
                 && is_caption_buttons_client_point(client_point.x, client_point.y)
             {
@@ -1454,8 +1478,7 @@ mod windows_backdrop {
         }
 
         let mut info = crate::platform::monitors::WindowsMonitorInfoExW {
-            cb_size: std::mem::size_of::<crate::platform::monitors::WindowsMonitorInfoExW>()
-                as u32,
+            cb_size: std::mem::size_of::<crate::platform::monitors::WindowsMonitorInfoExW>() as u32,
             rc_monitor: crate::platform::monitors::WindowsMonitorRect::default(),
             rc_work: crate::platform::monitors::WindowsMonitorRect::default(),
             dw_flags: 0,
@@ -1504,9 +1527,9 @@ mod windows_backdrop {
             // 11 can identify the app-drawn button as the real maximize control.
             WM_NCHITTEST => {
                 let mut dwm_result = 0_isize;
-                let dwm_handled = unsafe {
-                    DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result)
-                } != 0;
+                let dwm_handled =
+                    unsafe { DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result) }
+                        != 0;
 
                 if is_maximize_button_hit(hwnd, lparam) {
                     // Preserve the app-drawn caption button, even if its visual
@@ -1531,9 +1554,7 @@ mod windows_backdrop {
                 }
 
                 let mut dwm_result = 0_isize;
-                if unsafe {
-                    DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result)
-                } != 0
+                if unsafe { DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result) } != 0
                 {
                     dwm_result
                 } else {
@@ -1550,9 +1571,7 @@ mod windows_backdrop {
                 }
 
                 let mut dwm_result = 0_isize;
-                if unsafe {
-                    DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result)
-                } != 0
+                if unsafe { DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result) } != 0
                 {
                     dwm_result
                 } else {
@@ -1562,9 +1581,7 @@ mod windows_backdrop {
             WM_NCMOUSELEAVE => {
                 set_maximize_button_hovered(false);
                 let mut dwm_result = 0_isize;
-                if unsafe {
-                    DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result)
-                } != 0
+                if unsafe { DwmDefWindowProc(hwnd, message, wparam, lparam, &mut dwm_result) } != 0
                 {
                     dwm_result
                 } else {
@@ -1587,9 +1604,9 @@ mod windows_backdrop {
             // Winit to DefWindowProc. In particular, DefWindowProc handles the
             // native HTTOP/HTBOTTOM double-click action that vertically
             // maximizes/restores a resizable window.
-            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => {
-                unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
-            }
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => unsafe {
+                DefSubclassProc(hwnd, message, wparam, lparam)
+            },
             WM_NCLBUTTONUP if MAXIMIZE_BUTTON_PRESSED.swap(false, Ordering::AcqRel) => {
                 let clicked = is_maximize_button_hit(hwnd, lparam);
                 if let Some(ctx) = MAXIMIZE_BUTTON_REPAINT_CONTEXT.get() {
@@ -1654,7 +1671,9 @@ mod windows_backdrop {
                 let original_top = unsafe { (*client_rect).top };
                 let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
                 if unsafe { (*client_rect).top } == original_top.saturating_add(1) {
-                    unsafe { (*client_rect).top = original_top; }
+                    unsafe {
+                        (*client_rect).top = original_top;
+                    }
                 }
                 result
             }
@@ -1859,9 +1878,17 @@ mod windows_backdrop {
         static IS_WINDOW_ARRANGED_API: OnceLock<Option<IsWindowArrangedFn>> = OnceLock::new();
         let function = IS_WINDOW_ARRANGED_API.get_or_init(|| {
             const USER32_NAME: [u16; 11] = [
-                b'u' as u16, b's' as u16, b'e' as u16, b'r' as u16,
-                b'3' as u16, b'2' as u16, b'.' as u16, b'd' as u16,
-                b'l' as u16, b'l' as u16, 0,
+                b'u' as u16,
+                b's' as u16,
+                b'e' as u16,
+                b'r' as u16,
+                b'3' as u16,
+                b'2' as u16,
+                b'.' as u16,
+                b'd' as u16,
+                b'l' as u16,
+                b'l' as u16,
+                0,
             ];
             // SAFETY: user32.dll is loaded in every normal Windows GUI process.
             let module = unsafe { GetModuleHandleW(USER32_NAME.as_ptr()) };
@@ -1870,9 +1897,7 @@ mod windows_backdrop {
             }
             // The API is intentionally resolved dynamically because Microsoft
             // does not provide an import-library/header declaration for it.
-            let procedure = unsafe {
-                GetProcAddress(module, b"IsWindowArranged\0".as_ptr())
-            }?;
+            let procedure = unsafe { GetProcAddress(module, b"IsWindowArranged\0".as_ptr()) }?;
             // SAFETY: IsWindowArranged has the documented BOOL(HWND) signature.
             Some(unsafe { std::mem::transmute::<FarProc, IsWindowArrangedFn>(procedure) })
         });
@@ -2042,8 +2067,8 @@ mod windows_backdrop {
     #[cfg(test)]
     mod tests {
         use super::{
-            WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
-            WS_THICKFRAME, application_managed_style,
+            WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+            application_managed_style,
         };
 
         #[test]
@@ -2051,11 +2076,8 @@ mod windows_backdrop {
             let unrelated = 0x4000_0000_isize;
             let original = unrelated;
             let result = application_managed_style(original);
-            let required = WS_CAPTION
-                | WS_THICKFRAME
-                | WS_SYSMENU
-                | WS_MINIMIZEBOX
-                | WS_MAXIMIZEBOX;
+            let required =
+                WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
 
             assert_eq!(result & required, required);
             assert_eq!(result & unrelated, unrelated);

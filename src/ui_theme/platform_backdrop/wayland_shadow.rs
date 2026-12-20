@@ -16,8 +16,7 @@ use wayland_client::backend::{Backend, ObjectId};
 use wayland_client::protocol::{wl_buffer, wl_registry, wl_shm, wl_shm_pool, wl_surface};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_protocols_plasma::shadow::client::{
-    org_kde_kwin_shadow::OrgKdeKwinShadow,
-    org_kde_kwin_shadow_manager::OrgKdeKwinShadowManager,
+    org_kde_kwin_shadow::OrgKdeKwinShadow, org_kde_kwin_shadow_manager::OrgKdeKwinShadowManager,
 };
 
 const SHADOW_MIN_EXTENT: u32 = 12;
@@ -60,9 +59,9 @@ struct ShadowStyle {
 impl From<super::NativeWindowShadowStyle> for ShadowStyle {
     fn from(style: super::NativeWindowShadowStyle) -> Self {
         Self {
-            offset: style.offset.map(|offset| {
-                offset.clamp(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET)
-            }),
+            offset: style
+                .offset
+                .map(|offset| offset.clamp(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET)),
             blur: style.blur.min(SHADOW_MAX_BLUR),
             spread: style.spread.min(SHADOW_MAX_SPREAD),
             color: style.color,
@@ -73,7 +72,9 @@ impl From<super::NativeWindowShadowStyle> for ShadowStyle {
 impl ShadowStyle {
     fn extent(self) -> u32 {
         let sigma = (f32::from(self.blur) * 0.7).max(0.5);
-        let offset = self.offset[0].unsigned_abs().max(self.offset[1].unsigned_abs());
+        let offset = self.offset[0]
+            .unsigned_abs()
+            .max(self.offset[1].unsigned_abs());
         (sigma * 3.0 + f32::from(self.spread) + f32::from(offset))
             .ceil()
             .clamp(SHADOW_MIN_EXTENT as f32, SHADOW_MAX_EXTENT as f32) as u32
@@ -168,12 +169,7 @@ impl WaylandShadow {
         })
     }
 
-    fn set_enabled(
-        &mut self,
-        enabled: bool,
-        corner_radii: [u8; 4],
-        style: ShadowStyle,
-    ) -> bool {
+    fn set_enabled(&mut self, enabled: bool, corner_radii: [u8; 4], style: ShadowStyle) -> bool {
         let extent = style.extent();
         // Keep the unmodified frame radii as the cache key. The generated tile
         // radii are extent-limited, but a user setting change must still invalidate
@@ -214,12 +210,8 @@ impl WaylandShadow {
             self.shadow_committed = false;
         }
 
-        let buffers_changed = shadow_buffers_changed(
-            self.corner_radii,
-            self.style,
-            requested_corner_radii,
-            style,
-        );
+        let buffers_changed =
+            shadow_buffers_changed(self.corner_radii, self.style, requested_corner_radii, style);
         if buffers_changed {
             let qh = self.queue.handle();
             let Some((new_buffers, pool)) =
@@ -349,7 +341,15 @@ fn create_shadow_buffers(
             shadow_alpha(-inward_distance, style)
         }
     });
-    push_corner_tile(&mut bytes, &mut descriptors, side, radii[0], false, false, style);
+    push_corner_tile(
+        &mut bytes,
+        &mut descriptors,
+        side,
+        radii[0],
+        false,
+        false,
+        style,
+    );
     push_tile(&mut bytes, &mut descriptors, 1, side, |_, y| {
         let surface_edge = extent as f32 - f32::from(style.offset[1]);
         let inward_distance = y as f32 + 0.5 - surface_edge;
@@ -359,7 +359,15 @@ fn create_shadow_buffers(
             shadow_alpha(-inward_distance, style)
         }
     });
-    push_corner_tile(&mut bytes, &mut descriptors, side, radii[1], true, false, style);
+    push_corner_tile(
+        &mut bytes,
+        &mut descriptors,
+        side,
+        radii[1],
+        true,
+        false,
+        style,
+    );
     push_tile(&mut bytes, &mut descriptors, side, 1, |x, _| {
         let surface_edge = extent as f32 - f32::from(style.offset[0]);
         let inward_distance = surface_edge - (x as f32 + 0.5);
@@ -369,7 +377,15 @@ fn create_shadow_buffers(
             shadow_alpha(-inward_distance, style)
         }
     });
-    push_corner_tile(&mut bytes, &mut descriptors, side, radii[3], true, true, style);
+    push_corner_tile(
+        &mut bytes,
+        &mut descriptors,
+        side,
+        radii[3],
+        true,
+        true,
+        style,
+    );
     push_tile(&mut bytes, &mut descriptors, 1, side, |_, y| {
         let surface_edge = extent as f32 - f32::from(style.offset[1]);
         let inward_distance = surface_edge - (y as f32 + 0.5);
@@ -379,7 +395,15 @@ fn create_shadow_buffers(
             shadow_alpha(-inward_distance, style)
         }
     });
-    push_corner_tile(&mut bytes, &mut descriptors, side, radii[2], false, true, style);
+    push_corner_tile(
+        &mut bytes,
+        &mut descriptors,
+        side,
+        radii[2],
+        false,
+        true,
+        style,
+    );
 
     let [red, green, blue, opacity] = style.color;
     for pixel in bytes.chunks_exact_mut(4) {
@@ -424,7 +448,11 @@ fn push_tile(
             bytes.extend_from_slice(&[0, 0, 0, alpha]);
         }
     }
-    descriptors.push(BufferDescriptor { offset, width, height });
+    descriptors.push(BufferDescriptor {
+        offset,
+        width,
+        height,
+    });
 }
 
 fn push_corner_tile(
@@ -498,7 +526,12 @@ fn shadow_alpha(distance: f32, style: ShadowStyle) -> u8 {
 
 fn create_memfd(bytes: &[u8]) -> Option<File> {
     // SAFETY: a static NUL-terminated name and valid flags are passed to memfd_create.
-    let fd = unsafe { memfd_create(b"jpeg-viewer-window-shadow\0".as_ptr().cast(), SHM_MFD_CLOEXEC) };
+    let fd = unsafe {
+        memfd_create(
+            b"jpeg-viewer-window-shadow\0".as_ptr().cast(),
+            SHM_MFD_CLOEXEC,
+        )
+    };
     if fd < 0 {
         return None;
     }
@@ -522,7 +555,12 @@ impl Dispatch<wl_registry::WlRegistry, ()> for RegistryState {
         _connection: &Connection,
         _queue_handle: &QueueHandle<Self>,
     ) {
-        if let wl_registry::Event::Global { name, interface, version } = event {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+        {
             state.globals.push((name, interface, version));
         }
     }
@@ -615,9 +653,7 @@ impl Drop for WaylandShadow {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ShadowStyle, rounded_corner_signed_distance, shadow_buffers_changed,
-    };
+    use super::{ShadowStyle, rounded_corner_signed_distance, shadow_buffers_changed};
 
     #[test]
     fn rounded_corner_shadow_follows_the_frame_arc() {

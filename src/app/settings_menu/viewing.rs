@@ -126,11 +126,7 @@ fn render_main_view_background(app: &mut ViewerApp, ui: &mut egui::Ui) {
                     })
                     .width((ui.available_width() - 8.0).max(170.0))
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut background,
-                            "theme".to_string(),
-                            "Follow theme",
-                        );
+                        ui.selectable_value(&mut background, "theme".to_string(), "Follow theme");
                         ui.selectable_value(&mut background, "dark".to_string(), "Dark");
                         ui.selectable_value(&mut background, "light".to_string(), "Light");
                         ui.selectable_value(
@@ -160,11 +156,7 @@ fn render_main_view_background(app: &mut ViewerApp, ui: &mut egui::Ui) {
     );
 }
 
-fn render_navigation_options(
-    app: &mut ViewerApp,
-    ui: &mut egui::Ui,
-    ctx: &egui::Context,
-) {
+fn render_navigation_options(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     crate::app::settings_menu::section(
         ui,
         "viewing_navigation",

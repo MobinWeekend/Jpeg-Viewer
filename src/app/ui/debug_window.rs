@@ -25,6 +25,199 @@ const HISTORY_WINDOW: Duration = Duration::from_secs(60);
 // Keep the chart's discontinuity threshold aligned with that limit so low
 // repaint rates do not create artificial gaps; longer pauses remain separated.
 const MAX_GRAPH_GAP: Duration = Duration::from_secs(10);
+const MAX_STARTUP_MEASUREMENTS: usize = 128;
+
+/// One startup milestone or measured initialization span.
+#[derive(Clone, Debug)]
+pub(crate) struct StartupMeasurement {
+    pub name: String,
+    pub started_ms: f64,
+    pub completed_ms: f64,
+    pub duration_ms: f64,
+    pub detail: String,
+    pub is_event: bool,
+}
+
+fn startup_origin() -> &'static OnceLock<Instant> {
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    &ORIGIN
+}
+
+fn startup_history() -> &'static Mutex<Vec<StartupMeasurement>> {
+    static HISTORY: OnceLock<Mutex<Vec<StartupMeasurement>>> = OnceLock::new();
+    HISTORY.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Establish the process-relative clock as early as possible in `main`.
+pub(crate) fn initialize_startup_metrics() {
+    startup_origin().get_or_init(Instant::now);
+    record_startup_event_once("Application entry", "main() entered");
+}
+
+fn startup_elapsed_ms(at: Instant) -> f64 {
+    at.saturating_duration_since(*startup_origin().get_or_init(Instant::now))
+        .as_secs_f64()
+        * 1_000.0
+}
+
+fn push_startup_measurement(measurement: StartupMeasurement) {
+    let mut history = startup_history()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if history.len() >= MAX_STARTUP_MEASUREMENTS {
+        history.remove(0);
+    }
+    history.push(measurement);
+}
+
+/// Record a zero-duration milestone. Repeated calls with the same label are
+/// ignored so frame-driven code can safely report one-time startup events.
+pub(crate) fn record_startup_event_once(name: &str, detail: impl Into<String>) {
+    let now = Instant::now();
+    let mut history = startup_history()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if history
+        .iter()
+        .any(|entry| entry.is_event && entry.name == name)
+    {
+        return;
+    }
+    let elapsed_ms = startup_elapsed_ms(now);
+    if history.len() >= MAX_STARTUP_MEASUREMENTS {
+        history.remove(0);
+    }
+    history.push(StartupMeasurement {
+        name: name.to_owned(),
+        started_ms: elapsed_ms,
+        completed_ms: elapsed_ms,
+        duration_ms: 0.0,
+        detail: detail.into(),
+        is_event: true,
+    });
+}
+
+/// Record the first available Home preview without locking startup history on
+/// every later frame while other card thumbnails are already cached.
+pub(crate) fn record_first_home_preview_texture_available() {
+    static RECORDED: AtomicBool = AtomicBool::new(false);
+    if !RECORDED.swap(true, Ordering::Relaxed) {
+        record_startup_event_once(
+            "First Home preview texture available",
+            "A visible Home card obtained a thumbnail texture; actual compositor presentation is not measured",
+        );
+    }
+}
+
+pub(crate) fn startup_measurements_snapshot() -> Vec<StartupMeasurement> {
+    let mut measurements = startup_history()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    measurements.sort_by(|left, right| {
+        left.started_ms
+            .total_cmp(&right.started_ms)
+            .then_with(|| left.completed_ms.total_cmp(&right.completed_ms))
+    });
+    measurements
+}
+
+/// RAII timer for an initialization stage. The timer may be moved to a worker
+/// thread when the measured work itself is asynchronous.
+pub(crate) struct StartupTimer {
+    name: String,
+    started_at: Instant,
+    finished: bool,
+}
+
+pub(crate) fn startup_timer(name: impl Into<String>) -> StartupTimer {
+    let _ = startup_origin().get_or_init(Instant::now);
+    StartupTimer {
+        name: name.into(),
+        started_at: Instant::now(),
+        finished: false,
+    }
+}
+
+/// Measure the first eframe logic pass once without adding per-frame work
+/// after the initial call.
+pub(crate) fn first_logic_pass_timer() -> Option<StartupTimer> {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    (!STARTED.swap(true, Ordering::Relaxed))
+        .then(|| startup_timer("First application logic() pass"))
+}
+
+/// Measure the first visible root UI pass once. Hidden/minimized UI passes do
+/// not consume this one-shot measurement.
+pub(crate) fn first_visible_ui_pass_timer() -> Option<StartupTimer> {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    (!STARTED.swap(true, Ordering::Relaxed))
+        .then(|| startup_timer("First visible application UI pass"))
+}
+
+/// Measure the first visible Home preview's background discovery/cache lookup.
+pub(crate) fn first_home_preview_lookup_timer() -> Option<StartupTimer> {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    (!STARTED.swap(true, Ordering::Relaxed))
+        .then(|| startup_timer("Resolve first visible Home preview entry and cache"))
+}
+
+fn pending_native_startup_timer() -> &'static Mutex<Option<StartupTimer>> {
+    static TIMER: OnceLock<Mutex<Option<StartupTimer>>> = OnceLock::new();
+    TIMER.get_or_init(|| Mutex::new(None))
+}
+
+pub(crate) fn begin_native_startup_measurement(name: impl Into<String>) {
+    let timer = startup_timer(name);
+    *pending_native_startup_timer()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(timer);
+}
+
+pub(crate) fn finish_native_startup_measurement(detail: impl Into<String>) {
+    if let Some(timer) = pending_native_startup_timer()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+    {
+        timer.finish(detail);
+    }
+}
+
+impl StartupTimer {
+    pub(crate) fn finish(mut self, detail: impl Into<String>) {
+        self.record(detail.into());
+        self.finished = true;
+    }
+
+    fn record(&self, detail: String) {
+        let completed_at = Instant::now();
+        let origin = *startup_origin().get_or_init(Instant::now);
+        push_startup_measurement(StartupMeasurement {
+            name: self.name.clone(),
+            started_ms: self
+                .started_at
+                .saturating_duration_since(origin)
+                .as_secs_f64()
+                * 1_000.0,
+            completed_ms: completed_at.saturating_duration_since(origin).as_secs_f64() * 1_000.0,
+            duration_ms: completed_at
+                .saturating_duration_since(self.started_at)
+                .as_secs_f64()
+                * 1_000.0,
+            detail,
+            is_event: false,
+        });
+    }
+}
+
+impl Drop for StartupTimer {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.record("Scope ended without an explicit result".to_owned());
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LogLevel {
@@ -657,6 +850,7 @@ fn set_status(message: impl Into<String>) {
 enum DebugTab {
     #[default]
     Overview,
+    Startup,
     Performance,
     Graphics,
     Loading,
@@ -671,8 +865,9 @@ enum DebugTab {
 }
 
 impl DebugTab {
-    const ALL: [(Self, &'static str); 12] = [
+    const ALL: [(Self, &'static str); 13] = [
         (Self::Overview, "Overview"),
+        (Self::Startup, "Startup timings"),
         (Self::Performance, "Performance"),
         (Self::Graphics, "Graphics"),
         (Self::Loading, "Image loading"),
@@ -1127,6 +1322,7 @@ fn render_debug_tabs(
                     .auto_shrink([false, false])
                     .show(content_area, |content| match active_tab {
                         DebugTab::Overview => render_overview(app, content),
+                        DebugTab::Startup => render_startup(content),
                         DebugTab::Performance => render_performance(app, content),
                         DebugTab::Graphics => render_graphics(app, content),
                         DebugTab::Loading => render_loading(app, content),
@@ -1250,6 +1446,164 @@ fn render_overview(app: &AppReportSnapshot, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new("Current image error").strong());
         ui.colored_label(ui.visuals().error_fg_color, &app.image_error);
     }
+}
+
+fn render_startup(ui: &mut egui::Ui) {
+    let measurements = startup_measurements_snapshot();
+    let total_elapsed_ms = startup_elapsed_ms(Instant::now());
+    let home_content_ms = measurements
+        .iter()
+        .find(|measurement| measurement.name == "Compose first Home UI pass")
+        .map(|measurement| format!("{:.2} ms", measurement.completed_ms))
+        .unwrap_or_else(|| "Pending".to_owned());
+    let first_preview_ms = measurements
+        .iter()
+        .find(|measurement| measurement.name == "First Home preview texture available")
+        .map(|measurement| format!("{:.2} ms", measurement.completed_ms))
+        .unwrap_or_else(|| "Not reached".to_owned());
+    let session_restore_ms = {
+        let stage_duration = |name: &str| {
+            measurements
+                .iter()
+                .find(|measurement| measurement.name == name)
+                .map(|measurement| measurement.duration_ms)
+        };
+        let read = stage_duration("Read and parse workspace session (background)");
+        let prepare = stage_duration("Prepare restored workspace in background");
+        let apply = stage_duration("Apply prepared workspace session");
+        if read.is_none() && prepare.is_none() && apply.is_none() {
+            "Not reached".to_owned()
+        } else {
+            format!(
+                "Read {} · prepare {} · apply {}",
+                read.map(|value| format!("{value:.2} ms"))
+                    .unwrap_or_else(|| "—".to_owned()),
+                prepare
+                    .map(|value| format!("{value:.2} ms"))
+                    .unwrap_or_else(|| "—".to_owned()),
+                apply
+                    .map(|value| format!("{value:.2} ms"))
+                    .unwrap_or_else(|| "—".to_owned()),
+            )
+        }
+    };
+
+    ui.heading("Startup timings");
+    ui.label(
+        egui::RichText::new(
+            "Process-relative milestones and measured initialization spans. Collection is debug-build-only and does not depend on Debug-window monitoring.",
+        )
+        .small()
+        .weak(),
+    );
+    ui.add_space(8.0);
+
+    ui.columns(4, |columns| {
+        metric_card(
+            &mut columns[0],
+            "Elapsed since application entry",
+            format!("{total_elapsed_ms:.2} ms"),
+        );
+        metric_card(
+            &mut columns[1],
+            "Time to first Home content",
+            home_content_ms,
+        );
+        metric_card(
+            &mut columns[2],
+            "Time to first Home preview",
+            first_preview_ms,
+        );
+        metric_card(&mut columns[3], "Session restore work", session_restore_ms);
+    });
+
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        if crate::app::ui::button(ui, "Copy startup timings").clicked() {
+            ui.ctx().copy_text(startup_report_text(&measurements));
+        }
+        ui.label(
+            egui::RichText::new(
+                "Times are from main() entry. A zero duration indicates an event marker, not a measured operation.",
+            )
+            .small()
+            .weak(),
+        );
+    });
+
+    ui.add_space(8.0);
+    if measurements.is_empty() {
+        ui.label("No startup measurements have been recorded.");
+        return;
+    }
+
+    egui::ScrollArea::horizontal()
+        .id_salt("jpeg_viewer_startup_timing_table_horizontal")
+        .show(ui, |ui| {
+            egui::Grid::new("jpeg_viewer_startup_timing_table")
+                .num_columns(5)
+                .striped(true)
+                .spacing([12.0, 6.0])
+                .show(ui, |ui| {
+                    for heading in ["Stage", "Start", "Duration", "Completed", "Result / notes"] {
+                        ui.label(egui::RichText::new(heading).strong());
+                    }
+                    ui.end_row();
+                    for measurement in &measurements {
+                        ui.label(if measurement.is_event {
+                            egui::RichText::new(&measurement.name).strong()
+                        } else {
+                            egui::RichText::new(&measurement.name)
+                        });
+                        ui.label(format!("{:.2} ms", measurement.started_ms));
+                        ui.label(if measurement.is_event {
+                            "—".to_owned()
+                        } else {
+                            format!("{:.2} ms", measurement.duration_ms)
+                        });
+                        ui.label(format!("{:.2} ms", measurement.completed_ms));
+                        ui.label(&measurement.detail);
+                        ui.end_row();
+                    }
+                });
+        });
+
+    ui.add_space(12.0);
+    ui.label(egui::RichText::new("Measurement notes").strong());
+    ui.label(
+        egui::RichText::new(
+            "The native-window/renderer-ready marker is recorded when eframe invokes the app creator, after renderer and viewport initialization. It is not a GPU-only timing. The Home marker records when Home content has been composed by egui; it cannot prove the compositor has presented the pixels. Background Home-link loading and first preview availability are recorded separately. Home folder preview search has its own nested measurement and stops at the first supported image in the same path order as a full folder listing. Settings parsing is also measured separately inside the overall settings-load span. Full installed-theme catalog discovery is measured here when Appearance settings are opened; it is deferred and is not part of the initial Home startup path.",
+        )
+        .small()
+        .weak(),
+    );
+}
+
+fn startup_report_text(measurements: &[StartupMeasurement]) -> String {
+    let mut output = String::from(
+        "JPEG Viewer startup timings\nTimes are milliseconds relative to main() entry.\n\n",
+    );
+    for measurement in measurements {
+        let kind = if measurement.is_event {
+            "event"
+        } else {
+            "span"
+        };
+        let duration = if measurement.is_event {
+            "—".to_owned()
+        } else {
+            format!("{:.2} ms", measurement.duration_ms)
+        };
+        let _ = writeln!(
+            output,
+            "{kind} | {} | start {:.2} ms | duration {duration} | complete {:.2} ms | {}",
+            measurement.name,
+            measurement.started_ms,
+            measurement.completed_ms,
+            measurement.detail.replace('\n', " "),
+        );
+    }
+    output
 }
 
 fn render_performance(app: &AppReportSnapshot, ui: &mut egui::Ui) {
@@ -3527,6 +3881,7 @@ struct DebugReportSnapshot {
     logs: Vec<Arc<LogEntry>>,
     dropped_logs: u64,
     io: crate::io_metrics::Snapshot,
+    startup: Vec<StartupMeasurement>,
     app: AppReportSnapshot,
 }
 
@@ -3710,6 +4065,7 @@ fn capture_report_snapshot(
         logs,
         dropped_logs,
         io: crate::io_metrics::snapshot(),
+        startup: startup_measurements_snapshot(),
         app: app_snapshot,
     }
 }
@@ -3744,6 +4100,32 @@ fn build_report(snapshot: DebugReportSnapshot) -> String {
     let _ = writeln!(report, "Generated: {}", snapshot.generated_at);
     let _ = writeln!(report, "Application: {}", env!("CARGO_PKG_VERSION"));
     let _ = writeln!(report, "Build: debug_assertions enabled");
+    let _ = writeln!(report);
+    let _ = writeln!(
+        report,
+        "[Startup timings · milliseconds relative to main() entry]"
+    );
+    for measurement in &snapshot.startup {
+        let kind = if measurement.is_event {
+            "event"
+        } else {
+            "span"
+        };
+        let _ = writeln!(
+            report,
+            "{} | {} | start {:.2} | duration {:.2} | complete {:.2} | {}",
+            kind,
+            measurement.name,
+            measurement.started_ms,
+            measurement.duration_ms,
+            measurement.completed_ms,
+            measurement.detail.replace('\n', " "),
+        );
+    }
+    if snapshot.startup.is_empty() {
+        let _ = writeln!(report, "No startup measurements recorded.");
+    }
+    let _ = writeln!(report);
     let _ = writeln!(
         report,
         "Selected native window: {} ({})",

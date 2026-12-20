@@ -89,8 +89,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     let titlebar_hosts_sidebar = !native_window_titlebar
         && !fullscreen
-        && (custom_titlebar
-            || crate::app::ui::desktop_menu_bar_in_custom_titlebar(app, ctx));
+        && (custom_titlebar || crate::app::ui::desktop_menu_bar_in_custom_titlebar(app, ctx));
     if should_render_sidebar_drawer_button(
         native_window_titlebar,
         fullscreen,
@@ -115,11 +114,12 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
             } else {
                 2.0
             };
-            chrome + if app.workspace_tab_strip_visible(ctx) {
-                44.0
-            } else {
-                0.0
-            }
+            chrome
+                + if app.workspace_tab_strip_visible(ctx) {
+                    44.0
+                } else {
+                    0.0
+                }
         };
         base + crate::app::ui::main_window_surface_top_inset(ctx)
     } else {
@@ -145,7 +145,10 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     if hide_image_navigation {
         // Masonry, Compare and Home own the central view and do not show
         // image-navigation overlays. Native-titlebar navigation is rendered separately.
-        if crate::app::ui::uses_native_titlebar(app.settings_manager.get()) && !is_fullscreen && !desktop_menu_bar {
+        if crate::app::ui::uses_native_titlebar(app.settings_manager.get())
+            && !is_fullscreen
+            && !desktop_menu_bar
+        {
             render_main_surface_navigation_controls(
                 app,
                 ctx,
@@ -370,7 +373,8 @@ fn render_main_surface_navigation_controls(
 
     // Keep this navigation group inside the rounded surface in every non-image
     // workspace. Home and the other views share the same hit targets and inset.
-    let unframed_custom_titlebar = !crate::app::ui::uses_native_titlebar(app.settings_manager.get());
+    let unframed_custom_titlebar =
+        !crate::app::ui::uses_native_titlebar(app.settings_manager.get());
 
     egui::Area::new(egui::Id::unique("main_surface_navigation_controls"))
         .order(egui::Order::Foreground)
@@ -544,13 +548,11 @@ fn get_menu_offset_y(app: &ViewerApp, ctx: &egui::Context) -> f32 {
         } else {
             crate::app::ui::custom_titlebar_height(ctx) + (MENU_OFFSET / 2.0)
         };
-        base
-            + (if app.workspace_tab_strip_visible(ctx) {
-                44.0
-            } else {
-                0.0
-            })
-            + crate::app::ui::main_window_surface_top_inset(ctx)
+        base + (if app.workspace_tab_strip_visible(ctx) {
+            44.0
+        } else {
+            0.0
+        }) + crate::app::ui::main_window_surface_top_inset(ctx)
     }
 }
 

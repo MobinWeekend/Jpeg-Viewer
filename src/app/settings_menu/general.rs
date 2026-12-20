@@ -390,11 +390,7 @@ pub(crate) fn render_ui_scale_and_text(
 
 /// Main accent selection is intentionally separate so it can be the third
 /// control after Appearance mode and the shared Light/Dark theme selector.
-pub(crate) fn render_main_color(
-    app: &mut ViewerApp,
-    ui: &mut egui::Ui,
-    ctx: &egui::Context,
-) {
+pub(crate) fn render_main_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let current_accent = app.settings_manager.get().ui_accent_color.clone();
     let mut accent = current_accent.clone();
     ui.horizontal(|ui| {

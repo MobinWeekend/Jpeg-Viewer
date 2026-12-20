@@ -315,9 +315,7 @@ fn corner_inset(radius: u32, row: u32) -> i32 {
     }
     let radius_f = radius as f32;
     let vertical = radius_f - (row as f32 + 0.5);
-    let horizontal = (radius_f * radius_f - vertical * vertical)
-        .max(0.0)
-        .sqrt();
+    let horizontal = (radius_f * radius_f - vertical * vertical).max(0.0).sqrt();
     (radius_f - horizontal).ceil().max(0.0) as i32
 }
 
@@ -366,12 +364,7 @@ fn add_rounded_rect_region(region: &wl_region::WlRegion, bounds: BlurRegionRect)
 
         let width = bounds.width - left_inset - right_inset;
         if width > 0 {
-            region.add(
-                bounds.x + left_inset,
-                bounds.y + row as i32,
-                width,
-                1,
-            );
+            region.add(bounds.x + left_inset, bounds.y + row as i32, width, 1);
         }
     }
 }

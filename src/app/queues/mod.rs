@@ -18,7 +18,9 @@ fn entry_path(entry: &ImageEntry) -> Option<&PathBuf> {
     }
 }
 
-pub(crate) use actions::collect_folder_images;
+pub(crate) use actions::{
+    collect_folder_images, collect_folder_images_cancellable, find_first_folder_image,
+};
 
 pub(crate) use thumbnails::{
     SIDEBAR_CURRENT_PRIORITY, SIDEBAR_HOVER_PRIORITY, SIDEBAR_PLACEHOLDER_SIZE,

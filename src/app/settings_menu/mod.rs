@@ -1101,8 +1101,7 @@ fn restore_preview_runtime(
         settings.disable_os_background_blur_when_tiled,
     );
     let maximized_or_fullscreen = ctx.input(|input| {
-        input.viewport().maximized.unwrap_or(false)
-            || input.viewport().fullscreen.unwrap_or(false)
+        input.viewport().maximized.unwrap_or(false) || input.viewport().fullscreen.unwrap_or(false)
     });
     crate::ui_theme::platform_backdrop::set_native_window_shape(
         crate::ui_theme::native_window_rounding_enabled(&settings, ctx),

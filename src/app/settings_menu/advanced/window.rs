@@ -15,7 +15,11 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui.add_space(8.0);
                 ui.add_enabled_ui(frame_settings.window_frame_mode == "default", |ui| {
                     let mut show_titlebar = frame_settings.show_titlebar;
-                    if crate::ui_theme::switch(ui, &mut show_titlebar, "Use native window title bar") {
+                    if crate::ui_theme::switch(
+                        ui,
+                        &mut show_titlebar,
+                        "Use native window title bar",
+                    ) {
                         let _ = app.settings_manager.update(|settings| {
                             settings.show_titlebar = show_titlebar;
                         });
@@ -24,27 +28,34 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 });
             });
             if frame_settings.window_frame_mode != "default" {
-                ui.label(egui::RichText::new("Overridden by the Window frame setting in Appearance.").small().weak());
+                ui.label(
+                    egui::RichText::new("Overridden by the Window frame setting in Appearance.")
+                        .small()
+                        .weak(),
+                );
             }
 
             let current = app.settings_manager.get().custom_window_frame_thickness;
             let mut thickness = current;
-            ui.add_enabled_ui(crate::app::ui::window_frame_active_for_settings(&frame_settings), |ui| {
-                let response =
-                    crate::ui_theme::labeled_slider(ui, "Resize handle thickness", |ui| {
-                        ui.add(crate::ui_theme::BorderedSlider::new(
-                            egui::Slider::new(&mut thickness, 2.0..=8.0)
-                                .step_by(1.0)
-                                .suffix(" px"),
-                        ))
-                    });
-                if response.changed() {
-                    let _ = app.settings_manager.update(|settings| {
-                        settings.custom_window_frame_thickness = thickness.clamp(2.0, 8.0);
-                    });
-                    ctx.request_repaint();
-                }
-            });
+            ui.add_enabled_ui(
+                crate::app::ui::window_frame_active_for_settings(&frame_settings),
+                |ui| {
+                    let response =
+                        crate::ui_theme::labeled_slider(ui, "Resize handle thickness", |ui| {
+                            ui.add(crate::ui_theme::BorderedSlider::new(
+                                egui::Slider::new(&mut thickness, 2.0..=8.0)
+                                    .step_by(1.0)
+                                    .suffix(" px"),
+                            ))
+                        });
+                    if response.changed() {
+                        let _ = app.settings_manager.update(|settings| {
+                            settings.custom_window_frame_thickness = thickness.clamp(2.0, 8.0);
+                        });
+                        ctx.request_repaint();
+                    }
+                },
+            );
             ui.label(egui::RichText::new("Controls the minimum resize hit-area thickness. The full frame border and the gap between the frame and main view are also included, so the entire surrounding band can resize the window. Available when native decorations are disabled and the custom frame is active. Thickness: 2–8 px.").small().weak());
 
             let settings = app.settings_manager.get().clone();
@@ -158,19 +169,22 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             let mut integrated =
                 crate::ui_theme::custom_titlebar_navigation_enabled(&titlebar_settings, ctx);
             ui.horizontal(|ui| {
-                ui.add_enabled_ui(!crate::app::ui::uses_native_titlebar(&titlebar_settings), |ui| {
-                    if crate::ui_theme::switch(
-                        ui,
-                        &mut integrated,
-                        "Integrate navigation into custom title bar",
-                    ) {
-                        let _ = app.settings_manager.update(|settings| {
-                            settings.custom_titlebar_navigation = integrated;
-                            settings.custom_titlebar_navigation_preference_configured = true;
-                        });
-                        ctx.request_repaint();
-                    }
-                });
+                ui.add_enabled_ui(
+                    !crate::app::ui::uses_native_titlebar(&titlebar_settings),
+                    |ui| {
+                        if crate::ui_theme::switch(
+                            ui,
+                            &mut integrated,
+                            "Integrate navigation into custom title bar",
+                        ) {
+                            let _ = app.settings_manager.update(|settings| {
+                                settings.custom_titlebar_navigation = integrated;
+                                settings.custom_titlebar_navigation_preference_configured = true;
+                            });
+                            ctx.request_repaint();
+                        }
+                    },
+                );
                 if titlebar_settings.custom_titlebar_navigation_preference_configured
                     && crate::app::ui::small_button(ui, "Use theme default").clicked()
                 {

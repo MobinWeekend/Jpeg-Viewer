@@ -1,6 +1,32 @@
-use super::{AppSettings, SettingsManager, SETTINGS_SCHEMA_VERSION};
+use super::{AppSettings, SETTINGS_SCHEMA_VERSION, SettingsManager};
 use std::fs;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[test]
+fn settings_loader_returns_schema_version_from_the_same_parse() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-settings-schema-once-{unique}.ini"));
+    fs::write(
+        &path,
+        format!(
+            "[Settings]\nschema_version={}\nb_ctrl_invert=true\n",
+            SETTINGS_SCHEMA_VERSION - 1
+        ),
+    )
+    .unwrap();
+
+    let mut error = None;
+    let (loaded, stored_schema_version) =
+        SettingsManager::load_from_file_with_schema(&path, &mut error);
+
+    assert!(error.is_none());
+    assert!(loaded.b_ctrl_invert);
+    assert_eq!(stored_schema_version, SETTINGS_SCHEMA_VERSION - 1);
+    let _ = fs::remove_file(path);
+}
 
 #[test]
 fn native_tiling_blur_suppression_defaults_to_enabled() {
@@ -808,7 +834,8 @@ fn legacy_look_profile_and_split_themes_migrate_to_one_shared_theme() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let path = std::env::temp_dir().join(format!("jpeg-viewer-shared-theme-migration-{unique}.ini"));
+    let path =
+        std::env::temp_dir().join(format!("jpeg-viewer-shared-theme-migration-{unique}.ini"));
     fs::write(
         &path,
         "[Settings]\nschema_version=25\nlook_preference=cosmic\nexternal_theme_id=auto\nexternal_theme_light_id=gnome\nexternal_theme_dark_id=win98\nexternal_theme_use_separate_modes=true\n",

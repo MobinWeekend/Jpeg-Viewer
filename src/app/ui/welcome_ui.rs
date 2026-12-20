@@ -95,6 +95,10 @@ impl ViewerApp {
             return;
         }
 
+        #[cfg(debug_assertions)]
+        let first_home_pass_timer = (!self.workspace.welcome_first_frame_rendered)
+            .then(|| crate::app::ui::debug_window::startup_timer("Compose first Home UI pass"));
+
         // Let the first Home shell reach the platform before even starting
         // background workers. Saved links and any slow path checks are loaded
         // from the next frame onward, without delaying initial window display.
@@ -103,6 +107,11 @@ impl ViewerApp {
             self.collect_welcome_data_load();
         } else {
             self.workspace.welcome_first_frame_rendered = true;
+            #[cfg(debug_assertions)]
+            crate::app::ui::debug_window::record_startup_event_once(
+                "First Home UI pass started",
+                "Home's first content pass began; saved-link loading remains deferred",
+            );
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
 
@@ -324,6 +333,16 @@ impl ViewerApp {
                 );
             });
 
+        #[cfg(debug_assertions)]
+        if let Some(timer) = first_home_pass_timer {
+            timer.finish(
+                "Home content function completed; compositor presentation is not observable here",
+            );
+            crate::app::ui::debug_window::record_startup_event_once(
+                "First Home UI content composed",
+                "The Home screen's egui content function completed; compositor presentation is not observable here",
+            );
+        }
         match action {
             Some(WelcomeAction::OpenFile) => {
                 self.handle_command(ctx, ViewerCommand::OpenFile);
@@ -415,6 +434,10 @@ impl ViewerApp {
                 let thumbnail = preview_entry.and_then(|entry| {
                     self.home_thumbnail_for_entry(entry, target_thumbnail_size, ctx)
                 });
+                #[cfg(debug_assertions)]
+                if thumbnail.is_some() {
+                    crate::app::ui::debug_window::record_first_home_preview_texture_available();
+                }
                 NewTabCard {
                     path: path.clone(),
                     label: welcome_path_label(path),
@@ -451,6 +474,10 @@ impl ViewerApp {
                 .insert(request_key.clone());
         }
 
+        #[cfg(debug_assertions)]
+        let first_home_preview_lookup_timer =
+            crate::app::ui::debug_window::first_home_preview_lookup_timer();
+
         let settings_path = self.settings_manager.path().to_path_buf();
         let worker_path = source_path.clone();
         let worker_entry = known_entry;
@@ -468,6 +495,15 @@ impl ViewerApp {
             let cached = cache_path
                 .as_deref()
                 .and_then(crate::app::home_thumbnail_cache::load);
+            #[cfg(debug_assertions)]
+            if let Some(timer) = first_home_preview_lookup_timer {
+                timer.finish(format!(
+                    "Preview lookup completed: directory={}, entry found={}, disk cache hit={}",
+                    source_is_directory,
+                    entry.is_some(),
+                    cached.is_some()
+                ));
+            }
             let _ = tx.send(crate::app::home_thumbnail_cache::HomePreviewTaskResult {
                 source_path: worker_path,
                 source_is_directory,
@@ -1133,10 +1169,7 @@ fn welcome_preview_entry_at_depth(path: &Path, depth: u8) -> Option<ImageEntry> 
         return None;
     }
     if path.is_dir() {
-        return crate::app::queues::collect_folder_images(path)
-            .into_iter()
-            .next()
-            .map(ImageEntry::File);
+        return crate::app::queues::find_first_folder_image(path).map(ImageEntry::File);
     }
     if crate::imaging::helpers::is_supported_image(path) {
         return Some(ImageEntry::File(path.to_path_buf()));

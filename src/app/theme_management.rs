@@ -1,12 +1,13 @@
 //! Application integration for the external theme registry.
 //!
-//! Registry discovery and file loading happen at startup, explicit user actions,
-//! or after native filesystem notifications when optional auto-reload is enabled.
+//! The selected theme is loaded during startup; the remaining catalog is
+//! discovered on a worker when Appearance settings are opened. Explicit theme
+//! actions and native file notifications retain their existing loading paths.
 //! Unchanged frames only switch between cached Light/Dark variants; they do not
 //! poll the filesystem.
 
 use eframe::egui;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 
 use crate::settings::AppSettings;
 use crate::ui_theme::external::{
@@ -16,6 +17,83 @@ use crate::ui_theme::external::{
 use super::types::ViewerApp;
 
 impl ViewerApp {
+    /// Start full theme-catalog discovery only when Appearance settings are
+    /// opened. The selected startup theme is already loaded, so this background
+    /// work cannot delay or visually replace the first Home frame.
+    pub(crate) fn ensure_complete_theme_catalog(&mut self, ctx: &egui::Context) {
+        if let Some(result) = self
+            .theme_discovery_receiver
+            .as_ref()
+            .map(|receiver| receiver.try_recv())
+        {
+            match result {
+                Ok(discovered) => {
+                    self.theme_registry.merge_discovered(discovered);
+                    self.theme_discovery_receiver = None;
+                    self.theme_discovery_error = None;
+                    ctx.request_repaint();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.theme_discovery_receiver = None;
+                    self.theme_discovery_error =
+                        Some("Theme discovery stopped before returning its results.".to_owned());
+                }
+            }
+        }
+
+        if self.theme_registry.discovery_complete()
+            || self.theme_discovery_started
+            || self.theme_discovery_error.is_some()
+        {
+            return;
+        }
+
+        let (sender, receiver) = mpsc::channel();
+        self.theme_discovery_receiver = Some(receiver);
+        self.theme_discovery_started = true;
+        let repaint_context = ctx.clone();
+        let spawn_result = std::thread::Builder::new()
+            .name("jpeg-viewer-theme-discovery".to_owned())
+            .spawn(move || {
+                #[cfg(debug_assertions)]
+                let timer = crate::app::ui::debug_window::startup_timer(
+                    "Deferred full theme catalog discovery (Appearance settings opened)",
+                );
+                let (registry, report) =
+                    crate::ui_theme::external::ThemeRegistry::discover_default();
+                #[cfg(debug_assertions)]
+                timer.finish(format!(
+                    "Discovered {} installed/embedded theme(s), {} diagnostic(s)",
+                    registry.len(),
+                    report.diagnostics.len()
+                ));
+                #[cfg(not(debug_assertions))]
+                let _ = report;
+                let _ = sender.send(registry);
+                repaint_context.request_repaint();
+            });
+
+        if let Err(error) = spawn_result {
+            self.theme_discovery_receiver = None;
+            self.theme_discovery_started = false;
+            self.theme_discovery_error = Some(format!(
+                "Could not start background theme discovery: {error}"
+            ));
+        }
+    }
+
+    pub(crate) fn retry_complete_theme_catalog(&mut self, ctx: &egui::Context) {
+        if self.theme_registry.discovery_complete() {
+            return;
+        }
+        self.theme_discovery_error = None;
+        self.theme_discovery_started = false;
+        self.ensure_complete_theme_catalog(ctx);
+    }
+
     pub(crate) fn apply_external_theme_from_settings(
         &mut self,
         ctx: &egui::Context,
@@ -42,12 +120,19 @@ impl ViewerApp {
             &mut notices,
         );
 
+        // During initial startup there is no previously active theme to preserve.
+        // If theme preparation/application fails, install the platform font set as
+        // a real fallback rather than leaving egui's bare defaults in place.
+        let had_active_theme = self.theme_registry.active_selection().is_some();
         let prepared = match self
             .theme_registry
             .prepare_selection(&light_id, &dark_id, mode)
         {
             Ok(selection) => selection,
             Err(error) => {
+                if !had_active_theme {
+                    self.install_initial_platform_font_fallback(ctx);
+                }
                 self.theme_selection_error = Some(format!(
                     "Could not prepare the selected themes ({error}); the previous appearance remains active."
                 ));
@@ -66,11 +151,24 @@ impl ViewerApp {
                 };
             }
             Err(error) => {
+                if !had_active_theme {
+                    self.install_initial_platform_font_fallback(ctx);
+                }
                 self.theme_selection_error = Some(format!(
                     "Could not apply the selected theme: {error}. The previous appearance remains active."
                 ));
             }
         }
+    }
+
+    fn install_initial_platform_font_fallback(&self, ctx: &egui::Context) {
+        #[cfg(debug_assertions)]
+        let timer = crate::app::ui::debug_window::startup_timer(
+            "Install platform fonts after initial theme failure",
+        );
+        ctx.set_fonts(crate::ui_theme::font_definitions_for_platform());
+        #[cfg(debug_assertions)]
+        timer.finish("Initial theme could not be applied; platform font fallback installed");
     }
 
     pub(crate) fn sync_external_theme_mode(&mut self, ctx: &egui::Context) {
@@ -307,9 +405,27 @@ impl ViewerApp {
             return Err(error.to_string());
         }
 
+        #[cfg(debug_assertions)]
+        let theme_font_timer = crate::app::ui::debug_window::startup_timer(
+            "Build and install active theme font definitions",
+        );
         let baseline = crate::ui_theme::font_definitions_for_theme(variant);
+        #[cfg(debug_assertions)]
+        let theme_font_assets_timer =
+            crate::app::ui::debug_window::startup_timer("Merge explicit active-theme font assets");
         let fonts = crate::ui_theme::merge_theme_font_assets(baseline, variant);
+        #[cfg(debug_assertions)]
+        theme_font_assets_timer.finish("Theme-provided font files merged into the fallback set");
+        #[cfg(debug_assertions)]
+        let install_theme_fonts_timer =
+            crate::app::ui::debug_window::startup_timer("Install active theme font definitions");
         ctx.set_fonts(fonts);
+        #[cfg(debug_assertions)]
+        install_theme_fonts_timer
+            .finish("egui accepted the complete active-theme font definitions");
+        #[cfg(debug_assertions)]
+        theme_font_timer
+            .finish("Platform fallback and selected theme fonts resolved, merged, and installed");
         ctx.request_repaint();
         Ok(())
     }

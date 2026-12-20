@@ -74,8 +74,22 @@ impl crate::app::types::ViewerApp {
         let path = self.welcome_data_path();
         let repaint_ctx = ctx.clone();
         let (tx, rx) = std::sync::mpsc::channel();
+        #[cfg(debug_assertions)]
+        let home_data_timer =
+            crate::app::ui::debug_window::startup_timer("Load Home saved links in background");
+        #[cfg(debug_assertions)]
+        crate::app::ui::debug_window::record_startup_event_once(
+            "Home saved-link worker started",
+            "Started after the first Home UI pass",
+        );
         crate::app::home_thumbnail_cache::spawn(move || {
             let result = read_welcome_data(&path);
+            #[cfg(debug_assertions)]
+            home_data_timer.finish(format!(
+                "Background Home-link read and recent-path validation completed: {} recent, {} pinned",
+                result.0.len(),
+                result.1.len()
+            ));
             let _ = tx.send(result);
             repaint_ctx.request_repaint();
         });
@@ -98,6 +112,15 @@ impl crate::app::types::ViewerApp {
                 self.workspace.welcome_data_loaded = true;
                 self.workspace.welcome_data_pending = false;
                 self.workspace.welcome_data_receiver = None;
+                #[cfg(debug_assertions)]
+                crate::app::ui::debug_window::record_startup_event_once(
+                    "Home saved links installed",
+                    format!(
+                        "{} recent item(s), {} pinned item(s)",
+                        self.workspace.welcome_recent.len(),
+                        self.workspace.welcome_pinned.len()
+                    ),
+                );
                 if recent_was_cleaned {
                     self.save_welcome_data();
                 }
@@ -107,6 +130,11 @@ impl crate::app::types::ViewerApp {
                 self.workspace.welcome_data_loaded = true;
                 self.workspace.welcome_data_pending = false;
                 self.workspace.welcome_data_receiver = None;
+                #[cfg(debug_assertions)]
+                crate::app::ui::debug_window::record_startup_event_once(
+                    "Home saved-link worker disconnected",
+                    "The worker ended without returning its saved Home-link data",
+                );
             }
         }
     }

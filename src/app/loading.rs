@@ -298,7 +298,7 @@ impl ViewerApp {
     // ====== IMAGE ENTRY SETUP ======
 
     pub fn set_image_entries(&mut self, entries: Vec<ImageEntry>, current_index: usize) {
-        self.set_image_entries_internal(entries, current_index, false);
+        self.set_image_entries_internal(entries, current_index, false, false);
     }
 
     /// Switch the shared Viewer renderer to another workspace snapshot without
@@ -310,7 +310,18 @@ impl ViewerApp {
         entries: Vec<ImageEntry>,
         current_index: usize,
     ) {
-        self.set_image_entries_internal(entries, current_index, true);
+        self.set_image_entries_internal(entries, current_index, true, false);
+    }
+
+    /// Activate a session collection whose file sources were already validated
+    /// on a background worker. Avoid repeating metadata queries on the UI thread;
+    /// the normal image loader will lazily populate evicted metadata as needed.
+    pub(crate) fn set_image_entries_preserving_cache_prevalidated(
+        &mut self,
+        entries: Vec<ImageEntry>,
+        current_index: usize,
+    ) {
+        self.set_image_entries_internal(entries, current_index, true, true);
     }
 
     fn set_image_entries_internal(
@@ -318,10 +329,13 @@ impl ViewerApp {
         entries: Vec<ImageEntry>,
         current_index: usize,
         preserve_cache: bool,
+        sources_prevalidated: bool,
     ) {
-        for entry in &entries {
-            if let ImageEntry::File(path) = entry {
-                crate::imaging::source_info::index_path_if_missing(path);
+        if !sources_prevalidated {
+            for entry in &entries {
+                if let ImageEntry::File(path) = entry {
+                    crate::imaging::source_info::index_path_if_missing(path);
+                }
             }
         }
         self.window_fit_pending = self.settings_manager.get().fit_window_to_image;

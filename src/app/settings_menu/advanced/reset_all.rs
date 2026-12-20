@@ -204,8 +204,7 @@ fn apply_runtime_defaults(
     );
     crate::ui_theme::sync_os_background_blur(ctx);
     let maximized_or_fullscreen = ctx.input(|input| {
-        input.viewport().maximized.unwrap_or(false)
-            || input.viewport().fullscreen.unwrap_or(false)
+        input.viewport().maximized.unwrap_or(false) || input.viewport().fullscreen.unwrap_or(false)
     });
     crate::ui_theme::platform_backdrop::set_native_window_shape(
         defaults.native_window_rounding,

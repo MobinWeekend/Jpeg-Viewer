@@ -116,7 +116,13 @@ impl ViewerApp {
                 .unwrap_or(0)
                 .min(32) as f32;
             let inner_margin = corner_inset.max(1.0);
-            let border_inset = ctx.global_style().visuals.window_stroke.width.max(1.0).ceil();
+            let border_inset = ctx
+                .global_style()
+                .visuals
+                .window_stroke
+                .width
+                .max(1.0)
+                .ceil();
             crate::app::ui::main_window_surface_inset(ctx) * 2.0
                 + (inner_margin + border_inset) * 2.0
         } else {

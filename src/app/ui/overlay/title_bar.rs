@@ -32,11 +32,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
         // Clear only when this frame genuinely stops rendering the custom
         // titlebar. Clearing on every frame would discard native hover state
         // while the mouse is stationary over the maximize button.
-        crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(
-            ctx,
-            None,
-            1.0,
-        );
+        crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(ctx, None, 1.0);
         crate::ui_theme::platform_backdrop::set_native_caption_buttons_hit_rect(None, 1.0);
         // Clear cached geometry when the custom title bar is not being rendered;
         // otherwise callers can mistake an old windowed height for live layout.
@@ -102,8 +98,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             }
 
             let settings = app.settings_manager.get();
-            let custom_surface_active =
-                crate::app::ui::main_window_custom_surface_active(ctx);
+            let custom_surface_active = crate::app::ui::main_window_custom_surface_active(ctx);
             // Resolve the title-bar color from Appearance settings. The
             // Follow-main-view option returns the exact same color that the
             // parent frame used previously; alternate modes paint a distinct
@@ -167,7 +162,9 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                 } else {
                     (panel_rect, radius)
                 };
-                panel_ui.painter().rect_filled(fill_rect, fill_radius, background);
+                panel_ui
+                    .painter()
+                    .rect_filled(fill_rect, fill_radius, background);
                 if let Some(border) = theme_tokens
                     .as_ref()
                     .and_then(|tokens| tokens.titlebar_border)
@@ -232,7 +229,10 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         // the draggable title region never overlaps their hitboxes.
                         let controls_width = button_size.x * 3.0 + 4.0;
                         let integrate_navigation =
-                            crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx);
+                            crate::ui_theme::custom_titlebar_navigation_enabled(
+                                app.settings_manager.get(),
+                                ctx,
+                            );
                         let inner_available = ui.available_width().max(0.0);
                         let has_desktop_menu = crate::app::ui::uses_desktop_menu_bar(ctx);
                         // Keep this decision shared with the desktop-menu panel so
@@ -251,7 +251,13 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         // This keeps the drawer button beside Masonry instead of
                         // duplicating it as a floating edge handle in the main view.
                         let titlebar_hosts_sidebar = integrate_navigation || inline_desktop_menu;
-                        let nav_gap = if ultra_compact { 2.0 } else if compact { 5.0 } else { 10.0 };
+                        let nav_gap = if ultra_compact {
+                            2.0
+                        } else if compact {
+                            5.0
+                        } else {
+                            10.0
+                        };
                         if titlebar_hosts_sidebar {
                             ui.add_space(8.0);
                             app.sidebar_drawer_ui(ctx, ui);
@@ -278,7 +284,10 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                                         "Open current entries in Masonry"
                                     };
                                     if crate::app::ui::masonry_toggle_button(
-                                        group, masonry_active, masonry_enabled, 30.0,
+                                        group,
+                                        masonry_active,
+                                        masonry_enabled,
+                                        30.0,
                                     )
                                     .on_hover_text(tip)
                                     .clicked()
@@ -344,8 +353,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             egui::vec2(drag_width, row_height),
                             egui::Sense::hover(),
                         );
-                        let title_font =
-                            egui::FontId::proportional( BTN_GSIZE / 1.8 );
+                        let title_font = egui::FontId::proportional(BTN_GSIZE / 1.8);
                         let title_text = app.window_title(); //actural window title
                         let title_width = ui
                             .painter()
@@ -516,11 +524,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
             native_pixels_per_point,
         );
     } else {
-        crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(
-            ctx,
-            None,
-            1.0,
-        );
+        crate::ui_theme::platform_backdrop::set_native_maximize_button_hit_rect(ctx, None, 1.0);
     }
     let native_pixels_per_point = ctx
         .input(|input| input.viewport().native_pixels_per_point)

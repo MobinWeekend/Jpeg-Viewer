@@ -4,39 +4,296 @@ use super::helpers::*;
 use super::*;
 
 impl crate::app::types::ViewerApp {
-    /// Load the last workspace snapshot once per application launch.
-    pub(crate) fn check_workspace_session_restore(&mut self) {
+    /// Start loading the last workspace snapshot without doing filesystem work
+    /// on the UI thread. Results are polled from the regular application logic pass.
+    pub(crate) fn check_workspace_session_restore(&mut self, ctx: &egui::Context) {
+        self.poll_workspace_session_restore(ctx);
+        self.cancel_workspace_session_restore_if_workspace_changed();
         if self.workspace.session_checked {
             return;
         }
-        self.workspace.session_checked = true;
+
         // A command-line launch with an explicit file or folder is an intentional
-        // request and takes precedence over the previous session. This also covers
-        // the eager first image while Explorer/IPC multi-open grouping is pending.
+        // request and takes precedence over the previous session. Check this before
+        // waiting for Home's first frame because explicit-file launches may never
+        // render Home at all.
         if !self.image_entries.is_empty() || self.indexing_receiver.is_some() {
+            self.workspace.session_checked = true;
+            #[cfg(debug_assertions)]
+            crate::app::ui::debug_window::startup_timer(
+                "Check and start workspace session restoration",
+            )
+            .finish("Skipped because an explicit startup source is already being opened");
             return;
         }
+
+        // Do not start a previous-session restore if the user has already moved
+        // away from the initial empty Home workspace before its first frame.
+        if !self.workspace_is_untouched_at_startup() {
+            self.workspace.session_checked = true;
+            return;
+        }
+
+        // The Home first-frame safeguard takes precedence over startup session
+        // I/O. Begin reading the saved session on the next logic pass, after the
+        // initial Home content has already had an opportunity to render.
+        if !self.workspace.welcome_first_frame_rendered {
+            return;
+        }
+
+        #[cfg(debug_assertions)]
+        let startup_timer = crate::app::ui::debug_window::startup_timer(
+            "Check and start workspace session restoration",
+        );
+        self.workspace.session_checked = true;
+
         let preference = self
             .settings_manager
             .get()
             .session_restore_preference
-            .as_str();
+            .clone();
         if preference == "never" {
+            #[cfg(debug_assertions)]
+            startup_timer.finish("Skipped: session restoration preference is Never");
             return;
         }
+
+        self.workspace.session_restore_requires_confirmation = preference == "ask";
         let path = self
             .settings_manager
             .path()
             .with_file_name("workspace_session.txt");
-        let Some(session) = load_workspace_session(&path) else {
+        let worker_started = self.start_workspace_session_load(path, ctx);
+
+        #[cfg(debug_assertions)]
+        startup_timer.finish(if worker_started {
+            "Started background session-file loading; UI thread did not read the file"
+        } else {
+            "Background session-file worker could not be started"
+        });
+    }
+
+    fn start_workspace_session_load(
+        &mut self,
+        path: std::path::PathBuf,
+        ctx: &egui::Context,
+    ) -> bool {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let worker_context = ctx.clone();
+        let cancellation = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let worker_cancellation = std::sync::Arc::clone(&cancellation);
+        let worker = std::thread::Builder::new()
+            .name("workspace-session-load".to_owned())
+            .spawn(move || {
+                #[cfg(debug_assertions)]
+                let timer = crate::app::ui::debug_window::startup_timer(
+                    "Read and parse workspace session (background)",
+                );
+                let session = load_workspace_session(&path, worker_cancellation.as_ref());
+                if worker_cancellation.load(std::sync::atomic::Ordering::Acquire) {
+                    #[cfg(debug_assertions)]
+                    timer.finish("Cancelled because the user changed workspaces");
+                    worker_context.request_repaint();
+                    return;
+                }
+                #[cfg(debug_assertions)]
+                timer.finish(if session.is_some() {
+                    "Saved workspace session parsed successfully"
+                } else {
+                    "No usable saved workspace session was found"
+                });
+                let _ = sender.send(crate::app::workspace::SessionRestoreMessage::Loaded(
+                    session,
+                ));
+                worker_context.request_repaint();
+            });
+
+        match worker {
+            Ok(_) => {
+                self.workspace.session_restore_receiver = Some(receiver);
+                self.workspace.session_restore_cancellation = Some(cancellation);
+                true
+            }
+            Err(error) => {
+                eprintln!("Could not start workspace session loader: {error}");
+                self.workspace.session_restore_receiver = None;
+                self.workspace.session_restore_cancellation = None;
+                false
+            }
+        }
+    }
+
+    fn start_workspace_session_preparation(
+        &mut self,
+        session: RestorableSession,
+        ctx: &egui::Context,
+    ) {
+        let sort_method = self.sort_method;
+        let masonry_tile_size = self
+            .settings_manager
+            .get()
+            .masonry_thumbnail_size
+            .clamp(76.0, 512.0);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let worker_context = ctx.clone();
+        let cancellation = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let worker_cancellation = std::sync::Arc::clone(&cancellation);
+        self.workspace.session_prompt = false;
+        self.workspace.session_restore_requires_confirmation = false;
+
+        let worker = std::thread::Builder::new()
+            .name("workspace-session-prepare".to_owned())
+            .spawn(move || {
+                #[cfg(debug_assertions)]
+                let timer = crate::app::ui::debug_window::startup_timer(
+                    "Prepare restored workspace in background",
+                );
+                let prepared = prepare_workspace_session(
+                    session,
+                    sort_method,
+                    masonry_tile_size,
+                    worker_cancellation.as_ref(),
+                );
+                if worker_cancellation.load(std::sync::atomic::Ordering::Acquire) {
+                    #[cfg(debug_assertions)]
+                    timer.finish("Cancelled because the user changed workspaces");
+                    worker_context.request_repaint();
+                    return;
+                }
+                if let Some(prepared) = prepared {
+                    #[cfg(debug_assertions)]
+                    timer.finish(format!(
+                        "Prepared {} tab(s); folder enumeration and source validation ran off the UI thread",
+                        prepared.0.len()
+                    ));
+                    let _ = sender.send(crate::app::workspace::SessionRestoreMessage::Prepared(
+                        prepared,
+                    ));
+                } else {
+                    #[cfg(debug_assertions)]
+                    timer.finish("Preparation was cancelled before completion");
+                }
+                worker_context.request_repaint();
+            });
+
+        match worker {
+            Ok(_) => {
+                self.workspace.session_restore_receiver = Some(receiver);
+                self.workspace.session_restore_cancellation = Some(cancellation);
+            }
+            Err(error) => {
+                self.workspace.session_restore_receiver = None;
+                self.workspace.session_restore_cancellation = None;
+                eprintln!("Could not start workspace session preparation worker: {error}");
+            }
+        }
+    }
+
+    fn poll_workspace_session_restore(&mut self, ctx: &egui::Context) {
+        use std::sync::mpsc::TryRecvError;
+
+        let receive_result = self
+            .workspace
+            .session_restore_receiver
+            .as_ref()
+            .map(|receiver| receiver.try_recv());
+        let message = match receive_result {
+            Some(Ok(message)) => Some(message),
+            Some(Err(TryRecvError::Empty)) | None => None,
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.workspace.session_restore_receiver = None;
+                self.workspace.session_restore_cancellation = None;
+                self.workspace.pending_session = None;
+                self.workspace.session_prompt = false;
+                None
+            }
+        };
+        let Some(message) = message else {
             return;
         };
-        if preference == "ask" {
-            self.workspace.pending_session = Some(session);
-            self.workspace.session_prompt = true;
-        } else {
-            self.apply_workspace_session(session);
+        self.workspace.session_restore_receiver = None;
+        self.workspace.session_restore_cancellation = None;
+
+        match message {
+            crate::app::workspace::SessionRestoreMessage::Loaded(Some(session)) => {
+                // The worker may finish after the user has already opened a file,
+                // created a tab, or otherwise left the initial Home workspace.
+                // Never let a late startup result overwrite that newer action.
+                if !self.workspace_is_untouched_at_startup() {
+                    #[cfg(debug_assertions)]
+                    crate::app::ui::debug_window::startup_timer(
+                        "Discard late workspace session result",
+                    )
+                    .finish("The user changed the initial workspace while the session was loading");
+                    return;
+                }
+
+                if self.workspace.session_restore_requires_confirmation {
+                    self.workspace.pending_session = Some(session);
+                    self.workspace.session_prompt = true;
+                } else {
+                    self.start_workspace_session_preparation(session, ctx);
+                }
+            }
+            crate::app::workspace::SessionRestoreMessage::Loaded(None) => {
+                self.workspace.session_restore_requires_confirmation = false;
+            }
+            crate::app::workspace::SessionRestoreMessage::Prepared(session) => {
+                if !self.workspace_is_untouched_at_startup() {
+                    #[cfg(debug_assertions)]
+                    crate::app::ui::debug_window::startup_timer(
+                        "Discard late prepared workspace session",
+                    )
+                    .finish(
+                        "The user changed the initial workspace while restoration was preparing",
+                    );
+                    return;
+                }
+                self.apply_prepared_workspace_session(session);
+            }
         }
+    }
+
+    /// Stop background restore work as soon as the user begins using the
+    /// workspace. Dropping the receiver alone would prevent stale application,
+    /// but cancellation also avoids wasting time enumerating large folders.
+    fn cancel_workspace_session_restore_if_workspace_changed(&mut self) {
+        if self.workspace_is_untouched_at_startup() {
+            return;
+        }
+        let restore_is_pending = self.workspace.session_restore_cancellation.is_some()
+            || self.workspace.session_restore_receiver.is_some()
+            || self.workspace.pending_session.is_some()
+            || self.workspace.session_prompt;
+        if !restore_is_pending {
+            return;
+        }
+        if let Some(cancellation) = self.workspace.session_restore_cancellation.take() {
+            cancellation.store(true, std::sync::atomic::Ordering::Release);
+        }
+        self.workspace.session_restore_receiver = None;
+        self.workspace.pending_session = None;
+        self.workspace.session_prompt = false;
+        self.workspace.session_restore_requires_confirmation = false;
+        #[cfg(debug_assertions)]
+        crate::app::ui::debug_window::startup_timer("Cancel pending workspace session restoration")
+            .finish("The user changed the initial workspace; background work was cancelled");
+    }
+
+    /// Session results must not replace a workspace the user has started using
+    /// while background startup I/O is still running.
+    fn workspace_is_untouched_at_startup(&self) -> bool {
+        self.image_entries.is_empty()
+            && self.indexing_receiver.is_none()
+            && self.current_image_path.is_none()
+            && self.current_directory.is_none()
+            && self.workspace.home_page_visible
+            && self.workspace.active_index == 0
+            && self.workspace.next_id == 2
+            && self.workspace.tabs.len() == 1
+            && self.workspace.tabs.first().is_some_and(|tab| {
+                tab.id == 1 && tab.kind == WorkspaceTabKind::Viewer && tab.entries.is_empty()
+            })
     }
 
     pub(crate) fn render_workspace_session_prompt(&mut self, ctx: &egui::Context) {
@@ -61,100 +318,22 @@ impl crate::app::types::ViewerApp {
             });
         if restore {
             if let Some(session) = self.workspace.pending_session.take() {
-                self.apply_workspace_session(session);
+                self.start_workspace_session_preparation(session, ctx);
+            } else {
+                self.workspace.session_prompt = false;
             }
-            self.workspace.session_prompt = false;
         } else if discard {
             self.workspace.pending_session = None;
             self.workspace.session_prompt = false;
+            self.workspace.session_restore_requires_confirmation = false;
         }
     }
 
-    pub(super) fn apply_workspace_session(&mut self, session: RestorableSession) {
-        let (mut tabs, active_id, next_id, last_image_tab_id) = session;
-        // Home is a transient launch surface, not part of a restored
-        // work session. Restoring must go directly to the saved workspaces.
-        tabs.retain(|tab| tab.kind != WorkspaceTabKind::Welcome);
-        // Older sessions could contain multiple Masonry tabs. Keep the active
-        // one when possible, otherwise the first, to migrate to the singleton model.
-        let keep_masonry_id = tabs
-            .iter()
-            .find(|tab| tab.kind == WorkspaceTabKind::Masonry && tab.id == active_id)
-            .or_else(|| {
-                tabs.iter()
-                    .find(|tab| tab.kind == WorkspaceTabKind::Masonry)
-            })
-            .map(|tab| tab.id);
-        tabs.retain(|tab| tab.kind != WorkspaceTabKind::Masonry || Some(tab.id) == keep_masonry_id);
-        if tabs.iter().all(|tab| tab.kind != WorkspaceTabKind::Viewer) {
-            tabs.insert(0, WorkspaceTab::viewer());
-        }
-        // Folder workspaces are refreshed from disk. Local workspaces retain
-        // their explicit entry list, as selected files must not expand to a folder.
-        for tab in &mut tabs {
-            if tab.kind == WorkspaceTabKind::Masonry {
-                tab.masonry_tile_size = self
-                    .settings_manager
-                    .get()
-                    .masonry_thumbnail_size
-                    .clamp(76.0, 512.0);
-            }
-            if tab.kind == WorkspaceTabKind::Masonry
-                && tab.folder_masonry
-                && let Some(directory) = tab.directory.as_ref()
-            {
-                let paths = if tab.recursive {
-                    let mut paths = crate::app::queues::collect_folder_images(directory);
-                    crate::imaging::sort::sort_images(&mut paths, self.sort_method);
-                    paths
-                } else {
-                    crate::imaging::loader::load_directory_images(directory, self.sort_method)
-                };
-                tab.entries = paths.into_iter().map(ImageEntry::File).collect();
-            }
-            if tab.kind == WorkspaceTabKind::Compare {
-                let old_entries = std::mem::take(&mut tab.entries);
-                let old_anchors = std::mem::take(&mut tab.anchors);
-                let old_anchors_second = std::mem::take(&mut tab.anchors_second);
-                let old_offsets = std::mem::take(&mut tab.offsets);
-                let old_zoom = std::mem::take(&mut tab.pane_zoom);
-                let old_sync = std::mem::take(&mut tab.pane_sync);
-                let old_size = std::mem::take(&mut tab.pane_size);
-                for (index, entry) in old_entries.into_iter().enumerate() {
-                    if !entry_source_available(&entry) {
-                        continue;
-                    }
-                    tab.entries.push(entry);
-                    tab.anchors.push(old_anchors.get(index).copied().flatten());
-                    tab.anchors_second
-                        .push(old_anchors_second.get(index).copied().flatten());
-                    tab.offsets
-                        .push(old_offsets.get(index).copied().unwrap_or([0.0, 0.0]));
-                    tab.pane_zoom
-                        .push(old_zoom.get(index).copied().unwrap_or(1.0));
-                    tab.pane_sync
-                        .push(old_sync.get(index).copied().unwrap_or(true));
-                    tab.pane_size
-                        .push(old_size.get(index).copied().unwrap_or([1.0, 1.0]));
-                }
-            } else {
-                tab.entries.retain(entry_source_available);
-                tab.current_index = tab.current_index.min(tab.entries.len().saturating_sub(1));
-            }
-            let valid_ids = tab
-                .entries
-                .iter()
-                .map(ImageEntry::get_id)
-                .collect::<HashSet<_>>();
-            tab.selected.retain(|id| valid_ids.contains(id));
-        }
-        // Drop restored one-image tabs whose source no longer exists; Compare
-        // panes have already been pruned in lockstep with their anchor settings.
-        tabs.retain(|tab| tab.kind != WorkspaceTabKind::Image || !tab.entries.is_empty());
-        let last_image_tab_id = last_image_tab_id.filter(|id| {
-            tabs.iter()
-                .any(|tab| tab.id == *id && tab.kind == WorkspaceTabKind::Image)
-        });
+    fn apply_prepared_workspace_session(&mut self, session: RestorableSession) {
+        #[cfg(debug_assertions)]
+        let application_timer =
+            crate::app::ui::debug_window::startup_timer("Apply prepared workspace session");
+        let (tabs, active_id, next_id, last_image_tab_id) = session;
         self.workspace.tabs = tabs;
         self.sync_image_cache_capacity();
         self.workspace.home_page_visible = false;
@@ -177,7 +356,15 @@ impl crate::app::types::ViewerApp {
         } else {
             self.workspace.tabs[0].id
         };
-        self.activate_workspace_tab(id);
+        self.activate_workspace_tab_with_prevalidated_sources(id);
+        self.workspace.session_prompt = false;
+        self.workspace.pending_session = None;
+        self.workspace.session_restore_requires_confirmation = false;
+        #[cfg(debug_assertions)]
+        application_timer.finish(format!(
+            "Applied {} prepared tab(s); no recursive folder scan or source-validation pass on the UI thread",
+            self.workspace.tabs.len()
+        ));
     }
 
     /// Persist tab/workspace metadata next to settings.ini. Texture handles and
@@ -342,6 +529,185 @@ impl crate::app::types::ViewerApp {
     }
 }
 
+/// Perform every potentially expensive filesystem operation needed to restore
+/// a session before handing it back to the UI thread.
+fn prepare_workspace_session(
+    session: RestorableSession,
+    sort_method: crate::imaging::sort::SortMethod,
+    masonry_tile_size: f32,
+    cancellation: &std::sync::atomic::AtomicBool,
+) -> Option<RestorableSession> {
+    use std::sync::atomic::Ordering;
+
+    if cancellation.load(Ordering::Acquire) {
+        return None;
+    }
+    let (mut tabs, active_id, next_id, last_image_tab_id) = session;
+    // Home is a transient launch surface, not part of a restored work session.
+    tabs.retain(|tab| tab.kind != WorkspaceTabKind::Welcome);
+    // Older sessions could contain multiple Masonry tabs. Keep the active
+    // one when possible, otherwise the first, to migrate to the singleton model.
+    let keep_masonry_id = tabs
+        .iter()
+        .find(|tab| tab.kind == WorkspaceTabKind::Masonry && tab.id == active_id)
+        .or_else(|| {
+            tabs.iter()
+                .find(|tab| tab.kind == WorkspaceTabKind::Masonry)
+        })
+        .map(|tab| tab.id);
+    tabs.retain(|tab| tab.kind != WorkspaceTabKind::Masonry || Some(tab.id) == keep_masonry_id);
+    if tabs.iter().all(|tab| tab.kind != WorkspaceTabKind::Viewer) {
+        tabs.insert(0, WorkspaceTab::viewer());
+    }
+
+    // Folder workspaces are refreshed from disk. Local workspaces retain their
+    // explicit entry list, as selected files must not expand to a folder.
+    #[cfg(debug_assertions)]
+    let folder_refresh_timer = crate::app::ui::debug_window::startup_timer(
+        "Enumerate restored folder-backed Masonry workspaces",
+    );
+    let mut refreshed_folder_count = 0_usize;
+    for tab in &mut tabs {
+        if cancellation.load(Ordering::Acquire) {
+            return None;
+        }
+        if tab.kind == WorkspaceTabKind::Masonry {
+            tab.masonry_tile_size = masonry_tile_size;
+        }
+        if tab.kind == WorkspaceTabKind::Masonry
+            && tab.folder_masonry
+            && let Some(directory) = tab.directory.as_ref()
+        {
+            refreshed_folder_count += 1;
+            let paths = if tab.recursive {
+                let mut paths =
+                    crate::app::queues::collect_folder_images_cancellable(directory, cancellation)?;
+                crate::imaging::sort::sort_images(&mut paths, sort_method);
+                paths
+            } else {
+                crate::imaging::loader::load_directory_images_cancellable(
+                    directory,
+                    sort_method,
+                    cancellation,
+                )?
+            };
+            tab.entries = paths.into_iter().map(ImageEntry::File).collect();
+        }
+    }
+    #[cfg(debug_assertions)]
+    folder_refresh_timer.finish(format!(
+        "Refreshed {refreshed_folder_count} folder-backed Masonry workspace(s) off the UI thread"
+    ));
+
+    if cancellation.load(Ordering::Acquire) {
+        return None;
+    }
+
+    #[cfg(debug_assertions)]
+    let validation_timer = crate::app::ui::debug_window::startup_timer(
+        "Validate saved workspace sources and selections",
+    );
+    for tab in &mut tabs {
+        if cancellation.load(Ordering::Acquire) {
+            return None;
+        }
+        if tab.kind == WorkspaceTabKind::Compare {
+            let old_entries = std::mem::take(&mut tab.entries);
+            let old_anchors = std::mem::take(&mut tab.anchors);
+            let old_anchors_second = std::mem::take(&mut tab.anchors_second);
+            let old_offsets = std::mem::take(&mut tab.offsets);
+            let old_zoom = std::mem::take(&mut tab.pane_zoom);
+            let old_sync = std::mem::take(&mut tab.pane_sync);
+            let old_size = std::mem::take(&mut tab.pane_size);
+            for (index, entry) in old_entries.into_iter().enumerate() {
+                if cancellation.load(Ordering::Acquire) {
+                    return None;
+                }
+                if !entry_source_available_and_index(&entry) {
+                    continue;
+                }
+                tab.entries.push(entry);
+                tab.anchors.push(old_anchors.get(index).copied().flatten());
+                tab.anchors_second
+                    .push(old_anchors_second.get(index).copied().flatten());
+                tab.offsets
+                    .push(old_offsets.get(index).copied().unwrap_or([0.0, 0.0]));
+                tab.pane_zoom
+                    .push(old_zoom.get(index).copied().unwrap_or(1.0));
+                tab.pane_sync
+                    .push(old_sync.get(index).copied().unwrap_or(true));
+                tab.pane_size
+                    .push(old_size.get(index).copied().unwrap_or([1.0, 1.0]));
+            }
+        } else {
+            let old_entries = std::mem::take(&mut tab.entries);
+            for entry in old_entries {
+                if cancellation.load(Ordering::Acquire) {
+                    return None;
+                }
+                if entry_source_available_and_index(&entry) {
+                    tab.entries.push(entry);
+                }
+            }
+            tab.current_index = tab.current_index.min(tab.entries.len().saturating_sub(1));
+        }
+
+        let mut valid_ids = HashSet::with_capacity(tab.entries.len());
+        for entry in &tab.entries {
+            if cancellation.load(Ordering::Acquire) {
+                return None;
+            }
+            valid_ids.insert(entry.get_id());
+        }
+        let old_selected = std::mem::take(&mut tab.selected);
+        for id in old_selected {
+            if cancellation.load(Ordering::Acquire) {
+                return None;
+            }
+            if valid_ids.contains(&id) {
+                tab.selected.insert(id);
+            }
+        }
+    }
+    #[cfg(debug_assertions)]
+    validation_timer.finish(
+        "Validated restored file/archive sources, primed file metadata cache, and pruned invalid selections",
+    );
+
+    if cancellation.load(Ordering::Acquire) {
+        return None;
+    }
+    // Drop restored one-image tabs whose source no longer exists; Compare panes
+    // have already been pruned in lockstep with their anchor settings.
+    tabs.retain(|tab| tab.kind != WorkspaceTabKind::Image || !tab.entries.is_empty());
+    let last_image_tab_id = last_image_tab_id.filter(|id| {
+        tabs.iter()
+            .any(|tab| tab.id == *id && tab.kind == WorkspaceTabKind::Image)
+    });
+    Some((tabs, active_id, next_id, last_image_tab_id))
+}
+
+/// Validate restored sources and prime the shared file metadata cache on the
+/// worker. Workspace activation calls `index_path_if_missing`; a cache hit here
+/// prevents that activation path from issuing metadata queries on the UI thread.
+fn entry_source_available_and_index(entry: &ImageEntry) -> bool {
+    match entry {
+        ImageEntry::File(path) => {
+            #[cfg(debug_assertions)]
+            crate::io_metrics::metadata_query();
+            let Ok(metadata) = std::fs::metadata(path) else {
+                return false;
+            };
+            if !metadata.is_file() {
+                return false;
+            }
+            crate::imaging::source_info::refresh_from_metadata(path, &metadata);
+            true
+        }
+        _ => entry_source_available(entry),
+    }
+}
+
 pub(super) fn tab_kind_code(kind: WorkspaceTabKind) -> &'static str {
     match kind {
         WorkspaceTabKind::Viewer => "V",
@@ -386,13 +752,27 @@ pub(super) fn decode_field(value: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-pub(super) fn load_workspace_session(path: &Path) -> Option<RestorableSession> {
+pub(super) fn load_workspace_session(
+    path: &Path,
+    cancellation: &std::sync::atomic::AtomicBool,
+) -> Option<RestorableSession> {
+    use std::sync::atomic::Ordering;
+
+    if cancellation.load(Ordering::Acquire) {
+        return None;
+    }
     let contents = fs::read_to_string(path).ok()?;
+    if cancellation.load(Ordering::Acquire) {
+        return None;
+    }
     let mut tabs: Vec<WorkspaceTab> = Vec::new();
     let mut active_id = 1_u64;
     let mut next_id = 2_u64;
     let mut last_image_tab_id = None;
     for line in contents.lines() {
+        if cancellation.load(Ordering::Acquire) {
+            return None;
+        }
         let fields = line.split('|').collect::<Vec<_>>();
         match fields.first().copied().unwrap_or_default() {
             "ACTIVE" => active_id = fields.get(1)?.parse().ok()?,
@@ -617,7 +997,7 @@ pub(super) fn load_workspace_session(path: &Path) -> Option<RestorableSession> {
             _ => {}
         }
     }
-    if tabs.is_empty() {
+    if cancellation.load(Ordering::Acquire) || tabs.is_empty() {
         return None;
     }
     if tabs.iter().all(|tab| tab.kind != WorkspaceTabKind::Viewer) {

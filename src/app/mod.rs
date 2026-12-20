@@ -23,7 +23,7 @@ mod sharing;
 pub(crate) mod slideshow;
 mod texture_mipmap;
 mod theme_editor;
-mod theme_management;
+pub(crate) mod theme_management;
 mod theme_watcher;
 pub(crate) mod transition;
 pub mod types;

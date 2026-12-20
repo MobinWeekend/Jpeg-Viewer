@@ -101,6 +101,9 @@ pub struct ThemeRegistry {
     diagnostics: Vec<ThemeDiagnostic>,
     active_selection: Option<PreparedThemeSelection>,
     generation: u64,
+    /// False for the startup registry, which contains only the selected theme
+    /// and its fallback. The complete catalog is merged on demand.
+    discovery_complete: bool,
 }
 
 /// A validated light/dark pairing ready for an atomic active-theme swap.
@@ -162,6 +165,48 @@ impl ThemeRegistry {
         Self::discover(&ThemeSearchRoots::for_current_installation())
     }
 
+    /// Load the requested external startup theme and all bundled definitions.
+    /// Bundled themes are small, self-contained fallbacks and remain available
+    /// for reset/settings changes. Other installed themes are discovered later
+    /// when the user opens Appearance settings. Search-root precedence is kept.
+    pub fn discover_default_for_startup(selected_ids: &[String]) -> Self {
+        Self::discover_selected(&ThemeSearchRoots::for_current_installation(), selected_ids)
+    }
+
+    fn discover_selected(roots: &ThemeSearchRoots, selected_ids: &[String]) -> Self {
+        let mut registry = Self::default();
+        let mut report = DiscoveryReport::default();
+        let selected_ids = selected_ids
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>();
+
+        for root in &roots.roots {
+            registry.discover_root_selected(root, &selected_ids, &mut report);
+        }
+
+        for (name, source) in embedded_theme_sources() {
+            if registry.themes.contains_key(name) {
+                continue;
+            }
+            match load_embedded_theme(name, source) {
+                Ok(loaded) => {
+                    registry.insert_loaded(loaded, format!("embedded:{name}"), &mut report)
+                }
+                Err(error) => report.diagnostics.push(ThemeDiagnostic {
+                    level: ThemeDiagnosticLevel::Error,
+                    source: format!("embedded:{name}"),
+                    message: error.to_string(),
+                }),
+            }
+        }
+
+        registry
+            .diagnostics
+            .extend(report.diagnostics.iter().cloned());
+        registry
+    }
+
     pub fn discover(roots: &ThemeSearchRoots) -> (Self, DiscoveryReport) {
         let mut registry = Self::default();
         let mut report = DiscoveryReport::default();
@@ -197,8 +242,46 @@ impl ThemeRegistry {
         registry
             .diagnostics
             .extend(report.diagnostics.iter().cloned());
+        registry.discovery_complete = true;
         report.loaded_ids.sort();
         (registry, report)
+    }
+
+    pub(crate) fn discovery_complete(&self) -> bool {
+        self.discovery_complete
+    }
+
+    /// Merge a fully discovered catalog while preserving the active startup
+    /// definitions. Unused embedded fallbacks may be upgraded to installed
+    /// file-backed themes so normal search-root precedence is retained.
+    pub(crate) fn merge_discovered(&mut self, discovered: Self) {
+        let active_theme_ids = self
+            .active_selection
+            .as_ref()
+            .map(|selection| {
+                vec![
+                    selection.light_theme_id.clone(),
+                    selection.dark_theme_id.clone(),
+                ]
+            })
+            .unwrap_or_default();
+        for (id, definition) in discovered.themes {
+            let replace_embedded_with_file = self.themes.get(&id).is_some_and(|existing| {
+                !active_theme_ids.iter().any(|active_id| active_id == &id)
+                    && matches!(&existing.origin, ThemeOrigin::Embedded(_))
+                    && matches!(&definition.origin, ThemeOrigin::File(_))
+            });
+            if !self.themes.contains_key(&id) || replace_embedded_with_file {
+                self.themes.insert(id, definition);
+            }
+        }
+        for diagnostic in discovered.diagnostics {
+            if !self.diagnostics.contains(&diagnostic) {
+                self.diagnostics.push(diagnostic);
+            }
+        }
+        self.discovery_complete = discovered.discovery_complete;
+        self.generation = self.generation.wrapping_add(1);
     }
 
     #[allow(dead_code)] // Retained registry API; currently exercised by tests or future UI flows.
@@ -435,6 +518,97 @@ impl ThemeRegistry {
         Ok(())
     }
 
+    fn discover_root_selected(
+        &mut self,
+        root: &Path,
+        selected_ids: &std::collections::HashSet<String>,
+        report: &mut DiscoveryReport,
+    ) {
+        if selected_ids.is_empty() || !root.exists() {
+            return;
+        }
+        let canonical_root = match fs::canonicalize(root) {
+            Ok(path) => path,
+            Err(error) => {
+                report.diagnostics.push(ThemeDiagnostic {
+                    level: ThemeDiagnosticLevel::Warning,
+                    source: root.display().to_string(),
+                    message: format!("theme search root cannot be resolved: {error}"),
+                });
+                return;
+            }
+        };
+
+        let direct_theme = canonical_root.join("theme.toml");
+        if direct_theme.is_file() {
+            self.try_selected_discovered_file(&direct_theme, selected_ids, report);
+            return;
+        }
+
+        let entries = match fs::read_dir(&canonical_root) {
+            Ok(entries) => entries,
+            Err(error) => {
+                report.diagnostics.push(ThemeDiagnostic {
+                    level: ThemeDiagnosticLevel::Warning,
+                    source: canonical_root.display().to_string(),
+                    message: format!("cannot scan theme directory: {error}"),
+                });
+                return;
+            }
+        };
+
+        let mut directories = Vec::new();
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                directories.push(entry.path());
+            }
+        }
+        directories.sort();
+        if directories.len() > MAX_THEME_DIRECTORIES_PER_ROOT {
+            directories.truncate(MAX_THEME_DIRECTORIES_PER_ROOT);
+            report.diagnostics.push(ThemeDiagnostic {
+                level: ThemeDiagnosticLevel::Warning,
+                source: canonical_root.display().to_string(),
+                message: format!(
+                    "startup theme lookup was limited to {MAX_THEME_DIRECTORIES_PER_ROOT} directories"
+                ),
+            });
+        }
+
+        for directory in directories {
+            let canonical_directory = match fs::canonicalize(&directory) {
+                Ok(path) if path.starts_with(&canonical_root) => path,
+                _ => continue,
+            };
+            let file = canonical_directory.join("theme.toml");
+            if !file.is_file() {
+                continue;
+            }
+            let Some(id) = declared_theme_id(&file) else {
+                // Non-selected malformed or unreadable themes are intentionally
+                // deferred to full discovery, where their diagnostics are shown.
+                continue;
+            };
+            if selected_ids.contains(&id) && !self.themes.contains_key(&id) {
+                self.try_discovered_file(&file, report);
+            }
+        }
+    }
+
+    fn try_selected_discovered_file(
+        &mut self,
+        path: &Path,
+        selected_ids: &std::collections::HashSet<String>,
+        report: &mut DiscoveryReport,
+    ) {
+        let Some(id) = declared_theme_id(path) else {
+            return;
+        };
+        if selected_ids.contains(&id) && !self.themes.contains_key(&id) {
+            self.try_discovered_file(path, report);
+        }
+    }
+
     fn discover_root(&mut self, root: &Path, report: &mut DiscoveryReport) {
         if !root.exists() {
             return;
@@ -554,6 +728,33 @@ impl ThemeRegistry {
     }
 }
 
+/// Read only the TOML identity field while searching for one selected theme.
+/// Full validation and asset resolution still happen through `load_theme_file`
+/// once a matching ID is found.
+fn declared_theme_id(path: &Path) -> Option<String> {
+    const MAX_THEME_FILE_BYTES: u64 = 1024 * 1024;
+    let supplied_parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())?;
+    let canonical_parent = fs::canonicalize(supplied_parent).ok()?;
+    let canonical_path = fs::canonicalize(path).ok()?;
+    if !canonical_path.starts_with(&canonical_parent) {
+        return None;
+    }
+    let metadata = fs::metadata(&canonical_path).ok()?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_THEME_FILE_BYTES {
+        return None;
+    }
+    let source = fs::read_to_string(canonical_path).ok()?;
+    let document: toml::Value = toml::from_str(&source).ok()?;
+    document
+        .get("theme")
+        .and_then(toml::Value::as_table)
+        .and_then(|theme| theme.get("id"))
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+}
+
 fn prepare_with_candidate(
     themes: &BTreeMap<String, Arc<ThemeDefinition>>,
     current: &PreparedThemeSelection,
@@ -661,6 +862,81 @@ accent = "#00857B"
         }
         assert_eq!(registry.len(), 4);
         assert_eq!(report.loaded_ids.len(), 4);
+
+        let startup =
+            ThemeRegistry::discover_selected(&ThemeSearchRoots::default(), &["cosmic".to_owned()]);
+        assert!(!startup.discovery_complete());
+        assert_eq!(startup.len(), 4);
+        for id in ["jpeg-viewer", "cosmic", "gnome", "win98"] {
+            assert!(startup.get(id).is_some(), "missing bundled fallback {id}");
+        }
+    }
+
+    #[test]
+    fn startup_discovery_loads_only_selected_theme_and_full_discovery_merges_safely() {
+        use std::fs;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!(
+            "jpeg-viewer-theme-selected-discovery-{}-{unique}",
+            std::process::id()
+        ));
+        let selected_directory = directory.join("selected");
+        let deferred_directory = directory.join("deferred");
+        let override_directory = directory.join("cosmic-override");
+        fs::create_dir_all(&selected_directory).unwrap();
+        fs::create_dir_all(&deferred_directory).unwrap();
+        fs::create_dir_all(&override_directory).unwrap();
+        let selected_source = include_str!("../../../themes/jpeg-viewer/theme.toml")
+            .replace("id = \"jpeg-viewer\"", "id = \"selected-external\"");
+        let deferred_source = include_str!("../../../themes/gnome/theme.toml")
+            .replace("id = \"gnome\"", "id = \"deferred-external\"");
+        fs::write(selected_directory.join("theme.toml"), selected_source).unwrap();
+        fs::write(deferred_directory.join("theme.toml"), deferred_source).unwrap();
+        fs::write(
+            override_directory.join("theme.toml"),
+            include_str!("../../../themes/cosmic/theme.toml"),
+        )
+        .unwrap();
+
+        let roots = ThemeSearchRoots::new([directory.clone()]);
+        let mut registry =
+            ThemeRegistry::discover_selected(&roots, &["selected-external".to_owned()]);
+        assert!(!registry.discovery_complete());
+        assert!(registry.get("selected-external").is_some());
+        assert!(registry.get("deferred-external").is_none());
+        assert!(matches!(
+            &registry.get("cosmic").unwrap().origin,
+            ThemeOrigin::Embedded(_)
+        ));
+
+        let selected_definition = Arc::clone(registry.get("selected-external").unwrap());
+        let selection = registry
+            .prepare_selection("selected-external", "selected-external", ThemeMode::Light)
+            .unwrap();
+        registry.activate(selection);
+
+        let (complete, _) = ThemeRegistry::discover(&roots);
+        registry.merge_discovered(complete);
+
+        assert!(registry.discovery_complete());
+        assert!(registry.get("deferred-external").is_some());
+        assert!(matches!(
+            &registry.get("cosmic").unwrap().origin,
+            ThemeOrigin::File(_)
+        ));
+        assert!(Arc::ptr_eq(
+            registry.get("selected-external").unwrap(),
+            &selected_definition
+        ));
+        assert_eq!(
+            registry.active_selection().unwrap().active.theme_id,
+            "selected-external"
+        );
+
+        let _ = fs::remove_dir_all(directory);
     }
 
     #[test]

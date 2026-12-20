@@ -344,9 +344,13 @@ pub struct ViewerApp {
     /// Adapter/device capabilities and runtime error state when WGPU is active.
     pub(crate) wgpu_graphics_diagnostics:
         Option<super::graphics_diagnostics::WgpuRuntimeDiagnostics>,
-    /// Discovered and validated external themes. Theme files are read only at
-    /// startup or in response to explicit theme-management actions.
+    /// Selected startup themes are loaded before the first frame; the remaining
+    /// external theme catalog is discovered on demand from a background worker.
     pub(crate) theme_registry: crate::ui_theme::external::ThemeRegistry,
+    /// Receives the complete theme catalog discovered on demand from a worker.
+    pub(crate) theme_discovery_receiver: Option<Receiver<crate::ui_theme::external::ThemeRegistry>>,
+    pub(crate) theme_discovery_started: bool,
+    pub(crate) theme_discovery_error: Option<String>,
     /// Optional TOML theme editor. Its content is a private working copy and
     /// is never written to an installed theme unless explicitly exported.
     pub(crate) theme_editor: crate::app::theme_editor::ThemeEditorState,
@@ -633,9 +637,27 @@ impl ViewerApp {
         let updater = crate::app::settings_menu::updater::updater::Updater::from_cached_release(
             &settings.update_available_release_json,
         );
-        let (theme_registry, theme_discovery) =
-            crate::ui_theme::external::ThemeRegistry::discover_default();
-        for diagnostic in &theme_discovery.diagnostics {
+        let fallback_theme_id =
+            crate::app::theme_management::legacy_theme_id(&settings.look_preference);
+        let selected_theme_id = if settings.external_theme_id == "auto" {
+            fallback_theme_id
+        } else {
+            settings.external_theme_id.as_str()
+        };
+        let startup_theme_ids = vec![selected_theme_id.to_owned(), fallback_theme_id.to_owned()];
+        #[cfg(debug_assertions)]
+        let theme_discovery_timer = crate::app::ui::debug_window::startup_timer(
+            "Load selected external theme and bundled theme fallbacks",
+        );
+        let theme_registry = crate::ui_theme::external::ThemeRegistry::discover_default_for_startup(
+            &startup_theme_ids,
+        );
+        #[cfg(debug_assertions)]
+        theme_discovery_timer.finish(format!(
+            "Loaded {} bundled/selected theme(s); remaining external catalog discovery deferred",
+            theme_registry.len()
+        ));
+        for diagnostic in theme_registry.diagnostics() {
             eprintln!(
                 "Theme {:?} from {}: {}",
                 diagnostic.level, diagnostic.source, diagnostic.message
@@ -808,6 +830,9 @@ impl ViewerApp {
             graphics_renderer_fallback_reason: None,
             wgpu_graphics_diagnostics: None,
             theme_registry,
+            theme_discovery_receiver: None,
+            theme_discovery_started: false,
+            theme_discovery_error: None,
             theme_editor: crate::app::theme_editor::ThemeEditorState::default(),
             theme_auto_reload: crate::app::theme_watcher::ThemeAutoReload::default(),
             theme_auto_reload_status: None,

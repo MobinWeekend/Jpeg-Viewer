@@ -49,8 +49,7 @@ pub fn is_running_on_wayland() -> bool {
 /// button/drag state. Keep the workaround scoped to Wayland and KDE's X11
 /// session; other X11 desktops retain their existing pointer behavior.
 pub fn needs_pointer_recovery() -> bool {
-    RUNNING_ON_WAYLAND.load(Ordering::Relaxed)
-        || RUNNING_ON_KDE_X11.load(Ordering::Relaxed)
+    RUNNING_ON_WAYLAND.load(Ordering::Relaxed) || RUNNING_ON_KDE_X11.load(Ordering::Relaxed)
 }
 
 /// Release egui's stale pointer/drag state after handing a move or resize to

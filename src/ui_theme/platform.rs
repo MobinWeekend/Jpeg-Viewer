@@ -36,6 +36,9 @@ pub(super) fn detect_desktop_look() -> &'static str {
 /// Theme identity is deliberately not consulted here. The active theme's declared
 /// family preferences are added separately by `font_definitions_for_theme`.
 pub fn font_definitions_for_platform() -> egui::FontDefinitions {
+    #[cfg(debug_assertions)]
+    let font_fallback_timer =
+        crate::app::ui::debug_window::startup_timer("Build platform font fallback definitions");
     let mut fonts = egui::FontDefinitions::default();
 
     #[cfg(target_os = "linux")]
@@ -117,6 +120,9 @@ pub fn font_definitions_for_platform() -> egui::FontDefinitions {
     }
 
     add_emoji_fallback(&mut fonts);
+    #[cfg(debug_assertions)]
+    font_fallback_timer
+        .finish("Platform font fallback candidates and bundled emoji fallback prepared");
     fonts
 }
 
@@ -128,6 +134,8 @@ pub fn font_definitions_for_platform() -> egui::FontDefinitions {
 /// this function and take precedence. Other platforms retain their native system
 /// font fallback and can still use explicit theme font assets.
 pub fn font_definitions_for_theme(theme: &ResolvedThemeVariant) -> egui::FontDefinitions {
+    // Build the platform fallback exactly once, then add the selected theme's
+    // declared system-family preferences to that same definition set.
     #[cfg(target_os = "linux")]
     let mut fonts = font_definitions_for_platform();
     #[cfg(not(target_os = "linux"))]
@@ -135,6 +143,10 @@ pub fn font_definitions_for_theme(theme: &ResolvedThemeVariant) -> egui::FontDef
 
     #[cfg(not(target_os = "linux"))]
     let _ = theme;
+
+    #[cfg(all(debug_assertions, target_os = "linux"))]
+    let theme_system_font_timer =
+        crate::app::ui::debug_window::startup_timer("Resolve theme-specific Linux system fonts");
 
     #[cfg(target_os = "linux")]
     {
@@ -171,6 +183,10 @@ pub fn font_definitions_for_theme(theme: &ResolvedThemeVariant) -> egui::FontDef
             );
         }
     }
+
+    #[cfg(all(debug_assertions, target_os = "linux"))]
+    theme_system_font_timer
+        .finish("Theme UI, monospace, and fallback family lookups through fontconfig completed");
 
     fonts
 }

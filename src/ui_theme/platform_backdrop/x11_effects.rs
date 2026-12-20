@@ -41,7 +41,9 @@ struct ShadowStyle {
 impl From<super::NativeWindowShadowStyle> for ShadowStyle {
     fn from(style: super::NativeWindowShadowStyle) -> Self {
         Self {
-            offset: style.offset.map(|value| value.clamp(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET)),
+            offset: style
+                .offset
+                .map(|value| value.clamp(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET)),
             blur: style.blur.min(SHADOW_MAX_BLUR),
             spread: style.spread.min(SHADOW_MAX_SPREAD),
             color: style.color,
@@ -55,7 +57,9 @@ impl ShadowStyle {
     }
 
     fn extent(self) -> u32 {
-        let offset = self.offset[0].unsigned_abs().max(self.offset[1].unsigned_abs());
+        let offset = self.offset[0]
+            .unsigned_abs()
+            .max(self.offset[1].unsigned_abs());
         (self.sigma() * 3.0 + f32::from(self.spread) + f32::from(offset))
             .ceil()
             .clamp(SHADOW_MIN_EXTENT as f32, SHADOW_MAX_EXTENT as f32) as u32
@@ -139,7 +143,11 @@ impl X11Effects {
         scale: f32,
         custom_frame_active: bool,
     ) {
-        let scale = if scale.is_finite() { scale.clamp(0.1, 8.0) } else { 1.0 };
+        let scale = if scale.is_finite() {
+            scale.clamp(0.1, 8.0)
+        } else {
+            1.0
+        };
         let x = (rect.min.x * scale).floor().clamp(0.0, 32_767.0) as u32;
         let y = (rect.min.y * scale).floor().clamp(0.0, 32_767.0) as u32;
         let right = (rect.max.x * scale).ceil().clamp(0.0, 32_767.0) as u32;
@@ -161,7 +169,10 @@ impl X11Effects {
             }
         });
         let region = rounded_rect_cardinals(x, y, width, height, radii);
-        if self.blur_enabled && self.blur_supported && self.last_blur_region.as_ref() != Some(&region) {
+        if self.blur_enabled
+            && self.blur_supported
+            && self.last_blur_region.as_ref() != Some(&region)
+        {
             self.write_blur_property(&region);
         }
         if custom_frame_active {
@@ -241,7 +252,9 @@ impl X11Effects {
         let style = ShadowStyle::from(style);
         if !enabled || style.color[3] == 0 {
             if self.shadow_supported {
-                let _ = self.connection.delete_property(self.window, self.shadow_atom);
+                let _ = self
+                    .connection
+                    .delete_property(self.window, self.shadow_atom);
                 let _ = self.connection.flush();
             }
             self.last_shadow = None;
@@ -255,12 +268,9 @@ impl X11Effects {
             return true;
         }
 
-        let Some((new_pixmaps, property)) = create_shadow_pixmaps(
-            &self.connection,
-            self.root,
-            corner_radii,
-            style,
-        ) else {
+        let Some((new_pixmaps, property)) =
+            create_shadow_pixmaps(&self.connection, self.root, corner_radii, style)
+        else {
             return false;
         };
         if self
@@ -301,7 +311,9 @@ impl X11Effects {
 
     fn shutdown(&mut self) {
         let _ = self.connection.delete_property(self.window, self.blur_atom);
-        let _ = self.connection.delete_property(self.window, self.shadow_atom);
+        let _ = self
+            .connection
+            .delete_property(self.window, self.shadow_atom);
         let _ = self.connection.flush();
         if let Ok(cookie) = self.connection.get_input_focus() {
             let _ = cookie.reply();
@@ -360,9 +372,10 @@ pub(super) fn set_shadow_enabled(
     style: super::NativeWindowShadowStyle,
 ) -> bool {
     EFFECTS.with(|effects| {
-        effects.borrow_mut().as_mut().is_some_and(|effects| {
-            effects.set_shadow_enabled(enabled, corner_radii, style)
-        })
+        effects
+            .borrow_mut()
+            .as_mut()
+            .is_some_and(|effects| effects.set_shadow_enabled(enabled, corner_radii, style))
     })
 }
 
@@ -426,8 +439,16 @@ fn rounded_rectangles(width: u16, height: u16, radii: [u32; 4]) -> Vec<Rectangle
         if row >= top_rows && row < middle_end {
             continue;
         }
-        let mut left = if row < nw as i32 { corner_inset(nw, row as u32) } else { 0 };
-        let mut right = if row < ne as i32 { corner_inset(ne, row as u32) } else { 0 };
+        let mut left = if row < nw as i32 {
+            corner_inset(nw, row as u32)
+        } else {
+            0
+        };
+        let mut right = if row < ne as i32 {
+            corner_inset(ne, row as u32)
+        } else {
+            0
+        };
         let from_bottom = height_i - 1 - row;
         if from_bottom < sw as i32 {
             left = left.max(corner_inset(sw, from_bottom as u32));
@@ -492,14 +513,24 @@ fn create_shadow_pixmaps(
     let mut pixmaps = Vec::with_capacity(8);
     for (width, height, pixels) in tile_pixels {
         let pixmap = connection.generate_id().ok()?;
-        if connection.create_pixmap(32, pixmap, root, width, height).ok()?.check().is_err() {
+        if connection
+            .create_pixmap(32, pixmap, root, width, height)
+            .ok()?
+            .check()
+            .is_err()
+        {
             for old in pixmaps {
                 let _ = connection.free_pixmap(old);
             }
             return None;
         }
         let gc = connection.generate_id().ok()?;
-        if connection.create_gc(gc, pixmap, &CreateGCAux::new()).ok()?.check().is_err() {
+        if connection
+            .create_gc(gc, pixmap, &CreateGCAux::new())
+            .ok()?
+            .check()
+            .is_err()
+        {
             let _ = connection.free_pixmap(pixmap);
             for old in pixmaps {
                 let _ = connection.free_pixmap(old);
@@ -571,7 +602,11 @@ fn edge_tile(
             Edge::Bottom => (y as f32 + 0.5) - surface_edge_y,
             Edge::Left => surface_edge_x - (x as f32 + 0.5),
         };
-        if distance > 0.0 { shadow_alpha(distance, style) } else { 0 }
+        if distance > 0.0 {
+            shadow_alpha(distance, style)
+        } else {
+            0
+        }
     });
     (width, height, bytes)
 }
@@ -600,7 +635,11 @@ fn corner_tile(
             y as f32 + 0.5 - surface_edge_y
         };
         let distance = rounded_corner_signed_distance(inward_x, inward_y, radius);
-        if distance > 0.0 { shadow_alpha(distance, style) } else { 0 }
+        if distance > 0.0 {
+            shadow_alpha(distance, style)
+        } else {
+            0
+        }
     });
     (side, side, bytes)
 }
