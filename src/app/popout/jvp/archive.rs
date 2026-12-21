@@ -87,6 +87,7 @@ pub(super) fn validate_linked_archive_entry(entry: &ImageEntry) -> Result<u64, S
                     )
                 })
         }
+        #[cfg(not(target_arch = "x86"))]
         ImageEntry::Rar(item) => {
             let archive = unrar::Archive::new(&item.archive_path)
                 .open_for_listing()
@@ -110,6 +111,10 @@ pub(super) fn validate_linked_archive_entry(entry: &ImageEntry) -> Result<u64, S
                     format!("Could not inspect the linked RAR archive: {error}")
                 })?;
             }
+        }
+        #[cfg(target_arch = "x86")]
+        ImageEntry::Rar(_) => {
+            Err("RAR archive support is unavailable in this 32-bit x86 build.".to_owned())
         }
     }
 }

@@ -333,6 +333,7 @@ pub(super) fn read_archive_entry(entry: &ImageEntry) -> Result<std::sync::Arc<Ve
                     .map_err(|error| error.to_string())
             },
         ),
+        #[cfg(not(target_arch = "x86"))]
         ImageEntry::Rar(item) => read_archive_member_bytes(
             &item.archive_path,
             &format!("rar:{}", item.name),
@@ -355,6 +356,10 @@ pub(super) fn read_archive_entry(entry: &ImageEntry) -> Result<std::sync::Arc<Ve
                 }
             },
         ),
+        #[cfg(target_arch = "x86")]
+        ImageEntry::Rar(_) => {
+            Err("RAR archive support is unavailable in this 32-bit x86 build.".to_owned())
+        }
     }
 }
 

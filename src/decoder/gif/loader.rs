@@ -4,6 +4,7 @@ use sevenz_rust2::{ArchiveReader, Password};
 use std::fs::File;
 use std::io::Read;
 //use std::path::PathBuf;
+#[cfg(not(target_arch = "x86"))]
 use unrar::Archive as RarArchive;
 use zip::ZipArchive;
 
@@ -77,6 +78,7 @@ pub fn load_full_gif_from_entry(
             println!("[FULL GIF] Decoded {} frames from 7z", gif.frame_count());
             Ok(gif)
         }
+        #[cfg(not(target_arch = "x86"))]
         ImageEntry::Rar(rar) => {
             println!("[FULL GIF] RAR variant, name: {}", rar.name);
             let bytes = crate::imaging::source_bytes::read_archive_member_bytes(
@@ -109,6 +111,10 @@ pub fn load_full_gif_from_entry(
             let gif = GifAnimation::from_bytes(bytes.as_slice())?;
             println!("[FULL GIF] Decoded {} frames from RAR", gif.frame_count());
             Ok(gif)
+        }
+        #[cfg(target_arch = "x86")]
+        ImageEntry::Rar(_) => {
+            Err("RAR archive support is unavailable in this 32-bit x86 build.".to_owned())
         }
     };
     println!("[FULL GIF] load_full_gif_from_entry returning result");

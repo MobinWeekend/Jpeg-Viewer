@@ -1,8 +1,11 @@
-use crate::imaging::entry::{ArchiveImage, ImageEntry, RarArchiveImage, S7ArchiveImage};
+use crate::imaging::entry::{ArchiveImage, ImageEntry, S7ArchiveImage};
+#[cfg(not(target_arch = "x86"))]
+use crate::imaging::entry::RarArchiveImage;
 use crate::imaging::helpers::is_supported_image;
 use sevenz_rust2::Archive as SevenZipArchive;
 use std::fs::File;
 use std::path::Path;
+#[cfg(not(target_arch = "x86"))]
 use unrar::Archive as RarArchive;
 use zip::ZipArchive;
 
@@ -93,6 +96,7 @@ pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
     images
 }
 
+#[cfg(not(target_arch = "x86"))]
 pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
 
@@ -135,6 +139,15 @@ pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
     images
 }
 
+#[cfg(target_arch = "x86")]
+pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
+    eprintln!(
+        "RAR archive support is unavailable in this 32-bit x86 build: {}",
+        path.display()
+    );
+    Vec::new()
+}
+
 /// Resolve an archive member's uncompressed size without extracting its contents.
 pub fn archive_member_size_bytes(
     archive_path: &Path,
@@ -162,14 +175,22 @@ pub fn archive_member_size_bytes(
                 .map(|entry| entry.size)
         }
         "rar" => {
-            let mut archive = RarArchive::new(archive_path).open_for_listing().ok()?;
-            loop {
-                let header = archive.read_header().ok()??;
-                let entry = header.entry();
-                if entry.filename.to_string_lossy() == name {
-                    return Some(entry.unpacked_size);
+            #[cfg(target_arch = "x86")]
+            {
+                let _ = (archive_path, name);
+                None
+            }
+            #[cfg(not(target_arch = "x86"))]
+            {
+                let mut archive = RarArchive::new(archive_path).open_for_listing().ok()?;
+                loop {
+                    let header = archive.read_header().ok()??;
+                    let entry = header.entry();
+                    if entry.filename.to_string_lossy() == name {
+                        return Some(entry.unpacked_size);
+                    }
+                    archive = header.skip().ok()?;
                 }
-                archive = header.skip().ok()?;
             }
         }
         _ => None,

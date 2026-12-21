@@ -986,6 +986,7 @@ fn read_archive_entry_bytes(
                 },
             )
         }
+        #[cfg(not(target_arch = "x86"))]
         crate::imaging::entry::ImageEntry::Rar(item) => {
             crate::imaging::source_bytes::read_archive_member_bytes(
                 &item.archive_path,
@@ -1009,6 +1010,10 @@ fn read_archive_entry_bytes(
                     }
                 },
             )
+        }
+        #[cfg(target_arch = "x86")]
+        crate::imaging::entry::ImageEntry::Rar(_) => {
+            Err("RAR archive support is unavailable in this 32-bit x86 build.".to_owned())
         }
     }
 }

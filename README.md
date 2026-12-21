@@ -151,3 +151,7 @@ Masonry **Batch Convert…** converts the clicked image or current selection to 
 ## License
 
 Licensed under **GPL-3.0-only**. See [LICENSE](LICENSE).
+
+## x86 limitations
+
+32-bit x86 builds do not support RAR archives. RAR support is disabled for this architecture because the upstream `unrar` Rust/native binding fails to link on the 32-bit Windows/MSVC target (the linker reports unresolved `RAR*` API symbols). The RAR dependency and its integration are therefore excluded from x86 builds. ZIP and 7z archive support remain available. 64-bit x64 and ARM64 builds retain RAR support.
