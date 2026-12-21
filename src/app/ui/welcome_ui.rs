@@ -165,7 +165,11 @@ impl ViewerApp {
             .min(u32::MAX as f32) as u32;
         let mut action: Option<WelcomeAction> = None;
 
-        egui::ScrollArea::vertical()
+        // The Home layout contains a wide hero and six-column card grids.
+        // When docked sidebars leave too little room for their minimum width,
+        // keep that width inside this viewport and let the user scroll it
+        // horizontally instead of expanding the main window/frame.
+        egui::ScrollArea::both()
             .id_salt("welcome_new_tab_content")
             .auto_shrink([false, false])
             .content_margin(42)

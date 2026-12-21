@@ -9,6 +9,8 @@ use crate::settings::AppSettings;
 use crate::ui_theme::platform_backdrop::NativeWindowDecorationMode;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
+/// Initial native client size for a fresh installation, in logical points.
+pub(crate) const MAIN_WINDOW_DEFAULT_INNER_SIZE: [f32; 2] = [800.0, 600.0];
 /// Minimum native client size for the main application window, in logical points.
 pub(crate) const MAIN_WINDOW_MIN_INNER_SIZE: [f32; 2] = [620.0, 512.0];
 

@@ -1,6 +1,6 @@
-use crate::imaging::entry::{ArchiveImage, ImageEntry, S7ArchiveImage};
 #[cfg(not(target_arch = "x86"))]
 use crate::imaging::entry::RarArchiveImage;
+use crate::imaging::entry::{ArchiveImage, ImageEntry, S7ArchiveImage};
 use crate::imaging::helpers::is_supported_image;
 use sevenz_rust2::Archive as SevenZipArchive;
 use std::fs::File;

@@ -334,9 +334,14 @@ fn main() -> eframe::Result<()> {
         {
             viewport = viewport.with_position(pos);
         }
-        if let Some(size) = app_settings.window_size {
-            viewport = viewport.with_inner_size(size);
-        }
+        // A fresh installation has no saved geometry yet. Start at a useful
+        // 800x600 client size instead of relying on the platform's arbitrary
+        // default; saved user geometry always takes precedence.
+        viewport = viewport.with_inner_size(
+            app_settings
+                .window_size
+                .unwrap_or(crate::app::ui::MAIN_WINDOW_DEFAULT_INNER_SIZE),
+        );
     } else {
         // Place the initial native window on the selected display before asking
         // the window manager to maximize it. Moving an already-maximized window

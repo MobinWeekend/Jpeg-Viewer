@@ -802,7 +802,7 @@ jobs:
             build-essential pkg-config libdbus-1-dev libx11-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri \
-            wget curl file libfuse2 xvfb xauth desktop-file-utils
+            wget curl file libfuse2 xvfb xauth desktop-file-utils zsync
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@1.99.1
@@ -852,6 +852,13 @@ jobs:
             exit 1
           }
 
+          APPIMAGE_NAME="JPEG-Viewer-${JPEG_VIEWER_VERSION}-${{ matrix.appimage_arch }}.AppImage"
+          APPIMAGE_UPDATE_INFO="gh-releases-zsync|${GITHUB_REPOSITORY%%/*}|${GITHUB_REPOSITORY#*/}|latest|JPEG-Viewer-*-${{ matrix.appimage_arch }}.AppImage.zsync"
+
+          # Set the plugin's output name before packaging so both the AppImage
+          # and its .zsync metadata use the final, versioned filename.
+          LDAI_OUTPUT="$APPIMAGE_NAME" \
+          LDAI_UPDATE_INFORMATION="$APPIMAGE_UPDATE_INFO" \
           APPIMAGE_EXTRACT_AND_RUN=1 ARCH='${{ matrix.appimage_arch }}' \
             ./linuxdeploy.AppImage --appdir AppDir \
               --executable AppDir/usr/bin/jpeg_viewer \
@@ -859,11 +866,17 @@ jobs:
               --desktop-file AppDir/com.jpegviewer.JpegViewer.desktop \
               --icon-file AppDir/jpeg_viewer.png --output appimage
 
-          APPIMAGE_FILE="$(find . -maxdepth 1 -type f -iname '*.appimage' ! -name 'linuxdeploy.AppImage' -print -quit)"
-          test -n "$APPIMAGE_FILE" || { echo 'linuxdeploy produced no AppImage'; exit 1; }
-          APPIMAGE_NAME="JPEG-Viewer-${JPEG_VIEWER_VERSION}-${{ matrix.appimage_arch }}.AppImage"
-          mv "$APPIMAGE_FILE" "$APPIMAGE_NAME"
+          test -s "$APPIMAGE_NAME" || { echo "linuxdeploy did not produce $APPIMAGE_NAME"; exit 1; }
+          test -s "$APPIMAGE_NAME.zsync" || { echo "linuxdeploy did not produce $APPIMAGE_NAME.zsync"; exit 1; }
           file "$APPIMAGE_NAME"
+          readelf -p .upd_info "$APPIMAGE_NAME" | grep -Fq "$APPIMAGE_UPDATE_INFO" || {
+            echo 'The AppImage does not contain the expected GitHub Releases update information.' >&2
+            exit 1
+          }
+          grep -Fq "$APPIMAGE_NAME" "$APPIMAGE_NAME.zsync" || {
+            echo 'The .zsync file does not describe the versioned AppImage filename.' >&2
+            exit 1
+          }
           ./$APPIMAGE_NAME --appimage-extract >/dev/null
           python3 scripts/theme_package.py verify-directory squashfs-root --themes-path usr/share/jpeg-viewer/themes
           find squashfs-root/usr/lib -name 'libxkbcommon-x11.so.0*' -print -quit | grep -q . || {
@@ -907,7 +920,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appimage-${{ env.JPEG_VIEWER_VERSION }}-${{ matrix.arch }}
-          path: JPEG-Viewer-${{ env.JPEG_VIEWER_VERSION }}-${{ matrix.appimage_arch }}.AppImage
+          path: |
+            JPEG-Viewer-${{ env.JPEG_VIEWER_VERSION }}-${{ matrix.appimage_arch }}.AppImage
+            JPEG-Viewer-${{ env.JPEG_VIEWER_VERSION }}-${{ matrix.appimage_arch }}.AppImage.zsync
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -1436,7 +1451,9 @@ jobs:
             "JPEG-Viewer-${JPEG_VIEWER_VERSION}-macOS-Apple-Silicon-ARM64.zip"
             "JPEG-Viewer-${JPEG_VIEWER_VERSION}-macOS-Apple-Silicon-ARM64.dmg"
             "JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage"
+            "JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage.zsync"
             "JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage"
+            "JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage.zsync"
             "JPEG-Viewer-${JPEG_VIEWER_VERSION}-Fedora-x64.rpm"
             "JPEG-Viewer-${JPEG_VIEWER_VERSION}-Fedora-ARM64.rpm"
             "JPEG-Viewer-${JPEG_VIEWER_VERSION}-Arch-x64.pkg.tar.zst"
@@ -1484,23 +1501,6 @@ jobs:
 
           ## Downloads
 
-          **Linux quick install:** Copy and run this command in Bash. It detects your distribution and CPU architecture, recommends the matching native package when available, and lets you choose another compatible format.
-
-          ```bash
-          INSTALLER_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${RELEASE_TAG}/packaging/linux/install-latest.sh"
-          (
-            set -o pipefail
-            if command -v curl >/dev/null 2>&1; then
-              curl -fsSL "\$INSTALLER_URL" | bash -s -- --tag "${RELEASE_TAG}"
-            elif command -v wget >/dev/null 2>&1; then
-              wget -qO- "\$INSTALLER_URL" | bash -s -- --tag "${RELEASE_TAG}"
-            else
-              echo "Install curl or wget, then run this command again." >&2
-              exit 1
-            fi
-          )
-          ```
-
           | Platform | Package | Download |
           |---|---|---|
           | [![Windows](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Setup-x64.exe) | 🛠️ Per-user installer | [Setup](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Setup-x64.exe) |
@@ -1523,6 +1523,8 @@ jobs:
           | [![Linux](https://img.shields.io/badge/Linux-ARM64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Linux-ARM64.flatpak) | 📦 Flatpak bundle | [FLATPAK](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Linux-ARM64.flatpak) |
           | [![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage) | 🚀 AppImage | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage) |
           | [![Linux](https://img.shields.io/badge/Linux-ARM64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage) | 🚀 AppImage | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage) |
+
+          AppImages include update information for AppImageUpdate-compatible tools. The matching `.zsync` files are published beside each AppImage for delta updates.
 
           <details>
           <summary>Windows x86 (32-bit) builds</summary>

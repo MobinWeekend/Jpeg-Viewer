@@ -38,23 +38,6 @@ The principle is simple: **better hardware should improve the experience, not de
 
 ## Downloads
 
-**Linux quick install:** Copy and run this command in Bash. The installer detects your distribution and CPU architecture, recommends the matching native package when available, and offers other compatible builds when there is a choice.
-
-```bash
-INSTALLER_URL="https://raw.githubusercontent.com/MobinWeekend/Jpeg-Viewer/main/packaging/linux/install-latest.sh"
-(
-  set -o pipefail
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$INSTALLER_URL" | bash
-  elif command -v wget >/dev/null 2>&1; then
-    wget -qO- "$INSTALLER_URL" | bash
-  else
-    echo "Install curl or wget, then run this command again." >&2
-    exit 1
-  fi
-)
-```
-
 Download builds manually from [GitHub Releases](https://github.com/MobinWeekend/Jpeg-Viewer/releases).
 
 | Platform | Available builds |
@@ -73,6 +56,7 @@ Download builds manually from [GitHub Releases](https://github.com/MobinWeekend/
 **Platform notes:**
 - Windows installers are per-user and do not require administrator rights. Binaries are currently unsigned, so SmartScreen may show a warning.
 - Linux packages may depend on system libraries supplied by the distribution. AppImage compatibility varies by host.
+- AppImages include GitHub Releases update information and matching `.zsync` files for AppImageUpdate-compatible delta updates.
 - macOS builds are currently unsigned and not notarized. Gatekeeper may require manual approval.
 
 ## Supported formats

@@ -19,12 +19,12 @@ mod welcome_ui;
 mod window_frame;
 
 pub(crate) use window_frame::{
-    MAIN_WINDOW_MIN_INNER_SIZE, main_window_caption_button_corner_radius,
-    main_window_custom_surface_active, main_window_frame_corner_radius, main_window_frame_rect,
-    main_window_surface_bottom_inset, main_window_surface_inset, main_window_surface_rect,
-    main_window_surface_top_inset, native_decorations_enabled, refresh_main_window_shadow,
-    show_main_window_frame, sync_native_window_decorations, uses_native_titlebar,
-    window_frame_active_for_settings,
+    MAIN_WINDOW_DEFAULT_INNER_SIZE, MAIN_WINDOW_MIN_INNER_SIZE,
+    main_window_caption_button_corner_radius, main_window_custom_surface_active,
+    main_window_frame_corner_radius, main_window_frame_rect, main_window_surface_bottom_inset,
+    main_window_surface_inset, main_window_surface_rect, main_window_surface_top_inset,
+    native_decorations_enabled, refresh_main_window_shadow, show_main_window_frame,
+    sync_native_window_decorations, uses_native_titlebar, window_frame_active_for_settings,
 };
 
 pub(crate) use crate::app::settings_menu::{render_settings_viewport, toggle_settings_menu};

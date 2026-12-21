@@ -99,6 +99,16 @@ def validate(root: Path = ROOT) -> list[str]:
         f"Arch release tag {tag_match.group(1)!r} does not match {release.tag!r}.",
     )
 
+    workflow = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    for marker, message in (
+        ("LDAI_UPDATE_INFORMATION", "AppImage update information is not configured."),
+        ("gh-releases-zsync|", "AppImages must use GitHub Releases zsync update metadata."),
+        ("LDAI_OUTPUT=", "AppImage output names must be fixed before zsync generation."),
+        (".AppImage.zsync", "The matching AppImage .zsync sidecar is not published."),
+        ("readelf -p .upd_info", "The AppImage update metadata is not verified during release builds."),
+    ):
+        _require(marker in workflow, message)
+
     themes = validate_theme_directory(root / "themes")
     _require(tuple(themes) == REQUIRED_THEMES, "Unexpected built-in theme list.")
 
