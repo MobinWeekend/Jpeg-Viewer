@@ -909,6 +909,9 @@ fn test_default_settings() {
     assert!(settings.slideshow_loop);
     assert!(!settings.slideshow_random);
     assert!(!settings.start_fullscreen);
+    assert_eq!(settings.session_restore_preference, "never");
+    assert_eq!(settings.new_tab_recent_rows, 1);
+    assert_eq!(settings.fit_window_monitor_offset, 64.0);
 }
 
 #[test]
