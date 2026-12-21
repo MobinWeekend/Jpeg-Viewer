@@ -38,11 +38,28 @@ The principle is simple: **better hardware should improve the experience, not de
 
 ## Downloads
 
-Download the latest builds from [GitHub Releases](https://github.com/MobinWeekend/Jpeg-Viewer/releases).
+**Linux quick install:** Copy and run this command in Bash. The installer detects your distribution and CPU architecture, recommends the matching native package when available, and offers other compatible builds when there is a choice.
+
+```bash
+INSTALLER_URL="https://raw.githubusercontent.com/MobinWeekend/Jpeg-Viewer/main/packaging/linux/install-latest.sh"
+(
+  set -o pipefail
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$INSTALLER_URL" | bash
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO- "$INSTALLER_URL" | bash
+  else
+    echo "Install curl or wget, then run this command again." >&2
+    exit 1
+  fi
+)
+```
+
+Download builds manually from [GitHub Releases](https://github.com/MobinWeekend/Jpeg-Viewer/releases).
 
 | Platform | Available builds |
 |---|---|
-| Windows | x64 and ARM64 per-user installers and portable ZIPs |
+| Windows | x64 and ARM64 per-user installers and portable ZIPs; x86 builds are grouped in an expandable section on each release page |
 | macOS | Intel (x86_64) and Apple Silicon (ARM64) |
 | Linux | x64 and ARM64 `.tar.gz` and AppImage builds, Flatpak, and distribution packages where published |
 | Linux packages | Debian/Ubuntu `.deb`, Fedora-compatible `.rpm`, and Arch `.pkg.tar.zst` where published |

@@ -1484,12 +1484,27 @@ jobs:
 
           ## Downloads
 
+          **Linux quick install:** Copy and run this command in Bash. It detects your distribution and CPU architecture, recommends the matching native package when available, and lets you choose another compatible format.
+
+          ```bash
+          INSTALLER_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${RELEASE_TAG}/packaging/linux/install-latest.sh"
+          (
+            set -o pipefail
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL "\$INSTALLER_URL" | bash -s -- --tag "${RELEASE_TAG}"
+            elif command -v wget >/dev/null 2>&1; then
+              wget -qO- "\$INSTALLER_URL" | bash -s -- --tag "${RELEASE_TAG}"
+            else
+              echo "Install curl or wget, then run this command again." >&2
+              exit 1
+            fi
+          )
+          ```
+
           | Platform | Package | Download |
           |---|---|---|
-          | [![Windows](https://img.shields.io/badge/Windows-x86-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Setup-x86.exe) | 🛠️ Per-user installer | [Setup](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Setup-x86.exe) |
           | [![Windows](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Setup-x64.exe) | 🛠️ Per-user installer | [Setup](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Setup-x64.exe) |
           | [![Windows](https://img.shields.io/badge/Windows-ARM64-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Setup-ARM64.exe) | 🛠️ Per-user installer | [Setup](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Setup-ARM64.exe) |
-          | [![Windows](https://img.shields.io/badge/Windows-x86-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Portable-x86.zip) | 🗜️ Portable ZIP | [ZIP](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Portable-x86.zip) |
           | [![Windows](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Portable-x64.zip) | 🗜️ Portable ZIP | [ZIP](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Portable-x64.zip) |
           | [![Windows](https://img.shields.io/badge/Windows-ARM64-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Portable-ARM64.zip) | 🗜️ Portable ZIP | [ZIP](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Portable-ARM64.zip) |
           | [![macOS](https://img.shields.io/badge/macOS-Intel-555555?style=flat-square&logo=apple&logoColor=white)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-macOS-Intel-x64.dmg) | 💿 Disk image | [DMG](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-macOS-Intel-x64.dmg) |
@@ -1508,6 +1523,16 @@ jobs:
           | [![Linux](https://img.shields.io/badge/Linux-ARM64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Linux-ARM64.flatpak) | 📦 Flatpak bundle | [FLATPAK](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Linux-ARM64.flatpak) |
           | [![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage) | 🚀 AppImage | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage) |
           | [![Linux](https://img.shields.io/badge/Linux-ARM64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage) | 🚀 AppImage | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage) |
+
+          <details>
+          <summary>Windows x86 (32-bit) builds</summary>
+
+          | Package | Download |
+          |---|---|
+          | 🛠️ Per-user installer | [Setup](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Setup-x86.exe) |
+          | 🗜️ Portable ZIP | [ZIP](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Windows-Portable-x86.zip) |
+
+          </details>
 
           **Checksums:** [SHA256SUMS](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-All-Architectures-SHA256SUMS)
 

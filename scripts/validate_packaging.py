@@ -33,6 +33,7 @@ REQUIRED_FILES = (
     "packaging/linux/com.jpegviewer.JpegViewer.metainfo.xml",
     "packaging/linux/jpeg-viewer-queue.xml",
     "packaging/linux/install-portable.sh",
+    "packaging/linux/install-latest.sh",
     "packaging/linux/uninstall-portable.sh",
     "packaging/macos/Info.plist",
     "packaging/windows/installer.iss",
