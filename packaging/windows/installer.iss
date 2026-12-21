@@ -29,14 +29,16 @@
   #error JPEG_VIEWER_FILE_VERSION environment variable is required
 #endif
 
-#if TargetArch == "x64"
+#if TargetArch == "x86"
+  #define AllowedArchitectures "x86compatible and not arm64"
+#elif TargetArch == "x64"
   #define AllowedArchitectures "x64compatible and not arm64"
   #define Install64BitMode "x64compatible and not arm64"
 #elif TargetArch == "ARM64"
   #define AllowedArchitectures "arm64"
   #define Install64BitMode "arm64"
 #else
-  #error Unsupported JPEG_VIEWER_ARCH; expected x64 or ARM64
+  #error Unsupported JPEG_VIEWER_ARCH; expected x86, x64, or ARM64
 #endif
 
 [Setup]
@@ -64,14 +66,16 @@ DisableProgramGroupPage=yes
 UsePreviousAppDir=yes
 
 ArchitecturesAllowed={#AllowedArchitectures}
+#if TargetArch != "x86"
 ArchitecturesInstallIn64BitMode={#Install64BitMode}
+#endif
 
 SetupIconFile=..\..\assets\icons\icon.ico
 UninstallDisplayIcon={app}\jpeg_viewer.exe
 UninstallDisplayName=JPEG Viewer
 LicenseFile=..\..\LICENSE
 OutputDir=..\..\dist\windows-installers
-OutputBaseFilename=JPEG-Viewer-Setup-{#TargetArch}
+OutputBaseFilename=JPEG-Viewer-{#AppVersion}-Windows-Setup-{#TargetArch}
 
 WizardStyle=modern dynamic
 Compression=lzma2
@@ -90,7 +94,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Name: "fileassoc"; Description: "Add JPEG Viewer to Open with for supported images and archives"; GroupDescription: "File integration:"; Flags: unchecked
 
 [Files]
-Source: "{#BinaryDir}\JPEG-Viewer-Windows-{#TargetArch}.exe"; DestDir: "{app}"; DestName: "jpeg_viewer.exe"; Flags: ignoreversion
+Source: "{#BinaryDir}\JPEG-Viewer-{#AppVersion}-Windows-{#TargetArch}.exe"; DestDir: "{app}"; DestName: "jpeg_viewer.exe"; Flags: ignoreversion
 ; Use the script's own directory to form absolute source paths. Keep each theme
 ; in an explicit destination folder so the installer cannot flatten or omit the
 ; per-theme manifest directories.
