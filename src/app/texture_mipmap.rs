@@ -12,7 +12,7 @@ use eframe::{egui, egui_glow, glow};
 use egui_wgpu::{self, wgpu};
 use glow::HasContext as _;
 use std::collections::HashSet;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 use std::collections::VecDeque;
 #[cfg(debug_assertions)]
 use std::sync::OnceLock;
@@ -43,7 +43,7 @@ struct WgpuMipmapJob {
 
 static WGPU_FRAME_UPLOADS: Mutex<Vec<WgpuMipmapJob>> = Mutex::new(Vec::new());
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 const PERFORMANCE_HISTORY_CAPACITY: usize = 120;
 #[cfg(debug_assertions)]
 const EVICTION_FREQUENCY_WINDOW: Duration = Duration::from_secs(60);
@@ -123,7 +123,7 @@ fn with_wgpu_performance<R>(f: impl FnOnce(&mut WgpuUploadPerformance) -> R) -> 
     f(&mut metrics)
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 fn push_timing(history: &mut VecDeque<f64>, elapsed_ms: f64) {
     if !elapsed_ms.is_finite() || elapsed_ms < 0.0 {
         return;
@@ -134,12 +134,12 @@ fn push_timing(history: &mut VecDeque<f64>, elapsed_ms: f64) {
     }
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 fn timing_average(history: &VecDeque<f64>) -> Option<f64> {
     (!history.is_empty()).then(|| history.iter().sum::<f64>() / history.len() as f64)
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 fn timing_percentile(history: &VecDeque<f64>, percentile: f64) -> Option<f64> {
     if history.is_empty() {
         return None;
