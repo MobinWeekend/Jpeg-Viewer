@@ -7,9 +7,11 @@
 
 use eframe::egui;
 use egui_wgpu::RenderState;
+#[cfg(debug_assertions)]
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+#[cfg(debug_assertions)]
 const MAX_RECORDED_ERRORS: usize = 16;
 
 #[derive(Clone, Debug, Default)]
@@ -19,9 +21,11 @@ pub(crate) struct WgpuRuntimeHealth {
     /// when the device-loss callback has not fired yet.
     pub fatal_error: Option<String>,
     pub uncaptured_error_count: u64,
+    #[cfg(debug_assertions)]
     pub recent_uncaptured_errors: VecDeque<String>,
 }
 
+#[cfg(debug_assertions)]
 #[derive(Clone, Debug)]
 pub(crate) struct WgpuRuntimeSnapshot {
     pub adapter_name: String,
@@ -52,19 +56,32 @@ pub(crate) struct WgpuRuntimeSnapshot {
 /// the backend's optional allocator report on its normal one-second refresh.
 #[derive(Clone)]
 pub(crate) struct WgpuRuntimeDiagnostics {
+    #[cfg(debug_assertions)]
     adapter_name: String,
+    #[cfg(debug_assertions)]
     adapter_backend: String,
+    #[cfg(debug_assertions)]
     adapter_type: String,
+    #[cfg(debug_assertions)]
     vendor_id: String,
+    #[cfg(debug_assertions)]
     device_id: String,
+    #[cfg(debug_assertions)]
     driver: String,
+    #[cfg(debug_assertions)]
     driver_info: String,
+    #[cfg(debug_assertions)]
     target_format: String,
     max_texture_dimension_2d: u32,
+    #[cfg(debug_assertions)]
     max_buffer_size: u64,
+    #[cfg(debug_assertions)]
     max_storage_buffer_binding_size: u64,
+    #[cfg(debug_assertions)]
     enabled_features: String,
+    #[cfg(debug_assertions)]
     available_adapters: Vec<String>,
+    #[cfg(debug_assertions)]
     device: egui_wgpu::wgpu::Device,
     health: Arc<Mutex<WgpuRuntimeHealth>>,
 }
@@ -91,10 +108,11 @@ impl WgpuRuntimeDiagnostics {
         ctx: egui::Context,
         runtime_fallback_signal: Arc<Mutex<Option<String>>>,
     ) -> Self {
+        #[cfg(debug_assertions)]
         let info = render_state.adapter.get_info();
         let device_limits = render_state.device.limits();
 
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
         let available_adapters = render_state
             .available_adapters
             .iter()
@@ -106,7 +124,7 @@ impl WgpuRuntimeDiagnostics {
                 )
             })
             .collect::<Vec<_>>();
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(debug_assertions, target_arch = "wasm32"))]
         let available_adapters = Vec::new();
 
         let health = Arc::new(Mutex::new(WgpuRuntimeHealth::default()));
@@ -161,9 +179,12 @@ impl WgpuRuntimeDiagnostics {
                 if fatal {
                     health.fatal_error = Some(details.clone());
                 }
-                health.recent_uncaptured_errors.push_back(details.clone());
-                while health.recent_uncaptured_errors.len() > MAX_RECORDED_ERRORS {
-                    health.recent_uncaptured_errors.pop_front();
+                #[cfg(debug_assertions)]
+                {
+                    health.recent_uncaptured_errors.push_back(details.clone());
+                    while health.recent_uncaptured_errors.len() > MAX_RECORDED_ERRORS {
+                        health.recent_uncaptured_errors.pop_front();
+                    }
                 }
                 drop(health);
 
@@ -174,24 +195,38 @@ impl WgpuRuntimeDiagnostics {
             }));
 
         Self {
+            #[cfg(debug_assertions)]
             adapter_name: info.name,
+            #[cfg(debug_assertions)]
             adapter_backend: format!("{:?}", info.backend),
+            #[cfg(debug_assertions)]
             adapter_type: format!("{:?}", info.device_type),
+            #[cfg(debug_assertions)]
             vendor_id: format!("0x{:04X}", info.vendor),
+            #[cfg(debug_assertions)]
             device_id: format!("0x{:04X}", info.device),
+            #[cfg(debug_assertions)]
             driver: info.driver,
+            #[cfg(debug_assertions)]
             driver_info: info.driver_info,
+            #[cfg(debug_assertions)]
             target_format: format!("{:?}", render_state.target_format),
             max_texture_dimension_2d: device_limits.max_texture_dimension_2d,
+            #[cfg(debug_assertions)]
             max_buffer_size: device_limits.max_buffer_size,
+            #[cfg(debug_assertions)]
             max_storage_buffer_binding_size: device_limits.max_storage_buffer_binding_size,
+            #[cfg(debug_assertions)]
             enabled_features: format!("{:#?}", render_state.device.features()),
+            #[cfg(debug_assertions)]
             available_adapters,
+            #[cfg(debug_assertions)]
             device: render_state.device.clone(),
             health,
         }
     }
 
+    #[cfg(debug_assertions)]
     pub(crate) fn snapshot(&self) -> WgpuRuntimeSnapshot {
         let (device_lost, fatal_error, uncaptured_error_count, recent_uncaptured_errors) = self
             .health

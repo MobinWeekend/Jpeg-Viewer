@@ -49,7 +49,7 @@ enum InstallPlan {
 }
 
 impl InstallPlan {
-    fn asset_name(&self, architecture: &str) -> String {
+    fn asset_name(&self, architecture: &str, _release_version: &str) -> String {
         match self {
             #[cfg(windows)]
             Self::WindowsSetup => format!("JPEG-Viewer-Setup-{architecture}.exe"),
@@ -67,7 +67,14 @@ impl InstallPlan {
             #[cfg(target_os = "linux")]
             Self::LinuxFlatpak { .. } => format!("JPEG-Viewer-Linux-{architecture}.flatpak"),
             #[cfg(target_os = "linux")]
-            Self::LinuxAppImage { .. } => format!("JPEG-Viewer-Linux-{architecture}.AppImage"),
+            Self::LinuxAppImage { .. } => {
+                let appimage_architecture = match architecture {
+                    "x64" => "x86_64",
+                    "ARM64" => "aarch64",
+                    other => other,
+                };
+                format!("JPEG-Viewer-{_release_version}-{appimage_architecture}.AppImage")
+            }
             #[cfg(target_os = "linux")]
             Self::LinuxDeb => format!("JPEG-Viewer-Linux-{architecture}.deb"),
             #[cfg(target_os = "linux")]
@@ -87,20 +94,40 @@ pub(crate) fn run_update(
 ) -> Result<InstallOutcome, String> {
     let architecture = release_architecture()?;
     let plan = detect_install_plan()?;
-    let asset_name = plan.asset_name(&architecture);
-    let _ = progress.send(UpdateInstallStatus::Downloading {
-        asset_name: asset_name.clone(),
-    });
-    ctx.request_repaint();
-    let download_url = release
+    let asset_name = plan.asset_name(&architecture, &release.version.to_string());
+    // Releases published before the AppImage catalog naming fix used a
+    // non-standard, unversioned asset name. Continue accepting that exact
+    // legacy name so existing installations can still update to old releases.
+    #[cfg(target_os = "linux")]
+    let legacy_appimage_asset_name = matches!(&plan, InstallPlan::LinuxAppImage { .. })
+        .then(|| format!("JPEG-Viewer-Linux-{architecture}.AppImage"));
+    #[cfg(not(target_os = "linux"))]
+    let legacy_appimage_asset_name: Option<String> = None;
+
+    let matching_asset = release
         .assets
         .get(&asset_name)
-        .filter(|url| url.starts_with(OFFICIAL_DOWNLOAD_PREFIX))
+        .map(|url| (asset_name.clone(), url))
+        .or_else(|| {
+            legacy_appimage_asset_name.and_then(|legacy_name| {
+                release
+                    .assets
+                    .get(&legacy_name)
+                    .map(|url| (legacy_name, url))
+            })
+        });
+    let (asset_name, download_url) = matching_asset
+        .filter(|(_, url)| url.starts_with(OFFICIAL_DOWNLOAD_PREFIX))
         .ok_or_else(|| {
             format!(
                 "This release does not contain the matching build ({asset_name}). Open the release page to download a supported package manually."
             )
         })?;
+
+    let _ = progress.send(UpdateInstallStatus::Downloading {
+        asset_name: asset_name.clone(),
+    });
+    ctx.request_repaint();
 
     #[cfg(target_os = "linux")]
     let host_visible_update_dir = matches!(&plan, InstallPlan::LinuxFlatpak { .. });
@@ -781,6 +808,25 @@ mod tests {
         assert_eq!(release_architecture().unwrap(), expected);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appimage_asset_uses_catalog_compatible_versioned_name() {
+        use super::InstallPlan;
+        use std::path::PathBuf;
+
+        let plan = InstallPlan::LinuxAppImage {
+            executable: PathBuf::from("/tmp/JPEG-Viewer.AppImage"),
+        };
+        assert_eq!(
+            plan.asset_name("x64", "1.2.3"),
+            "JPEG-Viewer-1.2.3-x86_64.AppImage"
+        );
+        assert_eq!(
+            plan.asset_name("ARM64", "1.2.3"),
+            "JPEG-Viewer-1.2.3-aarch64.AppImage"
+        );
+    }
+
     #[cfg(windows)]
     #[test]
     fn portable_windows_update_uses_the_complete_zip_asset() {
@@ -790,7 +836,10 @@ mod tests {
         let plan = InstallPlan::WindowsPortable {
             executable: PathBuf::from(r"C:\JPEG Viewer\jpeg_viewer.exe"),
         };
-        assert_eq!(plan.asset_name("x64"), "JPEG-Viewer-Portable-x64.zip");
+        assert_eq!(
+            plan.asset_name("x64", "1.2.3"),
+            "JPEG-Viewer-Portable-x64.zip"
+        );
     }
 
     #[cfg(windows)]

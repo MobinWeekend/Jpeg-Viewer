@@ -63,7 +63,10 @@ impl crate::app::types::ViewerApp {
             .settings_manager
             .path()
             .with_file_name("workspace_session.txt");
+        #[cfg(debug_assertions)]
         let worker_started = self.start_workspace_session_load(path, ctx);
+        #[cfg(not(debug_assertions))]
+        let _ = self.start_workspace_session_load(path, ctx);
 
         #[cfg(debug_assertions)]
         startup_timer.finish(if worker_started {
@@ -566,6 +569,7 @@ fn prepare_workspace_session(
     let folder_refresh_timer = crate::app::ui::debug_window::startup_timer(
         "Enumerate restored folder-backed Masonry workspaces",
     );
+    #[cfg(debug_assertions)]
     let mut refreshed_folder_count = 0_usize;
     for tab in &mut tabs {
         if cancellation.load(Ordering::Acquire) {
@@ -578,7 +582,10 @@ fn prepare_workspace_session(
             && tab.folder_masonry
             && let Some(directory) = tab.directory.as_ref()
         {
-            refreshed_folder_count += 1;
+            #[cfg(debug_assertions)]
+            {
+                refreshed_folder_count += 1;
+            }
             let paths = if tab.recursive {
                 let mut paths =
                     crate::app::queues::collect_folder_images_cancellable(directory, cancellation)?;

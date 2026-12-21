@@ -432,6 +432,7 @@ impl MipmapUploadState {
         self.ready
     }
 
+    #[cfg(debug_assertions)]
     fn estimated_additional_gpu_bytes(&self) -> u64 {
         if self.wgpu_allocated_bytes > 0 {
             return self.wgpu_allocated_bytes;
@@ -457,6 +458,7 @@ impl MipmapUploadState {
 
 /// Estimated extra GPU memory held by a progressive mipmap chain. The base
 /// egui texture is accounted for by its TextureHandle separately.
+#[cfg(debug_assertions)]
 pub(crate) fn estimated_additional_gpu_bytes(state: &SharedMipmapState) -> u64 {
     state
         .lock()

@@ -776,6 +776,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select-builds.outputs.appimage_matrix) }}
+    # Ubuntu 22.04 is the oldest still-supported Ubuntu LTS baseline used by
+    # the AppImage catalog's launch tests.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -789,8 +791,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libdbus-1-dev libx11-dev \
-            libxkbcommon-dev libwayland-dev libegl1-mesa-dev libgl1-mesa-dev \
-            wget file libfuse2
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri \
+            wget curl file libfuse2 xvfb xauth desktop-file-utils
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@1.99.1
@@ -821,6 +824,7 @@ jobs:
           install -m644 LICENSE AppDir/LICENSE
           cp packaging/linux/com.jpegviewer.JpegViewer.desktop AppDir/com.jpegviewer.JpegViewer.desktop
           cp packaging/icons/512x512/com.jpegviewer.JpegViewer.png AppDir/jpeg_viewer.png
+          desktop-file-validate AppDir/com.jpegviewer.JpegViewer.desktop
           cat > AppDir/AppRun <<'APP_RUN'
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
@@ -833,24 +837,68 @@ jobs:
             "https://github.com/linuxdeploy/linuxdeploy/releases/download/${LINUXDEPLOY_VERSION}/linuxdeploy-${{ matrix.appimage_arch }}.AppImage" \
             -o linuxdeploy.AppImage
           chmod +x linuxdeploy.AppImage
+          XKBCOMMON_X11_LIB="$(ldconfig -p | awk '$1 == "libxkbcommon-x11.so.0" { print $NF; exit }')"
+          test -n "$XKBCOMMON_X11_LIB" || {
+            echo 'libxkbcommon-x11.so.0 was not installed in the AppImage build environment' >&2
+            exit 1
+          }
+
           APPIMAGE_EXTRACT_AND_RUN=1 ARCH='${{ matrix.appimage_arch }}' \
             ./linuxdeploy.AppImage --appdir AppDir \
+              --executable AppDir/usr/bin/jpeg_viewer \
+              --library "$XKBCOMMON_X11_LIB" \
               --desktop-file AppDir/com.jpegviewer.JpegViewer.desktop \
               --icon-file AppDir/jpeg_viewer.png --output appimage
 
           APPIMAGE_FILE="$(find . -maxdepth 1 -type f -iname '*.appimage' ! -name 'linuxdeploy.AppImage' -print -quit)"
           test -n "$APPIMAGE_FILE" || { echo 'linuxdeploy produced no AppImage'; exit 1; }
-          mv "$APPIMAGE_FILE" "JPEG-Viewer-Linux-${{ matrix.arch }}.AppImage"
-          file "JPEG-Viewer-Linux-${{ matrix.arch }}.AppImage"
-          ./"JPEG-Viewer-Linux-${{ matrix.arch }}.AppImage" --appimage-extract >/dev/null
+          APPIMAGE_NAME="JPEG-Viewer-${JPEG_VIEWER_VERSION}-${{ matrix.appimage_arch }}.AppImage"
+          mv "$APPIMAGE_FILE" "$APPIMAGE_NAME"
+          file "$APPIMAGE_NAME"
+          ./$APPIMAGE_NAME --appimage-extract >/dev/null
           python3 scripts/theme_package.py verify-directory squashfs-root --themes-path usr/share/jpeg-viewer/themes
+          find squashfs-root/usr/lib -name 'libxkbcommon-x11.so.0*' -print -quit | grep -q . || {
+            echo 'AppImage does not contain libxkbcommon-x11.so.0' >&2
+            exit 1
+          }
+          if ldd squashfs-root/usr/bin/jpeg_viewer 2>/dev/null | grep -q 'not found'; then
+            echo 'AppImage executable has unresolved shared-library dependencies:' >&2
+            ldd squashfs-root/usr/bin/jpeg_viewer >&2 || true
+            exit 1
+          fi
           rm -rf squashfs-root
+
+      - name: Smoke-test AppImage when update checks cannot reach the network
+        shell: bash
+        run: |
+          set -euo pipefail
+          APPIMAGE_NAME="JPEG-Viewer-${JPEG_VIEWER_VERSION}-${{ matrix.appimage_arch }}.AppImage"
+          TEST_HOME="$(mktemp -d)"
+          trap 'rm -rf "$TEST_HOME"' EXIT
+          set +e
+          timeout --signal=TERM --kill-after=5s 12s \
+            xvfb-run -a -s '-screen 0 1280x800x24' \
+            env HOME="$TEST_HOME" XDG_CONFIG_HOME="$TEST_HOME/.config" \
+              APPIMAGE_EXTRACT_AND_RUN=1 \
+              HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
+              http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
+              ALL_PROXY=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9 \
+              NO_PROXY= no_proxy= \
+              "./$APPIMAGE_NAME" >"$TEST_HOME/app.log" 2>&1
+          status=$?
+          set -e
+          if [[ "$status" -ne 124 ]]; then
+            cat "$TEST_HOME/app.log"
+            echo "AppImage exited before the smoke-test timeout (status $status)." >&2
+            exit 1
+          fi
+          echo 'AppImage stayed open for 12 seconds while its HTTPS update check was blocked.'
 
       - name: Upload AppImage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appimage-${{ matrix.arch }}
-          path: JPEG-Viewer-Linux-${{ matrix.arch }}.AppImage
+          path: JPEG-Viewer-${{ env.JPEG_VIEWER_VERSION }}-${{ matrix.appimage_arch }}.AppImage
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -1375,8 +1423,8 @@ jobs:
             'JPEG-Viewer-macOS-Intel-x64.dmg'
             'JPEG-Viewer-macOS-Apple-Silicon-ARM64.zip'
             'JPEG-Viewer-macOS-Apple-Silicon-ARM64.dmg'
-            'JPEG-Viewer-Linux-x64.AppImage'
-            'JPEG-Viewer-Linux-ARM64.AppImage'
+            "JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage"
+            "JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage"
             'JPEG-Viewer-Fedora-x64.rpm'
             'JPEG-Viewer-Fedora-ARM64.rpm'
             'JPEG-Viewer-Arch-x64.pkg.tar.zst'
@@ -1444,8 +1492,8 @@ jobs:
           | [![Arch Linux](https://img.shields.io/badge/Arch%20Linux-ARM64-1793D1?style=flat-square&logo=archlinux&logoColor=white)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Arch-ARM64.pkg.tar.zst) | 📦 PKG.TAR.ZST package | [PKG.TAR.ZST](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Arch-ARM64.pkg.tar.zst) |
           | [![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Linux-x64.flatpak) | 📦 Flatpak bundle | [FLATPAK](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Linux-x64.flatpak) |
           | [![Linux](https://img.shields.io/badge/Linux-ARM64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Linux-ARM64.flatpak) | 📦 Flatpak bundle | [FLATPAK](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Linux-ARM64.flatpak) |
-          | [![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Linux-x64.AppImage) | 🚀 AppImage | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Linux-x64.AppImage) |
-          | [![Linux](https://img.shields.io/badge/Linux-ARM64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Linux-ARM64.AppImage) | 🚀 AppImage | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-Linux-ARM64.AppImage) |
+          | [![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage) | 🚀 AppImage | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage) |
+          | [![Linux](https://img.shields.io/badge/Linux-ARM64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage) | 🚀 AppImage | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage) |
 
           **Checksums:** [SHA256SUMS](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/SHA256SUMS)
 

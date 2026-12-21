@@ -3,13 +3,13 @@
 
 use crate::app::constants::MAX_TILE_SIZE;
 use crate::app::texture_mipmap::{
-    SharedMipmapState, append_mipmap_upload_callback, estimated_additional_gpu_bytes,
-    start_virtual_tile_mipmap_upload, uses_wgpu_mipmap_textures,
+    SharedMipmapState, append_mipmap_upload_callback, start_virtual_tile_mipmap_upload,
+    uses_wgpu_mipmap_textures,
 };
 #[cfg(debug_assertions)]
 use crate::app::texture_mipmap::{
-    record_virtual_tile_evictions, record_virtual_tile_failed, record_virtual_tile_ready,
-    record_virtual_tile_request,
+    estimated_additional_gpu_bytes, record_virtual_tile_evictions, record_virtual_tile_failed,
+    record_virtual_tile_ready, record_virtual_tile_request,
 };
 use crate::imaging::core::DecodedImage;
 use eframe::egui;
@@ -673,6 +673,7 @@ impl VirtualTexture {
 
     /// Approximate currently resident tile texture storage, including mipmap
     /// allocations that have already been created by the active renderer.
+    #[cfg(debug_assertions)]
     pub(crate) fn estimated_gpu_texture_bytes(&self) -> u64 {
         self.tiles.iter().fold(0_u64, |total, tile| {
             let Some(_texture) = tile.texture.as_ref() else {
