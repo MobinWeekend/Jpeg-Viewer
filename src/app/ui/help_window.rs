@@ -192,16 +192,46 @@ fn render_shortcut_label(ui: &mut egui::Ui, shortcut: &str, key_width: f32) {
     );
 }
 
-fn render_help_bullet(ui: &mut egui::Ui, text: &str) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(
-            egui::RichText::new("•")
-                .strong()
-                .color(ui.visuals().hyperlink_color),
+/// Widest comfortable line of help text, in points.
+const READING_WIDTH: f32 = 720.0;
+const BODY_SIZE: f32 = 14.0;
+
+fn help_heading(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(14.0);
+    ui.label(egui::RichText::new(title).size(16.0).strong());
+    ui.add_space(6.0);
+}
+
+fn help_paragraph(ui: &mut egui::Ui, text: &str) {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .size(BODY_SIZE)
+                .line_height(Some(BODY_SIZE * 1.5)),
+        )
+        .wrap(),
+    );
+}
+
+/// A marker with wrapped text beside it, so later lines stay indented.
+fn help_item(ui: &mut egui::Ui, marker: &str, text: &str) {
+    ui.horizontal_top(|ui| {
+        ui.add_sized(
+            [18.0, BODY_SIZE * 1.5],
+            egui::Label::new(
+                egui::RichText::new(marker)
+                    .size(BODY_SIZE)
+                    .strong()
+                    .color(ui.visuals().hyperlink_color),
+            ),
         );
-        ui.label(egui::RichText::new(text).size(12.8));
+        ui.vertical(|ui| help_paragraph(ui, text));
     });
-    ui.add_space(3.0);
+    ui.add_space(6.0);
+}
+
+fn render_help_bullet(ui: &mut egui::Ui, text: &str) {
+    help_item(ui, "•", text);
 }
 
 fn help_nav_item(
@@ -256,7 +286,6 @@ impl ViewerApp {
             ctx.data_mut(|data| data.insert_temp(initialized_id, true));
         }
         let mut close_requested = false;
-        let mut close_button_clicked = false;
         let tab_id = egui::Id::unique(("jpeg_viewer_help_tab", generation));
         let mut active_tab = ctx
             .data(|data| data.get_temp::<HelpTab>(tab_id))
@@ -265,7 +294,9 @@ impl ViewerApp {
 
         ctx.show_viewport_immediate(viewport_id, builder, |ui, _class| {
                 let viewport_ctx = ui.ctx().clone();
-                if viewport_ctx.input(|input| input.viewport().close_requested()) {
+                let escape = !viewport_ctx.egui_wants_keyboard_input()
+                    && viewport_ctx.input(|input| input.key_pressed(egui::Key::Escape));
+                if escape || viewport_ctx.input(|input| input.viewport().close_requested()) {
                     close_requested = true;
                     viewport_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     return;
@@ -292,7 +323,6 @@ impl ViewerApp {
                     .show(ui, |ui| {
                         let available = ui.available_size_before_wrap();
                         let width = available.x.max(1.0);
-                        let height = available.y.max(1.0);
                         let border = ui.visuals().widgets.noninteractive.bg_stroke.color;
                         let weak_text = ui.visuals().weak_text_color();
 
@@ -317,19 +347,11 @@ impl ViewerApp {
                             header.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |meta| {
-                                    if meta
-                                        .add(egui::Button::new("×").min_size(egui::vec2(30.0, 30.0)))
-                                        .on_hover_text("Close Help")
-                                        .clicked()
-                                    {
-                                        close_button_clicked = true;
-                                        meta.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                                    }
                                     egui::Frame::new()
                                         .fill(meta.visuals().faint_bg_color)
                                         .stroke(egui::Stroke::new(0.7, border))
                                         .corner_radius(crate::ui_theme::widget_corner_radius(meta.ctx()))
-                                        .inner_margin(egui::Margin::symmetric(32, 4))
+                                        .inner_margin(egui::Margin::symmetric(10, 4))
                                         .show(meta, |meta| {
                                             meta.label(
                                                 egui::RichText::new(format!(
@@ -349,7 +371,8 @@ impl ViewerApp {
                 ui.separator();
                 ui.add_space(8.0);
 
-                let body_height = (height - 105.0).max(180.0);
+                // Whatever is left once the footer links have their row.
+                let body_height = (ui.available_height() - 34.0).max(180.0);
                 ui.allocate_ui_with_layout(
                     egui::vec2(width, body_height),
                     egui::Layout::left_to_right(egui::Align::Min),
@@ -415,19 +438,19 @@ impl ViewerApp {
                                     "A GPU-accelerated Rust image viewer focused on a clean, responsive viewing experience.",
                                 ),
                             };
-                            content.label(egui::RichText::new(heading).size(19.0).strong());
-                            content.label(egui::RichText::new(subtitle).size(12.5).color(weak_text));
+                            content.label(egui::RichText::new(heading).size(22.0).strong());
+                            content.label(egui::RichText::new(subtitle).size(13.5).color(weak_text));
                             content.add_space(8.0);
-                            egui::Frame::new()
-                                .fill(content.visuals().extreme_bg_color)
-                                .stroke(egui::Stroke::new(0.7, border))
-                                .corner_radius(crate::ui_theme::widget_corner_radius(content.ctx()))
-                                .inner_margin(egui::Margin::same(13))
-                                .show(content, |panel| {
-                                    egui::ScrollArea::vertical()
-                                        .id_salt(("jpeg_viewer_help_content", generation, active_tab))
-                                        .auto_shrink([false, false])
-                                        .show(panel, |article| match active_tab {
+                            content.separator();
+                            egui::ScrollArea::vertical()
+                                .id_salt(("jpeg_viewer_help_content", generation, active_tab))
+                                .auto_shrink([false, false])
+                                .show(content, |scroll| {
+                                    let width = (scroll.available_width() - 16.0).min(READING_WIDTH);
+                                    scroll.vertical(|article| {
+                                        article.set_width(width);
+                                        article.add_space(4.0);
+                                        match active_tab {
                                             HelpTab::Overview => Self::render_help_overview(article),
                                             HelpTab::Keyboard => Self::render_keyboard_help(article),
                                             HelpTab::Mouse => Self::render_mouse_help(article),
@@ -435,7 +458,22 @@ impl ViewerApp {
                                             HelpTab::PrintingConversion => Self::render_printing_conversion_help(article),
                                             HelpTab::CargoVersions => Self::render_cargo_versions(article),
                                             HelpTab::About => Self::render_about(article),
-                                        });
+                                        }
+                                        let next = match active_tab {
+                                            HelpTab::Overview => Some((HelpTab::Keyboard, "Keyboard")),
+                                            HelpTab::Keyboard => Some((HelpTab::Mouse, "Mouse & touch")),
+                                            HelpTab::Mouse => Some((HelpTab::Tips, "Tips & workflows")),
+                                            HelpTab::Tips => Some((HelpTab::PrintingConversion, "Printing & conversion")),
+                                            _ => None,
+                                        };
+                                        if let Some((tab, label)) = next {
+                                            article.add_space(16.0);
+                                            if crate::app::ui::button(article, format!("Next: {label} →").as_str()).clicked() {
+                                                active_tab = tab;
+                                            }
+                                        }
+                                        article.add_space(12.0);
+                                    });
                                 });
                         });
                     },
@@ -474,10 +512,6 @@ impl ViewerApp {
                     });
             });
 
-        if close_button_clicked {
-            close_requested = true;
-        }
-
         if active_tab != previous_tab {
             ctx.data_mut(|data| data.insert_temp(tab_id, active_tab));
         }
@@ -488,111 +522,65 @@ impl ViewerApp {
     }
 
     fn render_help_overview(ui: &mut egui::Ui) {
-        ui.add_space(2.0);
-        ui.label(
-            egui::RichText::new("FEATURES")
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
-
-        // Two columns are useful on wide windows; a single readable list is much
-        // easier to scan at 512px and avoids squeezing descriptions into narrow cards.
-        // some feel stupid to boast about and considering I want the user to quickly see the keyboard shortcuts, I commented most out :)
-        let features = [
-            "Browse common raster, animated, vector, and camera RAW formats",
-            "Open images inside ZIP, 7z, and RAR archives without extracting them",
-            "Browse, Queue, Favorites, and Info sidebar tabs",
-            "Firefox-style workspace tabs with drag-and-drop and keyboard reordering",
-            "Image-tab pop-outs with click-through, opacity, monitor-aware DVD and Ball movement, right-drag throws, hover controls, and looping GIF playback",
-            "Local and Folder Masonry galleries with size-adaptive thumbnails, sorting, recursive folder sections, multi-select, and a centered eye marker on the current image",
-            "Masonry Ctrl+click enters Select mode; plain clicks toggle entries while Select mode is active, with hover and selection feedback shown independently",
-            "Print images and Masonry selections with Best Fit, Masonry Grid, Nesting, physical sizing, halftone preview, and PDF export",
-            "Batch-convert Masonry selections to seven output formats with size limits, configurable worker threads, and destination choices",
-            "Loaded Folder Masonry views update after file moves and deletes",
-            "Open Compare from View → Compare or the hamburger menu; drop images or add multiple files with the picker",
-            "Independent comparison workspaces with per-pane removal, synchronized pan/zoom, right-click anchor placement, split reordering, and anchor-based rotation/alignment",
-            "Save and load .jvq queues; reorder queue and favorite entries",
-            "Edit supported raster files: crop, rotate, flip, adjust color, undo/redo, and export",
-            "GIF playback controls and configurable slideshow transitions and motion",
-            "Desktop looks for JPEG Viewer, COSMIC, GNOME / Adwaita, and Windows 98",
-            "UI scaling, custom accents, transparency checkerboard, and optional OS/DE glass",
-            "Background decoding, preloading, cache controls, and tiled rendering for very large images",
-            "Optional single-instance mode forwards later file opens and multi-file selections to the running window",
-            "Adjustable main-view padding, double-left-click image fitting, 20% pan visibility clamp, and automatic or one-time window fitting around the current image",
-            "File actions include Open With, locate, rename, copy path, and trash where supported",
-        ];
-
-        if ui.available_width() >= 680.0 {
-            ui.columns(2, |columns| {
-                for (index, feature) in features.iter().enumerate() {
-                    let column = index % 2;
-                    columns[column].horizontal_wrapped(|ui| {
-                        ui.label(
-                            egui::RichText::new("•")
-                                .strong()
-                                .color(ui.visuals().hyperlink_color),
-                        );
-                        ui.label(egui::RichText::new(*feature).size(13.0));
-                    });
-                    columns[column].add_space(3.0);
-                }
-            });
-        } else {
-            for feature in features {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        egui::RichText::new("•")
-                            .strong()
-                            .color(ui.visuals().hyperlink_color),
-                    );
-                    ui.label(egui::RichText::new(feature).size(13.0));
-                });
-                ui.add_space(2.0);
-            }
+        help_heading(ui, "Start here");
+        for (number, step) in [
+            "Drag an image, folder or archive (ZIP, 7z, RAR) into the window.",
+            "Move between images with the arrow keys or the scroll wheel.",
+            "Double-click to fit the image, and again to see it at 100%.",
+            "Press F5 for Settings, and F1 to come back to this guide.",
+        ]
+        .iter()
+        .enumerate()
+        {
+            help_item(ui, &format!("{}.", number + 1), step);
         }
 
-        ui.add_space(5.0);
-        egui::Frame::group(ui.style())
-            .inner_margin(egui::Margin::same(8))
-            .show(ui, |ui| {
-                ui.label(egui::RichText::new("GETTING STARTED").small().strong());
-                ui.add_space(3.0);
-                for item in [
-                    "Drag an image, folder, or supported archive into the window to open it.",
-                    "Use File → Open Folder + Subfolders to include nested folders.",
-                    "Open Compare from View → Compare or the hamburger menu; drop images or choose Add Images…",
-                    "Open an Image tab's POP-OUT status button to show the right-hand controls sidebar for its floating window, click-through, size, DVD and Ball tricks",
-                    "In Ball mode, right-drag the pop-out image to throw it; left-drag moves the window",
-                    "Press F5 to open Settings. Press F1 in the viewer to open Help & About.",
-                    "Use the Keyboard and Mouse tabs for the complete control reference.",
-                ] {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new("•").color(ui.visuals().hyperlink_color));
-                        ui.label(egui::RichText::new(item).size(13.0));
-                    });
-                }
-            });
-        ui.add_space(4.0);
+        for (title, items) in [
+            (
+                "Browse",
+                &[
+                    "Common raster, animated, vector and camera RAW formats, including files inside archives.",
+                    "Masonry galleries with folder sections, multi-select and search by name or tags.",
+                    "Workspace tabs, image pop-outs and side-by-side Compare with synchronised zoom.",
+                ][..],
+            ),
+            (
+                "Organise",
+                &[
+                    "Browse, Queue, Favorites and Info tabs in the sidebar.",
+                    "Save viewing queues as .jvq files.",
+                    "Rename, move, copy, trash, locate or open files in another program.",
+                ][..],
+            ),
+            (
+                "Edit and export",
+                &[
+                    "Crop, rotate, flip, resize, correct perspective and adjust colour, with undo.",
+                    "Print layouts, PDF export and batch conversion.",
+                ][..],
+            ),
+            (
+                "Make it yours",
+                &[
+                    "Desktop looks, accent colours, interface scaling and window behaviour.",
+                    "Slideshow timing, transitions and motion.",
+                ][..],
+            ),
+        ] {
+            help_heading(ui, title);
+            for item in items {
+                render_help_bullet(ui, item);
+            }
+        }
     }
 
     fn render_about(ui: &mut egui::Ui) {
         ui.add_space(2.0);
-        ui.label(
-            egui::RichText::new("CREDITS")
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
-        ui.label("Created by Mobin Sasanpour. Built with the Rust ecosystem, eframe, and egui, alongside the image decoding and platform libraries listed in the project manifests.");
+        help_heading(ui, "Credits");
+        help_paragraph(ui, "Created by Mobin Sasanpour. Built with the Rust ecosystem, eframe, and egui, alongside the image decoding and platform libraries listed in the project manifests.");
         ui.add_space(10.0);
-        ui.label(
-            egui::RichText::new("PROJECT")
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
-        ui.label("Source code, releases, issue tracking, and project contributions are hosted on GitHub.");
+        help_heading(ui, "Project");
+        help_paragraph(ui, "Source code, releases, issue tracking, and project contributions are hosted on GitHub.");
         ui.add_space(7.0);
         ui.horizontal_wrapped(|ui| {
             for (label, url) in [
@@ -606,12 +594,7 @@ impl ViewerApp {
             }
         });
         ui.add_space(10.0);
-        ui.label(
-            egui::RichText::new("SOCIAL")
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
+        help_heading(ui, "Social");
         ui.horizontal_wrapped(|ui| {
             for (label, url) in [("Instagram ↗", INSTAGRAM_URL), ("X (Twitter) ↗", X_URL)] {
                 let response = ui.add(egui::Button::new(label));
@@ -625,12 +608,7 @@ impl ViewerApp {
 
     fn render_cargo_versions(ui: &mut egui::Ui) {
         ui.add_space(2.0);
-        ui.label(
-            egui::RichText::new("VERSIONS USED BY THIS PROJECT")
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
+        help_heading(ui, "Versions used by this project");
         ui.add_space(7.0);
 
         let rust_version = env!("JPEG_VIEWER_RUST_VERSION");
@@ -693,15 +671,46 @@ impl ViewerApp {
     }
 
     fn render_keyboard_help(ui: &mut egui::Ui) {
-        ui.add_space(2.0);
+        let filter_id = egui::Id::unique("help_shortcut_filter");
+        let mut filter = ui
+            .ctx()
+            .data(|data| data.get_temp::<String>(filter_id))
+            .unwrap_or_default();
+        ui.add(
+            egui::TextEdit::singleline(&mut filter)
+                .hint_text("🔍 Filter shortcuts, e.g. zoom or Ctrl")
+                .margin(egui::Margin::symmetric(10, 7))
+                .desired_width(f32::INFINITY),
+        );
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(filter_id, filter.clone()));
+        ui.add_space(4.0);
         ui.label(
-            egui::RichText::new("Shortcuts are paused while a text field has keyboard focus.")
+            egui::RichText::new("Shortcuts are paused while you type in a text field.")
                 .small()
                 .weak(),
         );
-        ui.add_space(5.0);
+        ui.add_space(8.0);
 
-        Self::render_shortcut_group(
+        let needle = filter.trim().to_lowercase();
+        let mut matched = false;
+        let mut group = |ui: &mut egui::Ui, title: &str, id: &str, rows: &[(&str, &str)]| {
+            let rows: Vec<(&str, &str)> = rows
+                .iter()
+                .copied()
+                .filter(|(key, description)| {
+                    needle.is_empty()
+                        || key.to_lowercase().contains(&needle)
+                        || description.to_lowercase().contains(&needle)
+                })
+                .collect();
+            if !rows.is_empty() {
+                matched = true;
+                Self::render_shortcut_group(ui, title, id, &rows);
+            }
+        };
+
+        group(
             ui,
             "Navigation",
             "help_navigation",
@@ -713,7 +722,7 @@ impl ViewerApp {
                 ("Ctrl+◀ / Ctrl+▶", "Jump to first / last image"),
             ],
         );
-        Self::render_shortcut_group(
+        group(
             ui,
             "Zoom & view",
             "help_zoom_view",
@@ -723,10 +732,10 @@ impl ViewerApp {
                 ("S / ↓ / 0", "Fit image to window"),
                 ("Ctrl+Alt+W", "Wrap window around the current image"),
                 ("Scroll", "Navigate images; Ctrl + scroll zooms"),
-                ("Double-left-click", "Fit image to window"),
+                ("Double-left-click", "Fit, then switch between fit and 100%"),
             ],
         );
-        Self::render_shortcut_group(
+        group(
             ui,
             "Display & general",
             "help_display",
@@ -738,7 +747,7 @@ impl ViewerApp {
                 ("Escape", "Exit fullscreen / Close window"),
             ],
         );
-        Self::render_shortcut_group(
+        group(
             ui,
             "Workspace tabs",
             "help_workspace_tabs",
@@ -756,14 +765,7 @@ impl ViewerApp {
                 ("+", "Choose an image for a separate workspace tab"),
             ],
         );
-        ui.label(
-            egui::RichText::new(
-                "Home is part of the primary Viewer workspace. The + button is in the navigation overlay. When enabled, workspace tabs share the custom title-bar row; in fullscreen they return to the main view.",
-            )
-            .small()
-            .weak(),
-        );
-        Self::render_shortcut_group(
+        group(
             ui,
             "GIF controls",
             "help_gif",
@@ -774,7 +776,7 @@ impl ViewerApp {
                 ("P", "Reset GIF speed to 1x"),
             ],
         );
-        Self::render_shortcut_group(
+        group(
             ui,
             "Slideshow",
             "help_slideshow",
@@ -788,7 +790,7 @@ impl ViewerApp {
                 ),
             ],
         );
-        Self::render_shortcut_group(
+        group(
             ui,
             "Collections & editing",
             "help_collections",
@@ -802,7 +804,7 @@ impl ViewerApp {
                 ),
             ],
         );
-        Self::render_shortcut_group(
+        group(
             ui,
             "File management",
             "help_file_management",
@@ -811,10 +813,15 @@ impl ViewerApp {
                 ("Ctrl+Shift+O", "Open folder dialog"),
                 ("F2", "Rename current filesystem image"),
                 ("Delete", "Move current image to trash"),
-                ("Ctrl+C", "Copy image to clipboard"),
+                ("Ctrl+C", "Copy the image to the clipboard"),
+                ("Ctrl+F", "Search in Masonry"),
+                ("Ctrl+P", "Print"),
                 ("Ctrl+Shift+C", "Copy file path to clipboard"),
             ],
         );
+            if !matched {
+            help_paragraph(ui, "No shortcut matches that filter.");
+        }
     }
 
     fn render_mouse_help(ui: &mut egui::Ui) {
@@ -828,7 +835,7 @@ impl ViewerApp {
                 ("Scroll", "Navigate between images"),
                 ("Ctrl + Scroll", "Zoom in / out"),
                 ("Right Drag", "Zoom in / out"),
-                ("Double-click Right", "Fit image to window"),
+                ("Double-click Left on image", "Fit, then switch between fit and 100%"),
                 (
                     "Touchpad scroll",
                     "Navigate images; Ctrl + scroll zooms unless inverted in Settings",
@@ -876,49 +883,52 @@ impl ViewerApp {
     }
 
     fn render_help_tips(ui: &mut egui::Ui) {
-        ui.add_space(2.0);
-
-        let tips = [
-            "Drag an image, folder, or supported archive into the window to open it.",
-            "Use File → Open Folder + Subfolders to include images from every nested folder.",
-            "Settings → General → Input can make folder drag-and-drop include all subfolders.",
-            "Use Settings → Look to choose Automatic, JPEG Viewer, COSMIC, GNOME / Adwaita, or Windows 98 styling.",
-            "Windows 98 look includes an optional dial-up-style image reveal and adjustable connection speed.",
-            "OS/DE blur or glass depends on compositor support; it can be disabled for fullscreen.",
-            "Disable native window decorations to use the custom frame and its resize edges/corners.",
-            "Use Remap missing root when a saved queue's folder tree has moved.",
-            "Pass one or more file paths on launch: jpeg_viewer image.jpg image2.png.",
-            "Enable Settings → General → Startup → Run only one instance to forward later launches to the existing window; restart after changing it.",
-            "Select multiple files in your file manager to open that selection without indexing neighboring files when single-instance mode is enabled.",
-            "Double-left-click the image to fit it to the view. Panning keeps at least 20% of the image visible.",
-            "Settings → Viewing controls image padding and automatic window sizing; View → Wrap Window Around Image (Ctrl+Alt+W) performs a one-time fit.",
-            "If the file extension does not match the detected format, the toolbar may offer a rename suggestion.",
-            "Very large images can use tiled virtual textures; tune Advanced settings if memory use is high.",
-        ];
-
-        for (index, tip) in tips.iter().enumerate() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    egui::RichText::new(format!("{:02}", index + 1))
-                        .monospace()
-                        .small()
-                        .strong()
-                        .color(ui.visuals().hyperlink_color),
-                );
-                ui.label(egui::RichText::new(*tip).size(13.0));
-            });
-            ui.add_space(4.0);
+        for (title, tips) in [
+            (
+                "Opening images",
+                &[
+                    "Use File → Open Folder + Subfolders to include every nested folder.",
+                    "Settings → General → Input can make dropped folders include their subfolders.",
+                    "Pass files on the command line: jpeg_viewer image.jpg image2.png",
+                    "Run only one instance (Settings → General → Startup) sends later launches to the open window. Restart after changing it.",
+                    "Use Remap missing root when the folder of a saved queue has moved.",
+                ][..],
+            ),
+            (
+                "Finding images in Masonry",
+                &[
+                    "Press Ctrl+F to search. Small typos are fine.",
+                    "Search tags and details, for example camera:canon, rating>=4, size>2mb or landscape.",
+                    "Put - before a term to exclude it. The ? beside the search box lists everything.",
+                ][..],
+            ),
+            (
+                "Viewing and appearance",
+                &[
+                    "Panning always keeps at least 20% of the image on screen.",
+                    "Ctrl+Alt+W wraps the window around the current image once.",
+                    "Settings → Look changes the desktop style. Blur and glass depend on your system.",
+                    "Turn off native window decorations to use the custom frame and its resize edges.",
+                ][..],
+            ),
+            (
+                "Files and performance",
+                &[
+                    "If a file extension does not match its content, the toolbar may offer to rename it.",
+                    "For high memory use with very large images, adjust the Advanced settings.",
+                ][..],
+            ),
+        ] {
+            help_heading(ui, title);
+            for tip in tips {
+                render_help_bullet(ui, tip);
+            }
         }
     }
 
     fn render_printing_conversion_help(ui: &mut egui::Ui) {
         ui.add_space(2.0);
-        ui.label(
-            egui::RichText::new("PRINT IMAGES")
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
+        help_heading(ui, "Print images");
         render_help_bullet(
             ui,
             "Open printing with File → Print, Ctrl+P, or Print… from an image context menu. In Masonry, use Print selected in the selection toolbar or right-click a selected tile and choose Print… to print the selection.",
@@ -937,12 +947,7 @@ impl ViewerApp {
         );
 
         ui.add_space(5.0);
-        ui.label(
-            egui::RichText::new("PAPER, MARGINS & PHYSICAL SIZE")
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
+        help_heading(ui, "Paper, margins & physical size");
         render_help_bullet(
             ui,
             "Choose A3, A4, A5, B5, US Letter, US Legal, Tabloid, Photo 4 × 6, Photo 5 × 7, or custom paper dimensions. Orientation is selected as Portrait or Landscape.",
@@ -965,12 +970,7 @@ impl ViewerApp {
         );
 
         ui.add_space(5.0);
-        ui.label(
-            egui::RichText::new("COLOUR, HALFTONE & OUTPUT")
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
+        help_heading(ui, "Colour, halftone & output");
         render_help_bullet(
             ui,
             "Brightness and contrast can apply to the whole document or only the selected photo. Grayscale is independent of Halftone AM screen: colour mode simulates separate C, M, Y, and K screens, while grayscale mode uses a single K screen.",
@@ -990,12 +990,7 @@ impl ViewerApp {
 
         ui.add_space(8.0);
         ui.separator();
-        ui.label(
-            egui::RichText::new("BATCH CONVERT FROM MASONRY")
-                .small()
-                .strong()
-                .color(ui.visuals().weak_text_color()),
-        );
+        help_heading(ui, "Batch convert from masonry");
         render_help_bullet(
             ui,
             "Open Masonry and enter selection mode with Select or Ctrl-click a tile. Select all adds every image matching the current search and extension filters; Invert selection toggles only those filtered images. Existing selections outside the active filters are preserved.",
@@ -1034,26 +1029,27 @@ impl ViewerApp {
 
     fn render_shortcut_group(ui: &mut egui::Ui, title: &str, id: &str, rows: &[(&str, &str)]) {
         egui::Frame::group(ui.style())
-            .inner_margin(egui::Margin::same(7))
+            .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
-                ui.label(egui::RichText::new(title).strong().size(13.5));
-                ui.add_space(2.0);
+                ui.set_width(ui.available_width());
+                ui.label(egui::RichText::new(title).strong().size(15.0));
+                ui.add_space(8.0);
                 let key_width = (ui.available_width() * 0.42).clamp(112.0, 220.0);
                 egui::Grid::new(id)
                     .num_columns(2)
-                    .spacing([8.0, 3.0])
+                    .spacing([14.0, 8.0])
                     .show(ui, |ui| {
                         for (key, description) in rows {
                             render_shortcut_label(ui, key, key_width);
                             ui.add(
-                                egui::Label::new(egui::RichText::new(*description).size(12.5))
+                                egui::Label::new(egui::RichText::new(*description).size(13.5))
                                     .wrap(),
                             );
                             ui.end_row();
                         }
                     });
             });
-        ui.add_space(5.0);
+        ui.add_space(10.0);
     }
 
     pub fn toggle_help_menu(&mut self, ctx: &egui::Context) {
