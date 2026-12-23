@@ -13,7 +13,9 @@ pub(in crate::app::queues) const COMPACT_ENTRY_SIZE_THRESHOLD: f32 = 100.0;
 /// Height allocated to one sidebar card, matching the custom card renderer.
 pub(in crate::app::queues) fn entry_card_height(card_width: f32, entry_size: f32) -> f32 {
     if entry_size < COMPACT_ENTRY_SIZE_THRESHOLD {
-        (card_width / 7.0).max(24.0)
+        // Rows grow with the size slider: 26 points at the smallest setting.
+        let height = 26.0 + (entry_size - CELL_MIN).max(0.0) * 1.1;
+        height.min(card_width.max(26.0))
     } else {
         card_width.max(1.0)
     }
@@ -88,7 +90,8 @@ mod tests {
 
     #[test]
     fn compact_and_regular_card_heights_match_the_renderer_geometry() {
-        assert_eq!(super::entry_card_height(280.0, 96.0), 40.0);
+        assert_eq!(super::entry_card_height(280.0, 64.0), 26.0);
+        assert!(super::entry_card_height(280.0, 96.0) > super::entry_card_height(280.0, 72.0));
         assert_eq!(super::entry_card_height(180.0, 112.0), 180.0);
         assert_eq!(super::entry_card_height(180.0, 176.0), 180.0);
     }

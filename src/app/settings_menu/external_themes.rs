@@ -268,7 +268,7 @@ fn render_theme_combo(
         ui.label(egui::RichText::new(label).strong());
         egui::ComboBox::from_id_salt(id_salt)
             .selected_text(theme_label(selected, registry))
-            .width((ui.available_width() - 8.0).max(170.0))
+            .width((ui.available_width() - 8.0).max(80.0))
             .show_ui(ui, |ui| {
                 ui.selectable_value(selected, "auto".to_owned(), "Automatic (desktop default)");
                 for (id, definition) in registry.iter() {

@@ -215,12 +215,6 @@ impl crate::app::types::ViewerApp {
                     },
                 );
             }
-            MasonryAction::OpenSelected => {
-                for entry in selected_entries {
-                    self.open_entry_in_image_tab(entry, false, ctx);
-                }
-                self.queue_status = Some("Selected images opened in background tabs.".into());
-            }
             MasonryAction::ViewSelected => {
                 self.view_selected_masonry_entries(tab_index, selected_entries, ctx);
             }

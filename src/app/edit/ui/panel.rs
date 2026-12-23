@@ -1,7 +1,7 @@
 //! Main Edit sidebar, adjustment controls, crop settings, and save dialogs.
 use super::controls::{
-    EditAction, edit_button, edit_button_tooltip, edit_icon_button, edit_icon_only_button,
-    edit_section_heading, edit_small_button,
+    EditAction, adjustment_slider, edit_button, edit_button_tooltip, edit_icon_button,
+    edit_icon_only_button, edit_section, edit_small_button,
 };
 use super::crop_geometry::*;
 use crate::app::edit::crop::{CropSpec, PerspectiveQuad};
@@ -110,7 +110,6 @@ impl ViewerApp {
                         sidebar_settings.tricks_backdrop_opacity,
                     );
                 }
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading("Image editor");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -123,28 +122,26 @@ impl ViewerApp {
                         }
                     });
                 });
-                ui.separator();
 
                 if let (Some((width, height)), Some(path)) = (dimensions, source_path.as_ref()) {
+                    // File, state and history stay in view while the tools scroll.
                     let full_filename = path
                         .file_name()
                         .unwrap_or_default()
                         .to_string_lossy()
                         .into_owned();
-                    let display_filename = crate::app::queues::sidebar::middle_ellipsis(
-                        &full_filename,
-                        (ui.available_width() / 7.2).floor() as usize,
-                    );
                     ui.add(egui::Label::new(
-                        egui::RichText::new(display_filename).strong(),
-                    ).truncate()).on_hover_text(full_filename);
+                        egui::RichText::new(&full_filename).strong(),
+                    ).truncate()).on_hover_text(&full_filename);
                     ui.horizontal(|ui| {
-                        ui.label(format!("{width} × {height}"));
+                        ui.weak(format!("{width} × {height}"));
                         ui.separator();
-                        ui.label(if dirty { "Unsaved changes" } else { "No unsaved changes" });
+                        if dirty {
+                            ui.colored_label(ui.visuals().warn_fg_color, "● Unsaved changes");
+                        } else {
+                            ui.weak("No unsaved changes");
+                        }
                     });
-                    ui.add_space(6.0);
-
                     ui.horizontal_wrapped(|ui| {
                         if edit_icon_button(ui, crate::app::ui::SvgIcon::Undo, "Undo", can_undo).clicked() {
                             action = Some(EditAction::Undo);
@@ -156,19 +153,19 @@ impl ViewerApp {
                             action = Some(EditAction::Reset);
                         }
                     });
-                    if ui
-                        .add(
-                            crate::app::ui::AppButton::new("Restore to original size")
-                                .tooltip(edit_button_tooltip("Restore to original size"))
-                                .enabled(has_structural_edits),
-                        )
-                        .clicked()
-                    {
-                        action = Some(EditAction::RestoreOriginalSize);
-                    }
-
                     ui.separator();
-                    edit_section_heading(ui, crate::app::ui::SvgIcon::RotateRight, "Transform");
+
+                    // The save actions are pinned below the scrolling tools.
+                    let footer_id = egui::Id::unique("edit_footer_height");
+                    let footer_height = ui
+                        .ctx()
+                        .data(|data| data.get_temp::<f32>(footer_id))
+                        .unwrap_or(110.0);
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .max_height((ui.available_height() - footer_height).max(80.0))
+                        .show(ui, |ui| {
+                        edit_section(ui, crate::app::ui::SvgIcon::RotateRight, "Transform", true, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         if edit_icon_button(ui, crate::app::ui::SvgIcon::RotateLeft, "Rotate left", true).clicked() {
                             action = Some(EditAction::RotateLeft);
@@ -186,49 +183,8 @@ impl ViewerApp {
                         }
                     });
 
-                    ui.separator();
-                    edit_section_heading(ui, crate::app::ui::SvgIcon::Resize, "Resize");
-                    if self.resize_width == 0 || self.resize_height == 0 {
-                        self.resize_width = width;
-                        self.resize_height = height;
-                    }
-                    let mut resize_width = self.resize_width.max(1);
-                    let mut resize_height = self.resize_height.max(1);
-                    let mut resize_linked = self.resize_linked;
-                    crate::ui_theme::switch(ui, &mut resize_linked, "Keep aspect ratio");
-                    let aspect = width as f64 / height.max(1) as f64;
-                    let mut width_changed = false;
-                    let mut height_changed = false;
-                    ui.horizontal(|ui| {
-                        ui.label("Width (px)");
-                        let response = ui.add(egui::DragValue::new(&mut resize_width).range(1..=u32::MAX));
-                        width_changed = response.changed();
-                        response.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label("Height (px)");
-                        let response = ui.add(egui::DragValue::new(&mut resize_height).range(1..=u32::MAX));
-                        height_changed = response.changed();
-                        response.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-                    });
-                    if resize_linked {
-                        if width_changed {
-                            resize_height = ((resize_width as f64 / aspect).round() as u32).max(1);
-                        } else if height_changed {
-                            resize_width = ((resize_height as f64 * aspect).round() as u32).max(1);
-                        }
-                    }
-                    self.resize_width = resize_width;
-                    self.resize_height = resize_height;
-                    self.resize_linked = resize_linked;
-                    if edit_button(ui, "Apply resize").clicked() {
-                        action = Some(EditAction::Resize);
-                    }
-                    ui.small("Crop, resize and perspective operations can be undone. Resize establishes a new crop source; Restore returns to the original dimensions.");
-
-                    ui.separator();
-                    edit_section_heading(ui, crate::app::ui::SvgIcon::Crop, "Crop");
-
+                        });
+                        edit_section(ui, crate::app::ui::SvgIcon::Crop, "Crop and perspective", true, |ui| {
                     let (crop_source_width, crop_source_height) =
                         crop_dimensions.unwrap_or((width, height));
 
@@ -268,7 +224,7 @@ impl ViewerApp {
                     }
                     let perspective_button = ui.add_enabled(
                         !warp_applied,
-                        crate::app::ui::AppButton::new("Perspective document crop")
+                        crate::app::ui::AppButton::new("Perspective (4 corners)")
                             .icon(crate::app::ui::SvgIcon::Crop)
                             .tooltip(edit_button_tooltip("Perspective document crop"))
                             .selected(perspective_tool_active)
@@ -297,6 +253,47 @@ impl ViewerApp {
                         }
                     }
 
+                    if warp_applied {
+                        ui.horizontal_wrapped(|ui| {
+                            if edit_button(ui, "Undo warp").clicked() {
+                                action = Some(EditAction::UndoWarp);
+                            }
+                            if edit_button(ui, "New warp").clicked() {
+                                action = Some(EditAction::NewWarp);
+                            }
+                        });
+                    } else if perspective_tool_active {
+                        if edit_button(ui, "Apply perspective").clicked() {
+                            action = Some(EditAction::PerspectiveWarp);
+                        }
+                    }
+                    if !perspective_tool_active && (crop_tool_active || crop_selection.is_some()) {
+                        if let Some([x, y, crop_w, crop_h]) = crop_selection {
+                            ui.label(format!(
+                                "Selection: {:.0} × {:.0} at ({:.1}, {:.1})",
+                                crop_w, crop_h, x, y
+                            ));
+                            ui.horizontal(|ui| {
+                                if edit_button(ui, "Apply crop").clicked() {
+                                    action = Some(EditAction::Crop);
+                                }
+                                if edit_small_button(ui, "Clear").clicked() {
+                                    crop_selection = None;
+                                    crop_x = 0.0;
+                                    crop_y = 0.0;
+                                    crop_width = crop_source_width as f32;
+                                    crop_height = crop_source_height as f32;
+                                    crop_rotation_deg = 0.0;
+                                    perspective_corners = None;
+                                }
+                            });
+                        } else {
+                            ui.small("No area selected. Pick a ratio to create one.");
+                        }
+                    }
+
+                    if crop_tool_active || perspective_tool_active || crop_selection.is_some() {
+                    ui.separator();
                     let mut preset_changed = false;
                     let original_aspect_ratio = crop_source_width as f32
                         / crop_source_height.max(1) as f32;
@@ -486,28 +483,6 @@ impl ViewerApp {
                     }
 
                     if !perspective_tool_active {
-                        if let Some([x, y, crop_w, crop_h]) = crop_selection {
-                            ui.label(format!(
-                                "Selection: {:.0} × {:.0} at ({:.1}, {:.1})",
-                                crop_w, crop_h, x, y
-                            ));
-                            ui.horizontal(|ui| {
-                                if edit_button(ui, "Apply crop").clicked() {
-                                    action = Some(EditAction::Crop);
-                                }
-                                if edit_small_button(ui, "Clear").clicked() {
-                                    crop_selection = None;
-                                    crop_x = 0.0;
-                                    crop_y = 0.0;
-                                    crop_width = crop_source_width as f32;
-                                    crop_height = crop_source_height as f32;
-                                    crop_rotation_deg = 0.0;
-                                    perspective_corners = None;
-                                }
-                            });
-                        } else {
-                            ui.label("No rectangle selected. Choosing a preset creates the largest region that fits.");
-                        }
                         let coordinates_section = ui.collapsing("Enter crop coordinates", |ui| {
                             let (max_width, max_height) = (crop_source_width, crop_source_height);
                             let mut numeric_crop_changed = false;
@@ -590,79 +565,88 @@ impl ViewerApp {
                     } else {
                         ui.small("Perspective mode uses four independent corner handles; rectangle controls are disabled.");
                     }
-
-                    ui.separator();
-                    edit_section_heading(ui, crate::app::ui::SvgIcon::Crop, "Perspective correction");
-                    if warp_applied {
-                        ui.horizontal(|ui| {
-                            if edit_button(ui, "Undo warp").clicked() {
-                                action = Some(EditAction::UndoWarp);
-                            }
-                            if edit_button(ui, "New warp").clicked() {
-                                action = Some(EditAction::NewWarp);
-                            }
-                        });
-                    } else if perspective_tool_active {
-                        if edit_button(ui, "Apply perspective").clicked() {
-                            action = Some(EditAction::PerspectiveWarp);
-                        }
-                    } else {
-                        ui.small("Enable Perspective document crop to position the four corners.");
                     }
-
-                    ui.separator();
+                        });
+                        edit_section(ui, crate::app::ui::SvgIcon::Brightness, "Colour", true, |ui| {
                     if crate::ui_theme::switch(ui, &mut adjustments.per_channel, "Independent RGB controls") {
                         adjustments_changed = true;
                     }
-                    if !adjustments.per_channel {
-                        edit_section_heading(ui, crate::app::ui::SvgIcon::Palette, "Colour adjustments");
-                        edit_section_heading(ui, crate::app::ui::SvgIcon::Brightness, "Brightness");
-                        let response = ui.add(crate::ui_theme::BorderedSlider::new(egui::Slider::new(&mut adjustments.brightness, -100..=100).show_value(true)));
-                        adjustments_changed |= response.changed();
-                        adjustment_dragging |= response.dragged();
-                        adjustment_drag_stopped |= response.drag_stopped();
-
-                        edit_section_heading(ui, crate::app::ui::SvgIcon::Contrast, "Contrast");
-                        let response = ui.add(crate::ui_theme::BorderedSlider::new(egui::Slider::new(&mut adjustments.contrast, -100..=100).show_value(true)));
-                        adjustments_changed |= response.changed();
-                        adjustment_dragging |= response.dragged();
-                        adjustment_drag_stopped |= response.drag_stopped();
-
-                    }else{
-                        edit_section_heading(ui, crate::app::ui::SvgIcon::Palette, "Independent RGB adjustments");
-                        for (index, name) in ["Red", "Green", "Blue"].iter().enumerate() {
-                            ui.label(*name);
-                            let response = ui.add(crate::ui_theme::BorderedSlider::new(egui::Slider::new(&mut adjustments.brightness_rgb[index], -100..=100).text("Brightness")));
-                            adjustments_changed |= response.changed();
-                            adjustment_dragging |= response.dragged();
-                            adjustment_drag_stopped |= response.drag_stopped();
-                            let response = ui.add(crate::ui_theme::BorderedSlider::new(egui::Slider::new(&mut adjustments.contrast_rgb[index], -100..=100).text("Contrast")));
-                            adjustments_changed |= response.changed();
-                            adjustment_dragging |= response.dragged();
-                            adjustment_drag_stopped |= response.drag_stopped();
-                        }
-                        ui.separator();
+                    let mut slider = |ui: &mut egui::Ui, icon, label: &str, value: &mut i32, range, default| {
+                        let (changed, dragged, released) =
+                            adjustment_slider(ui, icon, label, value, range, default);
+                        adjustments_changed |= changed;
+                        adjustment_dragging |= dragged;
+                        adjustment_drag_stopped |= released;
                     };
-                    edit_section_heading(ui, crate::app::ui::SvgIcon::Saturation, "Saturation");
-                    let response = ui.add(crate::ui_theme::BorderedSlider::new(egui::Slider::new(&mut adjustments.saturation, 0..=200).show_value(true)));
-                    adjustments_changed |= response.changed();
-                    adjustment_dragging |= response.dragged();
-                    adjustment_drag_stopped |= response.drag_stopped();
-
-                    edit_section_heading(ui, crate::app::ui::SvgIcon::Hue, "Hue");
-                    let response = ui.add(crate::ui_theme::BorderedSlider::new(egui::Slider::new(&mut adjustments.hue, -180..=180).show_value(true)));
-                    adjustments_changed |= response.changed();
-                    adjustment_dragging |= response.dragged();
-                    adjustment_drag_stopped |= response.drag_stopped();
-
+                    if adjustments.per_channel {
+                        for (index, name) in ["Red", "Green", "Blue"].iter().enumerate() {
+                            slider(ui, crate::app::ui::SvgIcon::Brightness, &format!("{name} brightness"), &mut adjustments.brightness_rgb[index], -100..=100, 0);
+                            slider(ui, crate::app::ui::SvgIcon::Contrast, &format!("{name} contrast"), &mut adjustments.contrast_rgb[index], -100..=100, 0);
+                        }
+                    } else {
+                        slider(ui, crate::app::ui::SvgIcon::Brightness, "Brightness", &mut adjustments.brightness, -100..=100, 0);
+                        slider(ui, crate::app::ui::SvgIcon::Contrast, "Contrast", &mut adjustments.contrast, -100..=100, 0);
+                    }
+                    slider(ui, crate::app::ui::SvgIcon::Saturation, "Saturation", &mut adjustments.saturation, 0..=200, 100);
+                    slider(ui, crate::app::ui::SvgIcon::Hue, "Hue", &mut adjustments.hue, -180..=180, 0);
+                    ui.add_space(4.0);
                     if edit_icon_button(ui, crate::app::ui::SvgIcon::Reset, "Reset colour adjustments", true).clicked() {
                         adjustments = ImageAdjustments::default();
                         reset_adjustments_clicked = true;
                         adjustments_changed = adjustments != original_adjustments;
                     }
-
-                    ui.separator();
-                    ui.label(egui::RichText::new("Export").strong());
+                        });
+                        edit_section(ui, crate::app::ui::SvgIcon::Resize, "Resize", false, |ui| {
+                    if self.resize_width == 0 || self.resize_height == 0 {
+                        self.resize_width = width;
+                        self.resize_height = height;
+                    }
+                    let mut resize_width = self.resize_width.max(1);
+                    let mut resize_height = self.resize_height.max(1);
+                    let mut resize_linked = self.resize_linked;
+                    crate::ui_theme::switch(ui, &mut resize_linked, "Keep aspect ratio");
+                    let aspect = width as f64 / height.max(1) as f64;
+                    let mut width_changed = false;
+                    let mut height_changed = false;
+                    ui.horizontal(|ui| {
+                        ui.label("Width (px)");
+                        let response = ui.add(egui::DragValue::new(&mut resize_width).range(1..=u32::MAX));
+                        width_changed = response.changed();
+                        response.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Height (px)");
+                        let response = ui.add(egui::DragValue::new(&mut resize_height).range(1..=u32::MAX));
+                        height_changed = response.changed();
+                        response.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                    });
+                    if resize_linked {
+                        if width_changed {
+                            resize_height = ((resize_width as f64 / aspect).round() as u32).max(1);
+                        } else if height_changed {
+                            resize_width = ((resize_height as f64 * aspect).round() as u32).max(1);
+                        }
+                    }
+                    self.resize_width = resize_width;
+                    self.resize_height = resize_height;
+                    self.resize_linked = resize_linked;
+                    if edit_button(ui, "Apply resize")
+                        .on_hover_text("Resize can be undone. It becomes the new source for cropping.")
+                        .clicked() {
+                        action = Some(EditAction::Resize);
+                    }
+                    if ui
+                        .add(
+                            crate::app::ui::AppButton::new("Restore to original size")
+                                .tooltip(edit_button_tooltip("Restore to original size"))
+                                .enabled(has_structural_edits),
+                        )
+                        .clicked()
+                    {
+                        action = Some(EditAction::RestoreOriginalSize);
+                    }
+                        });
+                        edit_section(ui, crate::app::ui::SvgIcon::Image, "Export options", false, |ui| {
                     let output_format_combo = egui::ComboBox::from_id_salt("edit_output_format")
                         .selected_text(output_format.label())
                         .width(ui.available_width())
@@ -687,29 +671,47 @@ impl ViewerApp {
                         EditOutputFormat::Qoi => { ui.label("QOI options"); ui.small("Lossless output; alpha is preserved."); }
                     }
 
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if edit_button(ui, "Save As…").clicked() {
+                        });
+                        });
+
+                    let footer = ui.vertical(|ui| {
+                        ui.separator();
+                        if let Some(status) = &self.edit_status {
+                            ui.small(status);
+                        }
+                        if ui
+                            .add(
+                                crate::app::ui::AppButton::new("Save As…")
+                                    .tooltip(edit_button_tooltip("Save As…"))
+                                    .selected(true)
+                                    .min_size(egui::vec2(ui.available_width(), 32.0)),
+                            )
+                            .clicked()
+                        {
                             action = Some(EditAction::SaveAs);
                         }
-                        if edit_button(ui, "Overwrite original…").clicked() {
-                            action = Some(EditAction::SaveOverwrite);
-                        }
+                        ui.horizontal_wrapped(|ui| {
+                            if edit_button(ui, "Overwrite original…").clicked() {
+                                action = Some(EditAction::SaveOverwrite);
+                            }
+                            if edit_button(ui, "Discard working copy…").clicked() {
+                                action = Some(EditAction::Discard);
+                            }
+                        });
+                        ui.small("Saving re-encodes the image and can remove EXIF data.");
                     });
-                    if edit_button(ui, "Discard working copy…").clicked() {
-                        action = Some(EditAction::Discard);
+                    let height = footer.response.rect.height() + 8.0;
+                    if (height - footer_height).abs() > 0.5 {
+                        ui.ctx().data_mut(|data| data.insert_temp(footer_id, height));
+                        ui.ctx().request_repaint();
                     }
-                    ui.add_space(4.0);
-                    ui.small("Edits remain in memory until saved. Re-encoding can remove EXIF and other embedded metadata.");
                 } else {
                     ui.label("Choose a supported, fully loaded image file to begin editing.");
+                    if let Some(status) = &self.edit_status {
+                        ui.separator();
+                        ui.label(status);
+                    }
                 }
-
-                if let Some(status) = &self.edit_status {
-                    ui.separator();
-                    ui.label(status);
-                }
-                });
             });
 
         if let Some(panel_response) = panel_response {

@@ -85,7 +85,7 @@ pub(super) fn entry_display_name(entry: &ImageEntry) -> String {
 /// This is the selection universe for Ctrl+A and Ctrl+I, not just the cards
 /// currently intersecting the scroll viewport.
 pub(super) fn filtered_masonry_entry_ids(tab: &WorkspaceTab) -> HashSet<String> {
-    let search = tab.search.to_lowercase();
+    let query = super::masonry_search::MasonryQuery::parse(&tab.search);
     let extension_filter = tab.extension_filter.to_lowercase();
     tab.entries
         .iter()
@@ -94,10 +94,9 @@ pub(super) fn filtered_masonry_entry_ids(tab: &WorkspaceTab) -> HashSet<String> 
             let extension = Path::new(&name)
                 .extension()
                 .and_then(|value| value.to_str())
-                .unwrap_or("")
-                .to_lowercase();
-            (search.is_empty() || name.contains(&search))
-                && (extension_filter.is_empty() || extension == extension_filter)
+                .unwrap_or("");
+            (extension_filter.is_empty() || extension == extension_filter)
+                && query.matches(entry, tab.masonry_dimensions.get(&entry.get_id()).copied())
         })
         .map(ImageEntry::get_id)
         .collect()

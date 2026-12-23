@@ -393,7 +393,6 @@ enum MasonryAction {
     OpenWith(PathBuf),
     OpenArchive(PathBuf),
     CopyText(String),
-    OpenSelected,
     ViewSelected,
     Print,
     Compare,
@@ -415,6 +414,8 @@ mod file_operations;
 mod masonry;
 mod masonry_actions;
 mod masonry_group;
+mod masonry_search;
+pub(crate) mod tag_index;
 
 // Compare rendering and shared entry/file helpers.
 mod compare;

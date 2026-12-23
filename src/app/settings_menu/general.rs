@@ -286,7 +286,7 @@ pub(crate) fn render_theme(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
         ui.label(egui::RichText::new("Appearance mode").strong());
         egui::ComboBox::from_id_salt("theme")
             .selected_text(theme_label_str(&theme))
-            .width((ui.available_width() - 8.0).max(170.0))
+            .width((ui.available_width() - 8.0).max(80.0))
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut theme, "system".to_string(), "Follow System");
                 ui.selectable_value(&mut theme, "light".to_string(), "Light");
@@ -412,7 +412,7 @@ pub(crate) fn render_main_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &eg
                     _ => "Teal",
                 }
             })
-            .width((ui.available_width() - 8.0).max(170.0))
+            .width((ui.available_width() - 8.0).max(80.0))
             .show_ui(ui, |ui| {
                 ui.selectable_value(
                     &mut accent,
@@ -432,7 +432,12 @@ pub(crate) fn render_main_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &eg
                 ui.selectable_value(&mut accent, "green".to_string(), "Green");
                 ui.selectable_value(&mut accent, "yellow".to_string(), "Yellow");
                 ui.selectable_value(&mut accent, "red".to_string(), "Red");
-                ui.selectable_value(&mut accent, "custom:#00857B".to_string(), "Custom");
+                let custom_value = if current_accent.starts_with("custom:#") {
+                    current_accent.clone()
+                } else {
+                    "custom:#00857B".to_string()
+                };
+                ui.selectable_value(&mut accent, custom_value, "Custom");
             });
     });
     if accent.starts_with("custom:#") {

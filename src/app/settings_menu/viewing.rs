@@ -114,6 +114,18 @@ fn render_main_view_background(app: &mut ViewerApp, ui: &mut egui::Ui) {
             let mut background = settings.main_view_background.clone();
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Background").strong());
+                // The colour box shares this row, so keep room for it.
+                let is_custom = background.starts_with("custom:#");
+                let color_box = if is_custom {
+                    ui.spacing().interact_size.x + ui.spacing().item_spacing.x
+                } else {
+                    0.0
+                };
+                let custom_value = if is_custom {
+                    background.clone()
+                } else {
+                    "custom:#202020".to_owned()
+                };
                 egui::ComboBox::from_id_salt("main_view_background")
                     .selected_text(if background.starts_with("custom:#") {
                         "Custom"
@@ -124,14 +136,14 @@ fn render_main_view_background(app: &mut ViewerApp, ui: &mut egui::Ui) {
                     } else {
                         "Dark"
                     })
-                    .width((ui.available_width() - 8.0).max(170.0))
+                    .width((ui.available_width() - 8.0 - color_box).max(80.0))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut background, "theme".to_string(), "Follow theme");
                         ui.selectable_value(&mut background, "dark".to_string(), "Dark");
                         ui.selectable_value(&mut background, "light".to_string(), "Light");
                         ui.selectable_value(
                             &mut background,
-                            "custom:#202020".to_string(),
+                            custom_value,
                             "Custom",
                         );
                     });
@@ -447,7 +459,7 @@ fn render_padding(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             "custom" => "Use custom padding",
             _ => "Use theme defaults",
         })
-        .width(ui.available_width().max(160.0) - 8.0)
+        .width((ui.available_width() - 8.0).max(80.0))
         .show_ui(ui, |ui| {
             ui.selectable_value(&mut mode, "look".to_owned(), "Use theme defaults");
             ui.selectable_value(&mut mode, "fine_tune".to_owned(), "Fine-tune current theme");
@@ -586,7 +598,7 @@ fn render_window_sizing(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Cont
     let mut default_monitor = settings.window_default_monitor.clone();
     egui::ComboBox::from_id_salt("window_default_monitor")
         .selected_text(monitor_label)
-        .width(ui.available_width().max(180.0) - 8.0)
+        .width((ui.available_width() - 8.0).max(80.0))
         .show_ui(ui, |ui| {
             let current_label = current_monitor
                 .map(|monitor| format!("Current window position · {}", monitor.display_label()))
@@ -636,7 +648,7 @@ fn render_window_sizing(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Cont
         } else {
             "Monitor size"
         })
-        .width(ui.available_width().max(160.0) - 8.0)
+        .width((ui.available_width() - 8.0).max(80.0))
         .show_ui(ui, |ui| {
             ui.selectable_value(&mut limit, "monitor".to_owned(), "Monitor size");
             ui.selectable_value(

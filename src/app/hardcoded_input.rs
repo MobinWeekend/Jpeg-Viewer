@@ -98,6 +98,42 @@ impl ViewerApp {
         }
     }
 
+    /// Not fitted: fit. Fitted (scaled up or down): show at 100%, centred on the
+    /// double-clicked spot where the image is larger than the view.
+    fn double_click_zoom(
+        &mut self,
+        ctx: &egui::Context,
+        texture_size: egui::Vec2,
+        viewport: egui::Rect,
+        pointer: Option<egui::Pos2>,
+    ) {
+        let (fit_zoom, fit_pan, _) = self.fitted_view_transform(texture_size, viewport.size());
+        let fitted = (self.zoom - fit_zoom).abs() <= fit_zoom * 0.005
+            && ((self.pan - fit_pan) * self.zoom).length() <= 2.0;
+        // An image that fits exactly at 100% has nothing to switch to.
+        if !fitted || (fit_zoom - 1.0).abs() <= 0.005 {
+            self.handle_command(ctx, crate::input::shortcuts::ViewerCommand::MakeFit);
+            return;
+        }
+
+        // Pan is measured from the image centre in image pixels.
+        let clicked = pointer.map_or(egui::Vec2::ZERO, |position| {
+            (position - viewport.center()) / self.zoom - self.pan
+        });
+        // Do not scroll past an edge; an axis that fits stays centred.
+        let limit = ((texture_size - viewport.size()) * 0.5).max(egui::Vec2::ZERO);
+        let target = egui::vec2(
+            (-clicked.x).clamp(-limit.x, limit.x),
+            (-clicked.y).clamp(-limit.y, limit.y),
+        );
+        self.zoom_animation = None;
+        self.pending_fit_animation = false;
+        self.start_view_transform_animation(1.0, target);
+        self.b_fit_to_window = false;
+        self.b_zoom_used = true;
+        ctx.request_repaint();
+    }
+
     // Handle mouse input on the image response.
     pub fn handle_image_mouse_input(
         &mut self,
@@ -234,6 +270,21 @@ impl ViewerApp {
                 pointer_over_other_layer,
                 self.b_ctrl_invert,
             ) {
+                // Double-click steps between fit and 100%. The Fit menu item and
+                // button still always fit.
+                if command == crate::input::shortcuts::ViewerCommand::MakeFit
+                    && ctx.input(|input| {
+                        input
+                            .pointer
+                            .button_double_clicked(egui::PointerButton::Primary)
+                    })
+                    && let Some(rect) = image_rect
+                    && !self.image_entries.is_empty()
+                {
+                    let texture_size = rect.size() / self.zoom.max(0.001);
+                    self.double_click_zoom(ctx, texture_size, pan_viewport, hover_pos);
+                    continue;
+                }
                 self.handle_command(ctx, command);
             }
         }

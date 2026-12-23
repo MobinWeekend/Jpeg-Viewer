@@ -110,10 +110,93 @@ pub(super) fn edit_icon_only_button(
     )
 }
 
-pub(super) fn edit_section_heading(ui: &mut egui::Ui, icon: crate::app::ui::SvgIcon, label: &str) {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(17.0, 17.0), egui::Sense::hover());
-        crate::app::ui::paint_svg_icon(ui, rect, icon, ui.visuals().text_color());
-        ui.label(egui::RichText::new(label).strong());
+/// A collapsible card grouping one kind of edit. Open state is remembered.
+pub(super) fn edit_section(
+    ui: &mut egui::Ui,
+    icon: crate::app::ui::SvgIcon,
+    title: &str,
+    default_open: bool,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    let id = egui::Id::unique(("edit_section", title));
+    let mut open = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(id))
+        .unwrap_or(default_open);
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), 24.0),
+            egui::Sense::click(),
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+        let color = ui.visuals().strong_text_color();
+        let icon_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + 9.0, rect.center().y),
+            egui::Vec2::splat(17.0),
+        );
+        crate::app::ui::paint_svg_icon(ui, icon_rect, icon, color);
+        ui.painter().text(
+            egui::pos2(rect.left() + 26.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            title,
+            egui::FontId::proportional(crate::ui_theme::scaled_text_size(ui.ctx(), 13.5)),
+            color,
+        );
+        let center = egui::pos2(rect.right() - 9.0, rect.center().y);
+        let tip = if open { -2.5 } else { 2.5 };
+        ui.painter().add(egui::Shape::line(
+            vec![
+                center + egui::vec2(-5.0, -tip),
+                center + egui::vec2(0.0, tip),
+                center + egui::vec2(5.0, -tip),
+            ],
+            egui::Stroke::new(1.4, color),
+        ));
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            open = !open;
+            ui.ctx().data_mut(|data| data.insert_temp(id, open));
+        }
+        if open {
+            ui.add_space(4.0);
+            add_contents(ui);
+        }
     });
+}
+
+/// A labelled slider with its own reset. Returns (changed, dragged, released).
+pub(super) fn adjustment_slider(
+    ui: &mut egui::Ui,
+    icon: crate::app::ui::SvgIcon,
+    label: &str,
+    value: &mut i32,
+    range: std::ops::RangeInclusive<i32>,
+    default: i32,
+) -> (bool, bool, bool) {
+    let mut reset = false;
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(16.0), egui::Sense::hover());
+        crate::app::ui::paint_svg_icon(ui, rect, icon, ui.visuals().text_color());
+        ui.label(label);
+        if *value != default {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                reset = crate::app::ui::small_button(ui, "Reset").clicked();
+            });
+        }
+    });
+    if reset {
+        *value = default;
+    }
+    ui.spacing_mut().slider_width = (ui.available_width() - 64.0).max(80.0);
+    let response = ui.add(crate::ui_theme::BorderedSlider::new(
+        egui::Slider::new(value, range).show_value(true),
+    ));
+    (
+        reset || response.changed(),
+        response.dragged(),
+        response.drag_stopped(),
+    )
 }

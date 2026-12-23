@@ -211,6 +211,7 @@ impl ViewerApp {
                 }
             }
         }
+        crate::app::workspace::tag_index::forget(path);
         // Cached entries still hold the old metadata.
         self.image_cache.clear();
         self.cancel_all_preload_tasks();

@@ -283,7 +283,7 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             let mut selected = current.clone();
             egui::ComboBox::from_id_salt("main_ui_placement_profile")
                 .selected_text(placement_label(&selected))
-                .width(ui.available_width().max(150.0) - 8.0)
+                .width((ui.available_width() - 8.0).max(80.0))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut selected,
@@ -330,7 +330,7 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             let mut selected = current.clone();
             egui::ComboBox::from_id_salt("desktop_menu_bar_preference")
                 .selected_text(menu_bar_label(&selected))
-                .width(ui.available_width().max(150.0) - 8.0)
+                .width((ui.available_width() - 8.0).max(80.0))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut selected,
@@ -358,7 +358,7 @@ fn render_layout(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             let mut selected = current.clone();
             egui::ComboBox::from_id_salt("navigation_ui_auto_hide_preference")
                 .selected_text(auto_hide_label(&selected))
-                .width(ui.available_width().max(150.0) - 8.0)
+                .width((ui.available_width() - 8.0).max(80.0))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut selected, "auto".to_owned(), "Automatic");
                     ui.selectable_value(&mut selected, "on".to_owned(), "On");
