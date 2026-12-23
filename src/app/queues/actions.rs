@@ -373,6 +373,7 @@ impl ViewerApp {
 
     pub fn remove_favorite_path(&mut self, path: &Path) {
         self.favorite_paths.retain(|p| !paths_equal(p, path));
+        self.queue_status = Some("Removed from favorites.".into());
         self.save_favorites();
     }
     pub fn add_current_image_to_queue(&mut self) {

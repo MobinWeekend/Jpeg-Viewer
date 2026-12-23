@@ -640,6 +640,11 @@ pub(crate) fn load_entry_content_with_metadata_cancellable(
         detected_format,
         source_dimensions,
     )?;
+    if let LoadedImage::Static(decoded) = &image {
+        metadata.histogram = Some(std::sync::Arc::new(
+            crate::app::image_metadata::rgb_histogram(&decoded.data),
+        ));
+    }
     if let LoadedImage::Animated(gif, is_preview) = &image {
         // Preview GIFs are upgraded asynchronously. Their frame count is
         // populated after the full pass rather than decoding every frame here

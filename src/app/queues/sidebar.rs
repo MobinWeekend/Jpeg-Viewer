@@ -462,18 +462,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
             } else if app.sidebar_info_tab {
                 app.sidebar_last_scroll_offset = None;
                 app.queue_drop_rect = None;
-                ui.heading("Image information");
-                ui.separator();
-                egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                    if let Some(metadata) = app.file_metadata.clone() {
-                        app.render_file_metadata(ui, &metadata);
-                    } else {
-                        ui.label("Metadata is not available yet.");
-                        if let Some(path) = app.current_image_path.clone() {
-                            ui.label(path.display().to_string());
-                        }
-                    }
-                });
+                app.render_info_sidebar(ui);
             } else {
                 app.queue_drop_rect = None;
                 // Browse always renders the primary Viewer collection, even while
@@ -1165,6 +1154,14 @@ pub fn render_rename_dialog(app: &mut ViewerApp, ctx: &egui::Context) {
                             app.save_favorites_for_ui();
                             app.current_image_path = Some(new_path.clone());
                             app.update_current_image_path();
+                            if let Some(metadata) = &mut app.file_metadata
+                                && metadata.source.as_deref() == Some(&*path.to_string_lossy())
+                            {
+                                metadata.source = Some(new_path.to_string_lossy().into_owned());
+                                metadata.name = new_path
+                                    .file_name()
+                                    .map(|name| name.to_string_lossy().into_owned());
+                            }
                             app.sidebar_thumbnails.clear();
                             app.sidebar_thumbnail_attempted.clear();
                             app.sidebar_thumbnail_failed.clear();

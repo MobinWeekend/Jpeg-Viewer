@@ -8,9 +8,6 @@ use std::hash::{Hash, Hasher};
 const METADATA_LABEL_FONT_SIZE: f32 = 14.0;
 const METADATA_ICON_FONT_SIZE: f32 = 16.0;
 const METADATA_GROW_HYSTERESIS: f32 = 4.0;
-const METADATA_POPUP_MIN_WIDTH: f32 = 280.0;
-const METADATA_POPUP_MAX_WIDTH: f32 = 420.0;
-const METADATA_POPUP_MAX_HEIGHT: f32 = 620.0;
 
 impl ViewerApp {
     /// Render the richest metadata label that fits the current remaining width.
@@ -90,135 +87,17 @@ impl ViewerApp {
                     .accessible_name("File Info")
                     .frame(false),
             )
-            .on_hover_text("File Info");
+            .on_hover_text("Show image information");
 
         if response.clicked() {
-            let opening = !self.file_metadata_open;
-            self.file_metadata_open = opening;
-            if opening {
-                ui.ctx().data_mut(|data| {
-                    data.remove::<String>(egui::Id::unique("file_metadata_clipboard_error"));
-                });
-            }
-        }
-        if !self.file_metadata_open {
-            return;
-        }
-
-        let ctx = ui.ctx();
-        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
-            self.file_metadata_open = false;
-            return;
-        }
-
-        let popup_pos = response.rect.left_bottom() + egui::vec2(0.0, 8.0);
-        let mut close_popup = false;
-        let clipboard_error_id = egui::Id::unique("file_metadata_clipboard_error");
-        let mut clipboard_error = ctx.data(|data| data.get_temp::<String>(clipboard_error_id));
-        let metadata = self.file_metadata.as_ref();
-        let popup_response = egui::Area::new(egui::Id::unique("file_metadata_popup"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(popup_pos)
-            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
-            .show(ctx, |ui| {
-                egui::Frame::popup(ui.style())
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_min_width(METADATA_POPUP_MIN_WIDTH);
-                        ui.set_max_width(METADATA_POPUP_MAX_WIDTH);
-
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new("File information").strong());
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if crate::app::ui::small_icon_button(
-                                        ui,
-                                        crate::app::ui::SvgIcon::CaptionClose,
-                                        "Close",
-                                    )
-                                    .on_hover_text("Close")
-                                    .clicked()
-                                    {
-                                        close_popup = true;
-                                    }
-                                },
-                            );
-                        });
-                        ui.separator();
-
-                        if let Some(metadata) = metadata {
-                            ui.horizontal_wrapped(|ui| {
-                                if let Some(source) = metadata.source.as_deref()
-                                    && crate::app::ui::small_button(ui, "Copy source").clicked()
-                                {
-                                    match copy_metadata_text(source) {
-                                        Ok(()) => {
-                                            ctx.data_mut(|data| {
-                                                data.remove::<String>(clipboard_error_id);
-                                            });
-                                            clipboard_error = None;
-                                        }
-                                        Err(error) => {
-                                            ctx.data_mut(|data| {
-                                                data.insert_temp(clipboard_error_id, error.clone());
-                                            });
-                                            clipboard_error = Some(error);
-                                        }
-                                    }
-                                }
-                                if let Some((width, height)) = metadata.dimensions
-                                    && crate::app::ui::small_button(ui, "Copy dimensions").clicked()
-                                {
-                                    match copy_metadata_text(&format!("{width}×{height}")) {
-                                        Ok(()) => {
-                                            ctx.data_mut(|data| {
-                                                data.remove::<String>(clipboard_error_id);
-                                            });
-                                            clipboard_error = None;
-                                        }
-                                        Err(error) => {
-                                            ctx.data_mut(|data| {
-                                                data.insert_temp(clipboard_error_id, error.clone());
-                                            });
-                                            clipboard_error = Some(error);
-                                        }
-                                    }
-                                }
-                            });
-                            if let Some(error) = &clipboard_error {
-                                ui.colored_label(
-                                    ui.visuals().error_fg_color,
-                                    format!("Could not copy to clipboard: {error}"),
-                                );
-                            }
-
-                            ui.add_space(4.0);
-                            egui::ScrollArea::vertical()
-                                .max_height(METADATA_POPUP_MAX_HEIGHT)
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| self.render_file_metadata(ui, metadata));
-                        } else {
-                            ui.label("Metadata is being prepared…");
-                        }
-                    });
-            });
-
-        if close_popup {
-            self.file_metadata_open = false;
-            return;
-        }
-
-        // Close only for a click outside both the anchor and popup. Escape and
-        // the explicit close control are handled above.
-        if ctx.input(|input| input.pointer.any_click())
-            && let Some(pointer_pos) = ctx.input(|input| input.pointer.interact_pos())
-        {
-            let clicked_button = response.rect.contains(pointer_pos);
-            let clicked_popup = popup_response.response.rect.contains(pointer_pos);
-            if !clicked_button && !clicked_popup {
-                self.file_metadata_open = false;
-            }
+            let _ = self
+                .settings_manager
+                .update(|settings| settings.show_file_sidebar = true);
+            self.sidebar_queue_tab = false;
+            self.sidebar_favorites_tab = false;
+            self.sidebar_info_tab = true;
+            self.queue_drop_rect = None;
+            ui.ctx().request_repaint();
         }
     }
 }
@@ -345,12 +224,6 @@ fn choose_metadata_tier(
         }
         None => richest_fitting,
     }
-}
-
-fn copy_metadata_text(value: &str) -> Result<(), String> {
-    arboard::Clipboard::new()
-        .and_then(|mut clipboard| clipboard.set_text(value.to_owned()))
-        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

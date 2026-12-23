@@ -59,7 +59,25 @@ pub fn handle_keyboard(ctx: &egui::Context, bindings: &InputBindings) -> Vec<Vie
     }
 
     let mut commands = Vec::new();
+    // Selected label text keeps the normal "copy text" behaviour.
+    let text_selected = ctx
+        .plugin::<egui::text_selection::LabelSelectionState>()
+        .lock()
+        .has_selection();
     ctx.input(|input| {
+        // egui reports Ctrl+C (and Ctrl+Shift+C) as a copy event instead of a
+        // key press, so the key bindings below never see them.
+        let copy_requested = input
+            .events
+            .iter()
+            .any(|event| matches!(event, egui::Event::Copy));
+        if copy_requested && !text_selected {
+            commands.push(if input.modifiers.shift {
+                ViewerCommand::CopyPath
+            } else {
+                ViewerCommand::CopyImage
+            });
+        }
         for (command, bindings) in &bindings.keyboard {
             if bindings.iter().any(|binding| binding.matches(input)) {
                 commands.push(*command);

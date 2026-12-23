@@ -90,6 +90,13 @@ impl<'a> EntryContextMenu<'a> {
         }
     }
 
+    fn copy_image_file(&mut self, menu: &mut egui::Ui) {
+        if self.item(menu, SvgIcon::ContextCopy, "Copy Image") {
+            self.app.copy_file_to_clipboard();
+            menu.close();
+        }
+    }
+
     fn copy_or_extract(&mut self, menu: &mut egui::Ui) {
         if self.item(menu, SvgIcon::ContextCopy, "Copy / Extract…") {
             self.app
@@ -315,7 +322,7 @@ impl ViewerApp {
             menu.spacing_mut().item_spacing.y = 4.0;
             menu.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                c.copy_or_extract(ui);
+                c.copy_image_file(ui);
                 c.rename(ui);
                 c.share(ui);
                 c.toggle_favorites(ui);
@@ -326,6 +333,7 @@ impl ViewerApp {
             // Restore the standard full-width menu layout for the remaining items.
             c.layout = EntryMenuLayout::Vertical;
 
+            c.copy_or_extract(menu);
             c.compare(menu);
             c.open_in_new_tab(menu);
             c.edit_image(menu);

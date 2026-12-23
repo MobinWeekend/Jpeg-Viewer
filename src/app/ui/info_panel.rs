@@ -1,0 +1,753 @@
+//! Photos-style "Info" tab for the file sidebar.
+use crate::app::image_metadata::FileMetadata;
+use crate::app::types::ViewerApp;
+use crate::imaging::core::ImageFormat;
+use crate::imaging::entry::ImageEntry;
+use crate::ui_theme::scaled_text_size;
+use chrono::{DateTime, Local, NaiveDateTime};
+use eframe::egui;
+use std::path::{Path, PathBuf};
+
+const HEADING_SIZE: f32 = 13.5;
+const BODY_SIZE: f32 = 13.0;
+const SECTION_GAP: f32 = 16.0;
+const PENCIL_COLUMN: f32 = 34.0;
+const HISTOGRAM_HEIGHT: f32 = 118.0;
+const EXIF_DATE: &str = "%Y-%m-%d %H:%M:%S";
+
+/// State of the "Edit date and time" dialog, kept in egui's temporary memory.
+#[derive(Clone)]
+struct DateEdit {
+    path: PathBuf,
+    original: String,
+    draft: String,
+    error: Option<String>,
+}
+
+fn date_edit_id() -> egui::Id {
+    egui::Id::unique("info_panel_date_edit")
+}
+
+fn search_id() -> egui::Id {
+    egui::Id::unique("info_panel_search")
+}
+
+fn expanded_id() -> egui::Id {
+    egui::Id::unique("info_panel_expanded")
+}
+
+impl ViewerApp {
+    pub(crate) fn render_info_sidebar(&mut self, ui: &mut egui::Ui) {
+        let Some(metadata) = self.file_metadata.clone() else {
+            ui.label("Image information is not available yet.");
+            return;
+        };
+
+        egui::ScrollArea::vertical()
+            .id_salt("info_panel_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                // Leave room for the scroll bar beside the pencils.
+                let width = (ui.available_width() - 10.0).max(1.0);
+                ui.set_max_width(width);
+                self.info_file_name(ui, &metadata);
+                self.info_date(ui, &metadata);
+                info_size(ui, &metadata);
+                info_device(ui, &metadata);
+                self.info_location(ui, &metadata);
+                info_histogram(ui, &metadata);
+                info_additional(ui, &metadata);
+            });
+
+        self.info_date_dialog(ui.ctx());
+    }
+
+    /// Filesystem path of the current entry (the archive for archive members).
+    fn info_current_path(&self) -> Option<(PathBuf, bool)> {
+        self.image_entries
+            .get(self.current_index)
+            .map(|entry| match entry {
+                ImageEntry::File(path) => (path.clone(), true),
+                ImageEntry::Zip(item) => (item.archive_path.clone(), false),
+                ImageEntry::S7z(item) => (item.archive_path.clone(), false),
+                ImageEntry::Rar(item) => (item.archive_path.clone(), false),
+            })
+    }
+
+    fn info_file_name(&mut self, ui: &mut egui::Ui, metadata: &FileMetadata) {
+        let Some(name) = &metadata.name else { return };
+        let renameable = self
+            .info_current_path()
+            .filter(|(_, is_file)| *is_file)
+            .map(|(path, _)| path);
+        let clicked = editable_section(
+            ui,
+            "File name",
+            std::slice::from_ref(name),
+            renameable.as_ref().map(|_| "Rename file"),
+        );
+        if clicked && let Some(path) = renameable {
+            self.begin_rename(&path);
+        }
+        if metadata.mismatch {
+            let current = metadata.current_extension.as_deref().unwrap_or("(none)");
+            ui.label(
+                text(
+                    ui,
+                    &format!("⚠ Extension '{current}' does not match the detected format"),
+                    11.0,
+                )
+                .color(ui.visuals().warn_fg_color),
+            );
+        }
+    }
+
+    fn info_date(&mut self, ui: &mut egui::Ui, metadata: &FileMetadata) {
+        let taken = exif_value(metadata, "Date Taken");
+        let parsed = taken
+            .as_deref()
+            .and_then(|value| NaiveDateTime::parse_from_str(value, EXIF_DATE).ok());
+        let lines = if let Some(date) = parsed {
+            vec![
+                date.format("%B %-d, %Y").to_string(),
+                date.format("%-I:%M %p").to_string(),
+            ]
+        } else if let Some((_, modified)) = metadata.source_stamp {
+            let date: DateTime<Local> = modified.into();
+            vec![
+                date.format("%B %-d, %Y").to_string(),
+                format!("{} (file modified)", date.format("%-I:%M %p")),
+            ]
+        } else {
+            return;
+        };
+
+        // The capture date can only be rewritten losslessly in a JPEG that
+        // already carries one.
+        let editable = self
+            .info_current_path()
+            .filter(|(_, is_file)| {
+                *is_file && parsed.is_some() && metadata.format == Some(ImageFormat::Jpeg)
+            })
+            .map(|(path, _)| path);
+        let clicked = editable_section(
+            ui,
+            "Date and time",
+            &lines,
+            editable.as_ref().map(|_| "Edit date taken"),
+        );
+        if clicked && let (Some(path), Some(original)) = (editable, taken) {
+            let state = DateEdit {
+                path,
+                draft: original.clone(),
+                original,
+                error: None,
+            };
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(date_edit_id(), state));
+        }
+    }
+
+    fn info_date_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut state) = ctx.data(|data| data.get_temp::<DateEdit>(date_edit_id())) else {
+            return;
+        };
+        let mut save = false;
+        let mut cancel = false;
+        egui::Window::new("Edit date and time")
+            .id(egui::Id::unique("info_panel_date_window"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
+            .show(ctx, |ui| {
+                ui.label(state.path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+                ui.label("Date taken (YYYY-MM-DD HH:MM:SS):");
+                ui.add(egui::TextEdit::singleline(&mut state.draft).desired_width(220.0));
+                if let Some(error) = &state.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                ui.horizontal(|ui| {
+                    save = crate::app::ui::button(ui, "Save").clicked();
+                    cancel = crate::app::ui::button(ui, "Cancel").clicked();
+                });
+            });
+
+        if save {
+            match NaiveDateTime::parse_from_str(state.draft.trim(), EXIF_DATE) {
+                Ok(date) => {
+                    let updated = date.format(EXIF_DATE).to_string();
+                    match write_capture_date(&state.path, &state.original, &updated) {
+                        Ok(()) => {
+                            self.apply_capture_date(&state.path, &state.original, &updated);
+                            crate::app::ui::notify("Date taken updated.");
+                            cancel = true;
+                        }
+                        Err(error) => state.error = Some(format!("Could not save: {error}")),
+                    }
+                }
+                Err(_) => state.error = Some("Use the format YYYY-MM-DD HH:MM:SS.".to_owned()),
+            }
+        }
+
+        ctx.data_mut(|data| {
+            if cancel {
+                data.remove::<DateEdit>(date_edit_id());
+            } else {
+                data.insert_temp(date_edit_id(), state);
+            }
+        });
+    }
+
+    /// Refresh in-memory metadata after the file on disk was rewritten.
+    fn apply_capture_date(&mut self, path: &Path, original: &str, updated: &str) {
+        let is_current = self
+            .info_current_path()
+            .is_some_and(|(current, _)| current == path);
+        if is_current && let Some(metadata) = &mut self.file_metadata {
+            for (_, value) in &mut metadata.exif {
+                if value == original {
+                    *value = updated.to_owned();
+                }
+            }
+        }
+        // Cached entries still hold the old metadata.
+        self.image_cache.clear();
+        self.cancel_all_preload_tasks();
+        self.preload_generation = self.preload_generation.wrapping_add(1);
+        self.preloading_indices.clear();
+    }
+
+    fn info_location(&mut self, ui: &mut egui::Ui, metadata: &FileMetadata) {
+        let Some(source) = &metadata.source else {
+            return;
+        };
+        let link_color = crate::ui_theme::main_accent_color(ui.ctx());
+        let link = ui
+            .add(
+                egui::Label::new(text(ui, source, BODY_SIZE).color(link_color))
+                    .wrap()
+                    .sense(egui::Sense::click()),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("Open folder");
+        if link.clicked()
+            && let Some((path, _)) = self.info_current_path()
+            && let Some(folder) = path.parent()
+            && let Err(error) = open::that(folder)
+        {
+            self.queue_status = Some(format!("Could not open folder: {error}"));
+        }
+        ui.add_space(SECTION_GAP);
+    }
+}
+
+/// Rewrite the capture date inside a JPEG's EXIF block. EXIF dates have a fixed
+/// width, so the pixels and every other byte stay exactly as they were.
+fn write_capture_date(path: &Path, original: &str, updated: &str) -> Result<(), String> {
+    let mut bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    if !replace_exif_date(&mut bytes, original, updated) {
+        return Err("the date was not found in this file's EXIF data".to_owned());
+    }
+    let permissions = std::fs::metadata(path)
+        .map_err(|error| error.to_string())?
+        .permissions();
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".date-tmp");
+    let temporary = PathBuf::from(temporary);
+    let result = std::fs::write(&temporary, &bytes)
+        .and_then(|()| std::fs::set_permissions(&temporary, permissions))
+        .and_then(|()| std::fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result.map_err(|error| error.to_string())
+}
+
+/// Replace every copy of `original` within the JPEG's EXIF APP1 segment.
+fn replace_exif_date(bytes: &mut [u8], original: &str, updated: &str) -> bool {
+    // Stored as "YYYY:MM:DD HH:MM:SS"; displayed with dashes in the date.
+    let raw = |value: &str| value.replacen('-', ":", 2).into_bytes();
+    let (from, to) = (raw(original), raw(updated));
+    if from.len() != 19 || to.len() != 19 || !bytes.starts_with(&[0xFF, 0xD8]) {
+        return false;
+    }
+    let mut position = 2;
+    while position + 4 <= bytes.len() && bytes[position] == 0xFF {
+        let marker = bytes[position + 1];
+        if marker == 0xDA {
+            break;
+        }
+        let length = u16::from_be_bytes([bytes[position + 2], bytes[position + 3]]) as usize;
+        let end = position + 2 + length;
+        if length < 2 || end > bytes.len() {
+            break;
+        }
+        let segment = &mut bytes[position + 4..end];
+        if marker == 0xE1 && segment.starts_with(b"Exif\0\0") {
+            let mut found = false;
+            let mut index = 0;
+            while index + from.len() <= segment.len() {
+                if segment[index..index + from.len()] == from[..] {
+                    segment[index..index + from.len()].copy_from_slice(&to);
+                    found = true;
+                    index += from.len();
+                } else {
+                    index += 1;
+                }
+            }
+            return found;
+        }
+        position = end;
+    }
+    false
+}
+
+fn text(ui: &egui::Ui, value: &str, size: f32) -> egui::RichText {
+    egui::RichText::new(value).size(scaled_text_size(ui.ctx(), size))
+}
+
+fn heading(ui: &mut egui::Ui, title: &str) {
+    ui.label(text(ui, title, HEADING_SIZE).strong());
+    ui.add_space(3.0);
+}
+
+fn body(ui: &mut egui::Ui, value: &str) {
+    ui.add(egui::Label::new(text(ui, value, BODY_SIZE)).wrap());
+}
+
+/// Heading and lines, with an optional pencil button on the right.
+fn editable_section(
+    ui: &mut egui::Ui,
+    title: &str,
+    lines: &[String],
+    edit_label: Option<&str>,
+) -> bool {
+    let mut clicked = false;
+    let width = ui.available_width();
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2((width - PENCIL_COLUMN).max(1.0), 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width((width - PENCIL_COLUMN).max(1.0));
+                heading(ui, title);
+                for line in lines {
+                    body(ui, line);
+                }
+            },
+        );
+        if let Some(label) = edit_label {
+            clicked = crate::app::ui::small_icon_button(
+                ui,
+                crate::app::ui::SvgIcon::ContextRename,
+                label,
+            )
+            .on_hover_text(label)
+            .clicked();
+        }
+    });
+    ui.add_space(SECTION_GAP);
+    clicked
+}
+
+/// Look up an EXIF value, removing the quotes the parser puts around text.
+fn exif_value(metadata: &FileMetadata, name: &str) -> Option<String> {
+    metadata
+        .exif
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| unquote(value))
+        .filter(|value| !value.is_empty())
+}
+
+fn unquote(value: &str) -> String {
+    value
+        .split(',')
+        .map(|part| part.trim().trim_matches('"').trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn info_size(ui: &mut egui::Ui, metadata: &FileMetadata) {
+    heading(ui, "Size info");
+    if let Some((width, height)) = metadata.dimensions {
+        body(ui, &format!("{width} x {height}"));
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        if let Some(size) = metadata.file_size {
+            body(ui, &crate::app::ui::helpers::format_file_size(size));
+        }
+        if let Some((x, _)) = metadata.dpi {
+            // Resolution may be stored per centimetre.
+            let per_cm = exif_value(metadata, "ResolutionUnit").is_some_and(|unit| unit == "cm");
+            let dpi = if per_cm { x * 2.54 } else { x };
+            body(ui, &format!("{dpi:.0} dpi"));
+        }
+        if let Some(bits) = bits_per_pixel(metadata) {
+            body(ui, &format!("{bits} bit"));
+        }
+    });
+    ui.add_space(SECTION_GAP);
+}
+
+fn bits_per_pixel(metadata: &FileMetadata) -> Option<u32> {
+    let channels = match metadata.decoded_color.as_deref()? {
+        "Grayscale" => 1,
+        "Grayscale + Alpha" => 2,
+        "RGB" | "RGB float" => 3,
+        "RGBA" | "RGBA float" => 4,
+        _ => return None,
+    };
+    let depth = metadata.decoded_bit_depth.as_deref()?;
+    let depth: u32 = depth.split('-').next()?.parse().ok()?;
+    Some(channels * depth)
+}
+
+fn info_device(ui: &mut egui::Ui, metadata: &FileMetadata) {
+    let camera: Vec<String> = [
+        exif_value(metadata, "Model"),
+        exif_value(metadata, "Focal Length"),
+        exif_value(metadata, "Aperture").map(|value| value.replacen("f/", "ƒ/", 1)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let exposure: Vec<String> = [
+        exif_value(metadata, "Shutter Speed").map(seconds),
+        exif_value(metadata, "ISO").map(|value| format!("ISO {value}")),
+        exif_value(metadata, "Exposure Bias")
+            .map(|value| format!("EXP {}", value.trim_end_matches(" EV"))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let flash = exif_value(metadata, "Flash").map(|value| describe_flash(&value));
+    if camera.is_empty() && exposure.is_empty() && flash.is_none() {
+        return;
+    }
+
+    heading(ui, "Device info");
+    for row in [camera, exposure] {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            for item in &row {
+                body(ui, item);
+            }
+        });
+    }
+    if let Some(flash) = flash {
+        body(ui, &flash);
+    }
+    ui.add_space(SECTION_GAP);
+}
+
+fn seconds(value: String) -> String {
+    match value.strip_suffix(" s") {
+        Some(number) => format!("{number} sec"),
+        None => value,
+    }
+}
+
+fn describe_flash(value: &str) -> String {
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("not fired") {
+        if lower.contains("suppress") || lower.contains("compulsory") {
+            "No flash, compulsory".to_owned()
+        } else {
+            "No flash".to_owned()
+        }
+    } else if lower.starts_with("fired") {
+        "Flash fired".to_owned()
+    } else {
+        capitalize(value)
+    }
+}
+
+fn capitalize(value: &str) -> String {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+fn title_case(value: &str) -> String {
+    value
+        .split([' ', '-'])
+        .map(capitalize)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn info_histogram(ui: &mut egui::Ui, metadata: &FileMetadata) {
+    let Some(histogram) = &metadata.histogram else {
+        return;
+    };
+    heading(ui, "Color histogram");
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), HISTOGRAM_HEIGHT),
+        egui::Sense::hover(),
+    );
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 6.0, ui.visuals().faint_bg_color);
+
+    // Ignore the two end bins when scaling, so clipped blacks or whites do not
+    // flatten the rest of the graph.
+    let peak = histogram
+        .iter()
+        .flat_map(|channel| channel[1..255].iter())
+        .copied()
+        .max()
+        .unwrap_or(0)
+        .max(1) as f32;
+    let colors = [
+        egui::Color32::from_rgb(232, 72, 72),
+        egui::Color32::from_rgb(72, 200, 92),
+        egui::Color32::from_rgb(56, 146, 245),
+    ];
+    let graph = rect.shrink2(egui::vec2(1.0, 4.0));
+    for (channel, color) in histogram.iter().zip(colors) {
+        let points: Vec<egui::Pos2> = channel
+            .iter()
+            .enumerate()
+            .map(|(index, count)| {
+                let x = graph.left() + graph.width() * index as f32 / 255.0;
+                let level = (*count as f32 / peak).min(1.0);
+                egui::pos2(x, graph.bottom() - graph.height() * level)
+            })
+            .collect();
+        let fill = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 60);
+        let mut mesh = egui::Mesh::default();
+        for (index, point) in points.iter().enumerate() {
+            mesh.colored_vertex(*point, fill);
+            mesh.colored_vertex(egui::pos2(point.x, graph.bottom()), fill);
+            if index > 0 {
+                let base = (index as u32 - 1) * 2;
+                mesh.add_triangle(base, base + 1, base + 2);
+                mesh.add_triangle(base + 1, base + 3, base + 2);
+            }
+        }
+        painter.add(egui::Shape::mesh(mesh));
+        painter.add(egui::Shape::line(points, egui::Stroke::new(1.0, color)));
+    }
+    ui.add_space(SECTION_GAP);
+}
+
+/// Rows of the collapsible section, grouped in display order.
+fn additional_groups(metadata: &FileMetadata) -> Vec<(&'static str, Vec<(String, String)>)> {
+    // (group, EXIF key, label)
+    const KNOWN: &[(&str, &str, &str)] = &[
+        ("Camera", "ExifVersion", "EXIF version"),
+        ("Exposure", "ExposureProgram", "Exposure program"),
+        ("Exposure", "MeteringMode", "Metering mode"),
+        ("Exposure", "ExposureMode", "Program mode"),
+        ("Exposure", "Shutter Speed", "Shutter speed"),
+        ("Exposure", "WhiteBalance", "White balance"),
+        ("Aperture", "Aperture", "Aperture"),
+        ("Aperture", "MaxApertureValue", "Max aperture"),
+        ("Lens & zoom", "Lens", "Lens model"),
+        ("Image", "ResolutionUnit", "Resolution unit"),
+        ("Image", "Orientation", "Orientation"),
+        ("Image", "ColorSpace", "Color space"),
+        ("Image", "EXIF Width", "EXIF width"),
+        ("Image", "EXIF Height", "EXIF height"),
+        ("Other", "BodySerialNumber", "Camera serial number"),
+        ("Other", "DateTime", "Date changed"),
+    ];
+    // Already shown in the sections above.
+    const SHOWN: &[&str] = &[
+        "Model",
+        "Focal Length",
+        "ISO",
+        "Exposure Bias",
+        "Flash",
+        "Date Taken",
+        "XResolution",
+        "YResolution",
+    ];
+
+    let mut groups: Vec<(&'static str, Vec<(String, String)>)> = Vec::new();
+    let mut push = |group: &'static str, label: &str, value: String| {
+        let row = (label.to_owned(), value);
+        match groups.iter_mut().find(|(name, _)| *name == group) {
+            Some((_, rows)) => rows.push(row),
+            None => groups.push((group, vec![row])),
+        }
+    };
+
+    for (group, key, label) in KNOWN {
+        let Some(value) = exif_value(metadata, key) else {
+            continue;
+        };
+        let value = match *key {
+            "ExifVersion" => format!("{:0>4}", value.replace('.', "")),
+            "ExposureProgram" => capitalize(&value),
+            "MeteringMode" => title_case(&value),
+            "ExposureMode" => capitalize(value.trim_end_matches(" exposure")),
+            "WhiteBalance" => capitalize(value.trim_end_matches(" white balance")),
+            "Shutter Speed" => format!("{}.", seconds(value)),
+            "ResolutionUnit" if value == "inch" => "2".to_owned(),
+            "ResolutionUnit" if value == "cm" => "3".to_owned(),
+            _ => value,
+        };
+        push(*group, *label, value);
+    }
+    for (key, value) in &metadata.exif {
+        let handled = KNOWN.iter().any(|(_, known, _)| known == key);
+        if !handled && !SHOWN.contains(&key.as_str()) {
+            push("Other", key.as_str(), unquote(value));
+        }
+    }
+
+    if let Some(format) = metadata.format {
+        push("File", "Format", format!("{format:?}"));
+    }
+    if let Some(ratio) = &metadata.aspect_ratio {
+        push("File", "Aspect ratio", ratio.clone());
+    }
+    if let Some(megapixels) = metadata.megapixels {
+        push("File", "Megapixels", format!("{megapixels:.2} MP"));
+    }
+    if let Some(color) = &metadata.decoded_color {
+        push("File", "Color", color.clone());
+    }
+    if let Some(frames) = metadata.frame_count {
+        push("File", "Frames", frames.to_string());
+    }
+    if let Some(created) = &metadata.created {
+        push("File", "Created", created.clone());
+    }
+    if let Some(modified) = &metadata.modified {
+        push("File", "Modified", modified.clone());
+    }
+    if let Some(read_only) = metadata.read_only {
+        let value = if read_only { "Yes" } else { "No" };
+        push("File", "Read-only", value.to_owned());
+    }
+    groups
+}
+
+fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata) {
+    let mut expanded = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(expanded_id()))
+        .unwrap_or(true);
+
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 26.0),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, "Additional information")
+    });
+    let color = ui.visuals().strong_text_color();
+    ui.painter().text(
+        rect.left_center(),
+        egui::Align2::LEFT_CENTER,
+        "Additional information",
+        egui::FontId::proportional(scaled_text_size(ui.ctx(), HEADING_SIZE)),
+        color,
+    );
+    let center = egui::pos2(rect.right() - 12.0, rect.center().y);
+    let tip = if expanded { -2.5 } else { 2.5 };
+    ui.painter().add(egui::Shape::line(
+        vec![
+            center + egui::vec2(-5.0, -tip),
+            center + egui::vec2(0.0, tip),
+            center + egui::vec2(5.0, -tip),
+        ],
+        egui::Stroke::new(1.4, color),
+    ));
+    if response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        expanded = !expanded;
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(expanded_id(), expanded));
+    }
+    if !expanded {
+        return;
+    }
+
+    let mut query = ui
+        .ctx()
+        .data(|data| data.get_temp::<String>(search_id()))
+        .unwrap_or_default();
+    ui.add_space(4.0);
+    ui.add(
+        egui::TextEdit::singleline(&mut query)
+            .hint_text("🔍 Search")
+            .margin(egui::Margin::symmetric(10, 8))
+            .desired_width(f32::INFINITY),
+    );
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(search_id(), query.clone()));
+    ui.add_space(10.0);
+
+    let needle = query.trim().to_lowercase();
+    let label_width = (ui.available_width() * 0.48).max(1.0);
+    let mut matched = false;
+    for (group, rows) in additional_groups(metadata) {
+        let rows: Vec<_> = rows
+            .into_iter()
+            .filter(|(label, value)| {
+                needle.is_empty()
+                    || label.to_lowercase().contains(&needle)
+                    || value.to_lowercase().contains(&needle)
+            })
+            .collect();
+        if rows.is_empty() {
+            continue;
+        }
+        matched = true;
+        heading(ui, group);
+        for (label, value) in rows {
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(label_width, 0.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(label_width);
+                        body(ui, &label);
+                    },
+                );
+                ui.vertical(|ui| body(ui, &value));
+            });
+            ui.add_space(3.0);
+        }
+        ui.add_space(6.0);
+    }
+    if !matched {
+        body(ui, "No matching information.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exif_date_is_replaced_without_touching_other_bytes() {
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x1C];
+        jpeg.extend_from_slice(b"Exif\0\02012:08:17 09:55:00\0");
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        let length = jpeg.len();
+        assert!(replace_exif_date(
+            &mut jpeg,
+            "2012-08-17 09:55:00",
+            "2013-01-02 03:04:05"
+        ));
+        assert_eq!(jpeg.len(), length);
+        assert_eq!(&jpeg[12..31], b"2013:01:02 03:04:05");
+        assert_eq!(&jpeg[length - 2..], &[0xFF, 0xD9]);
+    }
+
+    #[test]
+    fn quoted_exif_text_is_cleaned() {
+        assert_eq!(unquote("\"Canon EOS 5D Mark II\""), "Canon EOS 5D Mark II");
+    }
+}

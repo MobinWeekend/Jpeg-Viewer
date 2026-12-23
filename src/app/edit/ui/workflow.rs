@@ -525,12 +525,16 @@ impl ViewerApp {
                 self.confirm_overwrite_path = None;
                 self.overwrite_is_save_as = false;
                 self.refresh_edit_texture(ctx);
+                if let Some(status) = &self.edit_status {
+                    crate::app::ui::notify(status.clone());
+                }
                 if self.pending_edit_change.is_some() {
                     self.continue_pending_edit_change(ctx);
                 }
             }
             Err(error) => {
                 // Keep the working copy and undo history intact on every failure.
+                crate::app::ui::notify(format!("Could not save: {error}"));
                 self.edit_status = Some(error);
                 if self.pending_edit_change.is_some() && self.confirm_overwrite_path.is_none() {
                     self.confirm_pending_edit_change = true;

@@ -3,9 +3,7 @@ use crate::decoder::default_registry;
 use crate::decoder::format_detection::detect_format;
 use crate::imaging::core::ImageFormat;
 use crate::imaging::entry::ImageEntry;
-use crate::ui_theme::scaled_text_size;
 use chrono::{DateTime, Local};
-use eframe::egui;
 use exif::{Reader as ExifReader, Value as ExifValue};
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -33,6 +31,8 @@ pub struct FileMetadata {
     pub dpi: Option<(f64, f64)>,
     pub exif: Vec<(String, String)>,
     pub mismatch: bool,
+    /// Red, green and blue value counts of the decoded image.
+    pub histogram: Option<std::sync::Arc<[[u32; 256]; 3]>>,
     pub current_extension: Option<String>,
     /// Precise source-file identity used to invalidate cached image metadata
     /// and textures after an external replacement or modification.
@@ -209,169 +209,10 @@ impl ViewerApp {
         metadata
     }
 
-    pub fn render_file_metadata(&self, ui: &mut egui::Ui, metadata: &FileMetadata) {
-        ui.set_max_width(420.0);
-
-        if let Some(name) = &metadata.name {
-            metadata_row(ui, "Name", name);
-        }
-        if let Some(extension) = &metadata.extension {
-            metadata_row(ui, "Extension", &format!(".{extension}"));
-        }
-        if let Some(source) = &metadata.source {
-            metadata_row(ui, "Source", source);
-        }
-        if let Some(size) = metadata.file_size {
-            metadata_row(ui, "File Size", &Self::format_metadata_file_size(size));
-        }
-        if let Some(format) = metadata.format {
-            metadata_row(ui, "Format", &format!("{format:?}"));
-        }
-        if let Some((w, h)) = metadata.dimensions {
-            metadata_row(ui, "Dimensions", &format!("{w}×{h}"));
-        }
-        if let Some(ratio) = &metadata.aspect_ratio {
-            metadata_row(ui, "Aspect Ratio", ratio);
-        }
-        if let Some(mp) = metadata.megapixels {
-            metadata_row(ui, "Pixels", &format!("{mp:.2} MP"));
-        }
-        if let Some(pixels) = metadata.pixel_count {
-            metadata_row(ui, "Pixel Count", &format_number(pixels));
-        }
-        if let Some(color) = &metadata.decoded_color {
-            metadata_row(ui, "Decoded Color", color);
-        }
-        if let Some(depth) = &metadata.decoded_bit_depth {
-            metadata_row(ui, "Decoded Depth", depth);
-        }
-        if let Some(size) = metadata.estimated_uncompressed_size {
-            metadata_row(ui, "RGBA Size", &Self::format_metadata_file_size(size));
-        }
-        if let Some(animated) = metadata.animated {
-            metadata_row(ui, "Animated", if animated { "Yes" } else { "No" });
-        }
-        if let Some(frames) = metadata.frame_count {
-            metadata_row(ui, "Frames", &frames.to_string());
-        }
-        if let Some((x, y)) = metadata.dpi {
-            metadata_row(ui, "Horizontal resolution", &format!("{x:.0} DPI"));
-            metadata_row(ui, "Vertical resolution", &format!("{y:.0} DPI"));
-        }
-        if let Some(modified) = &metadata.modified {
-            metadata_row(ui, "Modified", modified);
-        }
-        if let Some(created) = &metadata.created {
-            metadata_row(ui, "Created", created);
-        }
-        if let Some(read_only) = metadata.read_only {
-            metadata_row(ui, "Read-only", if read_only { "Yes" } else { "No" });
-        }
-
-        if metadata.mismatch {
-            let current = metadata.current_extension.as_deref().unwrap_or("(none)");
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(format!(
-                    "⚠ Extension '{}' does not match detected format",
-                    current
-                ))
-                .size(scaled_text_size(ui.ctx(), 11.0))
-                .color(egui::Color32::YELLOW),
-            );
-        }
-
-        if !metadata.exif.is_empty() {
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new("EXIF")
-                    .size(scaled_text_size(ui.ctx(), 12.0))
-                    .strong(),
-            );
-            ui.add_space(4.0);
-
-            let section_for = |name: &str| -> &'static str {
-                match name {
-                    "Description" | "UserComment" | "DocumentName" => "Description metadata",
-                    "Creator / Artist" | "Copyright" | "Software" | "Date Taken" => {
-                        "Origin metadata"
-                    }
-                    "Image ID" | "EXIF Width" | "EXIF Height" | "Orientation" | "ColorSpace" => {
-                        "Image metadata"
-                    }
-                    "Make" | "Model" | "Lens" | "Focal Length" | "35mm Focal Length" => {
-                        "Camera metadata"
-                    }
-                    "ISO" | "Aperture" | "Shutter Speed" | "Exposure Bias" | "Flash"
-                    | "WhiteBalance" | "MeteringMode" | "ExposureProgram" => "Photo settings",
-                    _ => "Advanced photo metadata",
-                }
-            };
-            let mut last_section = "";
-            for (name, value) in &metadata.exif {
-                let section = section_for(name);
-                if section != last_section {
-                    ui.add_space(4.0);
-                    ui.label(egui::RichText::new(section).small().strong());
-                    last_section = section;
-                }
-                metadata_row(ui, name, value);
-            }
-        }
-    }
-
-    fn format_metadata_file_size(bytes: u64) -> String {
-        const KB: u64 = 1024;
-        const MB: u64 = 1024 * KB;
-        const GB: u64 = 1024 * MB;
-
-        if bytes >= GB {
-            format!("{:.2} GB", bytes as f64 / GB as f64)
-        } else if bytes >= MB {
-            format!("{:.2} MB", bytes as f64 / MB as f64)
-        } else if bytes >= KB {
-            format!("{:.2} KB", bytes as f64 / KB as f64)
-        } else {
-            format!("{bytes} B")
-        }
-    }
-
     fn format_metadata_system_time(time: SystemTime) -> String {
         let datetime: DateTime<Local> = time.into();
         datetime.format("%b %d, %Y at %I:%M %p").to_string()
     }
-}
-
-fn metadata_row(ui: &mut egui::Ui, label: &str, value: &str) {
-    ui.horizontal_top(|ui| {
-        ui.label(
-            egui::RichText::new(label)
-                .size(scaled_text_size(ui.ctx(), 11.0))
-                .weak(),
-        );
-        ui.add_space(6.0);
-        ui.add(
-            egui::Label::new(egui::RichText::new(value).size(scaled_text_size(ui.ctx(), 12.0)))
-                .wrap()
-                .selectable(true),
-        )
-        .on_hover_text(value);
-    });
-    ui.add_space(3.0);
-}
-
-fn format_number(value: u64) -> String {
-    let s = value.to_string();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, c) in s.chars().rev().enumerate() {
-        if i > 0 && i % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out.chars().rev().collect()
 }
 
 fn read_exif(bytes: &[u8]) -> (Vec<(String, String)>, Option<(f64, f64)>, Option<u32>) {
@@ -386,7 +227,12 @@ fn read_exif(bytes: &[u8]) -> (Vec<(String, String)>, Option<(f64, f64)>, Option
 
     let mut fields: Vec<(String, String)> = Vec::new();
     for field in exif.fields() {
-        let tag_name = format!("{:?}", field.tag);
+        // The embedded thumbnail has its own tags, which do not describe the image.
+        if field.ifd_num == exif::In::THUMBNAIL {
+            continue;
+        }
+        // `Display` gives the tag's name; `Debug` only gives its number.
+        let tag_name = field.tag.to_string();
         let value = field.display_value().with_unit(&exif).to_string();
         if !value.is_empty() {
             let display_name = match tag_name.as_str() {
@@ -419,10 +265,10 @@ fn read_exif(bytes: &[u8]) -> (Vec<(String, String)>, Option<(f64, f64)>, Option
 
     let x = exif
         .fields()
-        .find(|f| format!("{:?}", f.tag) == "XResolution");
+        .find(|f| f.tag.to_string() == "XResolution");
     let y = exif
         .fields()
-        .find(|f| format!("{:?}", f.tag) == "YResolution");
+        .find(|f| f.tag.to_string() == "YResolution");
     let dpi = match (x, y) {
         (Some(x), Some(y)) => match (rational_value(&x.value), rational_value(&y.value)) {
             (Some(x), Some(y)) if x > 0.0 && y > 0.0 => Some((x, y)),
@@ -437,20 +283,20 @@ fn read_exif(bytes: &[u8]) -> (Vec<(String, String)>, Option<(f64, f64)>, Option
 fn gps_coordinates(exif: &exif::Exif) -> Option<String> {
     let latitude = exif
         .fields()
-        .find(|f| format!("{:?}", f.tag) == "GPSLatitude")
+        .find(|f| f.tag.to_string() == "GPSLatitude")
         .and_then(|f| gps_triplet(&f.value));
     let longitude = exif
         .fields()
-        .find(|f| format!("{:?}", f.tag) == "GPSLongitude")
+        .find(|f| f.tag.to_string() == "GPSLongitude")
         .and_then(|f| gps_triplet(&f.value));
 
     let lat_ref = exif
         .fields()
-        .find(|f| format!("{:?}", f.tag) == "GPSLatitudeRef")
+        .find(|f| f.tag.to_string() == "GPSLatitudeRef")
         .map(|f| f.display_value().to_string());
     let lon_ref = exif
         .fields()
-        .find(|f| format!("{:?}", f.tag) == "GPSLongitudeRef")
+        .find(|f| f.tag.to_string() == "GPSLongitudeRef")
         .map(|f| f.display_value().to_string());
 
     match (latitude, longitude) {
@@ -513,4 +359,20 @@ fn rational_value(value: &ExifValue) -> Option<f64> {
         }),
         _ => None,
     }
+}
+
+/// Count channel values of RGBA8 pixels, sampling large images so the cost
+/// stays small. Fully transparent pixels are ignored.
+pub(crate) fn rgb_histogram(rgba: &[u8]) -> [[u32; 256]; 3] {
+    const MAX_SAMPLES: usize = 500_000;
+    let step = (rgba.len() / 4 / MAX_SAMPLES).max(1);
+    let mut histogram = [[0u32; 256]; 3];
+    for pixel in rgba.chunks_exact(4).step_by(step) {
+        if pixel[3] != 0 {
+            for channel in 0..3 {
+                histogram[channel][pixel[channel] as usize] += 1;
+            }
+        }
+    }
+    histogram
 }

@@ -7,12 +7,14 @@ mod error_ui;
 mod hamburger_ui;
 mod help_window;
 pub(crate) mod helpers;
+mod info_panel;
 mod masonry_icon;
 mod menus;
 mod metainfo;
 mod navigation_ui;
 mod overlay;
 mod svg_icons;
+mod toast;
 pub(crate) mod theme_assets;
 pub(crate) mod tricks;
 mod welcome_ui;
@@ -40,6 +42,7 @@ pub use overlay::{
     custom_titlebar_height, render_overlay_ui, reserve_custom_titlebar_space, toolbar_frame,
     update_overlay_visibility,
 };
+pub(crate) use toast::{notify, show_toasts};
 pub(crate) use svg_icons::{SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon};
 
 /// Return a viewport-local rectangle for effects that must stay attached to the

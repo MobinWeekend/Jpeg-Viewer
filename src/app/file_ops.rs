@@ -286,13 +286,13 @@ impl ViewerApp {
         let file_path = match entry {
             ImageEntry::File(path) => path,
             _ => {
-                println!("Cannot delete images inside archives directly");
+                crate::app::ui::notify("Cannot delete images inside archives directly.");
                 return;
             }
         };
 
         if !file_path.exists() {
-            println!("File no longer exists on disk");
+            crate::app::ui::notify("The file no longer exists on disk.");
             self.image_entries.remove(self.current_index);
             if self.current_index >= self.image_entries.len() {
                 self.current_index = 0;
@@ -309,7 +309,10 @@ impl ViewerApp {
 
         match trash::delete(&file_path) {
             Ok(_) => {
-                println!("Moved to trash: {:?}", file_path);
+                crate::app::ui::notify(format!(
+                    "Moved {} to the trash.",
+                    file_path.file_name().unwrap_or_default().to_string_lossy()
+                ));
                 self.image_entries.remove(self.current_index);
                 if self.image_entries.is_empty() {
                     self.texture = None;
@@ -337,7 +340,7 @@ impl ViewerApp {
                 self.file_type_detection = None; // Clear file extension detection
             }
             Err(e) => {
-                eprintln!("Failed to move to trash: {}", e);
+                crate::app::ui::notify(format!("Failed to move to trash: {e}"));
             }
         }
     }
@@ -585,42 +588,214 @@ impl ViewerApp {
     }
 
     pub fn copy_path_to_clipboard(&self) {
-        if let Some(path) = &self.current_image_path {
-            let path_str = path.display().to_string();
-
-            let mut clipboard = Clipboard::new().expect("Failed to open clipboard");
-
-            println!("Copied path: {}", path_str);
-
-            if let Err(e) = clipboard.set_text(path_str) {
-                eprintln!("Failed to copy path to clipboard: {}", e);
-            }
-        } else {
-            println!("No image path to copy");
-        }
-    }
-
-    pub fn copy_image_to_clipboard(&mut self) {
         let Some(path) = &self.current_image_path else {
-            println!("No image file to copy");
+            crate::app::ui::notify("There is no image path to copy.");
             return;
         };
+        let result = Clipboard::new()
+            .and_then(|mut clipboard| clipboard.set_text(path.display().to_string()));
+        crate::app::ui::notify(match result {
+            Ok(()) => "Copied file path to clipboard.".to_owned(),
+            Err(error) => format!("Could not copy file path: {error}"),
+        });
+    }
 
-        let mut clipboard = match arboard::Clipboard::new() {
-            Ok(clipboard) => clipboard,
-            Err(e) => {
-                eprintln!("Failed to open clipboard: {}", e);
-                return;
-            }
+    /// "Copy Image" from the Edit menu, Settings and Ctrl+C.
+    pub fn copy_image_to_clipboard(&mut self) {
+        self.copy_current_entry(false);
+    }
+
+    /// "Copy Image" from the right-click menu: copies the file itself. On
+    /// Windows both commands offer the file and its pixels, so the receiving
+    /// program can take whichever it understands.
+    pub fn copy_file_to_clipboard(&mut self) {
+        self.copy_current_entry(true);
+    }
+
+    fn copy_current_entry(&mut self, prefer_file: bool) {
+        let Some(entry) = self.image_entries.get(self.current_index).cloned() else {
+            crate::app::ui::notify("There is no image to copy.");
+            return;
         };
+        // Images inside archives have no file of their own.
+        let file = match &entry {
+            ImageEntry::File(path) => Some(path.clone()),
+            _ => None,
+        };
+        // An animation is copied as the frame on screen.
+        let frame = self
+            .gif_animation
+            .as_ref()
+            .and_then(|gif| gif.get_current_frame_ref())
+            .map(|frame| (frame.width(), frame.height(), frame.as_raw().clone()));
+        let develop_raw = self.showing_raw_developed;
 
-        match clipboard.set().file_list(std::slice::from_ref(path)) {
-            Ok(()) => {
-                println!("Image file copied to clipboard");
+        // Decoding and serving the clipboard must not stall the interface.
+        std::thread::spawn(move || {
+            let pixels = move || match frame {
+                Some(pixels) => Ok(pixels),
+                None => decode_for_clipboard(entry, develop_raw),
+            };
+
+            #[cfg(windows)]
+            {
+                let _ = prefer_file;
+                let image = pixels();
+                if let Err(error) = &image {
+                    eprintln!("Could not decode the image for the clipboard: {error}");
+                }
+                let result = set_windows_clipboard(file.as_deref(), image.ok());
+                report_copy(result, "Image copied to clipboard.");
             }
-            Err(e) => {
-                eprintln!("Failed to copy image file to clipboard: {}", e);
+
+            // Other platforms' clipboard library holds one kind of data at a time.
+            #[cfg(not(windows))]
+            match file.filter(|_| prefer_file) {
+                Some(path) => set_clipboard_file(&path),
+                None => match pixels() {
+                    Ok((width, height, rgba)) => set_clipboard_image(width, height, rgba),
+                    Err(error) => report_copy(Err(error), ""),
+                },
+            }
+        });
+    }
+}
+
+fn decode_for_clipboard(
+    entry: ImageEntry,
+    develop_raw: bool,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    use crate::app::types::LoadedImage;
+    // A threshold of zero always decodes real pixels, however large the image.
+    match crate::app::loading::load_entry_content(entry, 0, develop_raw)? {
+        LoadedImage::Static(image) => Ok((image.width, image.height, image.data)),
+        LoadedImage::Animated(gif, _) => gif
+            .get_current_frame_ref()
+            .map(|frame| (frame.width(), frame.height(), frame.as_raw().clone()))
+            .ok_or_else(|| "the animation has no frames".to_owned()),
+        LoadedImage::VirtualPending(..) => Err("the image could not be decoded".to_owned()),
+    }
+}
+
+fn report_copy(result: Result<(), String>, success: &str) {
+    match result {
+        Ok(()) => crate::app::ui::notify(success),
+        Err(error) => crate::app::ui::notify(format!("Could not copy to clipboard: {error}")),
+    }
+}
+
+#[cfg(not(windows))]
+fn set_clipboard_file(path: &std::path::Path) {
+    let result = arboard::Clipboard::new().and_then(|mut clipboard| {
+        // On Linux this thread serves the data until something else is copied,
+        // so the notification has to go out first.
+        #[cfg(target_os = "linux")]
+        {
+            use arboard::SetExtLinux;
+            crate::app::ui::notify("Image file copied to clipboard.");
+            clipboard.set().wait().file_list(&[path])
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            clipboard.set().file_list(&[path])?;
+            crate::app::ui::notify("Image file copied to clipboard.");
+            Ok(())
+        }
+    });
+    if let Err(error) = result {
+        report_copy(Err(error.to_string()), "");
+    }
+}
+
+#[cfg(not(windows))]
+fn set_clipboard_image(width: u32, height: u32, rgba: Vec<u8>) {
+    let result = arboard::Clipboard::new().and_then(|mut clipboard| {
+        let image = arboard::ImageData {
+            width: width as usize,
+            height: height as usize,
+            bytes: rgba.into(),
+        };
+        #[cfg(target_os = "linux")]
+        {
+            use arboard::SetExtLinux;
+            crate::app::ui::notify("Image copied to clipboard.");
+            clipboard.set().wait().image(image)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            clipboard.set_image(image)?;
+            crate::app::ui::notify("Image copied to clipboard.");
+            Ok(())
+        }
+    });
+    if let Err(error) = result {
+        report_copy(Err(error.to_string()), "");
+    }
+}
+
+/// Put the file (for Explorer and chat apps) and its pixels (for editors and
+/// documents) on the clipboard together.
+#[cfg(windows)]
+fn set_windows_clipboard(
+    file: Option<&std::path::Path>,
+    image: Option<(u32, u32, Vec<u8>)>,
+) -> Result<(), String> {
+    use clipboard_win::{Clipboard, raw, register_format};
+    use image::ImageEncoder;
+    use std::os::windows::ffi::OsStrExt;
+    const CF_DIB: u32 = 8;
+    const CF_HDROP: u32 = 15;
+
+    let mut formats: Vec<(u32, Vec<u8>)> = Vec::new();
+    if let Some(path) = file {
+        let path = std::path::absolute(path).map_err(|error| error.to_string())?;
+        // DROPFILES header: list offset, drop point, non-client flag, wide flag.
+        let mut data: Vec<u8> = [20u32, 0, 0, 0, 1]
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
+        // One null ends the path and a second ends the list.
+        for unit in path.as_os_str().encode_wide().chain([0, 0]) {
+            data.extend_from_slice(&unit.to_le_bytes());
+        }
+        formats.push((CF_HDROP, data));
+    }
+    if let Some((width, height, rgba)) = image
+        && width > 0
+        && height > 0
+    {
+        // PNG keeps transparency for the programs that read it.
+        if let Some(format) = register_format("PNG") {
+            let mut png = Vec::new();
+            image::codecs::png::PngEncoder::new(&mut png)
+                .write_image(&rgba, width, height, image::ExtendedColorType::Rgba8)
+                .map_err(|error| error.to_string())?;
+            formats.push((format.get(), png));
+        }
+        // Bitmap for everything else: a 40-byte header, then bottom-up BGRA
+        // rows with transparency flattened onto white.
+        let size = rgba.len() as u32;
+        let mut dib = Vec::with_capacity(40 + rgba.len());
+        for value in [40, width, height, 1 | (32 << 16), 0, size, 0, 0, 0, 0] {
+            dib.extend_from_slice(&u32::to_le_bytes(value));
+        }
+        for row in rgba.chunks_exact(width as usize * 4).rev() {
+            for pixel in row.chunks_exact(4) {
+                let alpha = u32::from(pixel[3]);
+                let blend = |c: u8| ((u32::from(c) * alpha + 255 * (255 - alpha)) / 255) as u8;
+                dib.extend_from_slice(&[blend(pixel[2]), blend(pixel[1]), blend(pixel[0]), 255]);
             }
         }
+        formats.push((CF_DIB, dib));
     }
+    if formats.is_empty() {
+        return Err("there was nothing to copy".to_owned());
+    }
+
+    let _clipboard = Clipboard::new_attempts(10).map_err(|error| error.to_string())?;
+    raw::empty().map_err(|error| error.to_string())?;
+    for (format, data) in &formats {
+        raw::set_without_clear(*format, data).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }

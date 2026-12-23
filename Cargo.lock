@@ -2578,6 +2578,7 @@ dependencies = [
  "ashpd",
  "async-io",
  "chrono",
+ "clipboard-win",
  "dirs",
  "eframe",
  "egui",

@@ -1034,10 +1034,6 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             app.queue_status = Some("Queue cleared.".into());
             ui.close();
         }
-        if let Some(status) = app.queue_status.as_deref() {
-            crate::app::ui::AppMenu::separator(ui);
-            crate::app::ui::AppMenu::label(ui, egui::RichText::new(status).small().weak());
-        }
     });
 
     crate::app::ui::AppMenu::menu_button(

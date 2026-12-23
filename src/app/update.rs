@@ -967,6 +967,8 @@ impl eframe::App for ViewerApp {
         }
 
         self.popouts.render_viewports(&ctx);
+        // Last, so that actions from this frame are reported straight away.
+        crate::app::ui::show_toasts(self, &ctx);
 
         // WGPU mip uploads are processed after the visible image and tile
         // callbacks have registered their TextureIds, but before eframe locks

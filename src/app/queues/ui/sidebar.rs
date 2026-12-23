@@ -317,11 +317,6 @@ impl ViewerApp {
                 }
             }
         }
-        if let Some(status) = self.queue_status.as_deref() {
-            ui.separator();
-            ui.label(status);
-        }
-
         if let Some((paths, root)) = self.queue_import_prompt.clone() {
             egui::Window::new("Import saved queue")
                 .collapsible(false)
