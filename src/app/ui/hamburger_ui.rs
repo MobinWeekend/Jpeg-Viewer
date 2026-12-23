@@ -1,4 +1,5 @@
 use crate::app::constants::BTN_GSIZE;
+use crate::app::feedback::Feedback;
 use crate::app::types::ViewerApp;
 use crate::app::ui::toolbar_frame;
 use crate::app::ui::{AppButton, SvgIcon, paint_svg_icon};
@@ -119,6 +120,38 @@ impl ViewerApp {
         });
     }
 
+    /// Bug report and feature request links, side by side to keep the menu short.
+    fn feedback_content(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            let item_width = ((ui.available_width() - 4.0) * 0.5).max(1.0);
+            if Self::hamburger_menu_item_sized(
+                ui,
+                SvgIcon::Inspect,
+                "Report issue",
+                true,
+                "Report a problem on GitHub (opens your browser)",
+                item_width,
+                28.0,
+            ) {
+                self.open_feedback(Feedback::Issue);
+                self.hamburger_menu_open = false;
+            }
+            if Self::hamburger_menu_item_sized(
+                ui,
+                SvgIcon::Brightness,
+                "Suggest idea",
+                true,
+                "Suggest a feature on GitHub (opens your browser)",
+                item_width,
+                28.0,
+            ) {
+                self.open_feedback(Feedback::Feature);
+                self.hamburger_menu_open = false;
+            }
+        });
+    }
+
     ///Contetn of hamburger menu
     fn content(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         // Leave enough inner width for all six icon-only shortcuts in one row.
@@ -151,6 +184,7 @@ impl ViewerApp {
         ui.separator();
 
         self.bot_content(ctx, ui);
+        self.feedback_content(ui);
         ui.separator();
 
         self.hamburger_exit_button(ctx, ui);

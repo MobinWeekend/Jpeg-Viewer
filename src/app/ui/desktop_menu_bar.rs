@@ -1100,6 +1100,15 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             app.toggle_help_menu(ctx);
             ui.close();
         }
+        ui.separator();
+        if crate::app::ui::AppMenu::item(ui, "Report an Issue…").clicked() {
+            app.open_feedback(crate::app::feedback::Feedback::Issue);
+            ui.close();
+        }
+        if crate::app::ui::AppMenu::item(ui, "Suggest a Feature…").clicked() {
+            app.open_feedback(crate::app::feedback::Feedback::Feature);
+            ui.close();
+        }
     });
 
     *ui.style_mut() = popup_style;

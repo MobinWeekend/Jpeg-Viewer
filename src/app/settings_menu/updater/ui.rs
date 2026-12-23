@@ -124,7 +124,7 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                 UpdateInstallStatus::Idle => {
                     ui.label(
                         egui::RichText::new(
-                            "The installer automatically selects the matching operating system, architecture, and installation type.",
+                            "Picks the build for your system and install type, verifies it, then restarts JPEG Viewer.",
                         )
                         .small()
                         .weak(),
@@ -135,17 +135,14 @@ pub(crate) fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
                 }
                 UpdateInstallStatus::Installing { asset_name } => {
                     ui.label(format!("Installing update: {asset_name}"));
+                    ui.label(
+                        egui::RichText::new("If your system asks for a password, approve it to continue.")
+                            .small()
+                            .weak(),
+                    );
                 }
                 UpdateInstallStatus::Restarting => {
                     ui.label("Restarting with the updated version…");
-                }
-                UpdateInstallStatus::Launched => {
-                    ui.label(
-                        egui::RichText::new(
-                            "The platform installer has been launched. Complete any authorization prompts, then restart JPEG Viewer after it finishes.",
-                        )
-                        .small(),
-                    );
                 }
                 UpdateInstallStatus::Failed { message } => {
                     ui.label(

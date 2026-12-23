@@ -1,13 +1,18 @@
 //! Platform-aware release download and installation helpers.
 //!
 //! Only assets published by the official GitHub release endpoint are accepted.
-//! Downloading and package installation are always run from the updater worker,
+//! The update runs in this order, stopping at the first failure:
+//! latest release -> installation type -> exact asset name -> download ->
+//! size and SHA-256 check -> install -> restart. Downloading and package installation are always run from the updater worker,
 //! never from the egui frame.
 
-use super::updater::{ReleaseInfo, UpdateInstallStatus};
+use super::updater::{ReleaseInfo, UpdateInstallStatus, fetch_latest_release};
 use eframe::egui;
+use semver::Version;
+use sha2::{Digest, Sha256};
 use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
@@ -18,18 +23,9 @@ const OFFICIAL_DOWNLOAD_PREFIX: &str =
 #[cfg(target_os = "linux")]
 const FLATPAK_APP_ID: &str = "com.jpegviewer.JpegViewer";
 
-pub(crate) enum InstallOutcome {
-    /// A helper must wait for the current process to exit, replace the running
-    /// executable/application bundle, and launch the updated version.
-    CloseAndRestart,
-    /// A native package installer has been started and can finish independently.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
-    InstallerLaunched,
-}
-
 enum InstallPlan {
     #[cfg(windows)]
-    WindowsSetup,
+    WindowsSetup { executable: PathBuf },
     #[cfg(windows)]
     WindowsPortable { executable: PathBuf },
     #[cfg(target_os = "macos")]
@@ -39,22 +35,32 @@ enum InstallPlan {
     #[cfg(target_os = "linux")]
     LinuxAppImage { executable: PathBuf },
     #[cfg(target_os = "linux")]
-    LinuxDeb,
+    LinuxDeb { executable: PathBuf },
     #[cfg(target_os = "linux")]
-    LinuxRpm,
+    LinuxRpm { executable: PathBuf },
     #[cfg(target_os = "linux")]
-    LinuxArch,
+    LinuxArch { executable: PathBuf },
     #[cfg(target_os = "linux")]
     LinuxPortable,
 }
 
 impl InstallPlan {
-    fn asset_name(&self, architecture: &str, _release_version: &str) -> String {
+    /// Acceptable asset filenames, most preferred first. The release workflow
+    /// publishes versioned names; the unversioned forms are kept as fallbacks.
+    fn asset_candidates(&self, architecture: &str, version: &str) -> Vec<String> {
+        let named = |platform: String, extension: &str| {
+            vec![
+                format!("JPEG-Viewer-{version}-{platform}.{extension}"),
+                format!("JPEG-Viewer-{platform}.{extension}"),
+            ]
+        };
         match self {
             #[cfg(windows)]
-            Self::WindowsSetup => format!("JPEG-Viewer-Setup-{architecture}.exe"),
+            Self::WindowsSetup { .. } => named(format!("Windows-Setup-{architecture}"), "exe"),
             #[cfg(windows)]
-            Self::WindowsPortable { .. } => format!("JPEG-Viewer-Portable-{architecture}.zip"),
+            Self::WindowsPortable { .. } => {
+                named(format!("Windows-Portable-{architecture}"), "zip")
+            }
             #[cfg(target_os = "macos")]
             Self::MacApplicationBundle { .. } => {
                 let platform = if architecture == "ARM64" {
@@ -62,10 +68,10 @@ impl InstallPlan {
                 } else {
                     "Intel-x64"
                 };
-                format!("JPEG-Viewer-macOS-{platform}.zip")
+                named(format!("macOS-{platform}"), "zip")
             }
             #[cfg(target_os = "linux")]
-            Self::LinuxFlatpak { .. } => format!("JPEG-Viewer-Linux-{architecture}.flatpak"),
+            Self::LinuxFlatpak { .. } => named(format!("Linux-{architecture}"), "flatpak"),
             #[cfg(target_os = "linux")]
             Self::LinuxAppImage { .. } => {
                 let appimage_architecture = match architecture {
@@ -73,54 +79,44 @@ impl InstallPlan {
                     "ARM64" => "aarch64",
                     other => other,
                 };
-                format!("JPEG-Viewer-{_release_version}-{appimage_architecture}.AppImage")
+                vec![
+                    format!("JPEG-Viewer-{version}-{appimage_architecture}.AppImage"),
+                    format!("JPEG-Viewer-Linux-{architecture}.AppImage"),
+                ]
             }
             #[cfg(target_os = "linux")]
-            Self::LinuxDeb => format!("JPEG-Viewer-Linux-{architecture}.deb"),
+            Self::LinuxDeb { .. } => named(format!("Linux-{architecture}"), "deb"),
             #[cfg(target_os = "linux")]
-            Self::LinuxRpm => format!("JPEG-Viewer-Fedora-{architecture}.rpm"),
+            Self::LinuxRpm { .. } => named(format!("Fedora-{architecture}"), "rpm"),
             #[cfg(target_os = "linux")]
-            Self::LinuxArch => format!("JPEG-Viewer-Arch-{architecture}.pkg.tar.zst"),
+            Self::LinuxArch { .. } => named(format!("Arch-{architecture}"), "pkg.tar.zst"),
             #[cfg(target_os = "linux")]
-            Self::LinuxPortable => format!("JPEG-Viewer-Linux-{architecture}.tar.gz"),
+            Self::LinuxPortable => named(format!("Linux-{architecture}"), "tar.gz"),
         }
     }
 }
 
+/// Downloads, verifies and installs the newest release. On success a detached
+/// helper is waiting for this process to exit so it can start the new version.
 pub(crate) fn run_update(
-    release: &ReleaseInfo,
+    cached_release: &ReleaseInfo,
     progress: &Sender<UpdateInstallStatus>,
     ctx: &egui::Context,
-) -> Result<InstallOutcome, String> {
+) -> Result<(), String> {
     let architecture = release_architecture()?;
     let plan = detect_install_plan()?;
-    let asset_name = plan.asset_name(&architecture, &release.version.to_string());
-    // Releases published before the AppImage catalog naming fix used a
-    // non-standard, unversioned asset name. Continue accepting that exact
-    // legacy name so existing installations can still update to old releases.
-    #[cfg(target_os = "linux")]
-    let legacy_appimage_asset_name = matches!(&plan, InstallPlan::LinuxAppImage { .. })
-        .then(|| format!("JPEG-Viewer-Linux-{architecture}.AppImage"));
-    #[cfg(not(target_os = "linux"))]
-    let legacy_appimage_asset_name: Option<String> = None;
-
-    let matching_asset = release
-        .assets
-        .get(&asset_name)
-        .map(|url| (asset_name.clone(), url))
-        .or_else(|| {
-            legacy_appimage_asset_name.and_then(|legacy_name| {
-                release
-                    .assets
-                    .get(&legacy_name)
-                    .map(|url| (legacy_name, url))
-            })
-        });
-    let (asset_name, download_url) = matching_asset
-        .filter(|(_, url)| url.starts_with(OFFICIAL_DOWNLOAD_PREFIX))
+    let release = refresh_release(cached_release)?;
+    let version = release
+        .tag_name
+        .trim_start_matches(|character| character == 'v' || character == 'V');
+    let candidates = plan.asset_candidates(&architecture, version);
+    let (asset_name, download_url) = candidates
+        .iter()
+        .find_map(|name| release.assets.get(name).map(|url| (name.clone(), url)))
         .ok_or_else(|| {
             format!(
-                "This release does not contain the matching build ({asset_name}). Open the release page to download a supported package manually."
+                "Release {} does not contain a build for this installation ({}). Open the release page to download a package manually.",
+                release.tag_name, candidates[0]
             )
         })?;
 
@@ -133,22 +129,128 @@ pub(crate) fn run_update(
     let host_visible_update_dir = matches!(&plan, InstallPlan::LinuxFlatpak { .. });
     #[cfg(not(target_os = "linux"))]
     let host_visible_update_dir = false;
-    let update_dir =
-        create_update_directory(&release.version.to_string(), host_visible_update_dir)?;
+    let update_dir = create_update_directory(version, host_visible_update_dir)?;
     let downloaded_asset = update_dir.join(&asset_name);
-    download_asset(download_url, &downloaded_asset)?;
-    let _ = progress.send(UpdateInstallStatus::Installing {
-        asset_name: asset_name.clone(),
-    });
-    ctx.request_repaint();
 
-    install_downloaded_asset(plan, &downloaded_asset, &update_dir)
+    let result = download_asset(download_url, &downloaded_asset)
+        .and_then(|()| verify_download(&release, &asset_name, &downloaded_asset, &update_dir))
+        .and_then(|()| {
+            let _ = progress.send(UpdateInstallStatus::Installing {
+                asset_name: asset_name.clone(),
+            });
+            ctx.request_repaint();
+            install_downloaded_asset(plan, &downloaded_asset, &update_dir)
+        });
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&update_dir);
+    }
+    result
+}
+
+/// The cached release can be days old, so ask again right before installing.
+/// If GitHub cannot be reached for metadata, the cached release is still valid.
+fn refresh_release(cached: &ReleaseInfo) -> Result<ReleaseInfo, String> {
+    let Ok(latest) = fetch_latest_release() else {
+        return Ok(cached.clone());
+    };
+    let current = Version::parse(env!("CARGO_PKG_VERSION"))
+        .map_err(|error| format!("Could not read the running version: {error}"))?;
+    if latest.version > current {
+        Ok(latest)
+    } else {
+        Err(format!(
+            "The latest published release (v{}) is not newer than the version you are running.",
+            latest.version
+        ))
+    }
+}
+
+/// Rejects truncated or altered downloads before anything is installed.
+fn verify_download(
+    release: &ReleaseInfo,
+    asset_name: &str,
+    downloaded_asset: &Path,
+    update_dir: &Path,
+) -> Result<(), String> {
+    let size = fs::metadata(downloaded_asset)
+        .map_err(|error| format!("The downloaded update could not be verified: {error}"))?
+        .len();
+    if let Some(&expected) = release.sizes.get(asset_name)
+        && size != expected
+    {
+        return Err(format!(
+            "The download is incomplete ({size} of {expected} bytes). Please try again."
+        ));
+    }
+
+    let expected = match release.digests.get(asset_name) {
+        Some(digest) => Some(digest.clone()),
+        None => match release
+            .assets
+            .iter()
+            .find(|(name, _)| name.ends_with("SHA256SUMS"))
+        {
+            Some((_, url)) => {
+                let sums_path = update_dir.join("SHA256SUMS");
+                download_asset(url, &sums_path)?;
+                let sums = fs::read_to_string(&sums_path)
+                    .map_err(|error| format!("Could not read the release checksums: {error}"))?;
+                Some(checksum_from_sums(&sums, asset_name).ok_or_else(|| {
+                    format!("The release checksum list does not include {asset_name}.")
+                })?)
+            }
+            // Very old releases published no checksums at all.
+            None => None,
+        },
+    };
+
+    if let Some(expected) = expected {
+        let actual = sha256_file(downloaded_asset)?;
+        if !actual.eq_ignore_ascii_case(&expected) {
+            return Err(
+                "The download failed its SHA-256 check, so it was not installed. Please try again."
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Parses `sha256sum` output: `<hex>  <name>` or `<hex> *<name>`.
+fn checksum_from_sums(sums: &str, asset_name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let digest = fields.next()?;
+        let name = fields.next()?.trim_start_matches('*');
+        (name == asset_name).then(|| digest.to_ascii_lowercase())
+    })
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let read_error = |error: std::io::Error| format!("Could not verify the download: {error}");
+    let mut file = fs::File::open(path).map_err(read_error)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer).map_err(read_error)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 fn release_architecture() -> Result<String, String> {
     match env::consts::ARCH {
         "x86_64" => Ok("x64".to_owned()),
         "aarch64" => Ok("ARM64".to_owned()),
+        // 32-bit builds are only published for Windows.
+        "x86" if cfg!(windows) => Ok("x86".to_owned()),
         architecture => Err(format!(
             "Automatic updates are not available for this CPU architecture ({architecture})."
         )),
@@ -175,7 +277,7 @@ fn detect_install_plan() -> Result<InstallPlan, String> {
             })
             .is_some_and(|installed| same_path(&executable, &installed));
         if installed_by_setup || default_install {
-            Ok(InstallPlan::WindowsSetup)
+            Ok(InstallPlan::WindowsSetup { executable })
         } else {
             Ok(InstallPlan::WindowsPortable { executable })
         }
@@ -194,6 +296,12 @@ fn detect_install_plan() -> Result<InstallPlan, String> {
             .ok_or_else(|| {
                 "The running executable is not inside a JPEG Viewer.app bundle, so it cannot be replaced automatically. Open the official release page to install the macOS ZIP manually.".to_owned()
             })?;
+        // Gatekeeper runs quarantined apps from a read-only random location.
+        if app_bundle.to_string_lossy().contains("/AppTranslocation/") {
+            return Err(
+                "macOS is running JPEG Viewer from a temporary read-only location. Move JPEG Viewer.app to Applications, reopen it, and update again.".to_owned(),
+            );
+        }
         Ok(InstallPlan::MacApplicationBundle { app_bundle })
     }
 
@@ -221,24 +329,31 @@ fn detect_install_plan() -> Result<InstallPlan, String> {
             });
         }
 
-        if let Some(appimage) = env::var_os("APPIMAGE").map(PathBuf::from) {
-            if appimage.is_file() {
-                return Ok(InstallPlan::LinuxAppImage {
-                    executable: appimage,
-                });
-            }
-        }
-
         let executable = env::current_exe()
             .map_err(|error| format!("Could not locate the running executable: {error}"))?;
+        // APPIMAGE is inherited by child processes, so another AppImage may have
+        // set it. Only trust it when this executable lives inside its mount.
+        let inside_appdir = env::var_os("APPDIR").is_some_and(|appdir| {
+            let appdir = fs::canonicalize(&appdir).unwrap_or_else(|_| PathBuf::from(&appdir));
+            executable.starts_with(appdir)
+        });
+        if let Some(appimage) = env::var_os("APPIMAGE").map(PathBuf::from)
+            && inside_appdir
+            && appimage.is_file()
+        {
+            return Ok(InstallPlan::LinuxAppImage {
+                executable: appimage,
+            });
+        }
+
         if package_owns_file("dpkg-query", &["-S"], &executable) {
-            return Ok(InstallPlan::LinuxDeb);
+            return Ok(InstallPlan::LinuxDeb { executable });
         }
         if package_owns_file("rpm", &["-qf"], &executable) {
-            return Ok(InstallPlan::LinuxRpm);
+            return Ok(InstallPlan::LinuxRpm { executable });
         }
         if package_owns_file("pacman", &["-Qo"], &executable) {
-            return Ok(InstallPlan::LinuxArch);
+            return Ok(InstallPlan::LinuxArch { executable });
         }
 
         if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
@@ -307,6 +422,8 @@ fn download_asset(url: &str, destination: &Path) -> Result<(), String> {
             "--max-time",
             "1800",
             "--retry",
+            "3",
+            "--retry-delay",
             "2",
             "--proto",
             "=https",
@@ -371,31 +488,20 @@ fn install_downloaded_asset(
     plan: InstallPlan,
     downloaded_asset: &Path,
     update_dir: &Path,
-) -> Result<InstallOutcome, String> {
+) -> Result<(), String> {
     #[cfg(windows)]
     match plan {
-        InstallPlan::WindowsSetup => {
-            let mut installer = Command::new(downloaded_asset);
-            installer.args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]);
-            spawn_installer(installer, "Windows setup installer")?;
-            Ok(InstallOutcome::InstallerLaunched)
+        InstallPlan::WindowsSetup { executable } => {
+            // The installer must run after this process exits, and it does not
+            // relaunch the viewer itself, so a helper does both.
+            let helper = write_windows_setup_helper(downloaded_asset, &executable, update_dir)?;
+            spawn_powershell_helper(&helper, "Windows setup helper")
         }
         InstallPlan::WindowsPortable { executable } => {
             ensure_parent_writable(&executable)?;
             let replacement =
                 write_windows_replacement_helper(downloaded_asset, &executable, update_dir)?;
-            let mut helper = powershell_command();
-            helper.args([
-                "-NoProfile",
-                "-WindowStyle",
-                "Hidden",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ]);
-            helper.arg(replacement);
-            spawn_installer(helper, "portable Windows update helper")?;
-            Ok(InstallOutcome::CloseAndRestart)
+            spawn_powershell_helper(&replacement, "portable Windows update helper")
         }
     }
 
@@ -403,8 +509,7 @@ fn install_downloaded_asset(
     match plan {
         InstallPlan::MacApplicationBundle { app_bundle } => {
             let helper = write_macos_replacement_helper(downloaded_asset, &app_bundle, update_dir)?;
-            spawn_macos_replacement_helper(&helper)?;
-            Ok(InstallOutcome::CloseAndRestart)
+            spawn_macos_replacement_helper(&helper)
         }
     }
 
@@ -415,50 +520,55 @@ fn install_downloaded_asset(
             // manager through flatpak-spawn. The manifest grants only the
             // Flatpak service name needed for this operation.
             let install_command = if system_install {
-                "pkexec flatpak install --system --noninteractive --or-update --bundle \"$1\""
+                "exec pkexec flatpak install --system --noninteractive --or-update --bundle \"$1\""
             } else {
-                "flatpak install --user --noninteractive --or-update --bundle \"$1\""
+                "exec flatpak install --user --noninteractive --or-update --bundle \"$1\""
             };
-            // The host cannot access the sandbox's private /tmp, so the bundle
-            // lives in the shared cache directory. Remove it after flatpak exits.
-            let script =
-                format!("{install_command}; status=$?; rm -rf -- \"$2\"; exit \"$status\"");
             let mut command = Command::new("flatpak-spawn");
             command
-                .args(["--host", "sh", "-c", &script, "jpeg-viewer-flatpak-update"])
-                .arg(downloaded_asset)
-                .arg(update_dir);
-            spawn_installer(command, "host Flatpak installer")?;
-            Ok(InstallOutcome::InstallerLaunched)
+                .args(["--host", "sh", "-c", install_command, "jpeg-viewer-flatpak-update"])
+                .arg(downloaded_asset);
+            run_package_installer(command, "host Flatpak installer", update_dir)?;
+            spawn_flatpak_restart()?;
+            let _ = fs::remove_dir_all(update_dir);
+            Ok(())
         }
         InstallPlan::LinuxAppImage { executable } => {
             let helper = write_linux_appimage_helper(downloaded_asset, &executable, update_dir)?;
             let mut command = Command::new("sh");
             command.arg(helper);
-            spawn_installer(command, "AppImage replacement helper")?;
-            Ok(InstallOutcome::CloseAndRestart)
+            spawn_installer(command, "AppImage replacement helper")
         }
-        InstallPlan::LinuxDeb => {
+        InstallPlan::LinuxDeb { executable } => {
+            // apt resolves new dependencies; plain dpkg would leave them broken.
             let mut command = Command::new("pkexec");
-            command.args(["dpkg", "--install"]).arg(downloaded_asset);
-            spawn_installer(command, "Debian package installer")?;
-            Ok(InstallOutcome::InstallerLaunched)
+            if command_exists("apt-get") {
+                command.args(["apt-get", "install", "--yes"]);
+            } else {
+                command.args(["dpkg", "--install"]);
+            }
+            command.arg(downloaded_asset);
+            run_package_installer(command, "Debian package installer", update_dir)?;
+            restart_after_package_install(&executable, update_dir)
         }
-        InstallPlan::LinuxRpm => {
+        InstallPlan::LinuxRpm { executable } => {
             let mut command = Command::new("pkexec");
-            command
-                .args(["rpm", "-Uvh", "--replacepkgs"])
-                .arg(downloaded_asset);
-            spawn_installer(command, "RPM package installer")?;
-            Ok(InstallOutcome::InstallerLaunched)
+            if command_exists("dnf") {
+                command.args(["dnf", "install", "--assumeyes"]);
+            } else {
+                command.args(["rpm", "-Uvh", "--replacepkgs"]);
+            }
+            command.arg(downloaded_asset);
+            run_package_installer(command, "RPM package installer", update_dir)?;
+            restart_after_package_install(&executable, update_dir)
         }
-        InstallPlan::LinuxArch => {
+        InstallPlan::LinuxArch { executable } => {
             let mut command = Command::new("pkexec");
             command
                 .args(["pacman", "-U", "--noconfirm"])
                 .arg(downloaded_asset);
-            spawn_installer(command, "Arch package installer")?;
-            Ok(InstallOutcome::InstallerLaunched)
+            run_package_installer(command, "Arch package installer", update_dir)?;
+            restart_after_package_install(&executable, update_dir)
         }
         InstallPlan::LinuxPortable => {
             let extract_dir = update_dir.join("extracted");
@@ -485,13 +595,127 @@ fn install_downloaded_asset(
             let helper = write_linux_portable_replacement_helper(&install_script, update_dir)?;
             let mut command = Command::new("sh");
             command.arg(helper);
-            spawn_installer(command, "Linux portable update helper")?;
-            Ok(InstallOutcome::CloseAndRestart)
+            spawn_installer(command, "Linux portable update helper")
         }
     }
 
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     match plan {}
+}
+
+/// Runs a system package installer to completion, so a cancelled password
+/// prompt or a failed transaction is reported instead of silently ignored.
+/// Output goes to a file, not a pipe: closing the viewer must not break it.
+#[cfg(target_os = "linux")]
+fn run_package_installer(
+    mut command: Command,
+    description: &str,
+    update_dir: &Path,
+) -> Result<(), String> {
+    let log_path = update_dir.join("installer.log");
+    let log = fs::File::create(&log_path)
+        .map_err(|error| format!("Could not create the installer log: {error}"))?;
+    let status = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(log))
+        .status()
+        .map_err(|error| format!("Could not start the {description}: {error}"))?;
+    if status.success() {
+        return Ok(());
+    }
+    if matches!(status.code(), Some(126 | 127)) {
+        return Err(format!(
+            "Authorization for the {description} was cancelled or refused. Nothing was changed."
+        ));
+    }
+    let log = fs::read_to_string(&log_path).unwrap_or_default();
+    let mut tail: Vec<&str> = log.lines().rev().take(4).collect();
+    tail.reverse();
+    Err(format!(
+        "The {description} failed ({status}). {}",
+        tail.join(" ")
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn command_exists(name: &str) -> bool {
+    env::var_os("PATH")
+        .is_some_and(|path| env::split_paths(&path).any(|directory| directory.join(name).is_file()))
+}
+
+#[cfg(target_os = "linux")]
+fn restart_after_package_install(executable: &Path, update_dir: &Path) -> Result<(), String> {
+    let helper = update_dir.join("restart.sh");
+    let contents = format!(
+        "#!/bin/sh\nPID='{}'\nAPP={}\nUPDATE_DIR={}\nwhile kill -0 \"$PID\" 2>/dev/null; do sleep 0.25; done\nnohup \"$APP\" >/dev/null 2>&1 &\nrm -rf -- \"$UPDATE_DIR\"\n",
+        std::process::id(),
+        shell_literal(executable),
+        shell_literal(update_dir),
+    );
+    let restart_failed = |error: String| {
+        format!(
+            "The update was installed, but JPEG Viewer could not restart itself. Close and reopen it. ({error})"
+        )
+    };
+    fs::write(&helper, contents).map_err(|error| restart_failed(error.to_string()))?;
+    let mut command = Command::new("sh");
+    command.arg(helper);
+    spawn_installer(command, "restart helper").map_err(restart_failed)
+}
+
+/// Sandbox process IDs mean nothing on the host, so wait on `flatpak ps`. The
+/// host shell backgrounds the wait so `flatpak-spawn` does not keep this sandbox
+/// alive.
+#[cfg(target_os = "linux")]
+fn spawn_flatpak_restart() -> Result<(), String> {
+    const SCRIPT: &str = "(i=0; while [ $i -lt 120 ] && flatpak ps --columns=application | grep -qxF \"$1\"; do sleep 0.5; i=$((i+1)); done; flatpak run \"$1\") >/dev/null 2>&1 &";
+    let mut command = Command::new("flatpak-spawn");
+    command.args([
+        "--host",
+        "sh",
+        "-c",
+        SCRIPT,
+        "jpeg-viewer-flatpak-restart",
+        FLATPAK_APP_ID,
+    ]);
+    spawn_installer(command, "Flatpak restart helper").map_err(|error| {
+        format!("The update was installed, but please close and reopen JPEG Viewer. ({error})")
+    })
+}
+
+#[cfg(windows)]
+fn spawn_powershell_helper(script: &Path, description: &str) -> Result<(), String> {
+    let mut helper = powershell_command();
+    helper.args([
+        "-NoProfile",
+        "-WindowStyle",
+        "Hidden",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+    ]);
+    helper.arg(script);
+    spawn_installer(helper, description)
+}
+
+#[cfg(windows)]
+fn write_windows_setup_helper(
+    installer: &Path,
+    executable: &Path,
+    update_dir: &Path,
+) -> Result<PathBuf, String> {
+    let helper = update_dir.join("run-setup.ps1");
+    let contents = format!(
+        "$ErrorActionPreference = 'Stop'\n$processId = {}\n$installer = {}\n$target = {}\n$updateDir = {}\nwhile (Get-Process -Id $processId -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}\ntry {{\n    Start-Process -FilePath $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CLOSEAPPLICATIONS' -Wait\n}} finally {{\n    Start-Process -FilePath $target\n}}\nRemove-Item -LiteralPath $updateDir -Recurse -Force -ErrorAction SilentlyContinue\n",
+        std::process::id(),
+        powershell_literal(installer),
+        powershell_literal(executable),
+        powershell_literal(update_dir),
+    );
+    fs::write(&helper, contents)
+        .map_err(|error| format!("Could not prepare the Windows setup helper: {error}"))?;
+    Ok(helper)
 }
 
 fn spawn_installer(mut command: Command, description: &str) -> Result<(), String> {
@@ -537,7 +761,7 @@ fn write_windows_replacement_helper(
 ) -> Result<PathBuf, String> {
     let helper = update_dir.join("install-update.ps1");
     let contents = format!(
-        "$ErrorActionPreference = 'Stop'\n$processId = {}\n$archive = {}\n$target = {}\n$updateDir = {}\n$targetDir = Split-Path -Parent $target\n$extractDir = Join-Path $updateDir 'portable'\n$sourceExe = Join-Path $extractDir 'jpeg_viewer.exe'\n$sourceThemes = Join-Path $extractDir 'themes'\n$nextExe = Join-Path $targetDir '.jpeg-viewer-update-new.exe'\n$nextThemes = Join-Path $targetDir '.jpeg-viewer-update-new-themes'\n$targetThemes = Join-Path $targetDir 'themes'\n$backupExe = Join-Path $targetDir '.jpeg-viewer-update-old.exe'\n$backupThemes = Join-Path $targetDir '.jpeg-viewer-update-old-themes'\nwhile (Get-Process -Id $processId -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}\nRemove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $nextExe -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $nextThemes -Recurse -Force -ErrorAction SilentlyContinue\nNew-Item -ItemType Directory -Force -Path $extractDir | Out-Null\nExpand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force\nif (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {{ throw 'The portable update archive does not contain jpeg_viewer.exe.' }}\nforeach ($themeId in @('jpeg-viewer', 'cosmic', 'gnome', 'win98')) {{\n    $manifest = Join-Path (Join-Path $sourceThemes $themeId) 'theme.toml'\n    if (-not (Test-Path -LiteralPath $manifest -PathType Leaf) -or (Get-Item -LiteralPath $manifest).Length -eq 0) {{ throw \"The portable update archive is missing a valid bundled theme manifest: $themeId\" }}\n}}\nCopy-Item -LiteralPath $sourceExe -Destination $nextExe -Force\nCopy-Item -LiteralPath $sourceThemes -Destination $nextThemes -Recurse -Force\nRemove-Item -LiteralPath $backupExe -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $backupThemes -Recurse -Force -ErrorAction SilentlyContinue\n$hadThemes = Test-Path -LiteralPath $targetThemes -PathType Container\n$exeBackedUp = $false\n$themesBackedUp = $false\ntry {{\n    Move-Item -LiteralPath $target -Destination $backupExe -Force\n    $exeBackedUp = $true\n    if ($hadThemes) {{\n        Move-Item -LiteralPath $targetThemes -Destination $backupThemes -Force\n        $themesBackedUp = $true\n    }}\n    Move-Item -LiteralPath $nextThemes -Destination $targetThemes -Force\n    Move-Item -LiteralPath $nextExe -Destination $target -Force\n}} catch {{\n    if ($themesBackedUp) {{\n        Remove-Item -LiteralPath $targetThemes -Recurse -Force -ErrorAction SilentlyContinue\n        if (Test-Path -LiteralPath $backupThemes) {{ Move-Item -LiteralPath $backupThemes -Destination $targetThemes -Force }}\n    }} elseif (-not $hadThemes) {{\n        Remove-Item -LiteralPath $targetThemes -Recurse -Force -ErrorAction SilentlyContinue\n    }}\n    if ($exeBackedUp) {{\n        Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue\n        if (Test-Path -LiteralPath $backupExe) {{ Move-Item -LiteralPath $backupExe -Destination $target -Force }}\n    }}\n    Remove-Item -LiteralPath $nextExe -Force -ErrorAction SilentlyContinue\n    Remove-Item -LiteralPath $nextThemes -Recurse -Force -ErrorAction SilentlyContinue\n    throw\n}}\nStart-Process -FilePath $target\nRemove-Item -LiteralPath $backupExe -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $backupThemes -Recurse -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $updateDir -Recurse -Force -ErrorAction SilentlyContinue\n",
+        "$ErrorActionPreference = 'Stop'\n$processId = {}\n$archive = {}\n$target = {}\n$updateDir = {}\n$targetDir = Split-Path -Parent $target\n$extractDir = Join-Path $updateDir 'portable'\n$sourceExe = Join-Path $extractDir 'jpeg_viewer.exe'\n$sourceThemes = Join-Path $extractDir 'themes'\n$nextExe = Join-Path $targetDir '.jpeg-viewer-update-new.exe'\n$nextThemes = Join-Path $targetDir '.jpeg-viewer-update-new-themes'\n$targetThemes = Join-Path $targetDir 'themes'\n$backupExe = Join-Path $targetDir '.jpeg-viewer-update-old.exe'\n$backupThemes = Join-Path $targetDir '.jpeg-viewer-update-old-themes'\ntrap {{ Start-Process -FilePath $target; exit 1 }}\nwhile (Get-Process -Id $processId -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}\nRemove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $nextExe -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $nextThemes -Recurse -Force -ErrorAction SilentlyContinue\nNew-Item -ItemType Directory -Force -Path $extractDir | Out-Null\nExpand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force\nif (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {{ throw 'The portable update archive does not contain jpeg_viewer.exe.' }}\nforeach ($themeId in @('jpeg-viewer', 'cosmic', 'gnome', 'win98')) {{\n    $manifest = Join-Path (Join-Path $sourceThemes $themeId) 'theme.toml'\n    if (-not (Test-Path -LiteralPath $manifest -PathType Leaf) -or (Get-Item -LiteralPath $manifest).Length -eq 0) {{ throw \"The portable update archive is missing a valid bundled theme manifest: $themeId\" }}\n}}\nCopy-Item -LiteralPath $sourceExe -Destination $nextExe -Force\nCopy-Item -LiteralPath $sourceThemes -Destination $nextThemes -Recurse -Force\nRemove-Item -LiteralPath $backupExe -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $backupThemes -Recurse -Force -ErrorAction SilentlyContinue\n$hadThemes = Test-Path -LiteralPath $targetThemes -PathType Container\n$exeBackedUp = $false\n$themesBackedUp = $false\ntry {{\n    Move-Item -LiteralPath $target -Destination $backupExe -Force\n    $exeBackedUp = $true\n    if ($hadThemes) {{\n        Move-Item -LiteralPath $targetThemes -Destination $backupThemes -Force\n        $themesBackedUp = $true\n    }}\n    Move-Item -LiteralPath $nextThemes -Destination $targetThemes -Force\n    Move-Item -LiteralPath $nextExe -Destination $target -Force\n}} catch {{\n    if ($themesBackedUp) {{\n        Remove-Item -LiteralPath $targetThemes -Recurse -Force -ErrorAction SilentlyContinue\n        if (Test-Path -LiteralPath $backupThemes) {{ Move-Item -LiteralPath $backupThemes -Destination $targetThemes -Force }}\n    }} elseif (-not $hadThemes) {{\n        Remove-Item -LiteralPath $targetThemes -Recurse -Force -ErrorAction SilentlyContinue\n    }}\n    if ($exeBackedUp) {{\n        Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue\n        if (Test-Path -LiteralPath $backupExe) {{ Move-Item -LiteralPath $backupExe -Destination $target -Force }}\n    }}\n    Remove-Item -LiteralPath $nextExe -Force -ErrorAction SilentlyContinue\n    Remove-Item -LiteralPath $nextThemes -Recurse -Force -ErrorAction SilentlyContinue\n    throw\n}}\nStart-Process -FilePath $target\nRemove-Item -LiteralPath $backupExe -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $backupThemes -Recurse -Force -ErrorAction SilentlyContinue\nRemove-Item -LiteralPath $updateDir -Recurse -Force -ErrorAction SilentlyContinue\n",
         std::process::id(),
         powershell_literal(downloaded_asset),
         powershell_literal(executable),
@@ -611,7 +835,7 @@ fn write_macos_replacement_helper(
     };
 
     let contents = format!(
-        "#!/bin/sh\nset -eu\nPID='{}'\nAPP={}\nARCHIVE={}\nEXTRACTED={}\nUPDATE_DIR={}\nwhile kill -0 \"$PID\" 2>/dev/null; do sleep 0.25; done\nmkdir -p \"$EXTRACTED\"\n/usr/bin/ditto -x -k \"$ARCHIVE\" \"$EXTRACTED\"\nNEW_APP=\"$EXTRACTED/JPEG Viewer.app\"\n[ -d \"$NEW_APP\" ] || exit 1\n{replacement_command}\nopen \"$APP\"\nrm -rf \"$UPDATE_DIR\"\nrm -f \"$0\"\n",
+        "#!/bin/sh\nset -eu\nPID='{}'\nAPP={}\nARCHIVE={}\nEXTRACTED={}\nUPDATE_DIR={}\nwhile kill -0 \"$PID\" 2>/dev/null; do sleep 0.25; done\ntrap 'open \"$APP\"' EXIT\nmkdir -p \"$EXTRACTED\"\n/usr/bin/ditto -x -k \"$ARCHIVE\" \"$EXTRACTED\"\nNEW_APP=\"$EXTRACTED/JPEG Viewer.app\"\n[ -d \"$NEW_APP\" ] || exit 1\n{replacement_command}\nrm -rf \"$UPDATE_DIR\"\nrm -f \"$0\"\n",
         std::process::id(),
         shell_literal(app_bundle),
         shell_literal(downloaded_asset),
@@ -663,7 +887,7 @@ fn write_linux_appimage_helper(
 
     let helper = update_dir.join("install-update.sh");
     let contents = format!(
-        "#!/bin/sh\nset -eu\nPID='{}'\nSOURCE={}\nTARGET={}\nUPDATE_DIR={}\nwhile kill -0 \"$PID\" 2>/dev/null; do sleep 0.25; done\nmv -f \"$SOURCE\" \"$TARGET\"\nchmod 755 \"$TARGET\"\nnohup \"$TARGET\" >/dev/null 2>&1 &\nrm -rf -- \"$UPDATE_DIR\"\nrm -f \"$0\"\n",
+        "#!/bin/sh\nset -eu\nPID='{}'\nSOURCE={}\nTARGET={}\nUPDATE_DIR={}\nwhile kill -0 \"$PID\" 2>/dev/null; do sleep 0.25; done\nmv -f \"$SOURCE\" \"$TARGET\" || rm -f -- \"$SOURCE\"\nchmod 755 \"$TARGET\" || true\nnohup \"$TARGET\" >/dev/null 2>&1 &\nrm -rf -- \"$UPDATE_DIR\"\nrm -f \"$0\"\n",
         std::process::id(),
         shell_literal(&staged_update),
         shell_literal(executable),
@@ -693,7 +917,7 @@ fn write_linux_portable_replacement_helper(
         .join("jpeg-viewer")
         .join("jpeg_viewer");
     let contents = format!(
-        "#!/bin/sh\nset -eu\nPID='{}'\nINSTALL_SCRIPT={}\nAPP={}\nUPDATE_DIR={}\nwhile kill -0 \"$PID\" 2>/dev/null; do sleep 0.25; done\n/bin/sh \"$INSTALL_SCRIPT\"\nnohup \"$APP\" >/dev/null 2>&1 &\nrm -rf -- \"$UPDATE_DIR\"\nrm -f \"$0\"\n",
+        "#!/bin/sh\nset -eu\nPID='{}'\nINSTALL_SCRIPT={}\nAPP={}\nUPDATE_DIR={}\nwhile kill -0 \"$PID\" 2>/dev/null; do sleep 0.25; done\n/bin/sh \"$INSTALL_SCRIPT\" || true\nnohup \"$APP\" >/dev/null 2>&1 &\nrm -rf -- \"$UPDATE_DIR\"\nrm -f \"$0\"\n",
         std::process::id(),
         shell_literal(install_script),
         shell_literal(&executable),
@@ -818,13 +1042,59 @@ mod tests {
             executable: PathBuf::from("/tmp/JPEG-Viewer.AppImage"),
         };
         assert_eq!(
-            plan.asset_name("x64", "1.2.3"),
+            plan.asset_candidates("x64", "1.2.3")[0],
             "JPEG-Viewer-1.2.3-x86_64.AppImage"
         );
         assert_eq!(
-            plan.asset_name("ARM64", "1.2.3"),
+            plan.asset_candidates("ARM64", "1.2.3")[0],
             "JPEG-Viewer-1.2.3-aarch64.AppImage"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_package_assets_match_the_release_workflow_names() {
+        use super::InstallPlan;
+        use std::path::PathBuf;
+
+        let executable = PathBuf::from("/usr/bin/jpeg_viewer");
+        let first = |plan: InstallPlan| plan.asset_candidates("x64", "1.2.3").remove(0);
+        assert_eq!(
+            first(InstallPlan::LinuxDeb {
+                executable: executable.clone()
+            }),
+            "JPEG-Viewer-1.2.3-Linux-x64.deb"
+        );
+        assert_eq!(
+            first(InstallPlan::LinuxRpm {
+                executable: executable.clone()
+            }),
+            "JPEG-Viewer-1.2.3-Fedora-x64.rpm"
+        );
+        assert_eq!(
+            first(InstallPlan::LinuxArch { executable }),
+            "JPEG-Viewer-1.2.3-Arch-x64.pkg.tar.zst"
+        );
+        assert_eq!(
+            first(InstallPlan::LinuxPortable),
+            "JPEG-Viewer-1.2.3-Linux-x64.tar.gz"
+        );
+        assert_eq!(
+            first(InstallPlan::LinuxFlatpak {
+                system_install: false
+            }),
+            "JPEG-Viewer-1.2.3-Linux-x64.flatpak"
+        );
+    }
+
+    #[test]
+    fn reads_an_asset_digest_from_sha256sum_output() {
+        let sums = "ABCD  other.zip\nEF01 *wanted.zip\n";
+        assert_eq!(
+            super::checksum_from_sums(sums, "wanted.zip").as_deref(),
+            Some("ef01")
+        );
+        assert_eq!(super::checksum_from_sums(sums, "missing.zip"), None);
     }
 
     #[cfg(windows)]
@@ -837,8 +1107,8 @@ mod tests {
             executable: PathBuf::from(r"C:\JPEG Viewer\jpeg_viewer.exe"),
         };
         assert_eq!(
-            plan.asset_name("x64", "1.2.3"),
-            "JPEG-Viewer-Portable-x64.zip"
+            plan.asset_candidates("x64", "1.2.3")[0],
+            "JPEG-Viewer-1.2.3-Windows-Portable-x64.zip"
         );
     }
 

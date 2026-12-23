@@ -5,6 +5,7 @@ mod copy_buttons;
 mod external_themes;
 pub mod general;
 mod look;
+mod search;
 mod settings_file;
 mod slideshow;
 mod theme_editor;
@@ -256,585 +257,6 @@ impl SettingsPage {
             Self::SettingsFile => crate::app::ui::SvgIcon::SettingsFile,
         }
     }
-}
-
-#[derive(Clone, Copy)]
-struct SettingsSearchEntry {
-    label: &'static str,
-    page: SettingsPage,
-    keywords: &'static str,
-}
-
-/// Human-readable search aliases for settings. Clicking a result opens the
-/// relevant page, scrolls the matching settings group into view, and briefly
-/// highlights it. This index stays separate from the INI storage schema.
-const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
-    SettingsSearchEntry {
-        label: "Theme for both modes",
-        page: SettingsPage::Look,
-        keywords: "theme selection light dark appearance bundled imported user theme",
-    },
-    SettingsSearchEntry {
-        label: "Custom user themes",
-        page: SettingsPage::Look,
-        keywords: "import export edit reload delete theme file user theme folder",
-    },
-    SettingsSearchEntry {
-        label: "Appearance mode",
-        page: SettingsPage::Look,
-        keywords: "colors brightness dark mode light mode system appearance",
-    },
-    SettingsSearchEntry {
-        label: "Main color",
-        page: SettingsPage::Look,
-        keywords: "accent highlight selection tint custom color",
-    },
-    SettingsSearchEntry {
-        label: "UI scale",
-        page: SettingsPage::Look,
-        keywords: "interface size scaling density controls",
-    },
-    SettingsSearchEntry {
-        label: "Text scale",
-        page: SettingsPage::Look,
-        keywords: "font size typography readability",
-    },
-    SettingsSearchEntry {
-        label: "Favorites icon",
-        page: SettingsPage::Viewing,
-        keywords: "star heart bookmark favorite symbol",
-    },
-    SettingsSearchEntry {
-        label: "Toolbar and navigation placement",
-        page: SettingsPage::Look,
-        keywords: "layout top bottom center sidebar controls",
-    },
-    SettingsSearchEntry {
-        label: "Desktop menu bar",
-        page: SettingsPage::Look,
-        keywords: "menu hamburger native titlebar COSMIC GNOME",
-    },
-    SettingsSearchEntry {
-        label: "Navigation auto-hide",
-        page: SettingsPage::Look,
-        keywords: "toolbar hide show timeout fullscreen inactivity",
-    },
-    SettingsSearchEntry {
-        label: "Navigation UI elements",
-        page: SettingsPage::Viewing,
-        keywords: "metadata exif image information file details image counter index total visibility show hide",
-    },
-    SettingsSearchEntry {
-        label: "OS/DE blur or glass",
-        page: SettingsPage::Look,
-        keywords: "backdrop transparency blur background compositor",
-    },
-    SettingsSearchEntry {
-        label: "Main view opacity",
-        page: SettingsPage::Look,
-        keywords: "transparency alpha glass background",
-    },
-    SettingsSearchEntry {
-        label: "Native title bar and window frame",
-        page: SettingsPage::Look,
-        keywords: "decorations custom titlebar resize border thickness",
-    },
-    SettingsSearchEntry {
-        label: "Workspace tabs in title bar",
-        page: SettingsPage::Look,
-        keywords: "tabs window title navigation",
-    },
-    SettingsSearchEntry {
-        label: "Center window title",
-        page: SettingsPage::Look,
-        keywords: "caption title alignment",
-    },
-    SettingsSearchEntry {
-        label: "Click title to rename",
-        page: SettingsPage::Look,
-        keywords: "rename file titlebar",
-    },
-    SettingsSearchEntry {
-        label: "Compact interface",
-        page: SettingsPage::General,
-        keywords: "compact UI spacing controls density",
-    },
-    SettingsSearchEntry {
-        label: "Invert scroll zoom",
-        page: SettingsPage::General,
-        keywords: "mouse wheel reverse direction zoom",
-    },
-    SettingsSearchEntry {
-        label: "Window mouse shortcuts",
-        page: SettingsPage::General,
-        keywords: "mouse gestures drag middle right button Alt Shift move resize",
-    },
-    SettingsSearchEntry {
-        label: "Open dropped folders recursively",
-        page: SettingsPage::General,
-        keywords: "drag drop subfolders recursive directory",
-    },
-    SettingsSearchEntry {
-        label: "Show Masonry folder headers",
-        page: SettingsPage::General,
-        keywords: "folder groups gallery sections",
-    },
-    SettingsSearchEntry {
-        label: "Recently opened rows",
-        page: SettingsPage::General,
-        keywords: "Home recent folders queues archives",
-    },
-    SettingsSearchEntry {
-        label: "Image texture filtering",
-        page: SettingsPage::General,
-        keywords: "nearest linear filtering sharp smooth quality",
-    },
-    SettingsSearchEntry {
-        label: "Startup fullscreen",
-        page: SettingsPage::General,
-        keywords: "launch start maximized full screen",
-    },
-    SettingsSearchEntry {
-        label: "Start centered on screen",
-        page: SettingsPage::General,
-        keywords: "startup position monitor placement",
-    },
-    SettingsSearchEntry {
-        label: "Restore previous session",
-        page: SettingsPage::General,
-        keywords: "startup reopen tabs folders state",
-    },
-    SettingsSearchEntry {
-        label: "Single-instance mode",
-        page: SettingsPage::General,
-        keywords: "one process multiple opens file explorer",
-    },
-    SettingsSearchEntry {
-        label: "Zoom sensitivity",
-        page: SettingsPage::Viewing,
-        keywords: "zoom step scroll mouse button speed",
-    },
-    SettingsSearchEntry {
-        label: "Fit images to Window",
-        page: SettingsPage::Viewing,
-        keywords: "fit zoom enlarge upscale small images all images",
-    },
-    SettingsSearchEntry {
-        label: "Fit only big images to Window",
-        page: SettingsPage::Viewing,
-        keywords: "fit shrink reduce large images small original size default",
-    },
-    SettingsSearchEntry {
-        label: "Image padding",
-        page: SettingsPage::Viewing,
-        keywords: "space around image margin fit canvas",
-    },
-    SettingsSearchEntry {
-        label: "Window sizing around image",
-        page: SettingsPage::Viewing,
-        keywords: "resize fit current photo automatic one-time",
-    },
-    SettingsSearchEntry {
-        label: "Enable slideshow",
-        page: SettingsPage::Slideshow,
-        keywords: "play pause start stop presentation",
-    },
-    SettingsSearchEntry {
-        label: "Prevent system sleep",
-        page: SettingsPage::Slideshow,
-        keywords: "keep awake screensaver idle suspend",
-    },
-    SettingsSearchEntry {
-        label: "Slideshow interval",
-        page: SettingsPage::Slideshow,
-        keywords: "seconds timing delay duration",
-    },
-    SettingsSearchEntry {
-        label: "Loop slideshow",
-        page: SettingsPage::Slideshow,
-        keywords: "repeat cycle end",
-    },
-    SettingsSearchEntry {
-        label: "Main view transition effect",
-        page: SettingsPage::Transitions,
-        keywords: "navigation transition main viewer fade crossfade slide dial-up modem cyberpunk glitch dissolve blocks dithering gradient instant duration direction intensity",
-    },
-    SettingsSearchEntry {
-        label: "Slideshow transition effect",
-        page: SettingsPage::Transitions,
-        keywords: "slideshow transition fade crossfade slide dial-up modem cyberpunk glitch dissolve blocks dithering gradient instant duration direction intensity",
-    },
-    SettingsSearchEntry {
-        label: "Slideshow motion",
-        page: SettingsPage::Slideshow,
-        keywords: "Ken Burns pan zoom smart random",
-    },
-    SettingsSearchEntry {
-        label: "Motion strength",
-        page: SettingsPage::Slideshow,
-        keywords: "animation amount intensity",
-    },
-    SettingsSearchEntry {
-        label: "Falling particles",
-        page: SettingsPage::Tricks,
-        keywords: "snow effect overlay speed density size color",
-    },
-    SettingsSearchEntry {
-        label: "Watermark",
-        page: SettingsPage::Tricks,
-        keywords: "logo text image opacity size position bounce DVD",
-    },
-    SettingsSearchEntry {
-        label: "Blurred photo backdrop",
-        page: SettingsPage::Tricks,
-        keywords: "background blur tint transparency radius",
-    },
-    SettingsSearchEntry {
-        label: "Graphics renderer",
-        page: SettingsPage::Advanced,
-        keywords: "wgpu glow OpenGL GPU rendering backend graphics renderer",
-    },
-    SettingsSearchEntry {
-        label: "Virtual texture",
-        page: SettingsPage::Advanced,
-        keywords: "large image tiled rendering texture size",
-    },
-    SettingsSearchEntry {
-        label: "Image cache",
-        page: SettingsPage::Advanced,
-        keywords: "memory cache capacity cleanup performance",
-    },
-    SettingsSearchEntry {
-        label: "Frame limiter",
-        page: SettingsPage::Advanced,
-        keywords: "FPS refresh rate repaint performance",
-    },
-    SettingsSearchEntry {
-        label: "Thumbnail worker count",
-        page: SettingsPage::Advanced,
-        keywords: "threads workers CPU concurrency restart sidebar",
-    },
-    SettingsSearchEntry {
-        label: "Reset all settings",
-        page: SettingsPage::Advanced,
-        keywords: "defaults restore factory reset preferences",
-    },
-    SettingsSearchEntry {
-        label: "Check for updates",
-        page: SettingsPage::Updates,
-        keywords: "latest release version GitHub manual automatic",
-    },
-    SettingsSearchEntry {
-        label: "Install application update",
-        page: SettingsPage::Updates,
-        keywords: "download upgrade release stable",
-    },
-    SettingsSearchEntry {
-        label: "Automatic update checks",
-        page: SettingsPage::Updates,
-        keywords: "weekly background check new version",
-    },
-    SettingsSearchEntry {
-        label: "Settings file location",
-        page: SettingsPage::SettingsFile,
-        keywords: "INI configuration path file location",
-    },
-    SettingsSearchEntry {
-        label: "Open settings folder",
-        page: SettingsPage::SettingsFile,
-        keywords: "file manager config directory",
-    },
-    SettingsSearchEntry {
-        label: "Settings file status",
-        page: SettingsPage::SettingsFile,
-        keywords: "loaded successfully error diagnostics",
-    },
-    SettingsSearchEntry {
-        label: "Main view background",
-        page: SettingsPage::Viewing,
-        keywords: "light dark follow theme custom canvas behind image",
-    },
-    SettingsSearchEntry {
-        label: "Switch appearance",
-        page: SettingsPage::Look,
-        keywords: "switch toggle control style round standard square blocky Japanese O X checkbox",
-    },
-    SettingsSearchEntry {
-        label: "Transparency checkerboard",
-        page: SettingsPage::Viewing,
-        keywords: "alpha transparent PNG background squares pattern",
-    },
-    SettingsSearchEntry {
-        label: "Checkerboard size and brightness",
-        page: SettingsPage::Viewing,
-        keywords: "transparency alpha pattern grid size shade",
-    },
-    SettingsSearchEntry {
-        label: "Windows 98 dial-up image reveal",
-        page: SettingsPage::Look,
-        keywords: "slow download connection kbps strip reveal retro",
-    },
-    SettingsSearchEntry {
-        label: "Custom title bar color",
-        page: SettingsPage::Look,
-        keywords: "caption system main color background",
-    },
-    SettingsSearchEntry {
-        label: "Window frame",
-        page: SettingsPage::Look,
-        keywords: "application managed os de managed window decoration border native title bar",
-    },
-    SettingsSearchEntry {
-        label: "Integrate navigation into title bar",
-        page: SettingsPage::Look,
-        keywords: "sidebar menu previous next zoom controls",
-    },
-    SettingsSearchEntry {
-        label: "OS-managed rounded corners",
-        page: SettingsPage::Look,
-        keywords: "window shape native corner rounding system desktop environment",
-    },
-    SettingsSearchEntry {
-        label: "Padding mode",
-        page: SettingsPage::Viewing,
-        keywords: "look defaults fine tune custom image margins",
-    },
-    SettingsSearchEntry {
-        label: "Top right bottom left padding",
-        page: SettingsPage::Viewing,
-        keywords: "individual side spacing image viewport margin",
-    },
-    SettingsSearchEntry {
-        label: "Automatically fit window to each image",
-        page: SettingsPage::Viewing,
-        keywords: "resize on image change automatic dimensions",
-    },
-    SettingsSearchEntry {
-        label: "Default monitor for window sizing",
-        page: SettingsPage::Viewing,
-        keywords: "display screen monitor selection",
-    },
-    SettingsSearchEntry {
-        label: "Window minimum and maximum size",
-        page: SettingsPage::Viewing,
-        keywords: "width height constraints logical points",
-    },
-    SettingsSearchEntry {
-        label: "Monitor edge padding",
-        page: SettingsPage::Viewing,
-        keywords: "screen bounds work area gap margin",
-    },
-    SettingsSearchEntry {
-        label: "Keep window centered after resizing",
-        page: SettingsPage::Viewing,
-        keywords: "position center resize fit",
-    },
-    SettingsSearchEntry {
-        label: "Mouse wheel zoom sensitivity",
-        page: SettingsPage::Viewing,
-        keywords: "wheel scroll zoom step",
-    },
-    SettingsSearchEntry {
-        label: "Right mouse button zoom sensitivity",
-        page: SettingsPage::Viewing,
-        keywords: "right click drag zoom step",
-    },
-    SettingsSearchEntry {
-        label: "Thumbnail worker multiplier",
-        page: SettingsPage::Advanced,
-        keywords: "thumbnail threads dimension workers CPU restart",
-    },
-    SettingsSearchEntry {
-        label: "Virtual texture tile size",
-        page: SettingsPage::Advanced,
-        keywords: "large image texture tiles chunks memory",
-    },
-    SettingsSearchEntry {
-        label: "Virtual texture threshold",
-        page: SettingsPage::Advanced,
-        keywords: "large image pixel limit activate tiled rendering",
-    },
-    SettingsSearchEntry {
-        label: "Cache radius",
-        page: SettingsPage::Advanced,
-        keywords: "preload neighboring images memory cache",
-    },
-    SettingsSearchEntry {
-        label: "Cache delta factor",
-        page: SettingsPage::Advanced,
-        keywords: "preload radius multiplier",
-    },
-    SettingsSearchEntry {
-        label: "Maximum cache tasks",
-        page: SettingsPage::Advanced,
-        keywords: "concurrent preload jobs workers",
-    },
-    SettingsSearchEntry {
-        label: "Preload throttle",
-        page: SettingsPage::Advanced,
-        keywords: "delay milliseconds cache decoding rate",
-    },
-    SettingsSearchEntry {
-        label: "Publish generated thumbnails to desktop cache",
-        page: SettingsPage::Advanced,
-        keywords: "Linux XDG shared thumbnails OS file manager",
-    },
-    SettingsSearchEntry {
-        label: "Maximum FPS",
-        page: SettingsPage::Advanced,
-        keywords: "frame rate limit rendering refresh",
-    },
-    SettingsSearchEntry {
-        label: "Idle FPS",
-        page: SettingsPage::Advanced,
-        keywords: "frame rate inactive quiet",
-    },
-    SettingsSearchEntry {
-        label: "Unfocused FPS and timeout",
-        page: SettingsPage::Advanced,
-        keywords: "background inactive window performance sleep",
-    },
-    SettingsSearchEntry {
-        label: "Falling particle color, size, speed, and density",
-        page: SettingsPage::Tricks,
-        keywords: "snow particle overlay configure",
-    },
-    SettingsSearchEntry {
-        label: "Watermark text, logo, and position",
-        page: SettingsPage::Tricks,
-        keywords: "image stamp text overlay custom logo placement",
-    },
-    SettingsSearchEntry {
-        label: "Watermark opacity and size",
-        page: SettingsPage::Tricks,
-        keywords: "transparency scale image overlay",
-    },
-    SettingsSearchEntry {
-        label: "DVD watermark bounce speed",
-        page: SettingsPage::Tricks,
-        keywords: "bouncing logo movement speed",
-    },
-    SettingsSearchEntry {
-        label: "Blur radius and tint",
-        page: SettingsPage::Tricks,
-        keywords: "photo backdrop blur effect main color transparency",
-    },
-    SettingsSearchEntry {
-        label: "Maximum frame rate and idle timeout",
-        page: SettingsPage::Advanced,
-        keywords: "FPS idle rendering delay unfocused",
-    },
-];
-
-fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
-    match entry.label {
-        // Look.
-        "Theme for both modes" | "Appearance mode" => "look_appearance",
-        "Custom user themes" => "look_custom_user_themes",
-        "Custom title bar color" | "Window frame" => "look_appearance",
-        "Toolbar and navigation placement"
-        | "Desktop menu bar"
-        | "Navigation auto-hide"
-        | "Workspace tabs in title bar"
-        | "Center window title"
-        | "Click title to rename"
-        | "Integrate navigation into title bar" => "look_layout",
-        "OS/DE blur or glass"
-        | "Main view opacity"
-        | "Native title bar and window frame"
-        | "OS-managed rounded corners" => "look_window",
-
-        // General.
-        "Compact interface" => "general_interface",
-        "Invert scroll zoom" | "Window mouse shortcuts" | "Open dropped folders recursively" => {
-            "general_input"
-        }
-        "Show Masonry folder headers" => "general_masonry",
-        "Recently opened rows" => "general_home",
-        "Image texture filtering" => "general_image_rendering",
-        "Startup fullscreen"
-        | "Start centered on screen"
-        | "Restore previous session"
-        | "Single-instance mode" => "general_startup",
-
-        // Viewing.
-        "Favorites icon" | "Navigation UI elements" => "viewing_navigation",
-        "Main view background" => "viewing_main_view",
-        "Transparency checkerboard" | "Checkerboard size and brightness" => "viewing_transparency",
-        "Fit images to Window" | "Fit only big images to Window" => "viewing_fit_mode",
-        "Zoom sensitivity"
-        | "Mouse wheel zoom sensitivity"
-        | "Right mouse button zoom sensitivity" => "viewing_zoom_sensitivity",
-        "Image padding" | "Padding mode" | "Top right bottom left padding" => "viewing_padding",
-        "Window sizing around image"
-        | "Automatically fit window to each image"
-        | "Default monitor for window sizing"
-        | "Window minimum and maximum size"
-        | "Monitor edge padding"
-        | "Keep window centered after resizing" => "viewing_window_sizing",
-
-        // Slideshow.
-        "Prevent system sleep" => "slideshow_system_sleep",
-        "Enable slideshow" | "Slideshow interval" | "Loop slideshow" | "Slideshow motion"
-        | "Motion strength" => "slideshow_playback",
-
-        // Navigation transitions.
-        "Main view transition effect" => "navigation_main_view_transition",
-        "Slideshow transition effect" => "navigation_slideshow_transition",
-
-        // Tricks.
-        "Falling particles" | "Falling particle color, size, speed, and density" => "tricks_snow",
-        "Watermark"
-        | "Watermark text, logo, and position"
-        | "Watermark opacity and size"
-        | "DVD watermark bounce speed" => "tricks_watermark",
-        "Blurred photo backdrop" | "Blur radius and tint" => "tricks_backdrop",
-
-        // Advanced.
-        "Graphics renderer" | "Preferred renderer" | "WGPU" | "WGPU (Experimental)" | "Glow" => {
-            "advanced_graphics_renderer"
-        }
-        "Virtual texture" | "Virtual texture tile size" | "Virtual texture threshold" => {
-            "advanced_virtual_texture"
-        }
-        "Image cache"
-        | "Cache radius"
-        | "Cache delta factor"
-        | "Maximum cache tasks"
-        | "Preload throttle"
-        | "Publish generated thumbnails to desktop cache" => "advanced_cache",
-        "Frame limiter"
-        | "Maximum FPS"
-        | "Idle FPS"
-        | "Unfocused FPS and timeout"
-        | "Maximum frame rate and idle timeout" => "advanced_frame_limiter",
-        "Thumbnail worker count" | "Thumbnail worker multiplier" => "advanced_thumbnail_workers",
-        "Reset all settings" => "advanced_reset_all",
-        "Check for updates" | "Install application update" | "Automatic update checks" => {
-            "page_updates"
-        }
-        "Settings file location" | "Open settings folder" | "Settings file status" => {
-            "page_settings_file"
-        }
-
-        // All remaining Look entries are in Appearance.
-        _ if entry.page == SettingsPage::Look => "look_appearance",
-        _ => "page_top",
-    }
-}
-
-fn settings_search_matches(entry: &SettingsSearchEntry, query: &str) -> bool {
-    let haystack = format!(
-        "{} {} {} {}",
-        entry.label,
-        entry.page.label(),
-        entry.page.description(),
-        entry.keywords,
-    )
-    .to_lowercase();
-    query
-        .split_whitespace()
-        .all(|word| haystack.contains(&word.to_lowercase()))
 }
 
 /// Start or focus the single Settings viewport. Existing settings controls still
@@ -1196,6 +618,15 @@ fn render_settings_window_contents_inner(
         .unwrap_or_default();
     let visuals = ui.visuals().clone();
 
+    let box_id = search_id.with("box");
+    let selection_id = search_id.with("selected");
+    let keys = search::read_keys(ctx, box_id, !search_query.trim().is_empty());
+    let mut selected = ctx
+        .data(|data| data.get_temp::<usize>(selection_id))
+        .unwrap_or(0);
+    let mut opened = None;
+    let mut clear_search = keys.clear;
+
     ui.vertical(|ui| {
         ui.horizontal(|header| {
             let (icon_rect, _) = header.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
@@ -1254,100 +685,44 @@ fn render_settings_window_contents_inner(
                                 let response = search.add_sized(
                                     [width, 28.0],
                                     egui::TextEdit::singleline(&mut search_query)
+                                        .id(box_id)
                                         .hint_text("Search settings…")
                                         .margin(egui::vec2(7.0, 5.0)),
                                 );
                                 search_changed = response.changed();
-                                if crate::app::ui::small_icon_button(search, crate::app::ui::SvgIcon::CaptionClose, "Clear settings search").clicked() {
-                                    search_query.clear();
-                                    search_changed = true;
+                                response.on_hover_text("Search settings (Ctrl/⌘+F)");
+                                if !search_query.is_empty()
+                                    && crate::app::ui::small_icon_button(search, crate::app::ui::SvgIcon::CaptionClose, "Clear settings search").clicked()
+                                {
+                                    clear_search = true;
                                 }
                             });
                             if search_changed {
+                                selected = 0;
                                 ctx.data_mut(|data| data.insert_temp(search_id, search_query.clone()));
                             }
                             nav.add_space(8.0);
 
-                            if search_query.trim().is_empty() {
-                                for destination in SettingsPage::ALL {
-                                    let selected = page == destination;
-                                    let response = crate::ui_theme::vertical_tab(
-                                        nav,
-                                        destination.label(),
-                                        selected,
-                                        |nav, icon_rect, foreground| {
-                                            crate::app::ui::paint_svg_icon(
-                                                nav,
-                                                icon_rect,
-                                                destination.icon(),
-                                                foreground,
-                                            );
-                                        },
-                                    );
-                                    if response.clicked() {
-                                        app.settings_active_page = destination.index();
-                                    }
-                                }
-                            } else {
-                                nav.label(egui::RichText::new("MATCHING SETTINGS").small().strong().weak());
-                                nav.add_space(4.0);
-                                let normalized_query = search_query.trim().to_lowercase();
-                                let mut match_count = 0usize;
-                                egui::ScrollArea::vertical()
-                                    .id_salt(("settings_search_results", app.settings_window_generation))
-                                    .auto_shrink([false, false])
-                                    .show(nav, |results| {
-                                        for entry in SETTINGS_SEARCH_ENTRIES.iter().filter(|entry| settings_search_matches(entry, &normalized_query)) {
-                                            match_count += 1;
-                                            let selected = page == entry.page;
-                                            let (rect, response) = results.allocate_exact_size(
-                                                egui::vec2((nav_width - 16.0).max(1.0), 42.0),
-                                                egui::Sense::click(),
-                                            );
-                                            if selected || response.hovered() || response.is_pointer_button_down_on() {
-                                                let fill = if response.is_pointer_button_down_on() {
-                                                    results.visuals().widgets.active.bg_fill
-                                                } else if selected {
-                                                    results.visuals().selection.bg_fill
-                                                } else {
-                                                    results.visuals().widgets.hovered.bg_fill
-                                                };
-                                                results.painter().rect_filled(
-                                                    rect,
-                                                    crate::ui_theme::widget_corner_radius(results.ctx()),
-                                                    fill,
-                                                );
-                                            }
-                                            let foreground = if selected || response.hovered() {
-                                                results.visuals().text_color()
-                                            } else {
-                                                results.visuals().widgets.inactive.fg_stroke.color
-                                            };
-                                            let row_painter = results.painter().with_clip_rect(rect.shrink(5.0));
-                                            row_painter.text(
-                                                egui::pos2(rect.left() + 8.0, rect.top() + 12.0),
-                                                egui::Align2::LEFT_CENTER,
-                                                entry.label,
-                                                egui::FontId::proportional(12.0),
-                                                foreground,
-                                            );
-                                            row_painter.text(
-                                                egui::pos2(rect.left() + 8.0, rect.top() + 29.0),
-                                                egui::Align2::LEFT_CENTER,
-                                                entry.page.label(),
-                                                egui::FontId::proportional(10.5),
-                                                results.visuals().weak_text_color(),
-                                            );
-                                            if response.clicked() {
-                                                app.settings_active_page = entry.page.index();
-                                                set_settings_search_target(ctx, settings_search_target(entry));
-                                            }
-                                            results.add_space(2.0);
-                                        }
-                                    });
-                                if match_count == 0 {
-                                    nav.add_space(8.0);
-                                    nav.label(egui::RichText::new("No matching settings").small().weak());
+                            let searching = !search_query.trim().is_empty();
+                            for destination in SettingsPage::ALL {
+                                // No page is "current" while results are shown.
+                                let is_current = !searching && page == destination;
+                                let response = crate::ui_theme::vertical_tab(
+                                    nav,
+                                    destination.label(),
+                                    is_current,
+                                    |nav, icon_rect, foreground| {
+                                        crate::app::ui::paint_svg_icon(
+                                            nav,
+                                            icon_rect,
+                                            destination.icon(),
+                                            foreground,
+                                        );
+                                    },
+                                );
+                                if response.clicked() {
+                                    app.settings_active_page = destination.index();
+                                    clear_search = true;
                                 }
                             }
                         });
@@ -1357,6 +732,32 @@ fn render_settings_window_contents_inner(
                 body.vertical(|content| {
                     let content_width = content.available_width();
                     content.set_min_width(content_width);
+                    if !search_query.trim().is_empty() {
+                        let hits = search::search(&search_query);
+                        let last = hits.len().saturating_sub(1);
+                        if keys.down {
+                            selected = (selected + 1).min(last);
+                        }
+                        if keys.up {
+                            selected = selected.saturating_sub(1);
+                        }
+                        selected = selected.min(last);
+                        if keys.open {
+                            opened = hits.get(selected).map(|hit| hit.entry);
+                        }
+                        match search::render_results(
+                            content,
+                            &search_query,
+                            &hits,
+                            selected,
+                            keys.up || keys.down,
+                        ) {
+                            Some(search::ResultsAction::Open(entry)) => opened = Some(entry),
+                            Some(search::ResultsAction::Clear) => clear_search = true,
+                            None => {}
+                        }
+                        return;
+                    }
                     content.label(egui::RichText::new(page.label()).size(19.0).strong());
                     content.label(
                         egui::RichText::new(page.description())
@@ -1438,6 +839,18 @@ fn render_settings_window_contents_inner(
         });
         ui.add_space(2.0);
     });
+
+    if let Some(entry) = opened {
+        app.settings_active_page = entry.page.index();
+        set_settings_search_target(ctx, search::settings_search_target(entry));
+        clear_search = true;
+    }
+    if clear_search {
+        selected = 0;
+        ctx.data_mut(|data| data.insert_temp(search_id, String::new()));
+        ctx.request_repaint();
+    }
+    ctx.data_mut(|data| data.insert_temp(selection_id, selected));
 }
 
 /// A compact Settings action button. The shared AppButton owns interaction,

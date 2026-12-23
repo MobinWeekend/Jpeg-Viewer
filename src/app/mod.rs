@@ -4,6 +4,7 @@ mod commands;
 pub(crate) mod constants;
 pub(crate) mod edit;
 mod external_open;
+mod feedback;
 mod file_detection;
 mod file_ops;
 mod frame_limiter;

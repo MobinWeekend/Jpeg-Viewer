@@ -27,6 +27,10 @@ pub(crate) struct ReleaseInfo {
     pub published_at: Option<String>,
     /// Official release assets indexed by their exact published filename.
     pub assets: HashMap<String, String>,
+    /// Lowercase hexadecimal SHA-256 digests reported by GitHub, by filename.
+    pub digests: HashMap<String, String>,
+    /// Published sizes in bytes, by filename.
+    pub sizes: HashMap<String, u64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -54,6 +58,8 @@ impl ReleaseInfo {
             "html_url": self.url,
             "published_at": self.published_at.as_deref(),
             "assets": &self.assets,
+            "digests": &self.digests,
+            "sizes": &self.sizes,
             "draft": false,
             "prerelease": false
         })
@@ -72,7 +78,6 @@ pub(crate) enum UpdateInstallStatus {
         asset_name: String,
     },
     Restarting,
-    Launched,
     Failed {
         message: String,
     },
@@ -82,7 +87,7 @@ impl UpdateInstallStatus {
     pub fn is_busy(&self) -> bool {
         matches!(
             self,
-            Self::Downloading { .. } | Self::Installing { .. } | Self::Restarting | Self::Launched
+            Self::Downloading { .. } | Self::Installing { .. } | Self::Restarting
         )
     }
 }
@@ -159,12 +164,7 @@ impl Updater {
                 let result =
                     super::updater_install::run_update(&release, &sender, &repaint_context);
                 let final_status = match result {
-                    Ok(super::updater_install::InstallOutcome::CloseAndRestart) => {
-                        UpdateInstallStatus::Restarting
-                    }
-                    Ok(super::updater_install::InstallOutcome::InstallerLaunched) => {
-                        UpdateInstallStatus::Launched
-                    }
+                    Ok(()) => UpdateInstallStatus::Restarting,
                     Err(message) => UpdateInstallStatus::Failed { message },
                 };
                 let _ = sender.send(final_status);
@@ -203,7 +203,6 @@ impl Updater {
             if matches!(
                 &status,
                 UpdateInstallStatus::Restarting
-                    | UpdateInstallStatus::Launched
                     | UpdateInstallStatus::Failed { .. }
             ) {
                 self.install_receiver = None;
@@ -331,7 +330,7 @@ fn curl_command() -> Command {
     Command::new("curl")
 }
 
-fn fetch_latest_release() -> Result<ReleaseInfo, String> {
+pub(super) fn fetch_latest_release() -> Result<ReleaseInfo, String> {
     // `curl` is present on current Windows, macOS, and common Linux installs.
     // `wget` is a fallback for minimal Linux environments. Keeping the updater
     // on system HTTP utilities avoids adding another TLS stack to the viewer.
@@ -541,6 +540,7 @@ fn parse_release_response(body: &[u8]) -> Result<ReleaseInfo, String> {
     } else {
         HashMap::new()
     };
+    let (digests, sizes) = parse_asset_integrity(&value);
 
     Ok(ReleaseInfo {
         version,
@@ -549,7 +549,56 @@ fn parse_release_response(body: &[u8]) -> Result<ReleaseInfo, String> {
         url,
         published_at,
         assets,
+        digests,
+        sizes,
     })
+}
+
+/// Reads per-asset integrity data from either GitHub's asset array or the
+/// filename-keyed maps written by `ReleaseInfo::to_settings_json`.
+fn parse_asset_integrity(
+    value: &serde_json::Value,
+) -> (HashMap<String, String>, HashMap<String, u64>) {
+    let mut digests = HashMap::new();
+    let mut sizes = HashMap::new();
+    if let Some(assets) = value.get("assets").and_then(serde_json::Value::as_array) {
+        for asset in assets {
+            let Some(name) = asset.get("name").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let name = name.trim();
+            if let Some(digest) = asset.get("digest").and_then(sha256_digest) {
+                digests.insert(name.to_owned(), digest);
+            }
+            if let Some(size) = asset.get("size").and_then(serde_json::Value::as_u64) {
+                sizes.insert(name.to_owned(), size);
+            }
+        }
+    } else {
+        if let Some(cached) = value.get("digests").and_then(serde_json::Value::as_object) {
+            for (name, digest) in cached {
+                if let Some(digest) = sha256_digest(digest) {
+                    digests.insert(name.clone(), digest);
+                }
+            }
+        }
+        if let Some(cached) = value.get("sizes").and_then(serde_json::Value::as_object) {
+            for (name, size) in cached {
+                if let Some(size) = size.as_u64() {
+                    sizes.insert(name.clone(), size);
+                }
+            }
+        }
+    }
+    (digests, sizes)
+}
+
+/// Accepts GitHub's `sha256:<hex>` form and the bare cached hexadecimal form.
+fn sha256_digest(value: &serde_json::Value) -> Option<String> {
+    let text = value.as_str()?;
+    let hex = text.strip_prefix("sha256:").unwrap_or(text);
+    (hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| hex.to_ascii_lowercase())
 }
 
 #[cfg(test)]
@@ -607,6 +656,28 @@ mod tests {
         assert_eq!(restored.version, release.version);
         assert_eq!(restored.url, release.url);
         assert_eq!(restored.assets, release.assets);
+    }
+
+    #[test]
+    fn asset_digest_and_size_survive_the_settings_cache() {
+        let digest = "a".repeat(64);
+        let response = format!(
+            r#"{{
+                "tag_name": "v1.2.3",
+                "html_url": "https://github.com/MobinWeekend/Jpeg-Viewer/releases/tag/v1.2.3",
+                "assets": [{{
+                    "name": "app.zip",
+                    "browser_download_url": "https://github.com/MobinWeekend/Jpeg-Viewer/releases/download/v1.2.3/app.zip",
+                    "digest": "sha256:{digest}",
+                    "size": 42
+                }}]
+            }}"#
+        );
+        let release = parse_release_response(response.as_bytes()).expect("should parse");
+        let restored = parse_release_response(release.to_settings_json().as_bytes())
+            .expect("cache should parse");
+        assert_eq!(restored.digests.get("app.zip"), Some(&digest));
+        assert_eq!(restored.sizes.get("app.zip"), Some(&42));
     }
 
     #[test]
