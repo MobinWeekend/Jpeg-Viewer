@@ -147,12 +147,12 @@ fn metadata_label_candidates(metadata: &FileMetadata) -> Vec<String> {
 /// Prefer the EXIF capture date; otherwise explicitly identify the filesystem
 /// timestamp so it is never mistaken for the moment the photo was taken.
 fn compact_metadata_date(metadata: &FileMetadata) -> Option<String> {
-    if let Some((_, date)) = metadata
+    if let Some(entry) = metadata
         .exif
         .iter()
-        .find(|(name, value)| name == "Date Taken" && !value.trim().is_empty())
+        .find(|entry| entry.name == "Date Taken" && !entry.value.trim().is_empty())
     {
-        return Some(format!("Taken: {date}"));
+        return Some(format!("Taken: {}", entry.value));
     }
 
     metadata
@@ -235,7 +235,11 @@ mod tests {
             file_size: Some(4_500_000),
             dimensions: Some((1920, 1080)),
             aspect_ratio: Some("16:9".to_owned()),
-            exif: vec![("Date Taken".to_owned(), "2026-10-31".to_owned())],
+            exif: vec![crate::app::image_metadata::MetadataEntry::simple(
+                crate::app::image_metadata::MetadataCategory::Standard,
+                "Date Taken",
+                "2026-10-31",
+            )],
             ..Default::default()
         }
     }
@@ -279,7 +283,11 @@ mod tests {
     fn compact_date_identifies_capture_and_filesystem_dates_separately() {
         let taken = FileMetadata {
             modified: Some("Modified date".to_owned()),
-            exif: vec![("Date Taken".to_owned(), "Capture date".to_owned())],
+            exif: vec![crate::app::image_metadata::MetadataEntry::simple(
+                crate::app::image_metadata::MetadataCategory::Standard,
+                "Date Taken",
+                "Capture date",
+            )],
             ..Default::default()
         };
         assert_eq!(

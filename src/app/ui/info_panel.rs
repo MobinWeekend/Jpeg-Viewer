@@ -1,5 +1,5 @@
 //! Photos-style "Info" tab for the file sidebar.
-use crate::app::image_metadata::FileMetadata;
+use crate::app::image_metadata::{FileMetadata, MetadataCategory, MetadataEntry};
 use crate::app::types::ViewerApp;
 use crate::imaging::core::ImageFormat;
 use crate::imaging::entry::ImageEntry;
@@ -205,9 +205,9 @@ impl ViewerApp {
             .info_current_path()
             .is_some_and(|(current, _)| current == path);
         if is_current && let Some(metadata) = &mut self.file_metadata {
-            for (_, value) in &mut metadata.exif {
-                if value == original {
-                    *value = updated.to_owned();
+            for entry in &mut metadata.exif {
+                if unquote(&entry.value) == original || entry.value == original {
+                    entry.value = updated.to_owned();
                 }
             }
         }
@@ -357,8 +357,8 @@ fn exif_value(metadata: &FileMetadata, name: &str) -> Option<String> {
     metadata
         .exif
         .iter()
-        .find(|(key, _)| key == name)
-        .map(|(_, value)| unquote(value))
+        .find(|entry| entry.name == name)
+        .map(|entry| unquote(&entry.value))
         .filter(|value| !value.is_empty())
 }
 
@@ -537,28 +537,10 @@ fn info_histogram(ui: &mut egui::Ui, metadata: &FileMetadata) {
     ui.add_space(SECTION_GAP);
 }
 
-/// Rows of the collapsible section, grouped in display order.
-fn additional_groups(metadata: &FileMetadata) -> Vec<(&'static str, Vec<(String, String)>)> {
-    // (group, EXIF key, label)
-    const KNOWN: &[(&str, &str, &str)] = &[
-        ("Camera", "ExifVersion", "EXIF version"),
-        ("Exposure", "ExposureProgram", "Exposure program"),
-        ("Exposure", "MeteringMode", "Metering mode"),
-        ("Exposure", "ExposureMode", "Program mode"),
-        ("Exposure", "Shutter Speed", "Shutter speed"),
-        ("Exposure", "WhiteBalance", "White balance"),
-        ("Aperture", "Aperture", "Aperture"),
-        ("Aperture", "MaxApertureValue", "Max aperture"),
-        ("Lens & zoom", "Lens", "Lens model"),
-        ("Image", "ResolutionUnit", "Resolution unit"),
-        ("Image", "Orientation", "Orientation"),
-        ("Image", "ColorSpace", "Color space"),
-        ("Image", "EXIF Width", "EXIF width"),
-        ("Image", "EXIF Height", "EXIF height"),
-        ("Other", "BodySerialNumber", "Camera serial number"),
-        ("Other", "DateTime", "Date changed"),
-    ];
-    // Already shown in the sections above.
+/// Metadata is grouped into four explicit categories. Raw/binary values are
+/// represented by short summaries created by the metadata reader, never dumped
+/// directly into the information panel.
+fn additional_groups(metadata: &FileMetadata) -> Vec<(MetadataCategory, Vec<MetadataEntry>)> {
     const SHOWN: &[&str] = &[
         "Model",
         "Focal Length",
@@ -568,67 +550,120 @@ fn additional_groups(metadata: &FileMetadata) -> Vec<(&'static str, Vec<(String,
         "Date Taken",
         "XResolution",
         "YResolution",
+        "GPS",
     ];
 
-    let mut groups: Vec<(&'static str, Vec<(String, String)>)> = Vec::new();
-    let mut push = |group: &'static str, label: &str, value: String| {
-        let row = (label.to_owned(), value);
-        match groups.iter_mut().find(|(name, _)| *name == group) {
-            Some((_, rows)) => rows.push(row),
-            None => groups.push((group, vec![row])),
-        }
-    };
+    let mut groups: Vec<(MetadataCategory, Vec<MetadataEntry>)> = MetadataCategory::ALL
+        .into_iter()
+        .map(|category| (category, Vec::new()))
+        .collect();
 
-    for (group, key, label) in KNOWN {
-        let Some(value) = exif_value(metadata, key) else {
+    for entry in &metadata.exif {
+        if entry.category == MetadataCategory::Standard && SHOWN.contains(&entry.name.as_str()) {
             continue;
-        };
-        let value = match *key {
-            "ExifVersion" => format!("{:0>4}", value.replace('.', "")),
-            "ExposureProgram" => capitalize(&value),
-            "MeteringMode" => title_case(&value),
-            "ExposureMode" => capitalize(value.trim_end_matches(" exposure")),
-            "WhiteBalance" => capitalize(value.trim_end_matches(" white balance")),
-            "Shutter Speed" => format!("{}.", seconds(value)),
-            "ResolutionUnit" if value == "inch" => "2".to_owned(),
-            "ResolutionUnit" if value == "cm" => "3".to_owned(),
-            _ => value,
-        };
-        push(*group, *label, value);
-    }
-    for (key, value) in &metadata.exif {
-        let handled = KNOWN.iter().any(|(_, known, _)| known == key);
-        if !handled && !SHOWN.contains(&key.as_str()) {
-            push("Other", key.as_str(), unquote(value));
+        }
+        if let Some((_, rows)) = groups
+            .iter_mut()
+            .find(|(category, _)| *category == entry.category)
+        {
+            rows.push(entry.clone());
         }
     }
 
+    // These are application/file properties rather than embedded EXIF values,
+    // but keep them alongside the ordinary metadata rather than reintroducing a
+    // fifth category in the File Info panel.
+    let standard = &mut groups
+        .iter_mut()
+        .find(|(category, _)| *category == MetadataCategory::Standard)
+        .expect("standard metadata group is always present")
+        .1;
     if let Some(format) = metadata.format {
-        push("File", "Format", format!("{format:?}"));
+        standard.push(MetadataEntry::simple(
+            MetadataCategory::Standard,
+            "Format",
+            &format!("{format:?}"),
+        ));
     }
     if let Some(ratio) = &metadata.aspect_ratio {
-        push("File", "Aspect ratio", ratio.clone());
+        standard.push(MetadataEntry::simple(
+            MetadataCategory::Standard,
+            "Aspect ratio",
+            ratio,
+        ));
     }
     if let Some(megapixels) = metadata.megapixels {
-        push("File", "Megapixels", format!("{megapixels:.2} MP"));
+        standard.push(MetadataEntry::simple(
+            MetadataCategory::Standard,
+            "Megapixels",
+            &format!("{megapixels:.2} MP"),
+        ));
     }
     if let Some(color) = &metadata.decoded_color {
-        push("File", "Color", color.clone());
+        standard.push(MetadataEntry::simple(
+            MetadataCategory::Standard,
+            "Color",
+            color,
+        ));
     }
     if let Some(frames) = metadata.frame_count {
-        push("File", "Frames", frames.to_string());
+        standard.push(MetadataEntry::simple(
+            MetadataCategory::Standard,
+            "Frames",
+            &frames.to_string(),
+        ));
     }
     if let Some(created) = &metadata.created {
-        push("File", "Created", created.clone());
+        standard.push(MetadataEntry::simple(
+            MetadataCategory::Standard,
+            "Created",
+            created,
+        ));
     }
     if let Some(modified) = &metadata.modified {
-        push("File", "Modified", modified.clone());
+        standard.push(MetadataEntry::simple(
+            MetadataCategory::Standard,
+            "Modified",
+            modified,
+        ));
     }
     if let Some(read_only) = metadata.read_only {
-        let value = if read_only { "Yes" } else { "No" };
-        push("File", "Read-only", value.to_owned());
+        standard.push(MetadataEntry::simple(
+            MetadataCategory::Standard,
+            "Read-only",
+            if read_only { "Yes" } else { "No" },
+        ));
     }
+
+    groups.retain(|(_, rows)| !rows.is_empty());
     groups
+}
+
+fn standard_entry_label(name: &str) -> &str {
+    match name {
+        "ExifVersion" => "EXIF version",
+        "ExposureProgram" => "Exposure program",
+        "MeteringMode" => "Metering mode",
+        "ExposureMode" => "Program mode",
+        "WhiteBalance" => "White balance",
+        "MaxApertureValue" => "Max aperture",
+        "ResolutionUnit" => "Resolution unit",
+        "ColorSpace" => "Color space",
+        "BodySerialNumber" => "Camera serial number",
+        "DateTime" => "Date changed",
+        other => other,
+    }
+}
+
+fn standard_entry_value(name: &str, value: &str) -> String {
+    match name {
+        "ExposureProgram" => capitalize(value),
+        "MeteringMode" => title_case(value),
+        "ExposureMode" => capitalize(value.trim_end_matches(" exposure")),
+        "WhiteBalance" => capitalize(value.trim_end_matches(" white balance")),
+        "Shutter Speed" => format!("{}.", seconds(value.to_owned())),
+        _ => value.to_owned(),
+    }
 }
 
 fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata) {
@@ -692,35 +727,60 @@ fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata) {
     let needle = query.trim().to_lowercase();
     let label_width = (ui.available_width() * 0.48).max(1.0);
     let mut matched = false;
-    for (group, rows) in additional_groups(metadata) {
-        let rows: Vec<_> = rows
+    for (category, entries) in additional_groups(metadata) {
+        let rows: Vec<_> = entries
             .into_iter()
-            .filter(|(label, value)| {
-                needle.is_empty()
-                    || label.to_lowercase().contains(&needle)
-                    || value.to_lowercase().contains(&needle)
+            .filter_map(|entry| {
+                let label = if category == MetadataCategory::Standard {
+                    standard_entry_label(&entry.name).to_owned()
+                } else {
+                    entry.name.clone()
+                };
+                let value = if category == MetadataCategory::Standard {
+                    standard_entry_value(&entry.name, &unquote(&entry.value))
+                } else {
+                    unquote(&entry.value)
+                };
+                let details = entry.details();
+                let searchable = format!(
+                    "{} {} {} {}",
+                    category.title(), label, value,
+                    details.as_deref().unwrap_or_default()
+                )
+                .to_lowercase();
+                (needle.is_empty() || searchable.contains(&needle))
+                    .then_some((label, value, details))
             })
             .collect();
         if rows.is_empty() {
             continue;
         }
         matched = true;
-        heading(ui, group);
-        for (label, value) in rows {
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(label_width, 0.0),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.set_width(label_width);
-                        body(ui, &label);
-                    },
-                );
-                ui.vertical(|ui| body(ui, &value));
+        egui::CollapsingHeader::new(format!("{} ({})", category.title(), rows.len()))
+            .id_salt(("info_panel_metadata_category", category.id()))
+            .default_open(category.default_open() || !needle.is_empty())
+            .show(ui, |ui| {
+                for (label, value, details) in rows {
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(label_width, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(label_width);
+                                body(ui, &label);
+                            },
+                        );
+                        let response = ui.add(
+                            egui::Label::new(text(ui, &value, BODY_SIZE)).wrap(),
+                        );
+                        if let Some(details) = &details {
+                            response.on_hover_text(details);
+                        }
+                    });
+                    ui.add_space(3.0);
+                }
             });
-            ui.add_space(3.0);
-        }
-        ui.add_space(6.0);
+        ui.add_space(5.0);
     }
     if !matched {
         body(ui, "No matching information.");

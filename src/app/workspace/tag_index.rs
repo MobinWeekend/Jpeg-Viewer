@@ -1,5 +1,8 @@
 //! Background index of the descriptive tags embedded in image files (EXIF and
 //! XMP), used by the Masonry search.
+use crate::app::image_metadata::{
+    decode_user_comment, decode_windows_xp_text, exif_value_bytes, extract_xmp_properties,
+};
 use eframe::egui;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
@@ -106,29 +109,45 @@ fn read_tags(path: &Path) -> Vec<(String, String)> {
             if field.ifd_num == exif::In::THUMBNAIL {
                 continue;
             }
-            // Windows stores its title, comment, author, keywords and subject
-            // as UTF-16 in these tags; 0x4746 is its star rating.
-            let name = match field.tag.number() {
+            let tag_id = field.tag.number();
+            // XMP packets and MakerNotes are not ordinary text fields. XMP is
+            // handled by the XML scanner below, while MakerNotes are omitted.
+            // Unknown/private tags are technical metadata, not useful text
+            // search terms (and can otherwise add misleading numeric tokens).
+            if matches!(
+                tag_id,
+                700 | 0x927C | 0xC5D8 | 0xC5D9 | 0xC5E0 | 0xC640 | 0xC6C5 | 0xC6DC
+            ) || field.tag.to_string().starts_with("Tag(")
+            {
+                continue;
+            }
+            // Windows stores title, comment, author, keywords and subject as
+            // UTF-16LE BYTE fields; 0x4746 is its star-rating field.
+            let name = match tag_id {
                 0x4746 => "rating".to_owned(),
                 0x9c9b => "title".to_owned(),
                 0x9c9c => "usercomment".to_owned(),
                 0x9c9d => "artist".to_owned(),
                 0x9c9e => "keyword".to_owned(),
                 0x9c9f => "subject".to_owned(),
+                0x9286 => "usercomment".to_owned(),
                 _ => field.tag.to_string().to_lowercase(),
             };
-            let value = match &field.value {
-                exif::Value::Byte(bytes) if (0x9c9b..=0x9c9f).contains(&field.tag.number()) => {
-                    let units: Vec<u16> = bytes
-                        .chunks_exact(2)
-                        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-                        .collect();
-                    String::from_utf16_lossy(&units)
-                }
-                _ => field.display_value().with_unit(&exif).to_string(),
+            let value = if (0x9c9b..=0x9c9f).contains(&tag_id) {
+                exif_value_bytes(&field.value).and_then(decode_windows_xp_text)
+            } else if tag_id == 0x9286 && field.tag.context() == exif::Context::Exif {
+                exif_value_bytes(&field.value)
+                    .and_then(|bytes| decode_user_comment(bytes, exif.little_endian()))
+            } else if matches!(
+                &field.value,
+                exif::Value::Byte(_) | exif::Value::Undefined(_, _) | exif::Value::Unknown(_, _, _)
+            ) {
+                None
+            } else {
+                Some(field.display_value().with_unit(&exif).to_string())
             };
+            let Some(value) = value else { continue };
             let value = value.trim_matches(['"', '\0', ' ']).to_lowercase();
-            // Skip maker notes and other binary blobs.
             if !value.is_empty() && value.len() <= 300 {
                 tags.push((name, value));
             }
@@ -145,40 +164,26 @@ fn read_tags(path: &Path) -> Vec<(String, String)> {
 }
 
 fn read_xmp(text: &str, tags: &mut Vec<(String, String)>) {
-    let Some(start) = text.find("<x:xmpmeta") else {
-        return;
-    };
-    let packet = &text[start..];
-    let packet = &packet[..packet.find("</x:xmpmeta>").unwrap_or(packet.len())];
-
-    // Either an attribute (xmp:Rating="5") or an element (<xmp:Rating>5<).
-    if let Some(at) = packet.find("xmp:Rating") {
-        let rating: String = packet[at + "xmp:Rating".len()..]
-            .chars()
-            .skip_while(|c| matches!(c, '=' | '"' | '\'' | '>' | ' '))
-            .take_while(char::is_ascii_digit)
-            .collect();
-        if !rating.is_empty() {
-            tags.push(("rating".to_owned(), rating));
-        }
-    }
-
-    for (element, name) in [
-        ("dc:subject", "keyword"),
-        ("dc:title", "title"),
-        ("dc:description", "imagedescription"),
-    ] {
-        let Some(at) = packet.find(&format!("<{element}")) else {
-            continue;
+    for (name, value) in extract_xmp_properties(text) {
+        let name = match name.as_str() {
+            "Title" => "title",
+            "Description" => "imagedescription",
+            "Creator / Artist" => "artist",
+            "Copyright" => "copyright",
+            "Keywords" => "keyword",
+            "Rating" => "rating",
+            "Label" => "label",
+            "Create date" => "createdate",
+            "Modify date" => "modifydate",
+            "Software" => "software",
+            "Headline" => "headline",
+            other => other,
         };
-        let body = &packet[at..];
-        let body = &body[..body.find(&format!("</{element}>")).unwrap_or(0)];
-        for item in body.split("<rdf:li").skip(1) {
-            if let Some((_, rest)) = item.split_once('>')
-                && let Some((value, _)) = rest.split_once("</rdf:li>")
-                && !value.trim().is_empty()
-            {
-                tags.push((name.to_owned(), value.trim().to_lowercase()));
+        let value = value.trim().to_lowercase();
+        if !value.is_empty() && value.len() <= 300 {
+            let tag = (name.to_owned(), value);
+            if !tags.contains(&tag) {
+                tags.push(tag);
             }
         }
     }
@@ -192,7 +197,7 @@ mod tests {
     fn xmp_rating_and_keywords_are_read() {
         let mut tags = Vec::new();
         read_xmp(
-            "<x:xmpmeta xmp:Rating=\"4\"><dc:subject><rdf:Bag><rdf:li>Beach</rdf:li></rdf:Bag></dc:subject></x:xmpmeta>",
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmp:Rating=\"4\"><dc:subject><rdf:Bag><rdf:li>Beach</rdf:li></rdf:Bag></dc:subject></x:xmpmeta>",
             &mut tags,
         );
         assert!(tags.contains(&("rating".into(), "4".into())));
