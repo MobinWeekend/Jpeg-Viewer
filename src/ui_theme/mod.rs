@@ -125,7 +125,9 @@ pub(crate) use colors::{
 };
 pub use colors::{main_accent_color, main_view_background_color};
 pub use controls::{BorderedSlider, scaled_text_size, switch};
-pub use platform::{font_definitions_for_platform, font_definitions_for_theme};
+pub use platform::{
+    fallback_appearance, font_definitions_for_platform, font_definitions_for_theme,
+};
 pub use preferences::{
     PreferenceSource, active_theme_feature_preferences, center_custom_window_title_enabled,
     custom_titlebar_navigation_enabled, main_view_background_opacity,

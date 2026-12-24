@@ -286,7 +286,7 @@ fn native_window_is_arranged(ctx: &egui::Context) -> bool {
 /// effect, or the configured fullscreen/native-arrangement suppression is active.
 pub fn os_background_blur_enabled(ctx: &egui::Context) -> bool {
     let requested = os_background_blur_preference(ctx);
-    if !requested {
+    if !requested || !super::platform_backdrop::surface_can_be_translucent() {
         return false;
     }
 

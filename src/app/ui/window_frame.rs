@@ -170,6 +170,7 @@ pub(crate) fn show_main_window_frame(
         frame_rect,
         corner_radius,
         points_to_surface,
+        ctx.pixels_per_point(),
         custom_window_surface,
         maximized || fullscreen,
     );

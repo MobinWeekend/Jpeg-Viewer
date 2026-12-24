@@ -208,6 +208,10 @@ fn app_creator(
             &saved_settings.theme_preference,
             &saved_settings.look_preference,
         );
+        // "System" must not turn dark just because the OS reports nothing.
+        let fallback = crate::ui_theme::fallback_appearance();
+        cc.egui_ctx
+            .options_mut(|options| options.fallback_theme = fallback);
         cc.egui_ctx.set_theme(theme_pref);
         {
             let settings = app.settings_manager.get().clone();

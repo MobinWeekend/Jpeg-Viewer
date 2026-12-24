@@ -438,3 +438,63 @@ fn parse_cosmic_color(value: &str) -> Option<egui::Color32> {
         to_u8(components[2]),
     ))
 }
+
+/// The appearance to use for "system" when the windowing system reports none,
+/// as is usual on Linux: dark only if the desktop actually asks for it.
+pub fn fallback_appearance() -> egui::Theme {
+    #[cfg(target_os = "linux")]
+    {
+        let gsetting = |key: &str| {
+            std::process::Command::new("gsettings")
+                .args(["get", "org.gnome.desktop.interface", key])
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        };
+        let kde_scheme = dirs::config_dir()
+            .and_then(|config| std::fs::read_to_string(config.join("kdeglobals")).ok())
+            .and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix("ColorScheme=").map(str::to_owned))
+            });
+        if asks_for_dark(&[
+            std::env::var("GTK_THEME").ok(),
+            gsetting("color-scheme"),
+            gsetting("gtk-theme"),
+            kde_scheme,
+        ]) {
+            return egui::Theme::Dark;
+        }
+        egui::Theme::Light
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        // Windows and macOS report their appearance to the window directly.
+        egui::Theme::Dark
+    }
+}
+
+/// Theme and color-scheme names mark their dark variants with the word "dark".
+#[cfg(any(target_os = "linux", test))]
+fn asks_for_dark(values: &[Option<String>]) -> bool {
+    values
+        .iter()
+        .flatten()
+        .any(|value| value.to_ascii_lowercase().contains("dark"))
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::asks_for_dark;
+
+    #[test]
+    fn dark_is_only_chosen_when_something_asks_for_it() {
+        let some = |value: &str| Some(value.to_owned());
+        assert!(!asks_for_dark(&[None, None]));
+        assert!(!asks_for_dark(&[some("'default'"), some("'Adwaita'")]));
+        assert!(asks_for_dark(&[None, some("'prefer-dark'")]));
+        assert!(asks_for_dark(&[some("Adwaita:dark")]));
+        assert!(asks_for_dark(&[some("BreezeDark")]));
+    }
+}

@@ -123,12 +123,28 @@ pub fn initialize(handle: Option<RawWindowHandle>, display: Option<RawDisplayHan
     let _ = handle;
 }
 
+/// Whether see-through pixels are actually blended with what is behind the
+/// window. X11 without a compositing manager ignores alpha, so translucent
+/// colors would simply come out darker, towards black.
+pub fn surface_can_be_translucent() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        x11_effects::compositor_available()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
 /// Update the native compositor blur area in window-local egui points.
-/// `points_to_surface` converts egui points to native surface coordinates.
+/// `points_to_surface` converts egui points to native surface coordinates and
+/// `pixels_per_point` to physical pixels, which X11 window shapes are measured in.
 pub fn set_blur_region(
     rect: eframe::egui::Rect,
     corner_radius: eframe::egui::CornerRadius,
     points_to_surface: f32,
+    pixels_per_point: f32,
     custom_frame_active: bool,
     maximized_or_fullscreen: bool,
 ) {
@@ -154,7 +170,7 @@ pub fn set_blur_region(
             x11_effects::set_blur_region(
                 rect,
                 corner_radius,
-                points_to_surface,
+                pixels_per_point,
                 custom_frame_active,
             );
         }
@@ -162,7 +178,7 @@ pub fn set_blur_region(
 
     #[cfg(target_os = "windows")]
     {
-        let _ = (rect, points_to_surface);
+        let _ = (rect, points_to_surface, pixels_per_point);
         windows_backdrop::set_frame_corner_radius(
             custom_frame_active,
             max_corner_radius(corner_radius),
@@ -172,7 +188,7 @@ pub fn set_blur_region(
 
     #[cfg(target_os = "macos")]
     {
-        let _ = (rect, points_to_surface, maximized_or_fullscreen);
+        let _ = (rect, points_to_surface, pixels_per_point, maximized_or_fullscreen);
         macos_backdrop::set_frame_corner_radius(
             custom_frame_active,
             max_corner_radius(corner_radius),
@@ -184,6 +200,7 @@ pub fn set_blur_region(
         rect,
         corner_radius,
         points_to_surface,
+        pixels_per_point,
         custom_frame_active,
         maximized_or_fullscreen,
     );

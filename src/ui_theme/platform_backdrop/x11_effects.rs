@@ -5,7 +5,7 @@
 //! configured translucent-window blur/shadow behavior.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use x11rb::connection::Connection;
 use x11rb::protocol::shape::{ConnectionExt as ShapeConnectionExt, SK, SO};
@@ -25,6 +25,20 @@ const SHADOW_MAX_BLUR: u8 = 24;
 const SHADOW_MAX_SPREAD: u8 = 24;
 
 static MAIN_WINDOW: AtomicU32 = AtomicU32::new(0);
+/// Stays true unless an X11 session is found to have no compositing manager.
+static COMPOSITOR_AVAILABLE: AtomicBool = AtomicBool::new(true);
+
+pub(super) fn compositor_available() -> bool {
+    COMPOSITOR_AVAILABLE.load(Ordering::Relaxed)
+}
+
+/// A compositing manager announces itself by owning `_NET_WM_CM_S<screen>`.
+fn detect_compositor() -> Option<bool> {
+    let (connection, screen) = x11rb::connect(None).ok()?;
+    let atom = intern_atom(&connection, format!("_NET_WM_CM_S{screen}").as_bytes())?;
+    let owner = connection.get_selection_owner(atom).ok()?.reply().ok()?.owner;
+    Some(owner != x11rb::NONE)
+}
 
 thread_local! {
     static EFFECTS: RefCell<Option<X11Effects>> = const { RefCell::new(None) };
@@ -324,6 +338,7 @@ impl X11Effects {
 
 pub(super) fn initialize(window: Window) {
     MAIN_WINDOW.store(window, Ordering::Relaxed);
+    COMPOSITOR_AVAILABLE.store(detect_compositor().unwrap_or(true), Ordering::Relaxed);
     EFFECTS.with(|effects| {
         *effects.borrow_mut() = X11Effects::connect(window);
     });
