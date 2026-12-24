@@ -252,6 +252,8 @@ impl crate::app::types::ViewerApp {
             .clamp(76.0, 512.0);
         let mut tile_size = previous_tile_size;
         let mut persist_tile_size = false;
+        let mut grid_layout = self.settings_manager.get().masonry_grid_layout;
+        let mut persist_grid_layout = false;
         let tab_id = self.workspace.tabs[tab_index].id;
         let selection_mode = self.workspace.tabs[tab_index].selection_mode;
         let has_pending_compare_target = self.workspace.pending_compare_target_id.is_some();
@@ -791,6 +793,17 @@ impl crate::app::types::ViewerApp {
                                     }
                                 });
                             toolbar_icon(row, crate::app::ui::SvgIcon::Masonry);
+                            let was_grid = grid_layout;
+                            egui::ComboBox::from_id_salt(("masonry_style", tab.id))
+                                .width(92.0)
+                                .selected_text(if grid_layout { "Grid" } else { "Masonry" })
+                                .show_ui(row, |menu| {
+                                    menu.selectable_value(&mut grid_layout, false, "Masonry");
+                                    menu.selectable_value(&mut grid_layout, true, "Grid");
+                                })
+                                .response
+                                .on_hover_text("Layout style");
+                            persist_grid_layout = was_grid != grid_layout;
                             row.label("Size");
                             let size_response = row.add(
                                 egui::Slider::new(&mut tile_size, 76.0..=512.0)
@@ -1036,6 +1049,13 @@ impl crate::app::types::ViewerApp {
                 }
             },
         );
+
+        if persist_grid_layout {
+            let _ = self
+                .settings_manager
+                .update(|settings| settings.masonry_grid_layout = grid_layout);
+            ctx.request_repaint();
+        }
 
         // The tile-size slider updates every open Masonry tab immediately, but
         // writes settings.ini only after the user finishes the adjustment.

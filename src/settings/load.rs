@@ -542,6 +542,9 @@ impl SettingsManager {
                     if let Some(value) = section.get("masonry_show_folder_headers") {
                         settings.masonry_show_folder_headers = Self::parse_bool(value);
                     }
+                    if let Some(value) = section.get("masonry_grid_layout") {
+                        settings.masonry_grid_layout = Self::parse_bool(value);
+                    }
                     if let Some(value) = section.get("new_tab_recent_rows") {
                         if let Ok(rows) = value.parse::<usize>() {
                             settings.new_tab_recent_rows = rows.clamp(0, 2);

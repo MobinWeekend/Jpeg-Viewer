@@ -16,7 +16,6 @@ impl ViewerApp {
         key: &str,
         label: &str,
         selected: bool,
-        auto_scroll: bool,
         thumbnail_width: f32,
         entry_size: f32,
         context_index: Option<usize>,
@@ -260,10 +259,6 @@ impl ViewerApp {
                 egui::Stroke::new(1.0 + hover_t * 0.5, border_color),
                 egui::StrokeKind::Inside,
             );
-        }
-
-        if auto_scroll && selected && !ui.clip_rect().contains_rect(cell_rect) {
-            ui.scroll_to_rect(cell_rect, Some(egui::Align::Min));
         }
 
         let response = response.on_hover_text(format!(

@@ -263,6 +263,8 @@ pub struct AppSettings {
     pub masonry_thumbnail_size: f32,
     /// Show a full-width folder heading before each recursive Folder Masonry group.
     pub masonry_show_folder_headers: bool,
+    /// Show Masonry as equal square tiles instead of staggered columns.
+    pub masonry_grid_layout: bool,
     /// Number of Recently opened rows on the Home page (0 = disabled, 1-2 rows).
     pub new_tab_recent_rows: usize,
     // Viewing padding mode: theme defaults (`look` is retained for INI compatibility), fine_tune, or custom.
@@ -426,6 +428,7 @@ impl Default for AppSettings {
             session_restore_preference: "never".to_string(),
             masonry_thumbnail_size: 220.0,
             masonry_show_folder_headers: true,
+            masonry_grid_layout: false,
             new_tab_recent_rows: 1,
             view_padding_mode: "look".to_string(),
             view_padding_fine_tune: HashMap::from([

@@ -1,5 +1,7 @@
 //! Queue and favorites tab content.
-use super::layout::{COMPACT_ENTRY_SIZE_THRESHOLD, GAP, entry_card_height, fit_cards};
+use super::layout::{
+    COMPACT_ENTRY_SIZE_THRESHOLD, entry_card_height, fit_cards, virtual_card_grid,
+};
 use crate::app::queues::storage::absolute_path;
 use crate::app::types::ViewerApp;
 use crate::app::ui::SvgIcon;
@@ -30,154 +32,188 @@ fn sidebar_icon_button_enabled(
 }
 
 impl ViewerApp {
-    pub fn render_queue_sidebar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        // Remember the active queue pane's bounds so external drops can be routed
-        // to the queue without changing drops elsewhere in the application.
-        self.queue_drop_rect = Some(ui.available_rect_before_wrap());
+    /// Position of the image on screen while the Viewer is playing the queue.
+    fn current_queue_index(&self) -> Option<usize> {
+        let current = self
+            .current_image_path
+            .as_ref()
+            .filter(|_| self.queue_mode)?;
+        self.queue_paths
+            .iter()
+            .position(|path| crate::app::queues::storage::paths_equal(path, current))
+    }
 
-        ui.heading("Queue");
-        ui.label(format!("{} items", self.queue_paths.len()));
-        let mut entry_size = self.settings_manager.get().queue_entry_size;
+    /// Title, main actions and view options. Returns the chosen entry size.
+    fn queue_header(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) -> f32 {
+        let count = self.queue_paths.len();
+        ui.horizontal(|ui| {
+            ui.heading("Queue");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let more = ui
+                    .button("⋯")
+                    .on_hover_text("Save, load and manage the queue");
+                egui::Popup::menu(&more).show(|ui| self.queue_more_menu(ui, ctx));
+            });
+        });
+        let items = if count == 1 { "item" } else { "items" };
+        match self.current_queue_index() {
+            Some(index) => ui.weak(format!("{count} {items} · viewing {}", index + 1)),
+            None => ui.weak(format!("{count} {items}")),
+        };
+
         ui.horizontal_wrapped(|ui| {
-            ui.label("Entry size");
+            let any = count > 0;
             if ui
-                .add(crate::ui_theme::BorderedSlider::new(
-                    egui::Slider::new(&mut entry_size, 64.0..=240.0)
-                        .show_value(false)
-                        .step_by(8.0),
-                ))
+                .add_enabled(any, egui::Button::new("▶ Play").selected(self.queue_mode))
+                .on_hover_text("Open the queue in the Viewer")
+                .clicked()
+            {
+                self.open_queue_in_viewer(ctx);
+            }
+            let add = ui.button("➕ Add ⏷");
+            egui::Popup::menu(&add).show(|ui| self.queue_add_menu(ui));
+            if ui
+                .add_enabled(any, egui::Button::new("Masonry"))
+                .on_hover_text("Show the queue as a picture wall")
+                .clicked()
+            {
+                let paths = self.queue_paths.clone();
+                self.open_masonry_from_paths(&paths, "Masonry · Queue");
+            }
+        });
+
+        let mut entry_size = self.settings_manager.get().queue_entry_size;
+        ui.horizontal(|ui| {
+            ui.label("Size");
+            let slider = egui::Slider::new(&mut entry_size, 64.0..=240.0)
+                .show_value(false)
+                .step_by(8.0);
+            if ui
+                .add(crate::ui_theme::BorderedSlider::new(slider))
                 .changed()
             {
                 let _ = self
                     .settings_manager
                     .update(|settings| settings.queue_entry_size = entry_size);
             }
-            ui.label(if entry_size < COMPACT_ENTRY_SIZE_THRESHOLD {
-                "Compact"
-            } else if entry_size < 176.0 {
-                "Medium"
-            } else {
-                "Large"
-            });
         });
+        crate::ui_theme::switch(ui, &mut self.queue_repeat, "Repeat queue");
+        ui.separator();
+        entry_size
+    }
 
-        ui.spacing_mut().item_spacing.x = 3.0;
-        ui.horizontal_wrapped(|ui| {
-            if sidebar_icon_button(ui, SvgIcon::OpenFile, "Add files to queue…")
-                && let Some(paths) = rfd::FileDialog::new().pick_files()
-            {
-                let mut added = 0;
-                for path in paths {
-                    added += usize::from(self.add_queue_path(path));
-                }
-                self.queue_status = Some(format!("Added {added} file(s)."));
+    fn queue_add_menu(&mut self, ui: &mut egui::Ui) {
+        if ui.button("Current image").clicked() {
+            self.add_current_image_to_queue();
+        }
+        if ui.button("All images in Browse").clicked() {
+            self.add_current_folder_images();
+        }
+        if ui.button("Files…").clicked()
+            && let Some(paths) = rfd::FileDialog::new().pick_files()
+        {
+            let mut added = 0;
+            for path in paths {
+                added += usize::from(self.add_queue_path(path));
             }
-            if sidebar_icon_button(ui, SvgIcon::ContextQueue, "Add current image to queue") {
+            self.queue_status = Some(format!("Added {added} file(s)."));
+        }
+        if ui.button("Images from a folder and subfolders…").clicked()
+            && let Some(path) = rfd::FileDialog::new().pick_folder()
+        {
+            let added = self.add_folder_recursively(&path);
+            self.queue_status = Some(format!("Added {added} image(s) from folder tree."));
+        }
+        if ui.button("A folder as one entry…").clicked()
+            && let Some(path) = rfd::FileDialog::new().pick_folder()
+        {
+            self.queue_status = Some(if self.add_queue_path(path) {
+                "Added folder as one queue entry.".into()
+            } else {
+                "Folder is already in the queue.".into()
+            });
+        }
+    }
+
+    fn queue_more_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let any = !self.queue_paths.is_empty();
+        if ui.button("Load queue…").clicked() {
+            self.load_queue_dialog();
+        }
+        if ui.button("Save queue…").clicked() {
+            self.save_queue_dialog();
+        }
+        if ui
+            .add_enabled(any, egui::Button::new("Export paths…"))
+            .clicked()
+        {
+            self.export_queue_paths();
+        }
+        ui.separator();
+        if ui.button("Back to previous view").clicked() {
+            self.return_to_previous_view(ctx);
+        }
+        if ui
+            .add_enabled(any, egui::Button::new("Relocate missing files…"))
+            .clicked()
+        {
+            self.remap_missing_queue_root();
+        }
+        if ui
+            .add_enabled(any, egui::Button::new("Remove unavailable items"))
+            .clicked()
+        {
+            let before = self.queue_paths.len();
+            self.queue_paths.retain(|path| path.exists());
+            self.queue_status = Some(format!(
+                "Removed {} unavailable item(s).",
+                before - self.queue_paths.len()
+            ));
+        }
+        ui.separator();
+        if ui
+            .add_enabled(any, egui::Button::new("Clear queue"))
+            .clicked()
+        {
+            // Do not clear queue state if returning to the previous view was
+            // blocked by unsaved edits or no previous view is available.
+            if self.queue_mode && !self.return_to_previous_view(ctx) {
+                return;
+            }
+            self.queue_paths.clear();
+            self.queue_root = None;
+            self.queue_mode = false;
+            self.queue_status = Some("Queue cleared.".into());
+        }
+    }
+
+    fn queue_empty_state(&mut self, ui: &mut egui::Ui) {
+        ui.vertical_centered(|ui| {
+            ui.add_space(24.0);
+            ui.strong("Your queue is empty");
+            ui.weak("Collect images from anywhere, then play them in order.");
+            ui.add_space(8.0);
+            if ui.button("Add current image").clicked() {
                 self.add_current_image_to_queue();
             }
-            if sidebar_icon_button(ui, SvgIcon::Image, "Add images currently shown in Browse") {
+            if ui.button("Add all images in Browse").clicked() {
                 self.add_current_folder_images();
             }
-            if sidebar_icon_button(
-                ui,
-                SvgIcon::ContextReorder,
-                "Fill an empty queue from Browse",
-            ) {
-                if self.queue_paths.is_empty() {
-                    self.add_current_folder_images();
-                } else {
-                    self.queue_status =
-                        Some("Queue is not empty; existing items were preserved.".into());
-                }
-            }
-            if sidebar_icon_button(ui, SvgIcon::FolderTree, "Add folder and its subfolders…")
-                && let Some(path) = rfd::FileDialog::new().pick_folder()
-            {
-                let added = self.add_folder_recursively(&path);
-                self.queue_status = Some(format!("Added {added} image(s) from folder tree."));
-            }
-            if sidebar_icon_button(ui, SvgIcon::OpenFolder, "Add folder as one queue entry…")
-                && let Some(path) = rfd::FileDialog::new().pick_folder()
-            {
-                let added = self.add_queue_path(path);
-                self.queue_status = Some(if added {
-                    "Added folder as one queue entry.".into()
-                } else {
-                    "Folder is already in the queue.".into()
-                });
-            }
+            ui.add_space(8.0);
+            ui.weak("You can also drop files here.");
         });
-        ui.horizontal_wrapped(|ui| {
-            if sidebar_icon_button_enabled(
-                ui,
-                SvgIcon::Slideshow,
-                "Open queue in Viewer",
-                !self.queue_paths.is_empty(),
-            ) {
-                self.open_queue_in_viewer(ctx);
-            }
-            if sidebar_icon_button_enabled(
-                ui,
-                SvgIcon::Masonry,
-                "Open queue in Masonry",
-                !self.queue_paths.is_empty(),
-            ) {
-                let paths = self.queue_paths.clone();
-                self.open_masonry_from_paths(&paths, "Masonry · Queue");
-            }
-            if sidebar_icon_button(
-                ui,
-                SvgIcon::NavigationPrevious,
-                "Return to previous browsing view",
-            ) {
-                self.return_to_previous_view(ctx);
-            }
-            if sidebar_icon_button(ui, SvgIcon::ContextArchive, "Save queue…") {
-                self.save_queue_dialog();
-            }
-            if sidebar_icon_button(ui, SvgIcon::OpenFile, "Load queue…") {
-                self.load_queue_dialog();
-            }
-        });
-        ui.collapsing("Queue tools", |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if sidebar_icon_button(ui, SvgIcon::ContextCopyPath, "Export queue paths…") {
-                    self.export_queue_paths();
-                }
-                if sidebar_icon_button(ui, SvgIcon::ContextMove, "Remap missing queue root…") {
-                    self.remap_missing_queue_root();
-                }
-                if sidebar_icon_button(ui, SvgIcon::ContextDelete, "Remove unavailable queue items")
-                {
-                    let before = self.queue_paths.len();
-                    self.queue_paths.retain(|path| path.exists());
-                    self.queue_status = Some(format!(
-                        "Removed {} unavailable item(s).",
-                        before - self.queue_paths.len()
-                    ));
-                }
-                if sidebar_icon_button(ui, SvgIcon::Reset, "Clear queue") {
-                    // Do not clear queue state if returning to the previous view was
-                    // blocked by unsaved edits or no previous view is available.
-                    if self.queue_mode && !self.return_to_previous_view(ctx) {
-                        return;
-                    }
-                    self.queue_paths.clear();
-                    self.queue_root = None;
-                    self.queue_mode = false;
-                    self.queue_status = Some("Queue cleared.".into());
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                crate::ui_theme::switch(ui, &mut self.queue_repeat, "Repeat queue");
-            });
-        });
+    }
+
+    pub fn render_queue_sidebar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        // Remember the active queue pane's bounds so external drops can be routed
+        // to the queue without changing drops elsewhere in the application.
+        self.queue_drop_rect = Some(ui.available_rect_before_wrap());
+
+        let entry_size = self.queue_header(ui, ctx);
+
         if self.queue_paths.is_empty() {
-            ui.label(
-                "Queue is empty. Add files, the current image, or the images listed in Browse.",
-            );
+            self.queue_empty_state(ui);
         } else {
-            let queue_items = self.queue_paths.clone();
             let mut remove_index = None;
             let mut move_action: Option<(usize, isize)> = None;
             let mut open_index = None;
@@ -189,115 +225,113 @@ impl ViewerApp {
             ui.spacing_mut().item_spacing.y = 0.0;
 
             let card_height = entry_card_height(card_size, entry_size);
-            egui::ScrollArea::both()
-                .id_salt("queue_sidebar_items")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_min_width(0.0);
-                    ui.set_max_width(available.max(1.0));
-                    ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
-                    for (row_index, row_items) in queue_items.chunks(columns).enumerate() {
-                        let row_start = row_index * columns;
-                        ui.horizontal(|ui| {
-                            for (column_index, path) in row_items.iter().enumerate() {
-                                let index = row_start + column_index;
-                                let name = path
-                                    .file_name()
-                                    .unwrap_or_default()
-                                    .to_string_lossy()
-                                    .into_owned();
-                                let label = if path.exists() {
-                                    name
-                                } else {
-                                    format!("⚠ {name}")
-                                };
-                                let key = format!("file:{}", absolute_path(path).display());
-
-                                // Card (thumbnail + label) and queue controls,
-                                // stacked vertically and centered under each other.
-                                let mut card_clicked = false;
-                                ui.allocate_ui_with_layout(
-                                    egui::vec2(card_size, card_height),
-                                    egui::Layout::centered_and_justified(egui::Direction::TopDown),
-                                    |ui| {
-                                        card_clicked = self.render_thumbnail_card(
-                                            ui,
-                                            path,
-                                            &key,
-                                            &label,
-                                            false,
-                                            false,
-                                            card_size,
-                                            entry_size,
-                                            Some(index),
-                                            1,
-                                            None,
-                                            ctx,
-                                        );
-                                        // Queue controls overlay the cell: vertically centered at far right in compact mode,
-                                        // or across the thumbnail's top-right corner at larger sizes.
-                                        let compact = entry_size < COMPACT_ENTRY_SIZE_THRESHOLD;
-                                        let rect = ui.min_rect();
-                                        let bw = if compact { 25.0 } else { 26.0 };
-                                        let bh = if compact { 22.0 } else { 24.0 };
-                                        let gap = 2.0;
-                                        for (n, (icon, tooltip, action)) in [
-                                            (SvgIcon::NavigationPrevious, "Move up", -1isize),
-                                            (SvgIcon::NavigationNext, "Move down", 1isize),
-                                            (SvgIcon::ContextDelete, "Remove from queue", 2isize),
-                                        ]
-                                        .into_iter()
-                                        .enumerate()
-                                        {
-                                            let button_rect = if compact {
-                                                egui::Rect::from_min_size(
-                                                    egui::pos2(
-                                                        rect.right() - 3.0 * bw - 2.0 * gap - 3.0
-                                                            + n as f32 * (bw + gap),
-                                                        rect.center().y - bh * 0.5,
-                                                    ),
-                                                    egui::vec2(bw, bh),
-                                                )
-                                            } else {
-                                                egui::Rect::from_min_size(
-                                                    egui::pos2(
-                                                        rect.right()
-                                                            - (3.0 - n as f32) * (bw + gap),
-                                                        rect.top() + 4.0,
-                                                    ),
-                                                    egui::vec2(bw, bh),
-                                                )
-                                            };
-                                            if ui
-                                                .put(
-                                                    button_rect,
-                                                    crate::app::ui::AppButton::icon_only(icon, tooltip)
-                                                        .compact()
-                                                        .width_multiplier(
-                                                            crate::app::constants::BTN_COMPACT_ICON_ONLY_WIDTH_MULTIPLIER,
-                                                        )
-                                                        .min_size(egui::vec2(bw, bh))
-                                                        .icon_size_multiplier(0.62)
-                                                        .tooltip(tooltip),
-                                                )
-                                                .clicked()
-                                            {
-                                                if action == 2 {
-                                                    remove_index = Some(index);
-                                                } else {
-                                                    move_action = Some((index, action));
-                                                }
-                                            }
-                                        }
-                                    },
+            let current = self.current_queue_index();
+            let last_current_id = egui::Id::unique("queue_sidebar_last_current");
+            let follow_current =
+                ui.data(|data| data.get_temp::<Option<usize>>(last_current_id)) != Some(current);
+            ui.data_mut(|data| data.insert_temp(last_current_id, current));
+            virtual_card_grid(
+                ui,
+                "queue_sidebar_items",
+                (self.queue_paths.len(), columns, card_height),
+                current.filter(|_| follow_current),
+                |ui, range| {
+                    // Copy just this row: card menus may edit the queue.
+                    let end = range.end.min(self.queue_paths.len());
+                    let row_items = self.queue_paths[range.start.min(end)..end].to_vec();
+                    for (column_index, path) in row_items.iter().enumerate() {
+                        let index = range.start + column_index;
+                        let name = path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned();
+                        let label = if path.exists() {
+                            name
+                        } else {
+                            format!("⚠ {name}")
+                        };
+                        let key = format!("file:{}", absolute_path(path).display());
+                        let is_current = current == Some(index);
+                        // Card (thumbnail + label) and queue controls,
+                        // stacked vertically and centered under each other.
+                        let mut card_clicked = false;
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(card_size, card_height),
+                            egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                            |ui| {
+                                card_clicked = self.render_thumbnail_card(
+                                    ui,
+                                    path,
+                                    &key,
+                                    &label,
+                                    is_current,
+                                    card_size,
+                                    entry_size,
+                                    Some(index),
+                                    1,
+                                    None,
+                                    ctx,
                                 );
-                                if card_clicked {
-                                    open_index = Some(index);
+                                // Queue controls overlay the cell: vertically centered at far right in compact mode,
+                                // or across the thumbnail's top-right corner at larger sizes.
+                                let compact = entry_size < COMPACT_ENTRY_SIZE_THRESHOLD;
+                                let rect = ui.min_rect();
+                                let bw = if compact { 25.0 } else { 26.0 };
+                                let bh = if compact { 22.0 } else { 24.0 };
+                                let gap = 2.0;
+                                // Controls appear on the card under the pointer only.
+                                let show = ui.rect_contains_pointer(rect);
+                                for (n, (label, tooltip, action)) in [
+                                    ("⏶", "Move up", -1isize),
+                                    ("⏷", "Move down", 1isize),
+                                    ("✕", "Remove from queue", 2isize),
+                                ]
+                                .into_iter()
+                                .enumerate()
+                                .filter(|_| show)
+                                {
+                                    let button_rect = if compact {
+                                        egui::Rect::from_min_size(
+                                            egui::pos2(
+                                                rect.right() - 3.0 * bw - 2.0 * gap - 3.0
+                                                    + n as f32 * (bw + gap),
+                                                rect.center().y - bh * 0.5,
+                                            ),
+                                            egui::vec2(bw, bh),
+                                        )
+                                    } else {
+                                        egui::Rect::from_min_size(
+                                            egui::pos2(
+                                                rect.right() - (3.0 - n as f32) * (bw + gap),
+                                                rect.top() + 4.0,
+                                            ),
+                                            egui::vec2(bw, bh),
+                                        )
+                                    };
+                                    if ui
+                                        .put(
+                                            button_rect,
+                                            egui::Button::new(label).min_size(egui::vec2(bw, bh)),
+                                        )
+                                        .on_hover_text(tooltip)
+                                        .clicked()
+                                    {
+                                        if action == 2 {
+                                            remove_index = Some(index);
+                                        } else {
+                                            move_action = Some((index, action));
+                                        }
+                                    }
                                 }
-                            }
-                        });
+                            },
+                        );
+                        if card_clicked {
+                            open_index = Some(index);
+                        }
                     }
-                });
+                },
+            );
             if let Some(index) = remove_index {
                 self.queue_paths.remove(index);
             }
@@ -429,69 +463,63 @@ impl ViewerApp {
             ui.label("No favorites yet. Right-click an image in Browse or Queue to add it here.");
             return;
         }
-        let items = self.favorite_paths.clone();
         let available = ui.available_width().max(1.0);
         let (columns, card_size) =
             fit_cards(available, self.settings_manager.get().favorites_entry_size);
         let card_height = entry_card_height(card_size, entry_size);
-        egui::ScrollArea::both()
-            .id_salt("favorites_sidebar_items")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.set_min_width(0.0);
-                ui.set_max_width(available.max(1.0));
-                ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
-                for (row_index, row_items) in items.chunks(columns).enumerate() {
-                    let row_start = row_index * columns;
-                    ui.horizontal(|ui| {
-                        for (column_index, path) in row_items.iter().enumerate() {
-                            let index = row_start + column_index;
-                            let name = path
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .into_owned();
-                            let label = if path.exists() {
-                                name
-                            } else {
-                                format!("⚠ {name}")
-                            };
-                            let key = format!("file:{}", absolute_path(path).display());
-                            let mut clicked = false;
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(card_size, card_height),
-                                egui::Layout::centered_and_justified(egui::Direction::TopDown),
-                                |ui| {
-                                    clicked = self.render_thumbnail_card(
-                                        ui,
-                                        path,
-                                        &key,
-                                        &label,
-                                        false,
-                                        false,
-                                        card_size,
-                                        entry_size,
-                                        Some(index),
-                                        2,
-                                        None,
-                                        ctx,
-                                    );
-                                },
+        virtual_card_grid(
+            ui,
+            "favorites_sidebar_items",
+            (self.favorite_paths.len(), columns, card_height),
+            None,
+            |ui, range| {
+                let end = range.end.min(self.favorite_paths.len());
+                let row_items = self.favorite_paths[range.start.min(end)..end].to_vec();
+                for (column_index, path) in row_items.iter().enumerate() {
+                    let index = range.start + column_index;
+                    let name = path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    let label = if path.exists() {
+                        name
+                    } else {
+                        format!("⚠ {name}")
+                    };
+                    let key = format!("file:{}", absolute_path(path).display());
+                    let mut clicked = false;
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(card_size, card_height),
+                        egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                        |ui| {
+                            clicked = self.render_thumbnail_card(
+                                ui,
+                                path,
+                                &key,
+                                &label,
+                                false,
+                                card_size,
+                                entry_size,
+                                Some(index),
+                                2,
+                                None,
+                                ctx,
                             );
-                            if clicked {
-                                if path.is_dir() {
-                                    self.show_folder_contents(path, ctx);
-                                } else if path.is_file() {
-                                    self.open_favorites_in_viewer(path.to_path_buf(), ctx);
-                                } else {
-                                    self.queue_status =
-                                        Some("This favorite item is unavailable.".into());
-                                }
-                            }
+                        },
+                    );
+                    if clicked {
+                        if path.is_dir() {
+                            self.show_folder_contents(path, ctx);
+                        } else if path.is_file() {
+                            self.open_favorites_in_viewer(path.to_path_buf(), ctx);
+                        } else {
+                            self.queue_status = Some("This favorite item is unavailable.".into());
                         }
-                    });
+                    }
                 }
-            });
+            },
+        );
     }
 
     /// Add dropped files to the queue without changing the current viewer contents.

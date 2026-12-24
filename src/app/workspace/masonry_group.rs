@@ -34,7 +34,8 @@ impl crate::app::types::ViewerApp {
         ui.set_max_width(available_width);
         let horizontal_gap = ui.spacing().item_spacing.x.max(10.0);
         let vertical_gap = ui.spacing().item_spacing.y.max(10.0);
-        let preferred_tile_width = preferred_tile_width.clamp(92.0, 512.0);
+        let preferred_tile_width = preferred_tile_width.clamp(76.0, 512.0);
+        let grid_layout = self.settings_manager.get().masonry_grid_layout;
         let columns = (((available_width + horizontal_gap)
             / (preferred_tile_width + horizontal_gap.max(0.001)))
         .floor() as usize)
@@ -69,7 +70,10 @@ impl crate::app::types::ViewerApp {
             tab.folder_masonry.hash(&mut hasher);
             tab.recursive.hash(&mut hasher);
             tab.directory.hash(&mut hasher);
-            entry_indices.len().hash(&mut hasher);
+            // Hash the entries themselves: a filter can swap images without
+            // changing how many there are.
+            entry_indices.hash(&mut hasher);
+            grid_layout.hash(&mut hasher);
             available_width.to_bits().hash(&mut hasher);
             horizontal_gap.to_bits().hash(&mut hasher);
             vertical_gap.to_bits().hash(&mut hasher);
@@ -100,12 +104,16 @@ impl crate::app::types::ViewerApp {
             for (index, entry_index) in entry_indices.iter().enumerate() {
                 let entry = &entries[*entry_index];
                 let key = entry.get_id();
-                let aspect = tab
-                    .masonry_aspect_ratios
-                    .get(&key)
-                    .copied()
-                    .unwrap_or(1.0)
-                    .clamp(1.0 / 3.0, 3.0);
+                // Equal squares make the shortest-column rule fill row by row.
+                let aspect = if grid_layout {
+                    1.0
+                } else {
+                    tab.masonry_aspect_ratios
+                        .get(&key)
+                        .copied()
+                        .unwrap_or(1.0)
+                        .clamp(1.0 / 3.0, 3.0)
+                };
                 let column = column_heights
                     .iter()
                     .enumerate()
@@ -211,13 +219,22 @@ impl crate::app::types::ViewerApp {
             // Never request more pixels than the source actually contains. This
             // matters for small icons and thumbnails: otherwise Masonry can keep
             // requesting an impossible high-resolution upgrade.
-            let target_thumbnail_size = crate::app::queues::thumbnail_request_size(image_rect, ctx)
-                .min(
-                    source_dimensions
-                        .map(|(width, height)| width.max(height))
-                        .unwrap_or(u32::MAX),
-                )
-                .max(1);
+            // Cropping to a square needs the short side to cover the tile.
+            let crop_scale =
+                source_dimensions
+                    .filter(|_| grid_layout)
+                    .map_or(1.0, |(width, height)| {
+                        (width.max(height) as f32 / width.min(height).max(1) as f32).min(3.0)
+                    });
+            let target_thumbnail_size =
+                ((crate::app::queues::thumbnail_request_size(image_rect, ctx) as f32 * crop_scale)
+                    as u32)
+                    .min(
+                        source_dimensions
+                            .map(|(width, height)| width.max(height))
+                            .unwrap_or(u32::MAX),
+                    )
+                    .max(1);
 
             let best_cached_resolution =
                 self.best_shared_thumbnail_resolution(&thumbnail_source_key);
@@ -255,6 +272,9 @@ impl crate::app::types::ViewerApp {
                 _ => {}
             }
 
+            // Every state of a tile shares the theme's corner rounding.
+            let radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+            painter.rect_filled(tile_rect, radius, ui.visuals().faint_bg_color);
             if let Some(texture) = texture {
                 let preview_size = texture.resolution_vec2();
                 // The source image remains authoritative for Masonry's layout.
@@ -274,13 +294,17 @@ impl crate::app::types::ViewerApp {
                             1.0
                         }
                     });
-                let drawn_rect =
-                    crate::app::queues::thumbnail_fit_rect(image_rect, source_aspect_ratio);
-                painter.image(
-                    texture.id(),
-                    drawn_rect,
-                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                    egui::Color32::WHITE,
+                let (drawn_rect, uv) = if grid_layout {
+                    (image_rect, cover_uv(source_aspect_ratio))
+                } else {
+                    (
+                        crate::app::queues::thumbnail_fit_rect(image_rect, source_aspect_ratio),
+                        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                    )
+                };
+                painter.add(
+                    egui::epaint::RectShape::filled(drawn_rect, radius, egui::Color32::WHITE)
+                        .with_texture(texture.id(), uv),
                 );
             } else {
                 painter.text(
@@ -321,12 +345,12 @@ impl crate::app::types::ViewerApp {
                     64,
                 );
                 painter.rect_filled(
-                    tile_rect.shrink(1.0),
+                    tile_rect,
                     crate::ui_theme::widget_corner_radius(ui.ctx()),
                     tint,
                 );
                 painter.rect_stroke(
-                    tile_rect.shrink(1.0),
+                    tile_rect,
                     crate::ui_theme::widget_corner_radius(ui.ctx()),
                     egui::Stroke::new(2.0_f32, visuals.selection.stroke.color),
                     egui::StrokeKind::Inside,
@@ -340,10 +364,10 @@ impl crate::app::types::ViewerApp {
                     egui::FontId::proportional(14.0),
                     crate::ui_theme::contrast_foreground(selection_fill),
                 );
-            } else if !is_current_viewed
-                && (self.workspace.tabs[tab_index].context_highlight.as_deref()
-                    == Some(key.as_str())
-                    || self.workspace.tabs[tab_index]
+            } else if self.workspace.tabs[tab_index].context_highlight.as_deref()
+                == Some(key.as_str())
+                || (!is_current_viewed
+                    && self.workspace.tabs[tab_index]
                         .masonry_focus_highlight_id
                         .as_deref()
                         == Some(key.as_str()))
@@ -358,12 +382,12 @@ impl crate::app::types::ViewerApp {
                     88,
                 );
                 painter.rect_filled(
-                    tile_rect.shrink(1.0),
+                    tile_rect,
                     crate::ui_theme::widget_corner_radius(ui.ctx()),
                     tint,
                 );
                 painter.rect_stroke(
-                    tile_rect.shrink(1.0),
+                    tile_rect,
                     crate::ui_theme::widget_corner_radius(ui.ctx()),
                     visuals.widgets.hovered.fg_stroke,
                     egui::StrokeKind::Inside,
@@ -383,9 +407,9 @@ impl crate::app::types::ViewerApp {
                     54,
                 );
                 let hover_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
-                painter.rect_filled(tile_rect.shrink(1.0), hover_corner_radius, tint);
+                painter.rect_filled(tile_rect, hover_corner_radius, tint);
                 painter.rect_stroke(
-                    tile_rect.shrink(1.0),
+                    tile_rect,
                     hover_corner_radius,
                     hover.fg_stroke,
                     egui::StrokeKind::Inside,
@@ -615,4 +639,14 @@ impl crate::app::types::ViewerApp {
             }
         }
     }
+}
+
+/// The centered square part of a picture, in texture coordinates.
+fn cover_uv(aspect: f32) -> egui::Rect {
+    let size = if aspect > 1.0 {
+        egui::vec2(1.0 / aspect, 1.0)
+    } else {
+        egui::vec2(1.0, aspect)
+    };
+    egui::Rect::from_center_size(egui::pos2(0.5, 0.5), size)
 }

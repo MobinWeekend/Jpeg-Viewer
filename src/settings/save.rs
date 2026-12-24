@@ -663,6 +663,14 @@ impl SettingsManager {
             settings.masonry_thumbnail_size.to_string(),
         );
         section.set(
+            "masonry_grid_layout",
+            if settings.masonry_grid_layout {
+                "true"
+            } else {
+                "false"
+            },
+        );
+        section.set(
             "masonry_show_folder_headers",
             if settings.masonry_show_folder_headers {
                 "true"

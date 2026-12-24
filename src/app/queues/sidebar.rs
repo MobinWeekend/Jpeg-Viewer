@@ -547,11 +547,8 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                     // previous visibility guard skipped the scroll
                                     // request for off-screen entries, which made
                                     // navigation toward earlier entries unreliable.
-                                    if is_current
-                                        && auto_scroll_current
-                                        && !ui.clip_rect().contains_rect(estimated_rect)
-                                    {
-                                        ui.scroll_to_rect(estimated_rect, Some(egui::Align::Min));
+                                    if is_current && auto_scroll_current {
+                                        super::ui::layout::keep_row_in_band(ui, estimated_rect);
                                     }
 
                                     let clicked = if !ui.is_rect_visible(estimated_rect) {
@@ -581,7 +578,6 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                         &key,
                                                         &name,
                                                         is_current,
-                                                        auto_scroll_current && is_current,
                                                         card_size,
                                                         entry_size,
                                                         browse_index,
@@ -710,16 +706,6 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                             },
                                                             egui::FontId::proportional(crate::ui_theme::scaled_text_size(ui.ctx(), 11.0)),
                                                             ui.visuals().weak_text_color(),
-                                                        );
-                                                    }
-
-                                                    if is_current
-                                                        && auto_scroll_current
-                                                        && !ui.clip_rect().contains_rect(rect)
-                                                    {
-                                                        ui.scroll_to_rect(
-                                                            rect,
-                                                            Some(egui::Align::Min),
                                                         );
                                                     }
 
@@ -898,7 +884,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                     }
                 }
 
-                app.sidebar_last_current_index = Some(current_grid_index);
+                app.sidebar_last_current_index = Some(selected.unwrap_or(current_grid_index));
 
             }
         });
