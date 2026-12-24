@@ -160,6 +160,14 @@ impl ViewerApp {
                     input.pointer.hover_pos(),
                 )
             });
+        // While the channel inspector waits for a color, that click must not
+        // pan, move the window or run a mouse binding. The wheel still zooms.
+        if self.inspect_mode
+            && self.inspect_picker.state == crate::app::ui::inspect_overlay::PickState::Armed
+            && (left_down || ctx.input(|input| input.pointer.primary_released()))
+        {
+            return;
+        }
         let windowed = !fullscreen && !maximized;
         let move_shortcut_enabled = self
             .settings_manager

@@ -15,6 +15,7 @@ impl ViewerApp {
         } else {
             self.inspect_mode = true;
             self.inspect_channels = [true, true, true, true];
+            self.inspect_picker.state = Default::default();
             self.prepare_inspect_source(ctx);
         }
         ctx.request_repaint();
