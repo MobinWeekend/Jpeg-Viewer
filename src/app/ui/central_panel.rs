@@ -597,7 +597,7 @@ impl ViewerApp {
                     Some(virtual_image_rect),
                     Some(image_viewport_rect),
                 );
-                self.show_main_entry_context_menu(&response, ctx);
+                self.show_main_view_context_menu(&response, virtual_image_rect, ctx);
 
                 // Show loading indicator overlay if still loading
                 if self.is_loading()
@@ -943,7 +943,7 @@ impl ViewerApp {
                     Some(image_viewport_rect),
                 );
             }
-            self.show_main_entry_context_menu(&response, ctx);
+            self.show_main_view_context_menu(&response, image_rect, ctx);
 
             if self.is_loading()
                 && (!crate::app::ui::uses_desktop_menu_bar(ctx)

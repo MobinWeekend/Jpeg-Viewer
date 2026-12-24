@@ -371,7 +371,7 @@ impl Default for AppSettings {
             theme_corner_radius_subtle_override: None,
             theme_corner_radius_rounded_override: None,
             switch_style_preference: "auto".to_string(),
-            main_view_background: "dark".to_string(),
+            main_view_background: "theme".to_string(),
             main_view_background_opacity: 0.35,
             main_view_background_opacity_preference_configured: false,
             show_alpha_checkerboard: false,

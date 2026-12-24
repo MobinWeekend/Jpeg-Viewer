@@ -331,6 +331,33 @@ fn read_exif(bytes: &[u8]) -> (Vec<MetadataEntry>, Option<(f64, f64)>, Option<u3
 
         let tag_id = field.tag.number();
         let tag_name = field.tag.to_string();
+
+        // The EXIF library escapes non-ASCII bytes. Editors (including ours)
+        // store UTF-8 names and captions, so show those as written.
+        if let ExifValue::Ascii(parts) = &field.value
+            && parts.iter().any(|part| !part.is_ascii())
+            && let Ok(text) = parts
+                .iter()
+                .map(|part| std::str::from_utf8(part))
+                .collect::<Result<Vec<_>, _>>()
+        {
+            let value = format!("\"{}\"", text.join(", "));
+            push_metadata_entry(
+                &mut fields,
+                MetadataEntry {
+                    category: MetadataCategory::Standard,
+                    name: tag_name,
+                    value,
+                    tag_id: Some(tag_id),
+                    namespace: Some(format!("{:?}", field.tag.context())),
+                    ifd: Some(field.ifd_num.index()),
+                    value_type: Some(exif_value_type(&field.value)),
+                    byte_length: Some(exif_value_byte_length(&field.value)),
+                    source: Some("EXIF".to_owned()),
+                },
+            );
+            continue;
+        }
         let ifd = field.ifd_num.index();
         let value_type = exif_value_type(&field.value);
         let byte_length = exif_value_byte_length(&field.value);

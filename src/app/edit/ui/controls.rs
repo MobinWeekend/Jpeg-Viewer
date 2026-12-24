@@ -50,7 +50,7 @@ pub(super) fn edit_button_tooltip(label: &str) -> &'static str {
         "New warp" => "Start another perspective correction from the pre-warp image.",
         "Apply perspective" => "Flatten the selected four-corner document region.",
         "Reset colour adjustments" => {
-            "Reset brightness, contrast, saturation, hue and channel adjustments."
+            "Reset brightness, contrast, saturation, hue, channel adjustments and curves."
         }
         "Save As…" => "Save the edited image to a new file without changing the source.",
         "Overwrite original…" | "Overwrite original" => {

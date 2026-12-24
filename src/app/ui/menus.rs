@@ -23,6 +23,27 @@ impl AppMenu {
         response: &egui::Response,
         add_contents: impl FnOnce(&mut egui::Ui),
     ) -> Option<egui::InnerResponse<()>> {
+        Self::context_menu_closing(response, egui::PopupCloseBehavior::CloseOnClick, add_contents)
+    }
+
+    /// Context menu holding live controls: it stays open while they are used
+    /// and closes on an outside click, Escape, or an explicit `ui.close()`.
+    pub(crate) fn persistent_context_menu(
+        response: &egui::Response,
+        add_contents: impl FnOnce(&mut egui::Ui),
+    ) -> Option<egui::InnerResponse<()>> {
+        Self::context_menu_closing(
+            response,
+            egui::PopupCloseBehavior::CloseOnClickOutside,
+            add_contents,
+        )
+    }
+
+    fn context_menu_closing(
+        response: &egui::Response,
+        behavior: egui::PopupCloseBehavior,
+        add_contents: impl FnOnce(&mut egui::Ui),
+    ) -> Option<egui::InnerResponse<()>> {
         let style = menu_style_modifier(&response.ctx);
         let frame = context_menu_frame(&response.ctx);
         // A secondary click on the anchor reopens the context menu at the new
@@ -32,7 +53,7 @@ impl AppMenu {
         let close_behavior = if response.secondary_clicked() {
             egui::PopupCloseBehavior::IgnoreClicks
         } else {
-            egui::PopupCloseBehavior::CloseOnClick
+            behavior
         };
         let shown = egui::Popup::context_menu(response)
             .close_behavior(close_behavior)

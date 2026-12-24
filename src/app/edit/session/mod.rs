@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 mod adjustments;
 mod crop;
+mod curve;
 mod history;
 mod operations;
 mod output;
@@ -12,6 +13,7 @@ mod output;
 mod tests;
 
 pub use adjustments::ImageAdjustments;
+pub use curve::Curve;
 #[cfg(test)]
 pub use output::save_image_safely;
 pub use output::{EditOutputFormat, save_image_safely_with_quality};

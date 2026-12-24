@@ -203,40 +203,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
 
     // Inspect controls belong to normal image navigation, not the Masonry browser.
     if app.inspect_mode && !hide_image_navigation {
-        egui::Area::new(egui::Id::unique("inspect_channel_navigation_row"))
-            .order(egui::Order::Foreground)
-            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
-            .anchor(
-                egui::Align2::CENTER_TOP,
-                egui::vec2(0.0, menu_offset_y + 48.0),
-            )
-            .show(ctx, |ui| {
-                toolbar_frame(ctx).show(ui, |ui| {
-                    let mut changed = false;
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Inspect").strong());
-                        for (index, label) in ["R", "G", "B", "A"].iter().enumerate() {
-                            changed |= ui
-                                .checkbox(&mut app.inspect_channels[index], *label)
-                                .changed();
-                        }
-                        if app.inspect_channels.iter().filter(|v| **v).count() == 1 {
-                            changed |= ui
-                                .checkbox(&mut app.inspect_colorized, "Show in color")
-                                .changed();
-                        }
-                        if crate::app::ui::small_button(ui, "Close").clicked() {
-                            app.inspect_mode = false;
-                            app.inspect_texture = None;
-                            app.inspect_source = None;
-                            app.inspect_source_path = None;
-                        }
-                    });
-                    if changed {
-                        app.refresh_inspect_texture(ctx);
-                    }
-                });
-            });
+        crate::app::ui::inspect_overlay::render_inspect_window(app, ctx, menu_offset_y + 48.0);
     }
 
     // Render the popup after the toolbar so it can use the button's actual screen rect.

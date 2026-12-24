@@ -1,4 +1,5 @@
 //! Colour adjustment values and pixel processing.
+use super::Curve;
 use image::RgbaImage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +16,8 @@ pub struct ImageAdjustments {
     pub per_channel: bool,
     pub brightness_rgb: [i32; 3],
     pub contrast_rgb: [i32; 3],
+    /// Tone curves: all channels, then red, green and blue.
+    pub curves: [Curve; 4],
 }
 
 impl Default for ImageAdjustments {
@@ -27,6 +30,7 @@ impl Default for ImageAdjustments {
             per_channel: false,
             brightness_rgb: [0; 3],
             contrast_rgb: [0; 3],
+            curves: [Curve::default(); 4],
         }
     }
 }
@@ -61,6 +65,16 @@ fn apply_adjustment_bytes(bytes: &mut [u8], adjustments: ImageAdjustments) {
     let channel_contrast = adjustments.contrast_rgb.map(|v| (100.0 + v as f32) / 100.0);
     let saturation_multiplier = adjustments.saturation as f32 / 100.0;
 
+    // Each channel curve runs first, then the all-channel curve.
+    let curve_luts = adjustments.curves.iter().any(|c| !c.is_identity()).then(|| {
+        let master = adjustments.curves[0].lut();
+        [1, 2, 3].map(|channel| {
+            adjustments.curves[channel]
+                .lut()
+                .map(|value| sample(&master, value))
+        })
+    });
+
     bytes.par_chunks_mut(4).for_each(|pixel| {
         let alpha = pixel[3];
         let mut rgb = [pixel[0] as f32, pixel[1] as f32, pixel[2] as f32];
@@ -71,6 +85,9 @@ fn apply_adjustment_bytes(bytes: &mut [u8], adjustments: ImageAdjustments) {
                 (contrast, brightness)
             };
             rgb[index] = ((rgb[index] - 127.5) * c + 127.5 + b).clamp(0.0, 255.0);
+            if let Some(luts) = &curve_luts {
+                rgb[index] = sample(&luts[index], rgb[index]);
+            }
         }
         if adjustments.hue == 0 && adjustments.saturation == 100 {
             pixel[0] = rgb[0].round() as u8;
@@ -117,4 +134,11 @@ fn apply_adjustment_bytes(bytes: &mut [u8], adjustments: ImageAdjustments) {
         pixel[2] = ((b1 + m) * 255.0).round().clamp(0.0, 255.0) as u8;
         pixel[3] = alpha;
     });
+}
+
+/// Read a lookup table at a fractional position.
+fn sample(lut: &[f32; 256], value: f32) -> f32 {
+    let low = value.floor() as usize;
+    let high = (low + 1).min(255);
+    lut[low] + (lut[high] - lut[low]) * (value - low as f32)
 }

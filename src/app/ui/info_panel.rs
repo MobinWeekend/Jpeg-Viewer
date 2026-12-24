@@ -1,4 +1,5 @@
 //! Photos-style "Info" tab for the file sidebar.
+use crate::app::exif_edit::{self, Kind};
 use crate::app::image_metadata::{FileMetadata, MetadataCategory, MetadataEntry};
 use crate::app::types::ViewerApp;
 use crate::imaging::core::ImageFormat;
@@ -15,17 +16,24 @@ const PENCIL_COLUMN: f32 = 34.0;
 const HISTOGRAM_HEIGHT: f32 = 118.0;
 const EXIF_DATE: &str = "%Y-%m-%d %H:%M:%S";
 
-/// State of the "Edit date and time" dialog, kept in egui's temporary memory.
+/// State of the "Edit tags" dialog, kept in egui's temporary memory.
 #[derive(Clone)]
-struct DateEdit {
+struct TagEdit {
     path: PathBuf,
-    original: String,
-    draft: String,
+    original: Vec<String>,
+    drafts: Vec<String>,
+    /// Field to focus when the dialog first appears.
+    focus: Option<usize>,
     error: Option<String>,
 }
 
-fn date_edit_id() -> egui::Id {
-    egui::Id::unique("info_panel_date_edit")
+fn tag_edit_id() -> egui::Id {
+    egui::Id::unique("info_panel_tag_edit")
+}
+
+/// Set by a row's pencil, then picked up after the panel has been drawn.
+fn tag_request_id() -> egui::Id {
+    egui::Id::unique("info_panel_tag_request")
 }
 
 fn search_id() -> egui::Id {
@@ -51,15 +59,31 @@ impl ViewerApp {
                 let width = (ui.available_width() - 10.0).max(1.0);
                 ui.set_max_width(width);
                 self.info_file_name(ui, &metadata);
+                let editable = self.info_tag_path(&metadata).is_some();
+                if editable {
+                    if crate::app::ui::button(ui, "Edit tags…")
+                        .on_hover_text("Change description, author, date, location and camera tags")
+                        .clicked()
+                    {
+                        request_tag_edit(ui.ctx(), "Description");
+                    }
+                    ui.add_space(SECTION_GAP);
+                }
                 self.info_date(ui, &metadata);
                 info_size(ui, &metadata);
                 info_device(ui, &metadata);
                 self.info_location(ui, &metadata);
                 info_histogram(ui, &metadata);
-                info_additional(ui, &metadata);
+                info_additional(ui, &metadata, editable);
             });
 
-        self.info_date_dialog(ui.ctx());
+        if let Some(label) = ui
+            .ctx()
+            .data_mut(|data| data.remove_temp::<&'static str>(tag_request_id()))
+        {
+            self.open_tag_editor(ui.ctx(), &metadata, label);
+        }
+        self.info_tag_dialog(ui.ctx());
     }
 
     /// Filesystem path of the current entry (the archive for archive members).
@@ -122,94 +146,181 @@ impl ViewerApp {
             return;
         };
 
-        // The capture date can only be rewritten losslessly in a JPEG that
-        // already carries one.
-        let editable = self
-            .info_current_path()
-            .filter(|(_, is_file)| {
-                *is_file && parsed.is_some() && metadata.format == Some(ImageFormat::Jpeg)
-            })
-            .map(|(path, _)| path);
-        let clicked = editable_section(
+        let editable = self.info_tag_path(metadata).is_some();
+        if editable_section(
             ui,
             "Date and time",
             &lines,
-            editable.as_ref().map(|_| "Edit date taken"),
-        );
-        if clicked && let (Some(path), Some(original)) = (editable, taken) {
-            let state = DateEdit {
-                path,
-                draft: original.clone(),
-                original,
-                error: None,
-            };
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(date_edit_id(), state));
+            editable.then_some("Edit date taken"),
+        ) {
+            request_tag_edit(ui.ctx(), "Date taken");
         }
     }
 
-    fn info_date_dialog(&mut self, ctx: &egui::Context) {
-        let Some(mut state) = ctx.data(|data| data.get_temp::<DateEdit>(date_edit_id())) else {
+    /// The current file, when its format supports tag editing.
+    fn info_tag_path(&self, metadata: &FileMetadata) -> Option<PathBuf> {
+        let (path, is_file) = self.info_current_path()?;
+        let supported = match metadata.format? {
+            ImageFormat::Jpeg | ImageFormat::Png => true,
+            // Many camera RAW files are TIFF inside; never rewrite those.
+            ImageFormat::Tiff => path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    extension.eq_ignore_ascii_case("tif") || extension.eq_ignore_ascii_case("tiff")
+                }),
+            _ => false,
+        };
+        (is_file && supported).then_some(path)
+    }
+
+    fn open_tag_editor(&mut self, ctx: &egui::Context, metadata: &FileMetadata, label: &str) {
+        let Some(path) = self.info_tag_path(metadata) else {
+            return;
+        };
+        let values = std::fs::read(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| exif_edit::read_fields(&bytes));
+        match values {
+            Ok(values) => {
+                let state = TagEdit {
+                    path,
+                    original: values.clone(),
+                    drafts: values,
+                    focus: exif_edit::FIELDS
+                        .iter()
+                        .position(|field| field.label == label),
+                    error: None,
+                };
+                ctx.data_mut(|data| data.insert_temp(tag_edit_id(), state));
+            }
+            Err(error) => crate::app::ui::notify(format!("Cannot edit tags: {error}")),
+        }
+    }
+
+    fn info_tag_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut state) = ctx.data(|data| data.get_temp::<TagEdit>(tag_edit_id())) else {
             return;
         };
         let mut save = false;
-        let mut cancel = false;
-        egui::Window::new("Edit date and time")
-            .id(egui::Id::unique("info_panel_date_window"))
+        let mut cancel = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+        let height = (ctx.content_rect().height() - 190.0).max(120.0);
+        egui::Window::new("Edit tags")
+            .id(egui::Id::unique("info_panel_tag_window"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
             .show(ctx, |ui| {
-                ui.label(state.path.file_name().unwrap_or_default().to_string_lossy().into_owned());
-                ui.label("Date taken (YYYY-MM-DD HH:MM:SS):");
-                ui.add(egui::TextEdit::singleline(&mut state.draft).desired_width(220.0));
+                ui.set_width((ctx.content_rect().width() - 40.0).clamp(260.0, 460.0));
+                ui.label(
+                    state
+                        .path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+                ui.small("Clear a box to remove that tag. The picture itself is not re-encoded.");
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        for (index, field) in exif_edit::FIELDS.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(160.0, 20.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_width(160.0);
+                                        if state.drafts[index] == state.original[index] {
+                                            ui.label(field.label);
+                                        } else {
+                                            ui.strong(format!("{} •", field.label));
+                                        }
+                                    },
+                                );
+                                let hint = match field.kind {
+                                    Kind::DateTime => "YYYY-MM-DD HH:MM:SS",
+                                    Kind::Location => "latitude, longitude",
+                                    Kind::Number => "e.g. 2.8 or 1/250",
+                                    Kind::Integer => "whole number",
+                                    Kind::Text | Kind::Comment => "not set",
+                                };
+                                let response = ui.add(
+                                    egui::TextEdit::singleline(&mut state.drafts[index])
+                                        .hint_text(hint)
+                                        .desired_width(f32::INFINITY),
+                                );
+                                if state.focus == Some(index) {
+                                    response.request_focus();
+                                    response.scroll_to_me(Some(egui::Align::Center));
+                                    state.focus = None;
+                                }
+                            });
+                        }
+                    });
                 if let Some(error) = &state.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
+                ui.separator();
                 ui.horizontal(|ui| {
-                    save = crate::app::ui::button(ui, "Save").clicked();
-                    cancel = crate::app::ui::button(ui, "Cancel").clicked();
+                    ui.add_enabled_ui(state.drafts != state.original, |ui| {
+                        save = crate::app::ui::button(ui, "Save tags").clicked();
+                    });
+                    cancel |= crate::app::ui::button(ui, "Cancel").clicked();
                 });
             });
 
         if save {
-            match NaiveDateTime::parse_from_str(state.draft.trim(), EXIF_DATE) {
-                Ok(date) => {
-                    let updated = date.format(EXIF_DATE).to_string();
-                    match write_capture_date(&state.path, &state.original, &updated) {
-                        Ok(()) => {
-                            self.apply_capture_date(&state.path, &state.original, &updated);
-                            crate::app::ui::notify("Date taken updated.");
-                            cancel = true;
-                        }
-                        Err(error) => state.error = Some(format!("Could not save: {error}")),
-                    }
+            let changes: Vec<_> = exif_edit::FIELDS
+                .iter()
+                .zip(state.drafts.iter().zip(&state.original))
+                .filter(|(_, (draft, original))| draft != original)
+                .map(|(field, (draft, _))| (field, draft.as_str()))
+                .collect();
+            match exif_edit::save(&state.path, &changes) {
+                Ok(()) => {
+                    self.refresh_after_tag_edit(&state.path);
+                    crate::app::ui::notify("Tags saved.");
+                    cancel = true;
                 }
-                Err(_) => state.error = Some("Use the format YYYY-MM-DD HH:MM:SS.".to_owned()),
+                Err(error) => state.error = Some(format!("Could not save: {error}")),
             }
         }
 
         ctx.data_mut(|data| {
             if cancel {
-                data.remove::<DateEdit>(date_edit_id());
+                data.remove::<TagEdit>(tag_edit_id());
             } else {
-                data.insert_temp(date_edit_id(), state);
+                data.insert_temp(tag_edit_id(), state);
             }
         });
+        ctx.request_repaint();
     }
 
-    /// Refresh in-memory metadata after the file on disk was rewritten.
-    fn apply_capture_date(&mut self, path: &Path, original: &str, updated: &str) {
-        let is_current = self
-            .info_current_path()
-            .is_some_and(|(current, _)| current == path);
-        if is_current && let Some(metadata) = &mut self.file_metadata {
-            for entry in &mut metadata.exif {
-                if unquote(&entry.value) == original || entry.value == original {
-                    entry.value = updated.to_owned();
-                }
+    /// Reload metadata after the file on disk was rewritten.
+    fn refresh_after_tag_edit(&mut self, path: &Path) {
+        if let Ok(file) = std::fs::metadata(path) {
+            crate::imaging::source_info::refresh_from_metadata(path, &file);
+        }
+        let entry = self
+            .image_entries
+            .get(self.current_index)
+            .filter(|entry| matches!(entry, ImageEntry::File(current) if current == path))
+            .cloned();
+        if let Some(entry) = entry
+            && let Ok(bytes) = std::fs::read(path)
+        {
+            let mut metadata = Self::build_file_metadata_from_bytes(&entry, Some(&bytes));
+            // These come from the decoded pixels, which did not change.
+            if let Some(old) = self.file_metadata.take() {
+                metadata.histogram = old.histogram;
+                metadata.animated = old.animated;
+                metadata.frame_count = old.frame_count;
+                metadata.mismatch = old.mismatch;
             }
+            self.file_metadata = Some(metadata);
         }
         crate::app::workspace::tag_index::forget(path);
         // Cached entries still hold the old metadata.
@@ -243,65 +354,9 @@ impl ViewerApp {
     }
 }
 
-/// Rewrite the capture date inside a JPEG's EXIF block. EXIF dates have a fixed
-/// width, so the pixels and every other byte stay exactly as they were.
-fn write_capture_date(path: &Path, original: &str, updated: &str) -> Result<(), String> {
-    let mut bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-    if !replace_exif_date(&mut bytes, original, updated) {
-        return Err("the date was not found in this file's EXIF data".to_owned());
-    }
-    let permissions = std::fs::metadata(path)
-        .map_err(|error| error.to_string())?
-        .permissions();
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".date-tmp");
-    let temporary = PathBuf::from(temporary);
-    let result = std::fs::write(&temporary, &bytes)
-        .and_then(|()| std::fs::set_permissions(&temporary, permissions))
-        .and_then(|()| std::fs::rename(&temporary, path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    result.map_err(|error| error.to_string())
-}
-
-/// Replace every copy of `original` within the JPEG's EXIF APP1 segment.
-fn replace_exif_date(bytes: &mut [u8], original: &str, updated: &str) -> bool {
-    // Stored as "YYYY:MM:DD HH:MM:SS"; displayed with dashes in the date.
-    let raw = |value: &str| value.replacen('-', ":", 2).into_bytes();
-    let (from, to) = (raw(original), raw(updated));
-    if from.len() != 19 || to.len() != 19 || !bytes.starts_with(&[0xFF, 0xD8]) {
-        return false;
-    }
-    let mut position = 2;
-    while position + 4 <= bytes.len() && bytes[position] == 0xFF {
-        let marker = bytes[position + 1];
-        if marker == 0xDA {
-            break;
-        }
-        let length = u16::from_be_bytes([bytes[position + 2], bytes[position + 3]]) as usize;
-        let end = position + 2 + length;
-        if length < 2 || end > bytes.len() {
-            break;
-        }
-        let segment = &mut bytes[position + 4..end];
-        if marker == 0xE1 && segment.starts_with(b"Exif\0\0") {
-            let mut found = false;
-            let mut index = 0;
-            while index + from.len() <= segment.len() {
-                if segment[index..index + from.len()] == from[..] {
-                    segment[index..index + from.len()].copy_from_slice(&to);
-                    found = true;
-                    index += from.len();
-                } else {
-                    index += 1;
-                }
-            }
-            return found;
-        }
-        position = end;
-    }
-    false
+fn request_tag_edit(ctx: &egui::Context, label: &'static str) {
+    ctx.data_mut(|data| data.insert_temp(tag_request_id(), label));
+    ctx.request_repaint();
 }
 
 fn text(ui: &egui::Ui, value: &str, size: f32) -> egui::RichText {
@@ -666,16 +721,14 @@ fn standard_entry_value(name: &str, value: &str) -> String {
     }
 }
 
-fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata) {
+fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata, editable: bool) {
     let mut expanded = ui
         .ctx()
         .data(|data| data.get_temp::<bool>(expanded_id()))
         .unwrap_or(true);
 
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), 26.0),
-        egui::Sense::click(),
-    );
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, true, "Additional information")
     });
@@ -744,12 +797,19 @@ fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata) {
                 let details = entry.details();
                 let searchable = format!(
                     "{} {} {} {}",
-                    category.title(), label, value,
+                    category.title(),
+                    label,
+                    value,
                     details.as_deref().unwrap_or_default()
                 )
                 .to_lowercase();
+                let field = exif_edit::FIELDS
+                    .iter()
+                    .find(|field| editable && field.reader_name == entry.name)
+                    // XMP properties can share a name with an EXIF tag.
+                    .filter(|_| entry.source.as_deref() != Some("XMP"));
                 (needle.is_empty() || searchable.contains(&needle))
-                    .then_some((label, value, details))
+                    .then_some((label, value, details, field))
             })
             .collect();
         if rows.is_empty() {
@@ -760,7 +820,7 @@ fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata) {
             .id_salt(("info_panel_metadata_category", category.id()))
             .default_open(category.default_open() || !needle.is_empty())
             .show(ui, |ui| {
-                for (label, value, details) in rows {
+                for (label, value, details, field) in rows {
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(
                             egui::vec2(label_width, 0.0),
@@ -770,11 +830,33 @@ fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata) {
                                 body(ui, &label);
                             },
                         );
-                        let response = ui.add(
-                            egui::Label::new(text(ui, &value, BODY_SIZE)).wrap(),
+                        let value_width = if field.is_some() {
+                            (ui.available_width() - PENCIL_COLUMN).max(1.0)
+                        } else {
+                            ui.available_width()
+                        };
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(value_width, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(value_width);
+                                let response =
+                                    ui.add(egui::Label::new(text(ui, &value, BODY_SIZE)).wrap());
+                                if let Some(details) = &details {
+                                    response.on_hover_text(details);
+                                }
+                            },
                         );
-                        if let Some(details) = &details {
-                            response.on_hover_text(details);
+                        if let Some(field) = field
+                            && crate::app::ui::small_icon_button(
+                                ui,
+                                crate::app::ui::SvgIcon::ContextRename,
+                                field.label,
+                            )
+                            .on_hover_text(format!("Edit {}", field.label.to_lowercase()))
+                            .clicked()
+                        {
+                            request_tag_edit(ui.ctx(), field.label);
                         }
                     });
                     ui.add_space(3.0);
@@ -790,22 +872,6 @@ fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn exif_date_is_replaced_without_touching_other_bytes() {
-        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x1C];
-        jpeg.extend_from_slice(b"Exif\0\02012:08:17 09:55:00\0");
-        jpeg.extend_from_slice(&[0xFF, 0xD9]);
-        let length = jpeg.len();
-        assert!(replace_exif_date(
-            &mut jpeg,
-            "2012-08-17 09:55:00",
-            "2013-01-02 03:04:05"
-        ));
-        assert_eq!(jpeg.len(), length);
-        assert_eq!(&jpeg[12..31], b"2013:01:02 03:04:05");
-        assert_eq!(&jpeg[length - 2..], &[0xFF, 0xD9]);
-    }
 
     #[test]
     fn quoted_exif_text_is_cleaned() {

@@ -242,7 +242,7 @@ fn texture_filter_label(filter: &str) -> &'static str {
     }
 }
 
-fn reload_current_image_for_filter(app: &mut ViewerApp, ctx: &egui::Context) {
+pub(crate) fn reload_current_image_for_filter(app: &mut ViewerApp, ctx: &egui::Context) {
     if app.image_entries.is_empty() {
         return;
     }
@@ -302,23 +302,27 @@ pub(crate) fn render_theme(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
     );
 
     if theme != current_theme {
-        let _ = app.settings_manager.update(|settings| {
-            settings.theme_preference = theme.clone();
-        });
-
-        let settings = app.settings_manager.get().clone();
-        let theme_pref =
-            crate::ui_theme::effective_theme_preference(&theme, &settings.look_preference);
-        ctx.set_theme(theme_pref);
-        crate::ui_theme::set_look_profile(ctx, &settings.look_preference);
-        app.sync_external_theme_mode(ctx);
-        crate::ui_theme::apply_polished_style_with_options(
-            ctx,
-            &settings.ui_accent_color,
-            settings.ui_scale,
-            settings.ui_text_scale,
-        );
+        apply_appearance_mode(app, ctx, &theme);
     }
+}
+
+/// Save the appearance mode ("system", "light" or "dark") and restyle the app.
+pub(crate) fn apply_appearance_mode(app: &mut ViewerApp, ctx: &egui::Context, theme: &str) {
+    let _ = app.settings_manager.update(|settings| {
+        settings.theme_preference = theme.to_owned();
+    });
+
+    let settings = app.settings_manager.get().clone();
+    let theme_pref = crate::ui_theme::effective_theme_preference(theme, &settings.look_preference);
+    ctx.set_theme(theme_pref);
+    crate::ui_theme::set_look_profile(ctx, &settings.look_preference);
+    app.sync_external_theme_mode(ctx);
+    crate::ui_theme::apply_polished_style_with_options(
+        ctx,
+        &settings.ui_accent_color,
+        settings.ui_scale,
+        settings.ui_text_scale,
+    );
 }
 
 /// UI density and typography controls, shown after the three primary appearance choices.

@@ -12,6 +12,7 @@ impl EditSession {
             per_channel: adjustments.per_channel,
             brightness_rgb: adjustments.brightness_rgb.map(|v| v.clamp(-100, 100)),
             contrast_rgb: adjustments.contrast_rgb.map(|v| v.clamp(-100, 100)),
+            curves: adjustments.curves,
         };
         self.update_dirty();
     }

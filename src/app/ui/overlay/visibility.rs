@@ -27,7 +27,9 @@ pub fn update_overlay_visibility(app: &mut ViewerApp, ctx: &egui::Context) {
     // A context menu is part of the current interaction. Keep the navigation UI
     // visible for as long as the popup is open, even after the auto-hide timeout
     // expires or the pointer moves outside the main window to use the menu.
-    if egui::Popup::is_any_open(ctx) {
+    // Reading pixel values means holding the pointer still, so the channel
+    // inspector stays up (with a visible cursor) until it is closed.
+    if egui::Popup::is_any_open(ctx) || app.inspect_mode {
         set_visible(app, ctx, true);
         ctx.set_cursor_icon(egui::CursorIcon::Default);
         return;

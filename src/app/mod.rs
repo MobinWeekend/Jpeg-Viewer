@@ -3,6 +3,7 @@ mod cache;
 mod commands;
 pub(crate) mod constants;
 pub(crate) mod edit;
+pub(crate) mod exif_edit;
 mod external_open;
 mod feedback;
 mod file_detection;

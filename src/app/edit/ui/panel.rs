@@ -4,6 +4,7 @@ use super::controls::{
     edit_icon_only_button, edit_section, edit_small_button,
 };
 use super::crop_geometry::*;
+use super::curve_editor::{cached_histogram, curve_editor};
 use crate::app::edit::crop::{CropSpec, PerspectiveQuad};
 use crate::app::edit::session::{EditOutputFormat, EditSession, ImageAdjustments};
 use crate::app::types::ViewerApp;
@@ -595,6 +596,17 @@ impl ViewerApp {
                         reset_adjustments_clicked = true;
                         adjustments_changed = adjustments != original_adjustments;
                     }
+                        });
+                        edit_section(ui, crate::app::ui::SvgIcon::Contrast, "Curves", false, |ui| {
+                    let histogram = self
+                        .edit_session
+                        .as_ref()
+                        .map(|session| cached_histogram(ui.ctx(), &session.image));
+                    let (changed, dragged, released) =
+                        curve_editor(ui, &mut adjustments.curves, histogram.as_deref());
+                    adjustments_changed |= changed;
+                    adjustment_dragging |= dragged;
+                    adjustment_drag_stopped |= released;
                         });
                         edit_section(ui, crate::app::ui::SvgIcon::Resize, "Resize", false, |ui| {
                     if self.resize_width == 0 || self.resize_height == 0 {
