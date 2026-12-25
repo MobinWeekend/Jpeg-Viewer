@@ -253,56 +253,91 @@ impl crate::app::types::ViewerApp {
         let mut drop_pane_request: Option<(usize, std::path::PathBuf)> = None;
         {
             let tab = &mut self.workspace.tabs[tab_index];
-            ui.horizontal_wrapped(|ui| {
-                ui.heading("Compare");
-                if crate::app::ui::masonry_button(ui, "Masonry", true, 92.0, false, true)
-                    .on_hover_text("Open the Masonry browser while keeping this comparison available")
-                    .clicked()
-                {
-                    open_masonry_from_compare = true;
-                }
-                ui.separator();
-                ui.label("Sync:");
-                ui.checkbox(&mut tab.sync_pan, "Pan");
-                ui.checkbox(&mut tab.sync_zoom, "Zoom");
-                ui.checkbox(&mut tab.show_anchors, "Show anchors");
-                ui.separator();
-                ui.selectable_value(&mut tab.compare_rows, false, "Columns");
-                ui.selectable_value(&mut tab.compare_rows, true, "Rows");
-                if crate::app::ui::button(ui, "Add Images…").on_hover_text("Choose one or more images to fill empty panes or add comparison panes.").clicked() {
-                    add_images_requested = true;
-                }
-                if crate::app::ui::button(ui, "Align anchors").on_hover_text(
-                    "Use the two corresponding points in each pane to calculate matching zoom and pan.",
-                ).clicked() {
-                    align_anchors_requested = true;
-                }
-                if crate::app::ui::button(ui, "Rotate to align anchors").on_hover_text(
-                    "Rotate each image so the line between its two anchors has the same angle as the reference image.",
-                ).clicked() {
-                    rotate_anchors_requested = true;
-                }
-                if crate::app::ui::button(ui, "Clear all anchors").clicked() {
-                    tab.anchors.fill(None);
-                    tab.anchors_second.fill(None);
-                    tab.offsets.fill([0.0, 0.0]);
-                    tab.anchor_editing = None;
-                    tab.anchor_editing_point = 0;
-                    tab.pane_rotation.fill(0.0);
-                }
-                if crate::app::ui::button(ui, "Reset view").clicked() {
-                    tab.offsets.fill([0.0, 0.0]);
-                    tab.pane_zoom.fill(1.0);
-                    tab.pane_rotation.fill(0.0);
-                    // Reset view deliberately preserves both anchor sets.
-                    tab.anchor_editing = None;
-                    tab.anchor_context_position = None;
-                    tab.anchor_editing_point = 0;
-                }
-                if crate::app::ui::button(ui, "Close comparison").clicked() {
-                    close = true;
-                }
-            });
+            let can_align = tab
+                .anchors
+                .iter()
+                .zip(tab.anchors_second.iter())
+                .filter(|(first, second)| first.is_some() && second.is_some())
+                .count()
+                >= 2;
+            let has_anchors = tab.anchors.iter().any(Option::is_some)
+                || tab.anchors_second.iter().any(Option::is_some);
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.heading("Compare");
+                        if crate::app::ui::masonry_button(ui, "Masonry", true, 92.0, false, true)
+                            .on_hover_text("Open the Masonry browser while keeping this comparison available")
+                            .clicked()
+                        {
+                            open_masonry_from_compare = true;
+                        }
+                        if crate::app::ui::button(ui, "Add images…")
+                            .on_hover_text("Choose one or more images to fill empty splits or add new ones.")
+                            .clicked()
+                        {
+                            add_images_requested = true;
+                        }
+                        ui.separator();
+                        ui.selectable_value(&mut tab.compare_rows, false, "Columns");
+                        ui.selectable_value(&mut tab.compare_rows, true, "Rows");
+                        ui.separator();
+                        ui.label(egui::RichText::new("Sync").weak());
+                        ui.toggle_value(&mut tab.sync_pan, "Pan")
+                            .on_hover_text("Pan all synced splits together");
+                        ui.toggle_value(&mut tab.sync_zoom, "Zoom")
+                            .on_hover_text("Zoom all synced splits together");
+                        ui.separator();
+                        crate::app::ui::AppMenu::menu_button(ui, "Anchors ⏷", |menu| {
+                            menu.set_min_width(210.0);
+                            menu.set_max_width(210.0);
+                            crate::app::ui::switch_row(menu, &mut tab.show_anchors, "Show anchors");
+                            crate::app::ui::AppMenu::separator(menu);
+                            let hint = "Set both anchors on at least two splits first.";
+                            if crate::app::ui::AppMenu::icon_item_enabled(menu, can_align, crate::app::ui::SvgIcon::Fit, "Align pan + zoom")
+                                .on_disabled_hover_text(hint)
+                                .clicked()
+                            {
+                                align_anchors_requested = true;
+                                menu.close();
+                            }
+                            if crate::app::ui::AppMenu::icon_item_enabled(menu, can_align, crate::app::ui::SvgIcon::RotateRight, "Align rotation")
+                                .on_disabled_hover_text(hint)
+                                .clicked()
+                            {
+                                rotate_anchors_requested = true;
+                                menu.close();
+                            }
+                            if crate::app::ui::AppMenu::icon_item_enabled(menu, has_anchors, crate::app::ui::SvgIcon::ContextDelete, "Clear all anchors")
+                                .clicked()
+                            {
+                                tab.anchors.fill(None);
+                                tab.anchors_second.fill(None);
+                                tab.offsets.fill([0.0, 0.0]);
+                                tab.anchor_editing = None;
+                                tab.anchor_editing_point = 0;
+                                tab.pane_rotation.fill(0.0);
+                                menu.close();
+                            }
+                        });
+                        if crate::app::ui::button(ui, "Reset view")
+                            .on_hover_text("Reset pan, zoom and rotation. Anchors are kept.")
+                            .clicked()
+                        {
+                            tab.offsets.fill([0.0, 0.0]);
+                            tab.pane_zoom.fill(1.0);
+                            tab.pane_rotation.fill(0.0);
+                            // Reset view deliberately preserves both anchor sets.
+                            tab.anchor_editing = None;
+                            tab.anchor_context_position = None;
+                            tab.anchor_editing_point = 0;
+                        }
+                        if crate::app::ui::button(ui, "Close comparison").clicked() {
+                            close = true;
+                        }
+                    });
+                });
         }
 
         let entries = self.workspace.tabs[tab_index].entries.clone();
@@ -383,8 +418,8 @@ impl crate::app::types::ViewerApp {
                 |compare_ui| {
                     {
                         let scroll_style = &mut compare_ui.spacing_mut().scroll;
-                        scroll_style.floating = false;
-                        scroll_style.bar_width = 14.0;
+                        scroll_style.floating = true;
+                        scroll_style.bar_width = 10.0;
                         scroll_style.handle_min_length = 32.0;
                         scroll_style.bar_inner_margin = 4.0;
                         scroll_style.bar_outer_margin = 1.0;
@@ -407,11 +442,11 @@ impl crate::app::types::ViewerApp {
                     let card_width = (content_width / columns as f32).max(1.0);
                     let base_width = (card_width - 2.0).max(1.0);
                     let controls_height = if base_width < 360.0 {
-                        156.0
+                        176.0
                     } else if base_width < 520.0 {
-                        128.0
+                        146.0
                     } else {
-                        104.0
+                        118.0
                     };
                     let base_height = if compare_rows {
                         // In Rows mode each pane receives an equal share of the
@@ -440,43 +475,61 @@ impl crate::app::types::ViewerApp {
                                     ui.set_max_width(base_width);
                                     let key = entry.get_id();
                                     let image_loaded = self.workspace.compare_images.contains_key(&key);
+                                    let name = match entry {
+                                        ImageEntry::File(path) => path
+                                            .file_name()
+                                            .map(|name| name.to_string_lossy().into_owned())
+                                            .unwrap_or_default(),
+                                        ImageEntry::Zip(image) => image.name.clone(),
+                                        ImageEntry::S7z(image) => image.name.clone(),
+                                        ImageEntry::Rar(image) => image.name.clone(),
+                                    };
+                                    egui::Frame::new()
+                                        .inner_margin(egui::Margin::symmetric(8, 4))
+                                        .show(ui, |ui| {
+                                    ui.set_width((base_width - 16.0).max(1.0));
+                                    ui.horizontal(|ui| {
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if crate::app::ui::small_button(ui, "×").on_hover_text("Remove this image from the comparison").clicked() {
+                                                remove_pane = Some(index);
+                                            }
+                                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                                ui.add(egui::Label::new(egui::RichText::new(&name).strong()).truncate())
+                                                    .on_hover_text(&name);
+                                            });
+                                        });
+                                    });
                                     ui.horizontal_wrapped(|ui| {
-                                        if crate::app::ui::small_button(ui, "×").on_hover_text("Remove this image from the comparison").clicked() {
-                                            remove_pane = Some(index);
+                                        let tab = &mut self.workspace.tabs[tab_index];
+                                        let set = [tab.anchors[index].is_some(), tab.anchors_second[index].is_some()];
+                                        for (point, is_set) in set.into_iter().enumerate() {
+                                            let editing = tab.anchor_editing == Some(index)
+                                                && tab.anchor_editing_point == point;
+                                            let number = point + 1;
+                                            let label = if editing {
+                                                format!("Click image for anchor {number}…")
+                                            } else {
+                                                format!("{}  Anchor {number}", if is_set { "●" } else { "○" })
+                                            };
+                                            if ui.add(crate::app::ui::AppButton::new(label)
+                                                .selected(editing)
+                                                .enabled(image_loaded))
+                                                .on_hover_text("Click, then click the matching point on this image.")
+                                                .clicked()
+                                            {
+                                                tab.anchor_editing = Some(index);
+                                                tab.anchor_editing_point = point;
+                                            }
                                         }
-                                        let anchor_editing = self.workspace.tabs[tab_index].anchor_editing;
-                                        let editing_first = anchor_editing == Some(index)
-                                            && self.workspace.tabs[tab_index].anchor_editing_point == 0;
-                                        let editing_second = anchor_editing == Some(index)
-                                            && self.workspace.tabs[tab_index].anchor_editing_point == 1;
-                                        let can_place_anchor = image_loaded;
-                                        if ui.add(crate::app::ui::AppButton::new(if editing_first { "Click for anchor 1…" } else { "Set anchor 1" })
-                                            .enabled(can_place_anchor)).on_hover_text("Place the first corresponding point on this image.").clicked() {
-                                            let tab = &mut self.workspace.tabs[tab_index];
-                                            tab.anchor_editing = Some(index);
-                                            tab.anchor_editing_point = 0;
-                                        }
-                                        if ui.add(crate::app::ui::AppButton::new(if editing_second { "Click for anchor 2…" } else { "Set anchor 2" })
-                                            .enabled(can_place_anchor)).on_hover_text("Place the second corresponding point to calculate relative zoom as well as pan.").clicked() {
-                                            let tab = &mut self.workspace.tabs[tab_index];
-                                            tab.anchor_editing = Some(index);
-                                            tab.anchor_editing_point = 1;
-                                        }
-                                        let first_anchor_set = self.workspace.tabs[tab_index].anchors[index].is_some();
-                                        let second_anchor_set = self.workspace.tabs[tab_index].anchors_second[index].is_some();
-                                        let has_anchors = first_anchor_set || second_anchor_set;
-                                        ui.label(egui::RichText::new(format!(
-                                            " 1{} 2{} ",
-                                            if first_anchor_set { "●" } else { "○" },
-                                            if second_anchor_set { "●" } else { "○" },
-                                        )).small().weak()).on_hover_text("Anchor 1 / Anchor 2 status");
-                                        if ui.add(crate::app::ui::AppButton::new("Clear").enabled(has_anchors)).clicked() {
-                                            let tab = &mut self.workspace.tabs[tab_index];
+                                        if set.contains(&true)
+                                            && crate::app::ui::button(ui, "Clear").clicked()
+                                        {
                                             tab.anchors[index] = None;
                                             tab.anchors_second[index] = None;
                                             tab.offsets[index] = [0.0, 0.0];
                                             tab.anchor_editing = None;
                                         }
+                                    });
                                     });
 
                                     let pane_factor = self.workspace.tabs[tab_index]
@@ -857,10 +910,16 @@ impl crate::app::types::ViewerApp {
                                     }
 
                                     let mut pane_zoom = self.workspace.tabs[tab_index].pane_zoom[index].clamp(0.01, 100.0);
-                                    ui.horizontal(|ui| {
-                                        ui.label("Zoom");
+                                    let mut offset = self.workspace.tabs[tab_index].offsets[index];
+                                    let mut offset_changed = false;
+                                    egui::Frame::new()
+                                        .inner_margin(egui::Margin::symmetric(8, 4))
+                                        .show(ui, |ui| {
+                                    ui.set_width((base_width - 16.0).max(1.0));
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(egui::RichText::new("Zoom").weak());
                                         if ui.add(egui::Slider::new(&mut pane_zoom, 0.01..=100.0)
-                                            .logarithmic(true).show_value(true)).changed() {
+                                            .logarithmic(true).show_value(true).suffix("×")).changed() {
                                             let tab = &mut self.workspace.tabs[tab_index];
                                             let previous_zoom = tab.pane_zoom[index].max(0.01);
                                             let ratio = pane_zoom / previous_zoom;
@@ -874,16 +933,14 @@ impl crate::app::types::ViewerApp {
                                                 }
                                             }
                                         }
-                                    });
-                                    let mut offset = self.workspace.tabs[tab_index].offsets[index];
-                                    let mut offset_changed = false;
-                                    ui.horizontal(|ui| {
-                                        ui.label("X");
+                                        ui.add_space(8.0);
+                                        ui.label(egui::RichText::new("Pan X").weak());
                                         offset_changed |= ui.add(egui::DragValue::new(&mut offset[0])
                                             .speed(0.001).range(-100.0..=100.0)).changed();
-                                        ui.label("Y");
+                                        ui.label(egui::RichText::new("Y").weak());
                                         offset_changed |= ui.add(egui::DragValue::new(&mut offset[1])
                                             .speed(0.001).range(-100.0..=100.0)).changed();
+                                    });
                                     });
                                     if offset_changed {
                                         self.workspace.tabs[tab_index].offsets[index] = offset;
@@ -894,7 +951,12 @@ impl crate::app::types::ViewerApp {
                                         compare_viewport_height
                                     };
                                     let used_card_height = ui.min_rect().height();
-                                    let remaining_card_height = (target_card_height - used_card_height).max(0.0);
+                                    // Leave room for the item spacing and the card's 1px borders.
+                                    let remaining_card_height = (target_card_height
+                                        - used_card_height
+                                        - ui.spacing().item_spacing.y
+                                        - 2.0)
+                                        .max(0.0);
                                     if remaining_card_height > 0.5 {
                                         ui.allocate_space(egui::vec2(base_width, remaining_card_height));
                                     }
@@ -921,7 +983,7 @@ impl crate::app::types::ViewerApp {
                                             compare_viewport_height / pane_count as f32
                                         } else {
                                             compare_viewport_height
-                                        }).max(1.0);
+                                        } - 2.0).max(1.0);
                                         let (rect, empty_response) = pane.allocate_exact_size(
                                             egui::vec2(base_width, placeholder_height),
                                             egui::Sense::click_and_drag(),
@@ -972,14 +1034,14 @@ impl crate::app::types::ViewerApp {
                                         );
                                         let button_rect = egui::Rect::from_center_size(
                                             egui::pos2(rect.center().x, rect.center().y + 18.0),
-                                            egui::vec2(142.0, 30.0),
+                                            egui::vec2(160.0, 30.0),
                                         );
                                         pane.scope_builder(
                                             egui::UiBuilder::new().max_rect(button_rect),
                                             |button_ui| {
                                                 if button_ui.add_sized(
-                                                    [142.0, 30.0],
-                                                    crate::app::ui::AppButton::new("Add Image(s)…"),
+                                                    [160.0, 30.0],
+                                                    crate::app::ui::AppButton::new("Add images…"),
                                                 ).clicked() {
                                                     add_images_requested = true;
                                                 }
@@ -987,7 +1049,7 @@ impl crate::app::types::ViewerApp {
                                         );
                                         let masonry_button_rect = egui::Rect::from_center_size(
                                             egui::pos2(rect.center().x, rect.center().y + 54.0),
-                                            egui::vec2(126.0, 28.0),
+                                            egui::vec2(160.0, 30.0),
                                         );
                                         pane.scope_builder(
                                             egui::UiBuilder::new().max_rect(masonry_button_rect),
@@ -996,7 +1058,7 @@ impl crate::app::types::ViewerApp {
                                                     button_ui,
                                                     "Open Masonry",
                                                     true,
-                                                    126.0,
+                                                    160.0,
                                                     false,
                                                     true,
                                                 ).clicked() {
