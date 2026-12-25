@@ -6,7 +6,18 @@ use crate::app::ui::{AppMenu, SvgIcon};
 use crate::input::shortcuts::ViewerCommand;
 use eframe::egui;
 
-const MENU_WIDTH: f32 = 230.0;
+const MENU_WIDTH: f32 = 270.0;
+
+// Keep the theme-derived default first, followed by a strictly dark-to-light
+// series of fixed shades. The legacy "dark" and "light" settings remain valid.
+const BACKGROUND_SWATCHES: [(&str, &str); 6] = [
+    ("theme", "Default"),
+    ("custom:#000000", "Black"),
+    ("dark", "Dark"),
+    ("custom:#808080", "Grey"),
+    ("light", "Light"),
+    ("custom:#FFFFFF", "White"),
+];
 
 impl ViewerApp {
     /// A secondary click on the picture opens the image menu. A click around it
@@ -36,13 +47,14 @@ impl ViewerApp {
             let max_height = (ctx.content_rect().height() - 40.0).max(160.0);
             egui::ScrollArea::vertical()
                 .max_height(max_height)
-                .min_scrolled_height(max_height)
                 .show(menu, |ui| self.view_menu_contents(ui, ctx));
         });
     }
 
     fn view_menu_contents(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let settings = self.settings_manager.get().clone();
+
+        ui.spacing_mut().item_spacing.y = 6.0;
 
         ui.strong("Background");
         let current = settings.main_view_background.as_str();
@@ -51,20 +63,13 @@ impl ViewerApp {
         let mut picker_open = ui.data(|data| data.get_temp::<bool>(picker_id).unwrap_or(false));
         let mut background = current.to_owned();
         ui.horizontal(|ui| {
-            for (value, name) in [
-                ("theme", "Follow theme"),
-                ("dark", "Dark"),
-                ("light", "Light"),
-                ("custom:#000000", "Black"),
-                ("custom:#808080", "Grey"),
-                ("custom:#FFFFFF", "White"),
-            ] {
+            for (value, name) in BACKGROUND_SWATCHES {
                 if swatch(ui, value, name, current.eq_ignore_ascii_case(value)) {
                     background = value.to_owned();
                 }
             }
         });
-        if AppMenu::item_selected(ui, custom && picker_open, "Custom color…").clicked() {
+        if AppMenu::item_selected(ui, custom || picker_open, "Custom color…").clicked() {
             picker_open = !picker_open;
         }
         if picker_open {
@@ -101,14 +106,25 @@ impl ViewerApp {
             // is behind it, so offer the opacity right next to the colors.
             let mut percent =
                 (crate::ui_theme::main_view_background_opacity(&settings, ctx) * 100.0).round();
-            let slider = egui::Slider::new(&mut percent, 15.0..=100.0)
-                .step_by(5.0)
-                .suffix("%")
-                .text("Opacity");
-            if ui
-                .add(crate::ui_theme::BorderedSlider::new(slider))
-                .changed()
-            {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Opacity").weak());
+                ui.with_layout(
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        ui.label(egui::RichText::new(format!("{percent:.0}%")).strong());
+                    },
+                );
+            });
+            let slider_changed = ui
+                .scope(|ui| {
+                    ui.spacing_mut().slider_width = ui.available_width().max(80.0);
+                    let slider = egui::Slider::new(&mut percent, 15.0..=100.0)
+                        .step_by(5.0)
+                        .show_value(false);
+                    ui.add(crate::ui_theme::BorderedSlider::new(slider)).changed()
+                })
+                .inner;
+            if slider_changed {
                 let _ = self.settings_manager.update(|value| {
                     value.main_view_background_opacity = percent / 100.0;
                     value.main_view_background_opacity_preference_configured = true;
@@ -120,8 +136,9 @@ impl ViewerApp {
         }
 
         AppMenu::separator(ui);
+        ui.label(egui::RichText::new("Image display").weak().small());
         let mut checker = settings.show_alpha_checkerboard;
-        if left_checkbox(ui, &mut checker, "Transparency checkerboard") {
+        if crate::ui_theme::switch(ui, &mut checker, "Transparency checkerboard") {
             let _ = self
                 .settings_manager
                 .update(|value| value.show_alpha_checkerboard = checker);
@@ -142,13 +159,28 @@ impl ViewerApp {
             }
         }
 
+        ui.label(egui::RichText::new("Scaling").weak().small());
         let mut filter = settings.texture_filter.clone();
         ui.horizontal(|ui| {
-            ui.label("Scaling");
-            // "Sharp pixels" is what pixel art and close inspection need.
-            ui.selectable_value(&mut filter, "nearest".to_owned(), "Sharp");
-            ui.selectable_value(&mut filter, "linear".to_owned(), "Smooth");
-            ui.selectable_value(&mut filter, "mipmap".to_owned(), "Best");
+            let spacing = ui.spacing().item_spacing.x;
+            let button_width = ((ui.available_width() - spacing * 2.0) / 3.0).max(48.0);
+            for (value, label, help) in [
+                ("nearest", "Sharp", "Nearest-neighbour filtering; keeps pixel edges crisp."),
+                ("linear", "Smooth", "Linear filtering; smooth interpolation."),
+                ("mipmap", "Best", "Mipmap filtering; best for repeated downscaling."),
+            ] {
+                let selected = filter == value;
+                if ui
+                    .add_sized(
+                        [button_width, 28.0],
+                        egui::Button::new(label).selected(selected),
+                    )
+                    .on_hover_text(help)
+                    .clicked()
+                {
+                    filter = value.to_owned();
+                }
+            }
         });
         if filter != settings.texture_filter {
             let _ = self
@@ -158,6 +190,7 @@ impl ViewerApp {
         }
 
         AppMenu::separator(ui);
+        ui.label(egui::RichText::new("View").weak().small());
         for (label, command) in [
             ("Fit to window", ViewerCommand::MakeFit),
             ("Actual size (100%)", ViewerCommand::ResetZoom),
@@ -180,8 +213,9 @@ impl ViewerApp {
         }
 
         AppMenu::separator(ui);
+        ui.label(egui::RichText::new("Navigation").weak().small());
         let mut metadata = crate::ui_theme::navigation_metadata_enabled(&settings, ctx);
-        if left_checkbox(ui, &mut metadata, "Image info button") {
+        if crate::ui_theme::switch(ui, &mut metadata, "Image info button") {
             let _ = self.settings_manager.update(|value| {
                 value.navigation_ui_show_metadata = metadata;
                 value.navigation_ui_show_metadata_preference_configured = true;
@@ -191,14 +225,14 @@ impl ViewerApp {
             }
         }
         let mut counter = crate::ui_theme::navigation_image_counter_enabled(&settings, ctx);
-        if left_checkbox(ui, &mut counter, "Image counter") {
+        if crate::ui_theme::switch(ui, &mut counter, "Image counter") {
             let _ = self.settings_manager.update(|value| {
                 value.navigation_ui_show_image_counter = counter;
                 value.navigation_ui_show_image_counter_preference_configured = true;
             });
         }
         let mut compact = self.compactui;
-        if left_checkbox(ui, &mut compact, "Compact mode") {
+        if crate::ui_theme::switch(ui, &mut compact, "Compact mode") {
             self.handle_command(ctx, ViewerCommand::ToggleCompact);
         }
 
@@ -214,11 +248,6 @@ impl ViewerApp {
     }
 }
 
-fn left_checkbox(ui: &mut egui::Ui, checked: &mut bool, label: &str) -> bool {
-    ui.horizontal(|ui| ui.checkbox(checked, label).changed())
-        .inner
-}
-
 /// The appearance mode that suits a chosen background: light for bright colors,
 /// dark for dark ones. "Follow theme" leaves the mode as it is.
 fn mode_for_background(background: &str) -> Option<&'static str> {
@@ -232,30 +261,52 @@ fn mode_for_background(background: &str) -> Option<&'static str> {
     Some(if brightness >= 128.0 { "light" } else { "dark" })
 }
 
-/// A round background-color choice. "Follow theme" is drawn half and half.
+/// A round background-color choice. The default swatch follows the active theme.
 fn swatch(ui: &mut egui::Ui, value: &str, name: &str, selected: bool) -> bool {
-    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(26.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(30.0), egui::Sense::click());
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name));
     let dark = ui.visuals().dark_mode;
     let color = crate::ui_theme::main_view_background_color(value, dark);
     let painter = ui.painter();
     painter.circle_filled(rect.center(), 10.0, color);
-    if value == "theme" {
-        painter.circle_filled(rect.center(), 5.0, ui.visuals().weak_text_color());
-    }
     let stroke = if selected {
         egui::Stroke::new(2.5, crate::ui_theme::main_accent_color(ui.ctx()))
+    } else if response.hovered() {
+        egui::Stroke::new(1.5, ui.visuals().strong_text_color())
     } else {
         egui::Stroke::new(1.0, ui.visuals().weak_text_color())
     };
-    painter.circle_stroke(rect.center(), 11.0, stroke);
+    painter.circle_stroke(rect.center(), 11.5, stroke);
     response.on_hover_text(name).clicked()
 }
 
 #[cfg(test)]
 mod tests {
     use super::mode_for_background;
+
+    #[test]
+    fn background_swatches_start_with_default_and_progress_from_dark_to_light() {
+        use super::BACKGROUND_SWATCHES;
+
+        assert_eq!(BACKGROUND_SWATCHES[0], ("theme", "Default"));
+        for dark_mode in [false, true] {
+            let brightness = BACKGROUND_SWATCHES
+                .iter()
+                .skip(1)
+                .map(|(value, _)| {
+                    let color = crate::ui_theme::main_view_background_color(value, dark_mode);
+                    0.299 * f32::from(color.r())
+                        + 0.587 * f32::from(color.g())
+                        + 0.114 * f32::from(color.b())
+                })
+                .collect::<Vec<_>>();
+            assert!(
+                brightness.windows(2).all(|pair| pair[0] <= pair[1]),
+                "swatches should progress from dark to light in dark_mode={dark_mode}"
+            );
+        }
+    }
 
     #[test]
     fn bright_backgrounds_pick_light_mode_and_dark_ones_dark_mode() {
