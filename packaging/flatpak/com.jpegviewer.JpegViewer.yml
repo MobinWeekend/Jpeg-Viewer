@@ -44,7 +44,9 @@ modules:
 
       - install -Dm644 packaging/flatpak/com.jpegviewer.JpegViewer.desktop /app/share/applications/com.jpegviewer.JpegViewer.desktop
 
-      - install -Dm644 packaging/linux/jpeg-viewer-queue.xml /app/share/mime/packages/jpeg-viewer-queue.xml
+      - install -Dm644 packaging/linux/jpeg-viewer-queue.xml /app/share/mime/packages/com.jpegviewer.JpegViewer.xml
+
+      - cp -a packaging/icons/filetypes/linux/hicolor/. /app/share/icons/hicolor/
 
       - install -Dm644 LICENSE /app/share/licenses/com.jpegviewer.JpegViewer/LICENSE
 

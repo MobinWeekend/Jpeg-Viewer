@@ -54,6 +54,7 @@ package() {
     "$pkgdir/usr/share/metainfo/com.jpegviewer.JpegViewer.metainfo.xml"
   install -Dm644 packaging/linux/jpeg-viewer-queue.xml \
     "$pkgdir/usr/share/mime/packages/jpeg-viewer-queue.xml"
+  cp -a packaging/icons/filetypes/linux/hicolor/. "$pkgdir/usr/share/icons/hicolor/"
   install -Dm644 LICENSE \
     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

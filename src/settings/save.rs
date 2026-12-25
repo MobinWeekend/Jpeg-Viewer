@@ -131,6 +131,9 @@ impl SettingsManager {
         );
         section.set("max_cache_task", settings.max_cache_task.to_string());
         section.set("thumbnail_workers", settings.thumbnail_workers.to_string());
+        section.set("file_icons_enabled", settings.file_icons_enabled.to_string());
+        section.set("file_icons_prefer_system", settings.file_icons_prefer_system.to_string());
+        section.set("file_icons_only_associated", settings.file_icons_only_associated.to_string());
         section.set(
             "publish_generated_thumbnails",
             if settings.publish_generated_thumbnails {

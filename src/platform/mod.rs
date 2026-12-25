@@ -1,5 +1,6 @@
 //! Operating-system integration that is independent of the visual theme.
 
+pub mod file_icons;
 pub mod instance;
 pub mod monitors;
 pub mod power;

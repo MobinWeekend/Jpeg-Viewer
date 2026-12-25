@@ -223,6 +223,15 @@ impl SettingsManager {
                     if let Some(value) = section.get("publish_generated_thumbnails") {
                         settings.publish_generated_thumbnails = SettingsManager::parse_bool(value);
                     }
+                    if let Some(value) = section.get("file_icons_enabled") {
+                        settings.file_icons_enabled = SettingsManager::parse_bool(value);
+                    }
+                    if let Some(value) = section.get("file_icons_prefer_system") {
+                        settings.file_icons_prefer_system = SettingsManager::parse_bool(value);
+                    }
+                    if let Some(value) = section.get("file_icons_only_associated") {
+                        settings.file_icons_only_associated = SettingsManager::parse_bool(value);
+                    }
                     if let Some(value) = section.get("update_check_last_attempt_unix")
                         && let Ok(timestamp) = value.parse::<i64>()
                         && timestamp >= 0

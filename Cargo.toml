@@ -157,6 +157,51 @@ assets = [
         "644"
     ],
     [
+        "packaging/icons/filetypes/linux/hicolor/16x16/mimetypes/*",
+        "usr/share/icons/hicolor/16x16/mimetypes/",
+        "644"
+    ],
+    [
+        "packaging/icons/filetypes/linux/hicolor/22x22/mimetypes/*",
+        "usr/share/icons/hicolor/22x22/mimetypes/",
+        "644"
+    ],
+    [
+        "packaging/icons/filetypes/linux/hicolor/24x24/mimetypes/*",
+        "usr/share/icons/hicolor/24x24/mimetypes/",
+        "644"
+    ],
+    [
+        "packaging/icons/filetypes/linux/hicolor/32x32/mimetypes/*",
+        "usr/share/icons/hicolor/32x32/mimetypes/",
+        "644"
+    ],
+    [
+        "packaging/icons/filetypes/linux/hicolor/48x48/mimetypes/*",
+        "usr/share/icons/hicolor/48x48/mimetypes/",
+        "644"
+    ],
+    [
+        "packaging/icons/filetypes/linux/hicolor/64x64/mimetypes/*",
+        "usr/share/icons/hicolor/64x64/mimetypes/",
+        "644"
+    ],
+    [
+        "packaging/icons/filetypes/linux/hicolor/128x128/mimetypes/*",
+        "usr/share/icons/hicolor/128x128/mimetypes/",
+        "644"
+    ],
+    [
+        "packaging/icons/filetypes/linux/hicolor/256x256/mimetypes/*",
+        "usr/share/icons/hicolor/256x256/mimetypes/",
+        "644"
+    ],
+    [
+        "packaging/icons/filetypes/linux/hicolor/512x512/mimetypes/*",
+        "usr/share/icons/hicolor/512x512/mimetypes/",
+        "644"
+    ],
+    [
         "packaging/linux/debian/copyright",
         "usr/share/doc/jpeg-viewer/copyright",
         "644"

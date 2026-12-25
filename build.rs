@@ -21,6 +21,22 @@ fn build_windows() {
     let mut res = winresource::WindowsResource::new();
 
     res.set_icon("assets/icons/icon.ico");
+    // Document icons for the installer's file associations: resource IDs 101 and
+    // up, in this order. The application icon above keeps the lowest ID.
+    println!("cargo:rerun-if-changed=packaging/icons/filetypes/windows");
+    for (index, name) in [
+        "jpeg", "png", "gif", "bmp", "webp", "tiff", "avif", "heif", "jxl", "svg", "ico", "tga",
+        "dds", "exr", "hdr", "qoi", "farbfeld", "pnm", "raw", "zip", "7z", "rar", "queue",
+    ]
+    .iter()
+    .enumerate()
+    {
+        res.set_icon_with_id(
+            &format!("packaging/icons/filetypes/windows/{name}.ico"),
+            &(101 + index).to_string(),
+        );
+    }
+
     res.set("FileDescription", "JPEG Viewer");
     res.set("ProductName", "JPEG Viewer");
     res.set("CompanyName", "MobinWeekend");

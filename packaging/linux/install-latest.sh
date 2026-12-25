@@ -406,6 +406,12 @@ case "$SELECTED_ID" in
       "$DATA_HOME/icons/hicolor/512x512/apps/$DESKTOP_ID.png"
     install -m644 "$WORK_DIR/jpeg-viewer-queue.xml" \
       "$DATA_HOME/mime/packages/jpeg-viewer-queue.xml"
+    # The per-format file icons ship inside the AppImage. Releases that predate
+    # them simply have nothing to extract.
+    (cd "$WORK_DIR" && "$APP_PATH" --appimage-extract 'usr/share/icons/hicolor/*/mimetypes/*' >/dev/null 2>&1) || true
+    if [[ -d "$WORK_DIR/squashfs-root/usr/share/icons/hicolor" ]]; then
+      cp -R "$WORK_DIR/squashfs-root/usr/share/icons/hicolor/." "$DATA_HOME/icons/hicolor/"
+    fi
     ln -sfn "$APP_PATH" "$HOME/.local/bin/jpeg_viewer"
 
     cat > "$APP_DIR/uninstall.sh" <<'UNINSTALL_APPIMAGE'
@@ -417,7 +423,9 @@ DESKTOP_ID='com.jpegviewer.JpegViewer'
 rm -f -- "$HOME/.local/bin/jpeg_viewer" \
   "$DATA_HOME/applications/$DESKTOP_ID.desktop" \
   "$DATA_HOME/icons/hicolor/512x512/apps/$DESKTOP_ID.png" \
-  "$DATA_HOME/mime/packages/jpeg-viewer-queue.xml"
+  "$DATA_HOME/mime/packages/jpeg-viewer-queue.xml" \
+  "$DATA_HOME/mime/packages/zz-jpeg-viewer-icons.xml"
+rm -f -- "$DATA_HOME"/icons/hicolor/*/mimetypes/com.jpegviewer.JpegViewer-*.png
 rm -rf -- "$APP_DIR"
 if command -v update-mime-database >/dev/null 2>&1; then
   update-mime-database "$DATA_HOME/mime" >/dev/null 2>&1 || true

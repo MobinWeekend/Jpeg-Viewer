@@ -68,6 +68,17 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 
         ui.add_space(6.0);
         ui.separator();
+        crate::app::settings_menu::settings_search_anchor(ui, "general_file_icons", |ui| {
+            crate::app::settings_menu::subsection_heading(
+                ui,
+                crate::app::ui::SvgIcon::Image,
+                "File icons",
+            );
+            render_file_icons(app, ui);
+        });
+
+        ui.add_space(6.0);
+        ui.separator();
         crate::app::settings_menu::settings_search_anchor(ui, "general_startup", |ui| {
             crate::app::settings_menu::subsection_heading(
                 ui,
@@ -80,6 +91,61 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             render_single_instance(app, ui);
         });
     });
+}
+
+/// The file-icon preferences as the platform layer consumes them.
+pub(crate) fn file_icon_policy(
+    settings: &crate::settings::AppSettings,
+) -> crate::platform::file_icons::IconPolicy {
+    crate::platform::file_icons::IconPolicy {
+        enabled: settings.file_icons_enabled,
+        prefer_system: settings.file_icons_prefer_system,
+        only_associated: settings.file_icons_only_associated,
+    }
+}
+
+fn render_file_icons(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    let note = |ui: &mut egui::Ui, text: &str| {
+        ui.label(egui::RichText::new(text).small().weak());
+    };
+    if cfg!(target_os = "macos") {
+        note(ui, "macOS takes file icons from the app bundle. JPEG Viewer icons appear only for formats that open with it by default, and cannot be changed here.");
+        return;
+    }
+    if cfg!(target_os = "linux") && std::path::Path::new("/.flatpak-info").exists() {
+        note(ui, "The Flatpak sandbox cannot change the system's file icons.");
+        return;
+    }
+
+    let settings = app.settings_manager.get();
+    let mut enabled = settings.file_icons_enabled;
+    let mut prefer_system = settings.file_icons_prefer_system;
+    let mut only_associated = settings.file_icons_only_associated;
+
+    let mut changed = crate::ui_theme::switch(ui, &mut enabled, "Use JPEG Viewer file icons");
+    if enabled {
+        changed |= crate::ui_theme::switch(ui, &mut prefer_system, "Prefer system icons");
+        note(ui, "If the OS or icon theme has its own icon for a format, show that one.");
+        if cfg!(windows) {
+            note(ui, "Windows shows JPEG Viewer icons only for formats that open with it by default.");
+        } else {
+            changed |= crate::ui_theme::switch(ui, &mut only_associated, "Only for associated formats");
+            note(ui, "Use JPEG Viewer icons only for formats it is the default app for.");
+        }
+    }
+    // Default apps and icon themes can change outside JPEG Viewer.
+    let refresh = ui.button("Refresh file icons").clicked();
+
+    if changed {
+        let _ = app.settings_manager.update(|settings| {
+            settings.file_icons_enabled = enabled;
+            settings.file_icons_prefer_system = prefer_system;
+            settings.file_icons_only_associated = only_associated;
+        });
+    }
+    if changed || refresh {
+        crate::platform::file_icons::apply_in_background(file_icon_policy(app.settings_manager.get()));
+    }
 }
 
 fn render_masonry_folder_headers(app: &mut ViewerApp, ui: &mut egui::Ui) {

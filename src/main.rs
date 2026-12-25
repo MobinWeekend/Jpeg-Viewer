@@ -140,6 +140,10 @@ fn app_creator(
         #[cfg(debug_assertions)]
         let app_construction_timer =
             crate::app::ui::debug_window::startup_timer("Construct ViewerApp");
+        // Reapplied on every start: installers, default apps, and icon themes change.
+        platform::file_icons::apply_in_background(app::settings_menu::general::file_icon_policy(
+            settings_manager.get(),
+        ));
         let mut app = ViewerApp::new(settings_manager);
         #[cfg(debug_assertions)]
         app_construction_timer.finish(

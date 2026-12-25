@@ -67,6 +67,12 @@ pub struct AppSettings {
     /// Publish Jpeg-Viewer-generated thumbnails into the shared Linux XDG cache.
     /// Existing shared-cache thumbnails are still read when publishing is disabled.
     pub publish_generated_thumbnails: bool,
+    /// Show JPEG Viewer's per-format file icons in the system file manager.
+    pub file_icons_enabled: bool,
+    /// Keep the OS or icon theme's own icon for a format when it has one.
+    pub file_icons_prefer_system: bool,
+    /// Only use JPEG Viewer icons for formats it is the default application for.
+    pub file_icons_only_associated: bool,
     /// Unix timestamp of the most recent automatic or manual update-check attempt.
     pub update_check_last_attempt_unix: i64,
     /// Small validated release reference, retained until a later check confirms the app is current.
@@ -308,6 +314,9 @@ impl Default for AppSettings {
             max_cache_task: 4,
             thumbnail_workers: 3,
             publish_generated_thumbnails: true,
+            file_icons_enabled: true,
+            file_icons_prefer_system: true,
+            file_icons_only_associated: true,
             update_check_last_attempt_unix: 0,
             update_available_release_json: String::new(),
             texture_filter: "mipmap".to_string(),

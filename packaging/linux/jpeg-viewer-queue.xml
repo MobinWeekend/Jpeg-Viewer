@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Queue type and extra globs. The app assigns file icons per user (src/platform/file_icons.rs). -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-jpeg-viewer-queue">
     <comment>JPEG Viewer saved queue</comment>
@@ -37,6 +38,11 @@
   <mime-type type="image/x-tga">
     <comment>Targa image</comment>
     <glob pattern="*.tga" weight="50"/>
+  </mime-type>
+
+  <mime-type type="image/vnd.radiance">
+    <comment>Radiance HDR image</comment>
+    <glob pattern="*.hdr" weight="50"/>
   </mime-type>
 
   <mime-type type="image/x-camera-raw">

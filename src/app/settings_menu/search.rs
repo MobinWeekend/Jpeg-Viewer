@@ -154,6 +154,11 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "startup reopen tabs folders state",
     },
     SettingsSearchEntry {
+        label: "File icons",
+        page: SettingsPage::General,
+        keywords: "explorer file manager icon theme association default system",
+    },
+    SettingsSearchEntry {
         label: "Single-instance mode",
         page: SettingsPage::General,
         keywords: "one process multiple opens file explorer",
@@ -501,6 +506,7 @@ pub(super) fn settings_search_target(entry: &SettingsSearchEntry) -> &'static st
         "Show Masonry folder headers" => "general_masonry",
         "Recently opened rows" => "general_home",
         "Image texture filtering" => "general_image_rendering",
+        "File icons" => "general_file_icons",
         "Startup fullscreen"
         | "Start centered on screen"
         | "Restore previous session"

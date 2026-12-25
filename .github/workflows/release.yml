@@ -602,6 +602,7 @@ jobs:
           install -Dm644 QUICK_START.md "$STAGE/GETTING_STARTED.md"
           install -Dm644 LICENSE "$STAGE/LICENSE"
           install -Dm644 assets/icons/icon.png "$STAGE/icon.png"
+          cp -a packaging/icons/filetypes/linux/hicolor "$STAGE/filetype-icons"
           install -Dm644 packaging/linux/com.jpegviewer.JpegViewer.desktop "$STAGE/com.jpegviewer.JpegViewer.desktop"
           install -Dm755 packaging/linux/install-portable.sh "$STAGE/install.sh"
           install -Dm755 packaging/linux/uninstall-portable.sh "$STAGE/uninstall.sh"
@@ -751,6 +752,7 @@ jobs:
           sips -z 512 512 assets/icons/icon.png --out icon.iconset/icon_512x512.png >/dev/null
           sips -z 1024 1024 assets/icons/icon.png --out icon.iconset/icon_512x512@2x.png >/dev/null
           iconutil -c icns icon.iconset -o "$APP/Contents/Resources/jpeg_viewer.icns"
+          cp packaging/icons/filetypes/macos/*.icns "$APP/Contents/Resources/"
 
           ARCH='${{ matrix.arch }}'
           ditto -c -k --sequesterRsrc --keepParent "$APP" "JPEG-Viewer-${JPEG_VIEWER_VERSION}-macOS-${ARCH}.zip"
@@ -829,6 +831,7 @@ jobs:
           install -m644 packaging/linux/com.jpegviewer.JpegViewer.desktop AppDir/usr/share/applications/com.jpegviewer.JpegViewer.desktop
           install -m644 packaging/icons/512x512/com.jpegviewer.JpegViewer.png AppDir/usr/share/icons/hicolor/512x512/apps/com.jpegviewer.JpegViewer.png
           install -m644 packaging/linux/jpeg-viewer-queue.xml AppDir/usr/share/mime/packages/jpeg-viewer-queue.xml
+          cp -a packaging/icons/filetypes/linux/hicolor/. AppDir/usr/share/icons/hicolor/
           python3 scripts/theme_package.py stage AppDir/usr/share/jpeg-viewer/themes
           install -m644 LICENSE AppDir/LICENSE
           cp packaging/linux/com.jpegviewer.JpegViewer.desktop AppDir/com.jpegviewer.JpegViewer.desktop
@@ -979,6 +982,7 @@ jobs:
           install -Dm644 packaging/linux/com.jpegviewer.JpegViewer.metainfo.xml "$STAGE/usr/share/metainfo/com.jpegviewer.JpegViewer.metainfo.xml"
           install -Dm644 packaging/icons/512x512/com.jpegviewer.JpegViewer.png "$STAGE/usr/share/icons/hicolor/512x512/apps/com.jpegviewer.JpegViewer.png"
           install -Dm644 packaging/linux/jpeg-viewer-queue.xml "$STAGE/usr/share/mime/packages/jpeg-viewer-queue.xml"
+          cp -a packaging/icons/filetypes/linux/hicolor/. "$STAGE/usr/share/icons/hicolor/"
           install -Dm644 LICENSE "$STAGE/usr/share/licenses/jpeg-viewer/LICENSE"
           python3 scripts/theme_package.py stage "$STAGE/usr/share/jpeg-viewer/themes"
 

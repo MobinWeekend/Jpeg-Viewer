@@ -27,6 +27,11 @@ for required in jpeg_viewer icon.png com.jpegviewer.JpegViewer.desktop jpeg-view
     fi
 done
 
+if [ ! -d "$SOURCE_DIR/filetype-icons" ]; then
+    printf 'Required file-type icons are missing: %s\n' "$SOURCE_DIR/filetype-icons" >&2
+    exit 1
+fi
+
 for theme in jpeg-viewer cosmic gnome win98; do
     if [ ! -s "$SOURCE_DIR/themes/$theme/theme.toml" ]; then
         printf 'Required bundled theme definition is missing: %s\n' "$SOURCE_DIR/themes/$theme/theme.toml" >&2
@@ -72,6 +77,8 @@ trap - EXIT HUP INT TERM
 cleanup_staging
 install -m 644 "$SOURCE_DIR/icon.png" "$ICON_DIR/$DESKTOP_ID.png"
 install -m 644 "$SOURCE_DIR/jpeg-viewer-queue.xml" "$MIME_PACKAGES_DIR/jpeg-viewer-queue.xml"
+mkdir -p "$DATA_HOME/icons/hicolor"
+cp -R "$SOURCE_DIR/filetype-icons/." "$DATA_HOME/icons/hicolor/"
 
 # Preserve the package's MIME declarations while replacing only the executable
 # and icon locations with absolute paths for this user's installation.
