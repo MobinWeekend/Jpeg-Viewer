@@ -1225,7 +1225,9 @@ mod metadata_tests {
     }
 
     fn empty_exif_for_test() -> exif::Exif {
-        let mut cursor = Cursor::new(b"II*\0\x08\0\0\0\0\0\0\0".as_slice());
+        // TIFF header (8 bytes), zero-entry IFD count (2 bytes), and the
+        // complete four-byte next-IFD offset.
+        let mut cursor = Cursor::new(b"II*\0\x08\0\0\0\0\0\0\0\0\0".as_slice());
         ExifReader::new().read_from_container(&mut cursor).unwrap()
     }
 }
