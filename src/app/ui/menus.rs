@@ -217,6 +217,16 @@ impl AppMenu {
         icon: SvgIcon,
         label: impl Into<egui::WidgetText>,
     ) -> egui::Response {
+        Self::icon_item_enabled(ui, true, icon, label)
+    }
+
+    /// Icon menu entry that stays visible, dimmed, while unavailable.
+    pub(crate) fn icon_item_enabled(
+        ui: &mut egui::Ui,
+        enabled: bool,
+        icon: SvgIcon,
+        label: impl Into<egui::WidgetText>,
+    ) -> egui::Response {
         let metrics = menu_metrics(ui.ctx());
         let image = svg_icon_texture(ui.ctx(), icon).map(|texture| {
             let size = egui::vec2(metrics.icon_size, metrics.icon_size);
@@ -227,7 +237,10 @@ impl AppMenu {
         } else {
             egui::Button::new(label)
         };
-        ui.add(button.min_size(egui::vec2(0.0, metrics.item_min_height)))
+        ui.add_enabled(
+            enabled,
+            button.min_size(egui::vec2(0.0, metrics.item_min_height)),
+        )
     }
 
     /// Square icon-only menu action used by the main image context-menu strip.

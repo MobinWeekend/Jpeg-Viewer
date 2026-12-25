@@ -419,6 +419,7 @@ pub(crate) mod tag_index;
 
 // Compare rendering and shared entry/file helpers.
 mod compare;
+mod compare_menu;
 mod entry_context;
 mod helpers;
 

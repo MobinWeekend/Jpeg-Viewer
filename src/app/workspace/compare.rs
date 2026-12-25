@@ -1,24 +1,7 @@
 //! Comparison workspace image loading, synchronized panes, anchors, and rendering.
 
+use super::compare_menu::{ComparePaneContextAction, PaneMenuState, pane_menu};
 use super::*;
-
-#[derive(Clone, Copy)]
-enum ComparePaneContextAction {
-    SetAnchor(usize),
-    MoveLeft,
-    MoveRight,
-    MoveFirst,
-    MoveLast,
-    AlignPanZoom,
-    AlignRotation,
-    ResetView,
-    ToggleSync,
-    ToggleAnchors,
-    ClearAnchors,
-    ReplaceImage,
-    OpenNewSplit,
-    CloseSplit,
-}
 
 impl crate::app::types::ViewerApp {
     /// Drop comparison tile textures when the global filtering configuration
@@ -528,71 +511,22 @@ impl crate::app::types::ViewerApp {
                                         .get(index)
                                         .copied()
                                         .unwrap_or(true);
+                                    let menu_state = PaneMenuState {
+                                        index,
+                                        pane_count,
+                                        image_count: tab_state.entries.len(),
+                                        rows: compare_rows,
+                                        anchors_set: [
+                                            tab_state.anchors[index].is_some(),
+                                            tab_state.anchors_second[index].is_some(),
+                                        ],
+                                        can_align: can_align_anchors,
+                                        synced: pane_participates,
+                                        show_anchors: tab_state.show_anchors,
+                                    };
                                     crate::app::ui::AppMenu::context_menu(&response, |menu| {
-                                        crate::app::ui::AppMenu::label(menu, format!("Split {}", index + 1));
-                                        crate::app::ui::AppMenu::separator(menu);
-                                        if crate::app::ui::AppMenu::item(menu, "Set anchor 1").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::SetAnchor(0)));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item(menu, "Set anchor 2").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::SetAnchor(1)));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item_enabled(menu, can_align_anchors, "Align pan + zoom").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::AlignPanZoom));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item_enabled(menu, can_align_anchors, "Align rotation").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::AlignRotation));
-                                            menu.close();
-                                        }
-                                        crate::app::ui::AppMenu::separator(menu);
-                                        if crate::app::ui::AppMenu::item(menu, "Reset view").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::ResetView));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item(menu, "Clear anchors").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::ClearAnchors));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item(menu, if tab_state.show_anchors { "Hide anchors" } else { "Show anchors" }).clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::ToggleAnchors));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item(menu, if pane_participates { "Desync this split" } else { "Sync this split" }).clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::ToggleSync));
-                                            menu.close();
-                                        }
-                                        crate::app::ui::AppMenu::separator(menu);
-                                        if crate::app::ui::AppMenu::item(menu, "Replace image…").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::ReplaceImage));
-                                            menu.close();
-                                        }
-                                        crate::app::ui::AppMenu::separator(menu);
-                                        if crate::app::ui::AppMenu::item_enabled(menu, index > 0, "Move split earlier").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::MoveLeft));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item_enabled(menu, index + 1 < tab_state.entries.len(), "Move split later").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::MoveRight));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item(menu, "Move split to first").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::MoveFirst));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item(menu, "Move split to last").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::MoveLast));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item(menu, "Open new split").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::OpenNewSplit));
-                                            menu.close();
-                                        }
-                                        if crate::app::ui::AppMenu::item(menu, "Close split").clicked() {
-                                            pane_context_action = Some((index, ComparePaneContextAction::CloseSplit));
-                                            menu.close();
+                                        if let Some(action) = pane_menu(menu, &menu_state) {
+                                            pane_context_action = Some((index, action));
                                         }
                                     });
                                     // Compare panes use the same configurable zoom keys and

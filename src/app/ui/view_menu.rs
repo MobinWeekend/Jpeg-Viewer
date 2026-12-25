@@ -415,7 +415,7 @@ fn labeled_slider(ui: &mut egui::Ui, label: &str, shown: String, slider: egui::S
 
 /// A setting row with its label at the left edge and its switch at the right.
 /// Clicking either one toggles it.
-fn switch_row(ui: &mut egui::Ui, value: &mut bool, label: &str) -> bool {
+pub(crate) fn switch_row(ui: &mut egui::Ui, value: &mut bool, label: &str) -> bool {
     ui.horizontal(|ui| {
         let mut changed = ui
             .add(egui::Label::new(label).sense(egui::Sense::click()))
