@@ -1,6 +1,5 @@
 //! Judging tools for the comparison view: image facts, stepping through a
 //! folder, favorite and trash, 1:1, view options and a linked pixel readout.
-use super::*;
 use crate::app::ui::{AppButton, AppMenu, SvgIcon};
 use crate::imaging::entry::ImageEntry;
 use eframe::egui;

@@ -379,7 +379,7 @@ enum ConflictResolution {
 /// Actions emitted by Masonry cards, context menus, and selection controls.
 #[derive(Clone)]
 enum MasonryAction {
-    HideUnder(String, Vec<PathBuf>),
+    HideUnder(String, String, Vec<PathBuf>),
     Open(ImageEntry),
     OpenNewTab(ImageEntry),
     Share(ImageEntry),

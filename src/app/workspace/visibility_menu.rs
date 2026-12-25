@@ -33,12 +33,12 @@ pub(super) fn show(ui: &mut egui::Ui) -> bool {
                 changed = true;
             }
             ui.add_enabled_ui(list, |ui| {
-                for (name, color, mut enabled) in headers {
+                for (id, name, color, mut enabled) in headers {
                     let color = egui::Color32::from_hex(&color).unwrap_or(egui::Color32::GRAY);
                     ui.horizontal(|ui| {
                         ui.colored_label(color, "●");
                         if ui.checkbox(&mut enabled, name.as_str()).changed() {
-                            session.headers.insert(name.clone(), enabled);
+                            session.headers.insert(id, enabled);
                             changed = true;
                         }
                     });

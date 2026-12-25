@@ -1,5 +1,6 @@
 //! Central visibility rules from `visibility.json` in the app config
 //! directory. Nothing here modifies user files or filesystem attributes.
+use crate::app::workspace::tag_index;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -13,6 +14,9 @@ use std::{
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    #[allow(dead_code)]
+    #[serde(default = "current_config_version")]
+    version: u32,
     dot_hidden: bool,
     os_hidden: bool,
     windows_system: bool,
@@ -27,12 +31,85 @@ pub struct Config {
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Header {
+    id: String,
     name: String,
     color: String,
     enabled: bool,
     files: Vec<PathBuf>,
     folders: Vec<PathBuf>,
     keywords: Vec<Keyword>,
+    metadata_tags: MetadataTagRules,
+}
+
+/// Metadata rules attached to one exclusion header.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct MetadataTagRules {
+    /// Whether one matching rule is enough, or every rule must match.
+    mode: TagMatchMode,
+    rules: Vec<MetadataTagRule>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum TagMatchMode {
+    #[default]
+    Any,
+    All,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+struct MetadataTagRule {
+    /// Lowercase metadata field name as exposed by the tag index, e.g. `keyword`.
+    field: String,
+    /// Value to find in that field.
+    value: String,
+    /// When true, the complete metadata value must match.
+    exact: bool,
+}
+
+impl MetadataTagRule {
+    fn matches(&self, tags: &[(String, String)]) -> bool {
+        let field = self.field.trim();
+        let value = self.value.trim().to_lowercase();
+        if field.is_empty() || value.is_empty() {
+            return false;
+        }
+        tags.iter().any(|(name, actual)| {
+            name.eq_ignore_ascii_case(field)
+                && if self.exact {
+                    actual == &value
+                } else {
+                    actual.contains(value.as_str())
+                }
+        })
+    }
+}
+
+impl MetadataTagRules {
+    fn matching_rules(&self, tags: &[(String, String)]) -> Vec<&MetadataTagRule> {
+        if self.rules.is_empty() {
+            return Vec::new();
+        }
+        let matched = self
+            .rules
+            .iter()
+            .map(|rule| rule.matches(tags))
+            .collect::<Vec<_>>();
+        let applies = match self.mode {
+            TagMatchMode::Any => matched.iter().any(|matched| *matched),
+            TagMatchMode::All => matched.iter().all(|matched| *matched),
+        };
+        if !applies {
+            return Vec::new();
+        }
+        self.rules
+            .iter()
+            .zip(matched)
+            .filter_map(|(rule, matched)| matched.then_some(rule))
+            .collect()
+    }
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -114,6 +191,11 @@ pub enum Rule {
     File(PathBuf),
     Folder(PathBuf),
     Keyword(String),
+    MetadataTag {
+        field: String,
+        value: String,
+        exact: bool,
+    },
 }
 
 /// Why an item is hidden.
@@ -122,7 +204,11 @@ pub enum Reason {
     OsHidden,
     HiddenFile,
     NoMedia,
-    List { header: String, rule: Rule },
+    List {
+        header_id: String,
+        header: String,
+        rule: Rule,
+    },
 }
 
 impl Reason {
@@ -143,25 +229,46 @@ impl fmt::Display for Reason {
             Self::OsHidden => f.write_str("operating system hidden"),
             Self::HiddenFile => f.write_str(".hidden"),
             Self::NoMedia => f.write_str(".nomedia"),
-            Self::List { header, rule } => match rule {
+            Self::List { header, rule, .. } => match rule {
                 Rule::File(path) => write!(f, "{header} / file / {}", path.display()),
                 Rule::Folder(path) => write!(f, "{header} / folder / {}", path.display()),
                 Rule::Keyword(text) => write!(f, "{header} / keyword / {text}"),
+                Rule::MetadataTag { field, value, exact } => {
+                    if *exact {
+                        write!(f, "{header} / metadata tag / {field} = {value}")
+                    } else {
+                        write!(f, "{header} / metadata tag / {field} contains {value}")
+                    }
+                }
             },
         }
     }
 }
 
+const CONFIG_VERSION: u32 = 1;
+
+fn current_config_version() -> u32 {
+    CONFIG_VERSION
+}
+
+#[cfg(test)]
+const HEADER_NSFW_ID: &str = "header-nsfw";
+#[cfg(test)]
+const HEADER_SKETCHY_ID: &str = "header-sketchy";
+#[cfg(test)]
+const HEADER_PRIVATE_ID: &str = "header-private";
+
 /// Written on first run so the three default headers exist and can be edited.
-/// Every layer starts off, so nothing is filtered until the user enables it.
+/// Every filtering layer starts off, so nothing is hidden until enabled.
 const DEFAULT_CONFIG: &str = r##"{
+  "version": 1,
   "dot_hidden": false, "os_hidden": false, "windows_system": false,
   "hidden_files": false, "nomedia": false, "hide_nomedia_folders": false,
   "exclusions_enabled": false,
   "headers": [
-    { "name": "NSFW", "color": "#d93025", "enabled": true, "files": [], "folders": [], "keywords": [] },
-    { "name": "Sketchy", "color": "#e8901c", "enabled": true, "files": [], "folders": [], "keywords": [] },
-    { "name": "Private", "color": "#8e44ad", "enabled": true, "files": [], "folders": [], "keywords": [] }
+    { "id": "header-nsfw", "name": "NSFW", "color": "#d93025", "enabled": true, "files": [], "folders": [], "keywords": [], "metadata_tags": { "mode": "any", "rules": [] } },
+    { "id": "header-sketchy", "name": "Sketchy", "color": "#e8901c", "enabled": true, "files": [], "folders": [], "keywords": [], "metadata_tags": { "mode": "any", "rules": [] } },
+    { "id": "header-private", "name": "Private", "color": "#8e44ad", "enabled": true, "files": [], "folders": [], "keywords": [], "metadata_tags": { "mode": "any", "rules": [] } }
   ],
   "always_show": []
 }
@@ -173,6 +280,8 @@ struct Loaded {
     base: &'static Config,
     config: &'static Config,
     generation: u64,
+    /// Changes whenever the effective rules are reloaded or session overrides change.
+    revision: u64,
 }
 
 /// Temporary quick-control overrides. Never written to disk.
@@ -182,6 +291,7 @@ pub struct Session {
     pub show_os: bool,
     pub show_markers: bool,
     pub list: Option<bool>,
+    /// Session-only enabled overrides, keyed by stable header ID.
     pub headers: HashMap<String, bool>,
 }
 
@@ -214,7 +324,7 @@ fn apply(mut config: Config, session: &Session) -> Config {
     config.exclusions_enabled =
         !session.show_all && session.list.unwrap_or(config.exclusions_enabled);
     for header in &mut config.headers {
-        if let Some(enabled) = session.headers.get(&header.name) {
+        if let Some(enabled) = session.headers.get(&header.id) {
             header.enabled = *enabled;
         }
     }
@@ -297,36 +407,43 @@ pub fn saved_switches() -> Vec<(Switch, bool)> {
     Switch::ALL.iter().map(|&switch| (switch, switch.get(base))).collect()
 }
 
-/// Each header's name, hex color and saved state.
-pub fn saved_headers() -> Vec<(String, String, bool)> {
+/// Each header's stable ID, name, hex color and saved state.
+pub fn saved_headers() -> Vec<(String, String, String, bool)> {
     config();
     base_config()
         .headers
         .iter()
-        .map(|header| (header.name.clone(), header.display_color().to_owned(), header.enabled))
+        .map(|header| {
+            (
+                header.id.clone(),
+                header.name.clone(),
+                header.display_color().to_owned(),
+                header.enabled,
+            )
+        })
         .collect()
 }
 
 impl Header {
     fn display_color(&self) -> &str {
-        match (self.color.as_str(), self.name.as_str()) {
-            ("", "NSFW") => "#d93025",
-            ("", "Sketchy") => "#e8901c",
-            ("", "Private") => "#8e44ad",
+        match (self.color.as_str(), self.id.as_str()) {
+            ("", "header-nsfw") => "#d93025",
+            ("", "header-sketchy") => "#e8901c",
+            ("", "header-private") => "#8e44ad",
             (color, _) => color,
         }
     }
 }
 
-/// Changes one boolean at the top level, or `enabled` on the named header.
+/// Changes one boolean at the top level, or `enabled` on the header with this ID.
 /// Works on raw JSON so every other field is kept.
 fn set_flag(bytes: &[u8], header: Option<&str>, key: &str, value: bool) -> Result<Vec<u8>, String> {
     let mut root: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     let target = match header {
-        Some(name) => root
+        Some(id) => root
             .get_mut("headers")
             .and_then(Value::as_array_mut)
-            .and_then(|headers| headers.iter_mut().find(|h| h["name"] == name))
+            .and_then(|headers| headers.iter_mut().find(|h| h["id"] == id))
             .ok_or("header not found in visibility.json")?,
         None => &mut root,
     };
@@ -337,11 +454,21 @@ fn set_flag(bytes: &[u8], header: Option<&str>, key: &str, value: bool) -> Resul
     serde_json::to_vec_pretty(&root).map_err(|e| e.to_string())
 }
 
-fn save_flag(header: Option<&str>, key: &str, value: bool) -> Result<(), String> {
+fn edit_config_file(
+    path: &Path,
+    update: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>,
+) -> Result<Edit, String> {
+    let raw = fs::read(path).map_err(|error| error.to_string())?;
+    let (before, _) = migrate_config(&raw)?;
+    let after = update(&before)?;
+    save(path, &after)?;
+    Ok((before, after))
+}
+
+fn save_flag(header_id: Option<&str>, key: &str, value: bool) -> Result<(), String> {
     config();
     let file = config_file().ok_or("no config directory")?;
-    let before = fs::read(&file).map_err(|e| e.to_string())?;
-    save(&file, &set_flag(&before, header, key, value)?)?;
+    edit_config_file(&file, |before| set_flag(before, header_id, key, value))?;
     // Older hides can no longer be undone safely once the file has moved on.
     UNDO.lock().unwrap_or_else(|p| p.into_inner()).clear();
     Ok(())
@@ -360,24 +487,29 @@ pub fn set_switch(switch: Switch, value: bool) -> Result<(), String> {
 }
 
 /// Saves whether a header is on and drops its temporary override.
-pub fn set_header(name: &str, value: bool) -> Result<(), String> {
-    save_flag(Some(name), "enabled", value)?;
+pub fn set_header(id: &str, value: bool) -> Result<(), String> {
+    save_flag(Some(id), "enabled", value)?;
     let mut temporary = session();
-    if temporary.headers.remove(name).is_some() {
+    if temporary.headers.remove(id).is_some() {
         set_session(temporary);
     }
     Ok(())
 }
 
-/// For the quick controls: whether the list is on, then each header's name,
-/// hex color and state.
-pub fn header_states() -> (bool, Vec<(String, String, bool)>) {
+/// For the quick controls: whether the list is on, then each header's stable ID,
+/// name, hex color and effective state.
+pub fn header_states() -> (bool, Vec<(String, String, String, bool)>) {
     config();
     let session = session();
     let base = base_config();
     let headers = base.headers.iter().map(|header| {
-        let enabled = session.headers.get(&header.name).copied().unwrap_or(header.enabled);
-        (header.name.clone(), header.display_color().to_owned(), enabled)
+        let enabled = session.headers.get(&header.id).copied().unwrap_or(header.enabled);
+        (
+            header.id.clone(),
+            header.name.clone(),
+            header.display_color().to_owned(),
+            enabled,
+        )
     });
     (session.list.unwrap_or(base.exclusions_enabled), headers.collect())
 }
@@ -397,10 +529,91 @@ fn parse_config(bytes: &[u8]) -> Result<Config, String> {
     serde_json::from_slice(bytes).map_err(|error| error.to_string())
 }
 
+/// Adds the current schema version and stable IDs to older files. Existing IDs
+/// are retained, and duplicate or empty IDs are replaced exactly once on disk.
+fn migrate_config(bytes: &[u8]) -> Result<(Vec<u8>, bool), String> {
+    let mut root: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+    let object = root
+        .as_object_mut()
+        .ok_or("visibility.json must contain a JSON object")?;
+    let version = object.get("version").and_then(Value::as_u64).unwrap_or(0);
+    if version > u64::from(CONFIG_VERSION) {
+        return Err(format!(
+            "visibility.json uses version {version}, newer than supported version {CONFIG_VERSION}"
+        ));
+    }
+
+    let mut changed = false;
+    if version < u64::from(CONFIG_VERSION) {
+        object.insert("version".into(), CONFIG_VERSION.into());
+        changed = true;
+    }
+
+    let mut used_ids = HashSet::new();
+    if let Some(headers) = object.get_mut("headers").and_then(Value::as_array_mut) {
+        for header in headers {
+            let Some(header_object) = header.as_object_mut() else {
+                continue;
+            };
+            let existing = header_object
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty());
+            if let Some(id) = existing
+                && used_ids.insert(id.to_owned())
+            {
+                continue;
+            }
+            let suggested_id = header_object
+                .get("name")
+                .and_then(Value::as_str)
+                .and_then(builtin_header_id);
+            let id = match suggested_id {
+                Some(id) if used_ids.insert(id.to_owned()) => id.to_owned(),
+                _ => generate_header_id(&mut used_ids),
+            };
+            header_object.insert("id".into(), id.into());
+            changed = true;
+        }
+    }
+
+    if changed {
+        serde_json::to_vec_pretty(&root)
+            .map(|updated| (updated, true))
+            .map_err(|error| error.to_string())
+    } else {
+        Ok((bytes.to_vec(), false))
+    }
+}
+
+fn builtin_header_id(name: &str) -> Option<&'static str> {
+    match name {
+        "NSFW" => Some("header-nsfw"),
+        "Sketchy" => Some("header-sketchy"),
+        "Private" => Some("header-private"),
+        _ => None,
+    }
+}
+
+fn generate_header_id(used_ids: &mut HashSet<String>) -> String {
+    loop {
+        let id = format!("header-{:032x}", rand::random::<u128>());
+        if used_ids.insert(id.clone()) {
+            return id;
+        }
+    }
+}
+
 fn read_config(path: &Path) -> Option<Config> {
     let parsed = fs::read(path)
         .map_err(|error| error.to_string())
-        .and_then(|bytes| parse_config(&bytes));
+        .and_then(|bytes| {
+            let (migrated, changed) = migrate_config(&bytes)?;
+            if changed {
+                atomic_write(path, &migrated)?;
+            }
+            parse_config(&migrated)
+        });
     if let Err(error) = &parsed {
         eprintln!("Could not load visibility.json: {error}");
     }
@@ -421,8 +634,10 @@ fn create_default(path: &Path) {
     }
     let written = path
         .parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(path, DEFAULT_CONFIG));
+        .map_or(Ok(()), |parent| {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())
+        })
+        .and_then(|()| atomic_write(path, DEFAULT_CONFIG.as_bytes()));
     if let Err(error) = written {
         eprintln!("Could not create visibility.json: {error}");
     }
@@ -447,6 +662,7 @@ pub fn config() -> &'static Config {
                 base,
                 config: base,
                 generation: 0,
+                revision: 0,
             })
         })
         .lock()
@@ -467,9 +683,17 @@ pub fn config() -> &'static Config {
     let (generation, session) = current_session();
     if changed || generation != state.generation {
         state.generation = generation;
+        state.revision = state.revision.wrapping_add(1);
         state.config = Box::leak(Box::new(apply(state.base.clone(), &session)));
     }
-    state.config
+    let config = state.config;
+    drop(state);
+    // External edits are detected here. Discard cached path decisions at the
+    // same time so search and other open views see the newly loaded rules.
+    if changed {
+        path_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
+    }
+    config
 }
 
 static STATE: OnceLock<Mutex<Loaded>> = OnceLock::new();
@@ -513,12 +737,12 @@ fn pop_undo(stack: &mut Vec<Edit>, current: &[u8]) -> Result<Edit, String> {
 
 /// Adds exact file rules to a header and turns that header and the list on.
 /// Works on raw JSON so fields this version does not know are kept.
-fn add_file_rules(bytes: &[u8], header: &str, paths: &[PathBuf]) -> Result<Vec<u8>, String> {
+fn add_file_rules(bytes: &[u8], header_id: &str, paths: &[PathBuf]) -> Result<Vec<u8>, String> {
     let mut root: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     let target = root
         .get_mut("headers")
         .and_then(Value::as_array_mut)
-        .and_then(|headers| headers.iter_mut().find(|h| h["name"] == header))
+        .and_then(|headers| headers.iter_mut().find(|h| h["id"] == header_id))
         .and_then(Value::as_object_mut)
         .ok_or("header not found in visibility.json")?;
     target.insert("enabled".into(), true.into());
@@ -537,12 +761,17 @@ fn add_file_rules(bytes: &[u8], header: &str, paths: &[PathBuf]) -> Result<Vec<u
     serde_json::to_vec_pretty(&root).map_err(|e| e.to_string())
 }
 
-/// Replaces the file atomically and makes the next `config` call reread it.
-fn save(path: &Path, bytes: &[u8]) -> Result<(), String> {
+/// Writes a replacement through a sibling temporary file.
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let temporary = path.with_extension("json.tmp");
     fs::write(&temporary, bytes)
         .and_then(|()| fs::rename(&temporary, path))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
+
+/// Replaces the file atomically and makes the next `config` call reread it.
+fn save(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    atomic_write(path, bytes)?;
     if let Some(state) = STATE.get() {
         let mut state = state.lock().unwrap_or_else(|p| p.into_inner());
         state.modified = None;
@@ -556,24 +785,22 @@ fn save(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// Drops temporary switches that would stop a new rule from applying. "Show all"
 /// stays, because it asks to see everything. Returns true if anything was off.
-fn release_overrides(session: &mut Session, header: &str) -> bool {
+fn release_overrides(session: &mut Session, header_id: &str) -> bool {
     let list_off = session.list.take() == Some(false);
-    let header_off = session.headers.remove(header) == Some(false);
+    let header_off = session.headers.remove(header_id) == Some(false);
     list_off || header_off
 }
 
-pub fn hide(header: &str, paths: &[PathBuf]) -> Result<(), String> {
+pub fn hide(header_id: &str, paths: &[PathBuf]) -> Result<(), String> {
     if paths.is_empty() {
         return Err("only files can be hidden".into());
     }
     config();
     let file = config_file().ok_or("no config directory")?;
-    let before = fs::read(&file).map_err(|e| e.to_string())?;
-    let after = add_file_rules(&before, header, paths)?;
-    save(&file, &after)?;
-    push_undo(&mut UNDO.lock().unwrap_or_else(|p| p.into_inner()), (before, after));
+    let edit = edit_config_file(&file, |before| add_file_rules(before, header_id, paths))?;
+    push_undo(&mut UNDO.lock().unwrap_or_else(|p| p.into_inner()), edit);
     let mut temporary = session();
-    if release_overrides(&mut temporary, header) {
+    if release_overrides(&mut temporary, header_id) {
         set_session(temporary);
     }
     Ok(())
@@ -621,13 +848,43 @@ impl Config {
         true
     }
 
-    /// Exclusion-list matches for one path component.
+    /// Exclusion-list matches for one path component, including indexed metadata.
     fn list_reasons(&self, path: &Path, is_dir: bool, out: &mut Vec<Reason>) {
+        let needs_tags = self.exclusions_enabled
+            && self.headers.iter().any(|header| {
+                header.enabled && !header.metadata_tags.rules.is_empty()
+            });
+        let tags = if !is_dir && needs_tags {
+            tag_index::lookup(path)
+        } else {
+            None
+        };
+        self.list_reasons_with_tags(
+            path,
+            is_dir,
+            tags.as_deref().map(|tags| tags.as_slice()),
+            out,
+        );
+    }
+
+    fn list_reasons_with_tags(
+        &self,
+        path: &Path,
+        is_dir: bool,
+        tags: Option<&[(String, String)]>,
+        out: &mut Vec<Reason>,
+    ) {
         if !self.exclusions_enabled {
             return;
         }
         for header in self.headers.iter().filter(|h| h.enabled) {
-            let mut push = |rule| out.push(Reason::List { header: header.name.clone(), rule });
+            let mut push = |rule| {
+                out.push(Reason::List {
+                    header_id: header.id.clone(),
+                    header: header.name.clone(),
+                    rule,
+                });
+            };
             let rules = if is_dir { &header.folders } else { &header.files };
             if rules.iter().any(|rule| rule == path) {
                 let found = path.to_path_buf();
@@ -635,6 +892,18 @@ impl Config {
             }
             for keyword in header.keywords.iter().filter(|k| k.matches(path, is_dir)) {
                 push(Rule::Keyword(keyword.text.clone()));
+            }
+            if !is_dir {
+                for rule in header
+                    .metadata_tags
+                    .matching_rules(tags.unwrap_or_default())
+                {
+                    push(Rule::MetadataTag {
+                        field: rule.field.clone(),
+                        value: rule.value.clone(),
+                        exact: rule.exact,
+                    });
+                }
             }
         }
     }
@@ -747,7 +1016,7 @@ fn check_path(config: &Config, path: &Path) -> bool {
     collect_reasons(config, path).is_empty()
 }
 
-type PathCache = Mutex<HashMap<PathBuf, (Instant, Vec<Reason>)>>;
+type PathCache = Mutex<HashMap<PathBuf, (Instant, Option<u64>, Vec<Reason>)>>;
 
 fn path_cache() -> &'static PathCache {
     static CACHE: OnceLock<PathCache> = OnceLock::new();
@@ -757,22 +1026,76 @@ fn path_cache() -> &'static PathCache {
 /// Cached briefly because the UI asks every frame; the expiry also picks up
 /// marker file changes.
 fn with_reasons<T>(path: &Path, read: impl FnOnce(&[Reason]) -> T) -> T {
+    let config = config();
+    let tag_generation = config.needs_tag_index().then(tag_index::generation);
     let mut cache = path_cache()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((checked, reasons)) = cache.get(path)
+    if let Some((checked, cached_generation, reasons)) = cache.get(path)
+        && *cached_generation == tag_generation
         && checked.elapsed() < Duration::from_secs(5)
     {
         return read(reasons);
     }
-    let reasons = collect_reasons(config(), path);
+    let reasons = collect_reasons(config, path);
     let result = read(&reasons);
-    cache.insert(path.to_path_buf(), (Instant::now(), reasons));
+    cache.insert(
+        path.to_path_buf(),
+        (Instant::now(), tag_generation, reasons),
+    );
     result
 }
 
+impl Config {
+    fn needs_tag_index(&self) -> bool {
+        self.exclusions_enabled
+            && self.headers.iter().any(|header| {
+                header.enabled && !header.metadata_tags.rules.is_empty()
+            })
+    }
+}
+
+/// Whether active exclusion rules need the background metadata-tag index.
+pub fn needs_tag_index() -> bool {
+    config().needs_tag_index()
+}
+
+impl Config {
+    fn has_active_filters(&self) -> bool {
+        self.dot_hidden
+            || self.os_hidden
+            || self.windows_system
+            || self.hidden_files
+            || self.nomedia
+            || (self.exclusions_enabled
+                && self.headers.iter().any(|header| {
+                    header.enabled
+                        && (!header.files.is_empty()
+                            || !header.folders.is_empty()
+                            || !header.keywords.is_empty()
+                            || !header.metadata_tags.rules.is_empty())
+                }))
+    }
+}
+
+/// Whether any effective visibility layer can currently hide a filesystem path.
+/// Masonry uses this to keep its no-filter fast path when all layers are off.
+pub fn has_active_filters() -> bool {
+    config().has_active_filters()
+}
+
+/// Process-local revision of the effective visibility rules.
+/// It changes after a saved-config reload or a session quick-control change.
+pub fn revision() -> u64 {
+    config();
+    STATE
+        .get()
+        .map(|state| state.lock().unwrap_or_else(|p| p.into_inner()).revision)
+        .unwrap_or_default()
+}
+
 /// Visibility of a stored path (recent, pinned, favorite), including hidden
-/// parent folders.
+/// parent folders. Metadata-tag results participate once indexed.
 pub fn is_path_visible(path: &Path) -> bool {
     with_reasons(path, <[Reason]>::is_empty)
 }
@@ -795,6 +1118,39 @@ mod tests {
         let config: Config = serde_json::from_str(DEFAULT_CONFIG).unwrap();
         assert_eq!(config.headers.len(), 3);
         assert!(!config.exclusions_enabled && !config.dot_hidden);
+        assert!(!config.needs_tag_index());
+        assert!(!config.has_active_filters());
+    }
+
+    #[test]
+    fn active_filter_detection_ignores_empty_or_disabled_headers() {
+        let empty_list = Config {
+            exclusions_enabled: true,
+            ..Default::default()
+        };
+        assert!(!empty_list.has_active_filters());
+
+        let disabled_header = Config {
+            exclusions_enabled: true,
+            headers: vec![Header {
+                enabled: false,
+                files: vec![PathBuf::from("/private/a.jpg")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(!disabled_header.has_active_filters());
+
+        let enabled_header = Config {
+            exclusions_enabled: true,
+            headers: vec![Header {
+                enabled: true,
+                files: vec![PathBuf::from("/private/a.jpg")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(enabled_header.has_active_filters());
     }
 
     #[test]
@@ -814,9 +1170,193 @@ mod tests {
     }
 
     #[test]
+    fn metadata_tag_rules_support_any_and_all_matching() {
+        let tags = vec![
+            ("keyword".to_owned(), "private beach".to_owned()),
+            ("artist".to_owned(), "alice".to_owned()),
+        ];
+        let rule = |field: &str, value: &str, exact| MetadataTagRule {
+            field: field.into(),
+            value: value.into(),
+            exact,
+        };
+        let any = MetadataTagRules {
+            mode: TagMatchMode::Any,
+            rules: vec![
+                rule("keyword", "beach", false),
+                rule("title", "confidential", true),
+            ],
+        };
+        let all = MetadataTagRules {
+            mode: TagMatchMode::All,
+            rules: vec![
+                rule("keyword", "private beach", true),
+                rule("artist", "alice", true),
+            ],
+        };
+        let all_missing_one = MetadataTagRules {
+            mode: TagMatchMode::All,
+            rules: vec![
+                rule("keyword", "private beach", true),
+                rule("artist", "bob", true),
+            ],
+        };
+
+        assert_eq!(any.matching_rules(&tags).len(), 1);
+        assert_eq!(all.matching_rules(&tags).len(), 2);
+        assert!(all_missing_one.matching_rules(&tags).is_empty());
+        assert!(!rule("keyword", "beach", true).matches(&tags));
+    }
+
+    #[test]
+    fn metadata_tag_rules_deserialize_from_a_header() {
+        let config: Config = serde_json::from_str(
+            r#"{
+                "exclusions_enabled": true,
+                "headers": [{
+                    "id": "header-private",
+                    "name": "Private",
+                    "enabled": true,
+                    "metadata_tags": {
+                        "mode": "all",
+                        "rules": [{ "field": "keyword", "value": "private" }]
+                    }
+                }]
+            }"#,
+        )
+        .unwrap();
+        assert!(config.needs_tag_index());
+        assert_eq!(config.headers[0].metadata_tags.mode, TagMatchMode::All);
+        assert_eq!(config.headers[0].metadata_tags.rules.len(), 1);
+    }
+
+    #[test]
+    fn metadata_tag_reasons_are_attached_to_the_matching_header() {
+        let config = Config {
+            exclusions_enabled: true,
+            headers: vec![Header {
+                id: "header-private".into(),
+                name: "Private".into(),
+                enabled: true,
+                metadata_tags: MetadataTagRules {
+                    mode: TagMatchMode::All,
+                    rules: vec![
+                        MetadataTagRule {
+                            field: "keyword".into(),
+                            value: "private".into(),
+                            exact: false,
+                        },
+                        MetadataTagRule {
+                            field: "artist".into(),
+                            value: "alice".into(),
+                            exact: true,
+                        },
+                    ],
+                },
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let tags = vec![
+            ("keyword".to_owned(), "private collection".to_owned()),
+            ("artist".to_owned(), "alice".to_owned()),
+        ];
+        let mut reasons = Vec::new();
+        config.list_reasons_with_tags(
+            Path::new("/photos/a.jpg"),
+            false,
+            Some(&tags),
+            &mut reasons,
+        );
+        assert_eq!(reasons.len(), 2);
+        assert!(reasons.iter().all(|reason| matches!(
+            reason,
+            Reason::List { header_id, rule: Rule::MetadataTag { .. }, .. }
+                if header_id == "header-private"
+        )));
+    }
+
+    #[test]
     fn invalid_config_reports_why() {
         let error = parse_config(b"{ \"headers\": [").err().unwrap();
         assert!(error.contains("line 1"), "{error}");
+    }
+
+    #[test]
+    fn legacy_config_migration_adds_version_and_unique_stable_header_ids() {
+        let legacy = br#"{
+            "extra": "preserve me",
+            "headers": [
+                { "name": "Private", "enabled": true },
+                { "id": "custom-id", "name": "NSFW", "enabled": false },
+                { "id": "custom-id", "name": "Duplicate", "enabled": true }
+            ]
+        }"#;
+        let (updated, changed) = migrate_config(legacy).unwrap();
+        assert!(changed);
+        let value: Value = serde_json::from_slice(&updated).unwrap();
+        assert_eq!(value["version"], CONFIG_VERSION);
+        assert_eq!(value["extra"], "preserve me");
+        let headers = value["headers"].as_array().unwrap();
+        let ids = headers
+            .iter()
+            .map(|header| header["id"].as_str().unwrap())
+            .collect::<HashSet<_>>();
+        assert_eq!(ids.len(), headers.len());
+        assert!(headers
+            .iter()
+            .all(|header| !header["id"].as_str().unwrap().is_empty()));
+        assert_eq!(headers[0]["id"], "header-private");
+        assert_eq!(headers[1]["id"], "custom-id");
+
+        let (again, changed_again) = migrate_config(&updated).unwrap();
+        assert!(!changed_again);
+        assert_eq!(again, updated);
+    }
+
+    #[test]
+    fn migration_rejects_a_newer_config_version_without_rewriting_it() {
+        let future = br#"{ "version": 2, "headers": [] }"#;
+        assert!(migrate_config(future).is_err());
+    }
+
+    #[test]
+    fn session_header_overrides_are_keyed_by_stable_id() {
+        let id = "header-id-that-survives-renames";
+        let config = Config {
+            headers: vec![Header {
+                id: id.into(),
+                name: "Renamed header".into(),
+                enabled: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let session = Session {
+            headers: HashMap::from([(id.into(), false)]),
+            ..Default::default()
+        };
+        let applied = apply(config, &session);
+        assert!(!applied.headers[0].enabled);
+    }
+
+    #[test]
+    fn default_header_colors_follow_ids_after_renaming() {
+        let header = Header {
+            id: HEADER_PRIVATE_ID.into(),
+            name: "My private items".into(),
+            ..Default::default()
+        };
+        assert_eq!(header.display_color(), "#8e44ad");
+    }
+
+    #[test]
+    fn default_config_has_version_and_stable_default_header_ids() {
+        let config = parse_config(DEFAULT_CONFIG.as_bytes()).unwrap();
+        assert_eq!(config.version, CONFIG_VERSION);
+        assert_eq!(config.headers[0].id, HEADER_NSFW_ID);
+        assert_eq!(config.headers[1].id, HEADER_SKETCHY_ID);
+        assert_eq!(config.headers[2].id, HEADER_PRIVATE_ID);
     }
 
     #[test]
@@ -836,7 +1376,7 @@ mod tests {
     fn hiding_adds_a_rule_and_keeps_unknown_fields() {
         let bytes = add_file_rules(
             DEFAULT_CONFIG.replace("{\n  \"dot", "{\n  \"extra\": 1, \"dot").as_bytes(),
-            "Private",
+            HEADER_PRIVATE_ID,
             &[PathBuf::from("/photos/a.jpg")],
         )
         .unwrap();
@@ -868,6 +1408,7 @@ mod tests {
         let config = Config {
             exclusions_enabled: true,
             headers: vec![Header {
+                id: HEADER_PRIVATE_ID.into(),
                 name: "Private".into(),
                 enabled: true,
                 folders: vec![PathBuf::from("/photos/secret")],
@@ -878,6 +1419,7 @@ mod tests {
         let reasons = collect_reasons(&config, Path::new("/photos/secret/trip/a.jpg"));
         assert_eq!(reasons.len(), 1, "{reasons:?}");
         let expected = Reason::List {
+            header_id: HEADER_PRIVATE_ID.into(),
             header: "Private".into(),
             rule: Rule::Folder(PathBuf::from("/photos/secret")),
         };
@@ -890,6 +1432,7 @@ mod tests {
             dot_hidden: true,
             exclusions_enabled: true,
             headers: vec![Header {
+                id: HEADER_PRIVATE_ID.into(),
                 name: "Private".into(),
                 enabled: true,
                 folders: vec![PathBuf::from("/photos/secret")],
@@ -950,15 +1493,21 @@ mod tests {
 
     #[test]
     fn saving_a_switch_keeps_rules_and_unknown_fields() {
-        let start = br#"{ "extra": 1, "headers": [{ "name": "Private", "enabled": true, "files": ["/a.jpg"] }] }"#;
-        let on = set_flag(start, None, Switch::Exclusions.key(), true).unwrap();
-        let off = set_flag(&on, Some("Private"), "enabled", false).unwrap();
+        let legacy = br#"{ "extra": 1, "headers": [{ "name": "Private", "enabled": true, "files": ["/a.jpg"] }] }"#;
+        let (start, migrated) = migrate_config(legacy).unwrap();
+        assert!(migrated);
+        let id = serde_json::from_slice::<Value>(&start).unwrap()["headers"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let on = set_flag(&start, None, Switch::Exclusions.key(), true).unwrap();
+        let off = set_flag(&on, Some(&id), "enabled", false).unwrap();
         let value: Value = serde_json::from_slice(&off).unwrap();
         assert_eq!(value["extra"], 1);
         assert_eq!(value["exclusions_enabled"], true);
         assert_eq!(value["headers"][0]["enabled"], false);
         assert_eq!(value["headers"][0]["files"][0], "/a.jpg");
-        assert!(set_flag(start, Some("Missing"), "enabled", true).is_err());
+        assert!(set_flag(&start, Some("missing-header"), "enabled", true).is_err());
     }
 
     #[test]
@@ -977,13 +1526,13 @@ mod tests {
         let mut session = Session {
             show_all: true,
             list: Some(false),
-            headers: HashMap::from([("Private".into(), false), ("NSFW".into(), false)]),
+            headers: HashMap::from([(HEADER_PRIVATE_ID.into(), false), (HEADER_NSFW_ID.into(), false)]),
             ..Default::default()
         };
-        assert!(release_overrides(&mut session, "Private"));
+        assert!(release_overrides(&mut session, HEADER_PRIVATE_ID));
         assert!(session.show_all && session.list.is_none());
-        assert_eq!(session.headers, HashMap::from([("NSFW".to_owned(), false)]));
-        assert!(!release_overrides(&mut session, "Private"));
+        assert_eq!(session.headers, HashMap::from([(HEADER_NSFW_ID.to_owned(), false)]));
+        assert!(!release_overrides(&mut session, HEADER_PRIVATE_ID));
     }
 
     #[test]

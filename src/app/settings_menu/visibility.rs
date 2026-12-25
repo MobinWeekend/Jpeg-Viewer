@@ -2,7 +2,7 @@
 //! independently of the Settings window's Save button.
 
 use crate::app::types::ViewerApp;
-use crate::imaging::visibility::{self, Switch};
+use crate::imaging::visibility;
 use eframe::egui;
 
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -37,12 +37,12 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 
     ui.add_space(8.0);
     ui.label(egui::RichText::new("Exclusion list headers").strong());
-    for (name, color, mut value) in visibility::saved_headers() {
+    for (id, name, color, mut value) in visibility::saved_headers() {
         let color = egui::Color32::from_hex(&color).unwrap_or(egui::Color32::GRAY);
         ui.horizontal(|ui| {
             ui.colored_label(color, "●");
             if crate::ui_theme::switch(ui, &mut value, name.as_str()) {
-                outcome = Some(visibility::set_header(&name, value));
+                outcome = Some(visibility::set_header(&id, value));
             }
         });
     }
@@ -54,7 +54,9 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             ctx.request_repaint_of(egui::ViewportId::ROOT);
             ctx.request_repaint();
         }
-        Some(Err(error)) => ctx.data_mut(|data| data.insert_temp(error_id, error)),
+        Some(Err(error)) => {
+            ctx.data_mut(|data| data.insert_temp(error_id, error));
+        }
         None => {}
     }
     if let Some(error) = ctx.data(|data| data.get_temp::<String>(error_id)) {

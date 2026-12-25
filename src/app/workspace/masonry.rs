@@ -381,7 +381,7 @@ impl crate::app::types::ViewerApp {
                                 grid_ui.set_max_width(content_width);
                                 let entries = masonry_entries.as_slice();
                                 let (
-                                    selected,
+                                    mut selected,
                                     search,
                                     extension_filter,
                                     folder_masonry,
@@ -402,12 +402,44 @@ impl crate::app::types::ViewerApp {
                                         tab.masonry_groups_revision,
                                     )
                                 };
+                                let focus_entry_id = self.workspace.tabs[tab_index]
+                                    .masonry_focus_entry_id
+                                    .clone();
+                                let visibility_revision = crate::imaging::visibility::revision();
+                                let visibility_filter_active =
+                                    crate::imaging::visibility::has_active_filters();
+                                let metadata_tag_filter_active =
+                                    crate::imaging::visibility::needs_tag_index();
+                                if visibility_filter_active && !selected.is_empty() {
+                                    let visible_selected_ids = entries
+                                        .iter()
+                                        .filter(|entry| {
+                                            selected.contains(&entry.get_id())
+                                                && super::helpers::masonry_entry_visible(
+                                                    entry,
+                                                    focus_entry_id.as_deref(),
+                                                )
+                                        })
+                                        .map(ImageEntry::get_id)
+                                        .collect::<HashSet<_>>();
+                                    let tab = &mut self.workspace.tabs[tab_index];
+                                    tab.selected
+                                        .retain(|id| visible_selected_ids.contains(id));
+                                    selected = tab.selected.clone();
+                                }
                                 let selected_entries = if selected.is_empty() {
                                     Vec::new()
                                 } else {
                                     entries
                                         .iter()
-                                        .filter(|entry| selected.contains(&entry.get_id()))
+                                        .filter(|entry| {
+                                            selected.contains(&entry.get_id())
+                                                && (!visibility_filter_active
+                                                    || super::helpers::masonry_entry_visible(
+                                                        entry,
+                                                        focus_entry_id.as_deref(),
+                                                    ))
+                                        })
                                         .collect::<Vec<_>>()
                                 };
                                 let headers_enabled =
@@ -422,6 +454,8 @@ impl crate::app::types::ViewerApp {
                                     recursive.hash(&mut hasher);
                                     directory.hash(&mut hasher);
                                     headers_enabled.hash(&mut hasher);
+                                    metadata_tag_filter_active.hash(&mut hasher);
+                                    visibility_revision.hash(&mut hasher);
                                     entries.len().hash(&mut hasher);
                                     masonry_dimensions_ready_count.hash(&mut hasher);
                                     super::tag_index::generation().hash(&mut hasher);
@@ -441,7 +475,7 @@ impl crate::app::types::ViewerApp {
                                     groups
                                 } else {
                                     let query = super::masonry_search::MasonryQuery::parse(&search);
-                                    if query.needs_tags() {
+                                    if query.needs_tags() || metadata_tag_filter_active {
                                         super::tag_index::request(
                                             entries.iter().filter_map(|entry| match entry {
                                                 ImageEntry::File(path) => Some(path),
@@ -452,6 +486,7 @@ impl crate::app::types::ViewerApp {
                                     }
                                     let filtered_indices = if query.is_empty()
                                         && extension_filter.is_empty()
+                                        && !visibility_filter_active
                                     {
                                         (0..masonry_dimensions_ready_count.min(entries.len()))
                                             .collect::<Vec<_>>()
@@ -470,8 +505,14 @@ impl crate::app::types::ViewerApp {
                                                     .masonry_dimensions
                                                     .get(&entry.get_id())
                                                     .copied();
-                                                ((extension_filter.is_empty()
-                                                    || ext == extension_filter)
+                                                let visible = !visibility_filter_active
+                                                    || super::helpers::masonry_entry_visible(
+                                                        entry,
+                                                        focus_entry_id.as_deref(),
+                                                    );
+                                                (visible
+                                                    && (extension_filter.is_empty()
+                                                        || ext == extension_filter)
                                                     && query.matches(entry, dimensions))
                                                 .then_some(index)
                                             })

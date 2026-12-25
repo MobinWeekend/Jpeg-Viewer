@@ -187,8 +187,8 @@ impl crate::app::types::ViewerApp {
                     "Image is already in Queue.".into()
                 });
             }
-            MasonryAction::HideUnder(header, paths) => {
-                self.queue_status = Some(match crate::imaging::visibility::hide(&header, &paths) {
+            MasonryAction::HideUnder(header_id, header_name, paths) => {
+                self.queue_status = Some(match crate::imaging::visibility::hide(&header_id, &paths) {
                     Ok(()) => {
                         // "Show all" or "Always Show" can keep a new rule's files visible.
                         let mut hidden = 0;
@@ -206,7 +206,7 @@ impl crate::app::types::ViewerApp {
                         };
                         self.apply_visibility_change();
                         format!(
-                            "Added {} item(s) to {header}.{note} Undo from the Visibility menu.",
+                            "Added {} item(s) to {header_name}.{note} Undo from the Visibility menu.",
                             paths.len()
                         )
                     }

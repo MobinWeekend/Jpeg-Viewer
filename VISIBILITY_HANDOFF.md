@@ -113,9 +113,17 @@ Found by searching for code that lists or expands files. Excluded items are now 
 - Not done: header add/rename/recolor/remove, rule editors, confirmations, a settings search entry.
 - Tests added, not run: `saving_a_switch_keeps_rules_and_unknown_fields`, `every_switch_reads_the_field_it_writes`.
 
+### Stage 13: fix the reported `cargo check` diagnostics
+- Removed the unused `Switch` import from `src/app/settings_menu/visibility.rs`.
+- Wrapped the `Some(Err(error))` match arm in a block and terminated `insert_temp` with a semicolon. This discards its `RawKey` return value so every match arm returns `()`.
+- Removed the unused `super::*` import from `src/app/workspace/compare_tools.rs`.
+- Validation is blocked in this environment: the repository pins Rust 1.99.1, but `rustc`, `cargo`, `rustup` and `rustfmt` are not installed. No build, test, formatting or clippy result is claimed.
+- The supplied ZIP has no `.git` metadata, so no commit could be made.
+- No new visibility stage was started. Phase 1 remains open until the repaired tree is checked with the pinned Rust toolchain. The original specification is also absent from the supplied files; consult it before making requirements-level decisions.
+
 ## Done
 
-**Build status:** all rounds, including Hide under, compile with Rust 1.97 on Linux with no warnings, and 496 tests pass. Clippy has not been run. Nothing has been tried by hand in the running app, and Windows and macOS are untested.
+**Historical build status (before stages 1–12):** all earlier rounds, including Hide under, were reported to compile with Rust 1.97 on Linux with no warnings, and 496 tests passed. Clippy was not run. Nothing was tried by hand in the running app, and Windows and macOS were untested. This is not validation of the current snapshot; see Stage 13.
 
 **Engine** (`src/imaging/visibility.rs`)
 - Dot-prefixed items, Windows Hidden/System attributes, macOS hidden flag

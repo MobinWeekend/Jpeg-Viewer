@@ -576,7 +576,7 @@ impl crate::app::types::ViewerApp {
                             menu.close();
                         }
                         menu.menu_button("Hide under", |headers| {
-                            for (name, _, _) in crate::imaging::visibility::header_states().1 {
+                            for (id, name, _, _) in crate::imaging::visibility::header_states().1 {
                                 if headers.button(&name).clicked() {
                                     let paths = if is_selected {
                                         selected_entries_for_menu
@@ -589,7 +589,7 @@ impl crate::app::types::ViewerApp {
                                     } else {
                                         vec![path.clone()]
                                     };
-                                    *action = Some(MasonryAction::HideUnder(name, paths));
+                                    *action = Some(MasonryAction::HideUnder(id, name, paths));
                                     headers.close();
                                 }
                             }

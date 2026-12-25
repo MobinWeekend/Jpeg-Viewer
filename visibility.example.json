@@ -1,10 +1,12 @@
 {
-  "dot_hidden": true, "os_hidden": true, "hidden_files": true, "nomedia": true,
+  "version": 1,
+  "dot_hidden": true, "os_hidden": true, "windows_system": false,
+  "hidden_files": true, "nomedia": true, "hide_nomedia_folders": false,
   "exclusions_enabled": true,
   "headers": [
-    { "name": "NSFW", "enabled": true, "keywords": [{ "text": "nsfw" }] },
-    { "name": "Sketchy", "enabled": true, "keywords": [{ "text": "sketchy" }] },
-    { "name": "Private", "enabled": true, "folders": [], "files": [], "keywords": [{ "text": "private", "exact": true, "applies_to": "folders" }] }
+    { "id": "header-nsfw", "name": "NSFW", "enabled": true, "keywords": [{ "text": "nsfw" }], "metadata_tags": { "mode": "any", "rules": [{ "field": "keyword", "value": "nsfw", "exact": false }] } },
+    { "id": "header-sketchy", "name": "Sketchy", "enabled": true, "keywords": [{ "text": "sketchy" }], "metadata_tags": { "mode": "all", "rules": [{ "field": "keyword", "value": "sketchy", "exact": true }, { "field": "rating", "value": "1", "exact": true }] } },
+    { "id": "header-private", "name": "Private", "enabled": true, "folders": [], "files": [], "keywords": [{ "text": "private", "exact": true, "applies_to": "folders" }], "metadata_tags": { "mode": "all", "rules": [{ "field": "keyword", "value": "private", "exact": false }, { "field": "artist", "value": "unknown", "exact": true }] } }
   ],
   "always_show": []
 }

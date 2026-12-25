@@ -81,12 +81,38 @@ pub(super) fn entry_display_name(entry: &ImageEntry) -> String {
     }
 }
 
-/// IDs of Masonry entries matching the active text and extension filters.
-/// This is the selection universe for Ctrl+A and Ctrl+I, not just the cards
-/// currently intersecting the scroll viewport.
-pub(super) fn filtered_masonry_entry_ids(tab: &WorkspaceTab) -> HashSet<String> {
+/// Whether a Masonry entry follows the current filesystem visibility rules.
+/// The one image explicitly focused when this collection was opened remains
+/// available, matching the Viewer explicit-open exception. Archive entries keep
+/// the archive-list snapshot semantics and are refreshed by reopening the archive.
+fn masonry_entry_visible_with(
+    entry: &ImageEntry,
+    focus_entry_id: Option<&str>,
+    path_is_visible: impl FnOnce(&Path) -> bool,
+) -> bool {
+    match entry {
+        ImageEntry::File(path) => {
+            let id = entry.get_id();
+            focus_entry_id == Some(id.as_str()) || path_is_visible(path)
+        }
+        ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_) => true,
+    }
+}
+
+pub(super) fn masonry_entry_visible(entry: &ImageEntry, focus_entry_id: Option<&str>) -> bool {
+    masonry_entry_visible_with(entry, focus_entry_id, crate::imaging::visibility::is_path_visible)
+}
+
+/// IDs of Masonry entries matching the active text, extension and visibility
+/// filters. This is the selection universe for Ctrl+A and Ctrl+I, not just the
+/// cards currently intersecting the scroll viewport.
+fn filtered_masonry_entry_ids_with(
+    tab: &WorkspaceTab,
+    path_is_visible: impl Fn(&Path) -> bool,
+) -> HashSet<String> {
     let query = super::masonry_search::MasonryQuery::parse(&tab.search);
     let extension_filter = tab.extension_filter.to_lowercase();
+    let focus_entry_id = tab.masonry_focus_entry_id.as_deref();
     tab.entries
         .iter()
         .filter(|entry| {
@@ -96,10 +122,20 @@ pub(super) fn filtered_masonry_entry_ids(tab: &WorkspaceTab) -> HashSet<String> 
                 .and_then(|value| value.to_str())
                 .unwrap_or("");
             (extension_filter.is_empty() || extension == extension_filter)
+                && masonry_entry_visible_with(entry, focus_entry_id, |path| {
+                    path_is_visible(path)
+                })
                 && query.matches(entry, tab.masonry_dimensions.get(&entry.get_id()).copied())
         })
         .map(ImageEntry::get_id)
         .collect()
+}
+
+pub(super) fn filtered_masonry_entry_ids(tab: &WorkspaceTab) -> HashSet<String> {
+    let apply_visibility = crate::imaging::visibility::has_active_filters();
+    filtered_masonry_entry_ids_with(tab, |path| {
+        !apply_visibility || crate::imaging::visibility::is_path_visible(path)
+    })
 }
 
 pub(super) fn select_all_filtered_masonry_entries(tab: &mut WorkspaceTab) {
@@ -404,6 +440,25 @@ mod masonry_selection_tests {
         ];
         tab.search = "dog".into();
         tab
+    }
+
+    #[test]
+    fn search_selection_universe_skips_hidden_files_but_keeps_explicit_focus() {
+        let mut tab = sample_tab();
+        tab.search.clear();
+        let cat_id = ImageEntry::File("/images/cat.jpg".into()).get_id();
+        let dog_id = ImageEntry::File("/images/dog.png".into()).get_id();
+        let bird_id = ImageEntry::File("/images/bird.jpg".into()).get_id();
+        tab.masonry_focus_entry_id = Some(dog_id.clone());
+
+        let ids = super::filtered_masonry_entry_ids_with(&tab, |path| {
+            path.file_name().and_then(|name| name.to_str()) != Some("bird.jpg")
+                && path.file_name().and_then(|name| name.to_str()) != Some("dog.png")
+        });
+
+        assert!(ids.contains(&cat_id));
+        assert!(ids.contains(&dog_id));
+        assert!(!ids.contains(&bird_id));
     }
 
     #[test]
