@@ -179,12 +179,12 @@ fn decode_asset(asset: &ResolvedThemeAsset, max_dimension: u32) -> Option<egui::
 }
 
 fn rasterize_svg(bytes: &[u8], max_dimension: u32) -> Option<egui::ColorImage> {
-    use resvg::{tiny_skia, usvg};
+    use resvg::tiny_skia;
 
     if max_dimension == 0 {
         return None;
     }
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).ok()?;
+    let tree = crate::decoder::SvgDecoder::parse_tree(bytes).ok()?;
     let intrinsic = tree.size();
     let width = intrinsic.width();
     let height = intrinsic.height();
@@ -207,18 +207,8 @@ fn rasterize_svg(bytes: &[u8], max_dimension: u32) -> Option<egui::ColorImage> {
         tiny_skia::Transform::from_scale(scale, scale).post_translate(offset_x, offset_y);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
 
-    // Convert tiny-skia premultiplied RGBA to egui's straight-alpha format.
-    let mut rgba = pixmap.data().to_vec();
-    for pixel in rgba.chunks_exact_mut(4) {
-        let alpha = pixel[3] as u16;
-        if alpha == 0 {
-            pixel[..3].fill(0);
-        } else {
-            for channel in &mut pixel[..3] {
-                *channel = (((*channel as u16 * 255) + alpha / 2) / alpha).min(255) as u8;
-            }
-        }
-    }
+    // Take ownership and convert from tiny-skia's premultiplied format once.
+    let rgba = pixmap.take_demultiplied();
 
     Some(egui::ColorImage::from_rgba_unmultiplied(
         [max_dimension as usize, max_dimension as usize],

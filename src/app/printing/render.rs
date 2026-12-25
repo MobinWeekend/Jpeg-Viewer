@@ -752,18 +752,7 @@ pub(super) fn overlay_print_text(
     }
     svg.push_str("</svg>");
 
-    let font_database = PRINT_FONT_DATABASE
-        .get_or_init(|| {
-            let mut database = resvg::usvg::fontdb::Database::new();
-            database.load_system_fonts();
-            Arc::new(database)
-        })
-        .clone();
-    let options = resvg::usvg::Options {
-        fontdb: font_database,
-        ..Default::default()
-    };
-    let tree = resvg::usvg::Tree::from_str(&svg, &options)
+    let tree = crate::decoder::SvgDecoder::parse_tree_uncached(svg.as_bytes())
         .map_err(|error| format!("could not lay out print captions: {error}"))?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
         .ok_or_else(|| "could not allocate the print-caption surface.".to_owned())?;
@@ -773,7 +762,7 @@ pub(super) fn overlay_print_text(
         &mut pixmap.as_mut(),
     );
 
-    let data = pixmap.data();
+    let data = pixmap.take_demultiplied();
     for y in 0..height {
         for x in 0..width {
             let offset = ((y * width + x) * 4) as usize;
@@ -781,13 +770,7 @@ pub(super) fn overlay_print_text(
             if alpha == 0 {
                 continue;
             }
-            let unpremultiply =
-                |value: u8| ((u32::from(value) * 255 + alpha / 2) / alpha).min(255) as u8;
-            let source = [
-                unpremultiply(data[offset]),
-                unpremultiply(data[offset + 1]),
-                unpremultiply(data[offset + 2]),
-            ];
+            let source = [data[offset], data[offset + 1], data[offset + 2]];
             let destination = page.get_pixel_mut(x, y);
             let inverse_alpha = 255 - alpha;
             for channel in 0..3 {

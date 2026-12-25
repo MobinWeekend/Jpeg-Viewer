@@ -6,7 +6,7 @@
 
 use crate::app::constants::ICON_RASTER_SIZE;
 use eframe::egui;
-use resvg::{tiny_skia, usvg};
+use resvg::tiny_skia;
 
 // Rasterize well above normal UI icon size, then downsample through egui's
 // linear texture sampler. This produces cleaner diagonals at fractional UI scales.
@@ -309,35 +309,28 @@ fn icon_texture(ctx: &egui::Context, icon: SvgIcon) -> Option<egui::TextureHandl
 }
 
 fn rasterize_svg(bytes: &[u8]) -> Option<egui::ColorImage> {
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).ok()?;
+    let tree = crate::decoder::SvgDecoder::parse_tree(bytes).ok()?;
     let intrinsic_size = tree.size();
     if intrinsic_size.width() <= 0.0 || intrinsic_size.height() <= 0.0 {
         return None;
     }
 
-    let mut pixmap = tiny_skia::Pixmap::new(ICON_RASTER_SIZE, ICON_RASTER_SIZE)?;
-    let scale_x = ICON_RASTER_SIZE as f32 / intrinsic_size.width();
-    let scale_y = ICON_RASTER_SIZE as f32 / intrinsic_size.height();
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(scale_x, scale_y),
-        &mut pixmap.as_mut(),
-    );
-
-    // tiny-skia stores premultiplied RGBA. egui's unmultiplied constructor
-    // expects straight-alpha bytes, so restore the color channels before upload.
-    let mut rgba = pixmap.data().to_vec();
-    for pixel in rgba.chunks_exact_mut(4) {
-        let alpha = pixel[3] as u16;
-        if alpha == 0 {
-            pixel[..3].fill(0);
-            continue;
-        }
-
-        for channel in &mut pixel[..3] {
-            *channel = (((*channel as u16 * 255) + alpha / 2) / alpha).min(255) as u8;
-        }
+    let scale = (ICON_RASTER_SIZE as f32 / intrinsic_size.width())
+        .min(ICON_RASTER_SIZE as f32 / intrinsic_size.height());
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
     }
+    let render_width = (intrinsic_size.width() * scale).round();
+    let render_height = (intrinsic_size.height() * scale).round();
+    let offset_x = (ICON_RASTER_SIZE as f32 - render_width) * 0.5;
+    let offset_y = (ICON_RASTER_SIZE as f32 - render_height) * 0.5;
+    let transform =
+        tiny_skia::Transform::from_scale(scale, scale).post_translate(offset_x, offset_y);
+    let mut pixmap = tiny_skia::Pixmap::new(ICON_RASTER_SIZE, ICON_RASTER_SIZE)?;
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+
+    // Take ownership and convert from tiny-skia's premultiplied format once.
+    let rgba = pixmap.take_demultiplied();
 
     Some(egui::ColorImage::from_rgba_unmultiplied(
         [ICON_RASTER_SIZE as usize, ICON_RASTER_SIZE as usize],

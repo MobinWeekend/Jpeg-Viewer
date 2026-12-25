@@ -4,7 +4,7 @@ use eframe::egui;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::BufReader;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -870,13 +870,47 @@ fn source_dimensions_from_bytes_with_format(
 /// source. The lightweight image-header reader and EXIF tags handle common
 /// formats; keeping this fast is important because native desktop thumbnails
 /// should be usable without first loading large source files into memory.
+fn is_svg_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
+}
+
 fn source_dimensions_from_file(path: &std::path::Path) -> Option<(u32, u32)> {
     // Indexing already captured size and modification time. Reuse an existing
     // dimension result only while that source identity is still current.
-    if let Some(info) = crate::imaging::source_info::get_fresh(path) {
-        if let Some(dimensions) = info.dimensions {
-            return Some(dimensions);
+    if !is_svg_path(path) {
+        if let Some(info) = crate::imaging::source_info::get_fresh(path) {
+            if let Some(dimensions) = info.dimensions {
+                return Some(dimensions);
+            }
         }
+    }
+
+    // Desktop SVG thumbnailers often use a square/padded canvas. Read the
+    // document viewport instead so their native thumbnail can be normalized
+    // to the actual SVG aspect ratio without bypassing the OS/DE provider.
+    if is_svg_path(path) {
+        crate::imaging::source_info::update_probe(
+            path,
+            Some(crate::imaging::core::ImageFormat::Svg),
+            None,
+        );
+        #[cfg(debug_assertions)]
+        crate::io_metrics::header_probe();
+        let dimensions = crate::imaging::source_bytes::read_source_bytes_limited(
+            path,
+            None,
+            MAX_THUMB_SOURCE_READ_BYTES,
+        )
+        .ok()
+        .flatten()
+        .and_then(|bytes| {
+            crate::decoder::SvgDecoder::intrinsic_dimensions(bytes.as_slice()).ok()
+        })
+        .filter(|(width, height)| *width > 0 && *height > 0);
+        crate::imaging::source_info::update_dimensions(path, dimensions);
+        return dimensions;
     }
 
     // Probe the header and EXIF through one open file handle. EXIF orientation
@@ -1036,6 +1070,20 @@ fn thumbnail_output_limit(requested_size: u32, source_dimensions: Option<(u32, u
         .max(1)
 }
 
+/// Vector sources can be rendered at the requested display resolution even
+/// when their logical viewport is smaller; raster sources retain the no-upscale rule.
+fn thumbnail_output_limit_for_format(
+    requested_size: u32,
+    source_dimensions: Option<(u32, u32)>,
+    format: Option<crate::imaging::core::ImageFormat>,
+) -> u32 {
+    if format == Some(crate::imaging::core::ImageFormat::Svg) {
+        requested_size.max(1)
+    } else {
+        thumbnail_output_limit(requested_size, source_dimensions)
+    }
+}
+
 /// Native providers are allowed to return their nearest cache flavor. A result
 /// at least two-thirds of the requested side is considered close enough to
 /// avoid an expensive source decode. JPEG Viewer's own full decoder is capped
@@ -1181,6 +1229,7 @@ fn decode_file_thumbnail_fallback(
     if cancellation.load(Ordering::Acquire) {
         return Err("__masonry_thumbnail_cancelled__".into());
     }
+    let is_svg = is_svg_path(path);
     let mut source_aspect_ratio =
         source_dimensions.map(|(width, height)| width as f32 / height as f32);
     let bytes = {
@@ -1195,7 +1244,11 @@ fn decode_file_thumbnail_fallback(
             Ok(Some(bytes)) => bytes,
             Ok(None) => {
                 if let Some(candidate) = best_candidate.take() {
-                    let output_limit = thumbnail_output_limit(target_size, source_dimensions);
+                    let output_limit = if is_svg {
+                        target_size.max(1)
+                    } else {
+                        thumbnail_output_limit(target_size, source_dimensions)
+                    };
                     eprintln!(
                         "[thumbnail] {}: source file exceeds the {} byte fallback limit; using {} ({}x{})",
                         path.display(),
@@ -1209,6 +1262,7 @@ fn decode_file_thumbnail_fallback(
                         output_limit,
                         source_aspect_ratio,
                         source_dimensions,
+                        is_svg,
                     );
                 }
                 return Err(format!(
@@ -1226,12 +1280,17 @@ fn decode_file_thumbnail_fallback(
                         candidate.image.width(),
                         candidate.image.height(),
                     );
-                    let output_limit = thumbnail_output_limit(target_size, source_dimensions);
+                    let output_limit = if is_svg {
+                        target_size.max(1)
+                    } else {
+                        thumbnail_output_limit(target_size, source_dimensions)
+                    };
                     return finish_thumbnail_candidate(
                         candidate,
                         output_limit,
                         source_aspect_ratio,
                         source_dimensions,
+                        is_svg,
                     );
                 }
                 return Err(format!("Failed to read {}: {error}", path.display()));
@@ -1242,9 +1301,13 @@ fn decode_file_thumbnail_fallback(
     // Reuse a format already discovered during indexing/current-image load;
     // otherwise detect it once from the shared buffer and pass it to every
     // subsequent thumbnail operation.
-    let known_format = crate::imaging::source_info::get(path)
-        .and_then(|info| info.format)
-        .or_else(|| crate::decoder::format_detection::detect_format(&bytes));
+    let known_format = if is_svg {
+        Some(crate::imaging::core::ImageFormat::Svg)
+    } else {
+        crate::imaging::source_info::get(path)
+            .and_then(|info| info.format)
+            .or_else(|| crate::decoder::format_detection::detect_format(&bytes))
+    };
     crate::imaging::source_info::update_probe(path, known_format, None);
 
     // Dimensions should normally arrive from the higher-priority metadata
@@ -1261,7 +1324,8 @@ fn decode_file_thumbnail_fallback(
         .and_then(crate::imaging::core::ImageFormat::from_extension)
         == Some(crate::imaging::core::ImageFormat::CameraRaw)
         || zenraw::is_raw_file(&bytes);
-    let output_limit = thumbnail_output_limit(target_size, source_dimensions);
+    let output_limit = thumbnail_output_limit_for_format(target_size, source_dimensions, known_format);
+    let decoder_target_size = target_size.min(MAX_JPEG_VIEWER_DECODE_THUMBNAIL_SIZE).max(1);
 
     if !is_raw
         && let Some(embedded) = extract_embedded_metadata_thumbnail(&bytes)
@@ -1282,6 +1346,7 @@ fn decode_file_thumbnail_fallback(
                 output_limit,
                 source_aspect_ratio,
                 source_dimensions,
+                is_svg,
             );
         }
     }
@@ -1296,6 +1361,7 @@ fn decode_file_thumbnail_fallback(
         Some(path),
         source_dimensions,
         known_format,
+        decoder_target_size,
     ) {
         Ok(decoded) => offer_thumbnail_candidate(
             &mut best_candidate,
@@ -1333,6 +1399,7 @@ fn decode_file_thumbnail_fallback(
         output_limit,
         source_aspect_ratio,
         source_dimensions,
+        is_svg,
     )
 }
 
@@ -1368,7 +1435,15 @@ fn schedule_file_native_stage(
         }
         mark_thumbnail_started(&stage_started_at);
 
-        let native_request_size = thumbnail_output_limit(target_size, source_dimensions);
+        let is_svg = is_svg_path(&stage_path);
+        let source_dimensions = source_dimensions.or_else(|| {
+            is_svg.then(|| source_dimensions_from_file(&stage_path)).flatten()
+        });
+        let native_request_size = if is_svg {
+            target_size.max(1)
+        } else {
+            thumbnail_output_limit(target_size, source_dimensions)
+        };
         let native = if masonry_placeholder {
             crate::platform::thumbnails::load_or_request_placeholder(
                 &stage_path,
@@ -1397,6 +1472,7 @@ fn schedule_file_native_stage(
                         native_request_size,
                         source_aspect_ratio,
                         source_dimensions,
+                        is_svg,
                     )
                 });
             } else if sufficient {
@@ -1418,6 +1494,7 @@ fn schedule_file_native_stage(
                         native_request_size,
                         source_aspect_ratio,
                         source_dimensions,
+                        is_svg,
                     )
                 });
             } else if crate::platform::thumbnails::diagnostics_enabled() {
@@ -1523,19 +1600,71 @@ fn schedule_file_native_stage(
     submitted
 }
 
+/// Correct the square/padded canvas used by some OS SVG thumbnailers without
+/// stretching the actual vector artwork. The source viewport determines which
+/// centered letterbox area is removed; the remaining pixels are scaled uniformly.
+fn fit_svg_native_thumbnail_to(
+    rgba: image::RgbaImage,
+    max_side: u32,
+    source_aspect_ratio: Option<f32>,
+) -> Result<(usize, usize, Vec<u8>, u32), String> {
+    let (width, height) = rgba.dimensions();
+    if width == 0 || height == 0 {
+        return Err("Empty SVG thumbnail".into());
+    }
+    let Some(target_ratio) = source_aspect_ratio
+        .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
+        .map(f64::from)
+    else {
+        return fit_thumbnail_to(rgba, max_side, None);
+    };
+
+    let preview_ratio = f64::from(width) / f64::from(height);
+    let relative_error = (preview_ratio / target_ratio - 1.0).abs();
+    if !relative_error.is_finite() || relative_error <= 0.005 {
+        return fit_thumbnail_to(rgba, max_side, None);
+    }
+
+    let crop_width = if preview_ratio > target_ratio {
+        (f64::from(height) * target_ratio)
+            .round()
+            .clamp(1.0, f64::from(width)) as u32
+    } else {
+        width
+    };
+    let crop_height = if preview_ratio < target_ratio {
+        (f64::from(width) / target_ratio)
+            .round()
+            .clamp(1.0, f64::from(height)) as u32
+    } else {
+        height
+    };
+    let left = (width - crop_width) / 2;
+    let top = (height - crop_height) / 2;
+    let cropped = image::imageops::crop_imm(&rgba, left, top, crop_width, crop_height).to_image();
+    fit_thumbnail_to(cropped, max_side, None)
+}
+
 fn finish_thumbnail_candidate(
     candidate: ThumbnailCandidate,
     output_limit: u32,
     source_aspect_ratio: Option<f32>,
     source_dimensions: Option<(u32, u32)>,
+    is_svg: bool,
 ) -> Result<GeneratedThumbnail, String> {
     let ratio = source_aspect_ratio_or_preview(
         source_aspect_ratio,
         candidate.image.width(),
         candidate.image.height(),
     );
-    let (width, height, pixels, resolution) =
-        fit_thumbnail_to(candidate.image, output_limit, ratio)?;
+    let (width, height, pixels, resolution) = if is_svg {
+        // Desktop SVG thumbnailers commonly letterbox the vector into a square
+        // canvas. Crop that padding to the document viewport instead of
+        // stretching the artwork to a different ratio.
+        fit_svg_native_thumbnail_to(candidate.image, output_limit, ratio)?
+    } else {
+        fit_thumbnail_to(candidate.image, output_limit, ratio)?
+    };
     Ok(GeneratedThumbnail {
         width,
         height,
@@ -1732,6 +1861,7 @@ fn decode_checked_sidebar_image(
     source_path: Option<&std::path::Path>,
     source_dimensions: Option<(u32, u32)>,
     known_format: Option<crate::imaging::core::ImageFormat>,
+    target_size: u32,
 ) -> Result<image::RgbaImage, String> {
     if is_raw {
         use image::ImageDecoder as _;
@@ -1758,7 +1888,20 @@ fn decode_checked_sidebar_image(
 
     let format = known_format
         .or_else(|| crate::decoder::format_detection::detect_format(bytes))
+        .or_else(|| {
+            std::path::Path::new(name)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .and_then(crate::imaging::core::ImageFormat::from_extension)
+        })
         .ok_or_else(|| format!("Unknown image format: {name}"))?;
+    if format == crate::imaging::core::ImageFormat::Svg {
+        let decoded = crate::decoder::SvgDecoder::decode_at_size(bytes, target_size)
+            .map_err(|error| error.to_string())?;
+        return image::RgbaImage::from_raw(decoded.width, decoded.height, decoded.into_data())
+            .ok_or_else(|| format!("Invalid SVG thumbnail data: {name}"));
+    }
+
     let registry = crate::decoder::default_registry();
     // Prefer dimensions already measured by the dedicated metadata workers.
     // Keep the format-registry probe as a safety fallback for unknown headers.
@@ -3038,10 +3181,13 @@ impl ViewerApp {
                         crate::imaging::entry::ImageEntry::S7z(item) => item.name.clone(),
                         crate::imaging::entry::ImageEntry::Rar(item) => item.name.clone(),
                     };
-                    let is_raw = std::path::Path::new(&name)
-                        .extension()
-                        .and_then(|extension| extension.to_str())
-                        .and_then(crate::imaging::core::ImageFormat::from_extension)
+                    let known_format = known_format.or_else(|| {
+                        std::path::Path::new(&name)
+                            .extension()
+                            .and_then(|extension| extension.to_str())
+                            .and_then(crate::imaging::core::ImageFormat::from_extension)
+                    });
+                    let is_raw = known_format
                         == Some(crate::imaging::core::ImageFormat::CameraRaw)
                         || zenraw::is_raw_file(&bytes);
                     let source_aspect_ratio =
@@ -3056,13 +3202,18 @@ impl ViewerApp {
                         None,
                         source_dimensions,
                         known_format,
+                        target_size.min(MAX_JPEG_VIEWER_DECODE_THUMBNAIL_SIZE).max(1),
                     )?;
                     let source_aspect_ratio = source_aspect_ratio_or_preview(
                         source_aspect_ratio,
                         rgba.width(),
                         rgba.height(),
                     );
-                    let output_limit = thumbnail_output_limit(target_size, source_dimensions);
+                    let output_limit = thumbnail_output_limit_for_format(
+                        target_size,
+                        source_dimensions,
+                        known_format,
+                    );
                     let (width, height, pixels, resolution) =
                         fit_thumbnail_to(rgba, output_limit, source_aspect_ratio)?;
                     Ok(GeneratedThumbnail {
@@ -3400,10 +3551,11 @@ impl ViewerApp {
 #[cfg(test)]
 mod tests {
     use super::{
-        ThumbnailCandidate, candidate_output_limit, fit_thumbnail_to,
-        native_thumbnail_quality_floor, normalize_thumbnail_aspect_ratio,
+        ThumbnailCandidate, candidate_output_limit, fit_svg_native_thumbnail_to,
+        fit_thumbnail_to, native_thumbnail_quality_floor, normalize_thumbnail_aspect_ratio,
         offer_thumbnail_candidate, oriented_dimensions, source_thumbnail_key, thumbnail_cache_size,
-        thumbnail_fit_rect, thumbnail_output_limit, thumbnail_source_key_from_cache_key,
+        thumbnail_fit_rect, thumbnail_output_limit, thumbnail_output_limit_for_format,
+        thumbnail_source_key_from_cache_key,
     };
     use eframe::egui;
 
@@ -3478,6 +3630,46 @@ mod tests {
         assert_eq!(normalized.dimensions(), (228, 128));
     }
 
+
+    #[test]
+    fn svg_native_square_canvas_is_cropped_to_wide_viewport_without_stretching() {
+        let mut preview = image::RgbaImage::from_pixel(128, 128, image::Rgba([0, 0, 255, 255]));
+        for y in 28..100 {
+            for x in 0..128 {
+                preview.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
+            }
+        }
+
+        let (width, height, pixels, resolution) =
+            fit_svg_native_thumbnail_to(preview, 128, Some(16.0 / 9.0))
+                .expect("fit native SVG preview");
+        let image = image::RgbaImage::from_raw(width as u32, height as u32, pixels)
+            .expect("valid normalized thumbnail");
+
+        assert_eq!((width, height), (128, 72));
+        assert_eq!(resolution, 128);
+        assert!(image.pixels().all(|pixel| *pixel == image::Rgba([255, 0, 0, 255])));
+    }
+
+    #[test]
+    fn svg_native_square_canvas_is_cropped_to_tall_viewport_without_stretching() {
+        let mut preview = image::RgbaImage::from_pixel(128, 128, image::Rgba([0, 0, 255, 255]));
+        for y in 0..128 {
+            for x in 28..100 {
+                preview.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
+            }
+        }
+
+        let (width, height, pixels, _resolution) =
+            fit_svg_native_thumbnail_to(preview, 128, Some(9.0 / 16.0))
+                .expect("fit native SVG preview");
+        let image = image::RgbaImage::from_raw(width as u32, height as u32, pixels)
+            .expect("valid normalized thumbnail");
+
+        assert_eq!((width, height), (72, 128));
+        assert!(image.pixels().all(|pixel| *pixel == image::Rgba([255, 0, 0, 255])));
+    }
+
     #[test]
     fn square_native_preview_keeps_requested_short_side_after_aspect_correction() {
         let preview = image::RgbaImage::from_pixel(128, 128, image::Rgba([40, 80, 120, 255]));
@@ -3507,6 +3699,26 @@ mod tests {
         assert_eq!(
             normalize_thumbnail_aspect_ratio(preview, Some(f32::NAN)).dimensions(),
             (128, 128)
+        );
+    }
+
+    #[test]
+    fn svg_thumbnail_resolution_uses_requested_size_even_for_small_viewports() {
+        assert_eq!(
+            thumbnail_output_limit_for_format(
+                256,
+                Some((24, 12)),
+                Some(crate::imaging::core::ImageFormat::Svg),
+            ),
+            256
+        );
+        assert_eq!(
+            thumbnail_output_limit_for_format(
+                256,
+                Some((24, 12)),
+                Some(crate::imaging::core::ImageFormat::Jpeg),
+            ),
+            24
         );
     }
 
@@ -3643,5 +3855,19 @@ mod source_aspect_ratio_tests {
         assert_eq!(oriented_dimensions(1920, 1080, Some(6)), (1080, 1920));
         assert_eq!(oriented_dimensions(1920, 1080, Some(8)), (1080, 1920));
         assert_eq!(oriented_dimensions(1920, 1080, Some(3)), (1920, 1080));
+    }
+}
+
+#[cfg(test)]
+mod svg_thumbnail_source_tests {
+    use super::is_svg_path;
+    use std::path::Path;
+
+    #[test]
+    fn svg_detection_is_case_insensitive_and_path_aware() {
+        assert!(is_svg_path(Path::new("icons/example.svg")));
+        assert!(is_svg_path(Path::new("C:/images/Example.SVG")));
+        assert!(!is_svg_path(Path::new("images/example.svg.png")));
+        assert!(!is_svg_path(Path::new("images/example.png")));
     }
 }

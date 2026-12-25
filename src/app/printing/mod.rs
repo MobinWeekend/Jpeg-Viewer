@@ -36,7 +36,6 @@ const BEST_FIT_MIN_CELL_HEIGHT_MM: f32 = 24.0;
 const BEST_FIT_HEIGHT_STEP_MM: f32 = 0.5;
 
 static PRINT_JOB_ID: AtomicU64 = AtomicU64::new(0);
-static PRINT_FONT_DATABASE: OnceLock<Arc<resvg::usvg::fontdb::Database>> = OnceLock::new();
 static PRINT_RENDER_POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
 
 fn print_render_pool() -> &'static rayon::ThreadPool {

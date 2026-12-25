@@ -41,7 +41,7 @@ zenavif = "0.1.6"
 zenavif-parse = "0.6.2"
 zenpixels-convert = { version = "0.2.16", features = ["rgb"] }
 jxl-oxide = "0.12.6"
-resvg = "0.50.0"
+resvg = "0.51.0"
 
 # Archives
 zip = "9.8.2"
