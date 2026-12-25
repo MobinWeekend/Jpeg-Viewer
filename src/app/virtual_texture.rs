@@ -692,6 +692,16 @@ impl VirtualTexture {
     }
 
     /// Get the dimensions of the image.
+    /// The color of one pixel of the decoded image.
+    pub(crate) fn pixel(&self, x: u32, y: u32) -> Option<[u8; 3]> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let start = (y as usize * self.width as usize + x as usize) * 4;
+        let rgba = self.data.get(start..start + 3)?;
+        Some([rgba[0], rgba[1], rgba[2]])
+    }
+
     pub fn dimensions(&self) -> (u32, u32) {
         (self.width, self.height)
     }

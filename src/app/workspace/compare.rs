@@ -1,6 +1,7 @@
 //! Comparison workspace image loading, synchronized panes, anchors, and rendering.
 
 use super::compare_menu::{ComparePaneContextAction, PaneMenuState, pane_menu};
+use super::compare_tools::{PaneTool, flag_id, icon_button, info_line, pane_info, view_menu};
 use super::*;
 
 impl crate::app::types::ViewerApp {
@@ -251,6 +252,11 @@ impl crate::app::types::ViewerApp {
         let mut pane_context_action: Option<(usize, ComparePaneContextAction)> = None;
         let mut replace_pane_request: Option<usize> = None;
         let mut drop_pane_request: Option<(usize, std::path::PathBuf)> = None;
+        let mut pane_tool: Option<(usize, PaneTool)> = None;
+        let mut inspect = ctx.data(|data| data.get_temp::<bool>(flag_id("inspect")).unwrap_or(false));
+        let mut actual_size = false;
+        let mut filter_changed = false;
+        self.ensure_favorites_loaded();
         {
             let tab = &mut self.workspace.tabs[tab_index];
             let can_align = tab
@@ -263,10 +269,9 @@ impl crate::app::types::ViewerApp {
             let has_anchors = tab.anchors.iter().any(Option::is_some)
                 || tab.anchors_second.iter().any(Option::is_some);
             egui::Frame::new()
-                .inner_margin(egui::Margin::symmetric(8, 6))
+                .inner_margin(egui::Margin::symmetric(6, 2))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.heading("Compare");
                         if crate::app::ui::masonry_button(ui, "Masonry", true, 92.0, false, true)
                             .on_hover_text("Open the Masonry browser while keeping this comparison available")
                             .clicked()
@@ -289,6 +294,15 @@ impl crate::app::types::ViewerApp {
                         ui.toggle_value(&mut tab.sync_zoom, "Zoom")
                             .on_hover_text("Zoom all synced splits together");
                         ui.separator();
+                        if ui.button("Fit").on_hover_text("Show each whole image").clicked() {
+                            tab.pane_zoom.fill(1.0);
+                            tab.offsets.fill([0.0, 0.0]);
+                        }
+                        if ui.button("1:1").on_hover_text("One image pixel per screen pixel").clicked() {
+                            actual_size = true;
+                        }
+                        ui.toggle_value(&mut inspect, "Inspect")
+                            .on_hover_text("Read the same spot in every split");
                         crate::app::ui::AppMenu::menu_button(ui, "Anchors ⏷", |menu| {
                             menu.set_min_width(210.0);
                             menu.set_max_width(210.0);
@@ -321,6 +335,7 @@ impl crate::app::types::ViewerApp {
                                 menu.close();
                             }
                         });
+                        filter_changed = view_menu(ui, &mut self.settings_manager);
                         if crate::app::ui::button(ui, "Reset view")
                             .on_hover_text("Reset pan, zoom and rotation. Anchors are kept.")
                             .clicked()
@@ -333,11 +348,16 @@ impl crate::app::types::ViewerApp {
                             tab.anchor_context_position = None;
                             tab.anchor_editing_point = 0;
                         }
-                        if crate::app::ui::button(ui, "Close comparison").clicked() {
+                        if crate::app::ui::button(ui, "Close").on_hover_text("Close comparison").clicked() {
                             close = true;
                         }
                     });
                 });
+        }
+        ctx.data_mut(|data| data.insert_temp(flag_id("inspect"), inspect));
+        if filter_changed {
+            crate::app::settings_menu::general::reload_current_image_for_filter(self, ctx);
+            self.invalidate_compare_textures();
         }
 
         let entries = self.workspace.tabs[tab_index].entries.clone();
@@ -441,13 +461,7 @@ impl crate::app::types::ViewerApp {
                     // separation; the Grid contributes no gutters or padding.
                     let card_width = (content_width / columns as f32).max(1.0);
                     let base_width = (card_width - 2.0).max(1.0);
-                    let controls_height = if base_width < 360.0 {
-                        176.0
-                    } else if base_width < 520.0 {
-                        146.0
-                    } else {
-                        118.0
-                    };
+                    let controls_height = if base_width < 560.0 { 96.0 } else { 68.0 };
                     let base_height = if compare_rows {
                         // In Rows mode each pane receives an equal share of the
                         // visible compare viewport. Image height is reduced by its
@@ -457,6 +471,8 @@ impl crate::app::types::ViewerApp {
                     } else {
                         (compare_viewport_height - controls_height).clamp(120.0, 1400.0)
                     };
+
+                    let infos: Vec<_> = entries.iter().map(|entry| pane_info(ctx, entry)).collect();
 
                     egui::Grid::new(("compare_grid", tab_id))
                         .num_columns(columns)
@@ -485,50 +501,51 @@ impl crate::app::types::ViewerApp {
                                         ImageEntry::Rar(image) => image.name.clone(),
                                     };
                                     egui::Frame::new()
-                                        .inner_margin(egui::Margin::symmetric(8, 4))
+                                        .inner_margin(egui::Margin::symmetric(4, 1))
                                         .show(ui, |ui| {
-                                    ui.set_width((base_width - 16.0).max(1.0));
+                                    ui.set_width((base_width - 8.0).max(1.0));
                                     ui.horizontal(|ui| {
+                                        use crate::app::ui::SvgIcon;
+                                        let file = match entry {
+                                            ImageEntry::File(path) => Some(path),
+                                            _ => None,
+                                        };
+                                        if file.is_some() {
+                                            if icon_button(ui, SvgIcon::NavigationPrevious, "Previous image in folder") {
+                                                pane_tool = Some((index, PaneTool::Step(-1)));
+                                            }
+                                            if icon_button(ui, SvgIcon::NavigationNext, "Next image in folder") {
+                                                pane_tool = Some((index, PaneTool::Step(1)));
+                                            }
+                                        }
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            if crate::app::ui::small_button(ui, "×").on_hover_text("Remove this image from the comparison").clicked() {
-                                                remove_pane = Some(index);
+                                            if icon_button(ui, SvgIcon::CaptionClose, "Remove from comparison") {
+                                                pane_tool = Some((index, PaneTool::Remove));
+                                            }
+                                            if let Some(path) = file {
+                                                if icon_button(ui, SvgIcon::ContextDelete, "Move to trash…") {
+                                                    pane_tool = Some((index, PaneTool::Trash));
+                                                }
+                                                let favorite = self.favorite_paths.iter().any(|item| item == path);
+                                                let heart = if favorite {
+                                                    SvgIcon::FavoriteHeartFilled
+                                                } else {
+                                                    SvgIcon::FavoriteHeartOutline
+                                                };
+                                                if icon_button(ui, heart, if favorite { "Remove from favorites" } else { "Add to favorites" }) {
+                                                    pane_tool = Some((index, PaneTool::Favorite));
+                                                }
                                             }
                                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                                ui.add(egui::Label::new(egui::RichText::new(&name).strong()).truncate())
-                                                    .on_hover_text(&name);
+                                                let name_width = (ui.available_width() * 0.45).max(60.0);
+                                                ui.scope(|ui| {
+                                                    ui.set_max_width(name_width);
+                                                    ui.add(egui::Label::new(egui::RichText::new(&name).strong()).truncate())
+                                                        .on_hover_text(&name);
+                                                });
+                                                info_line(ui, &infos[index], &infos);
                                             });
                                         });
-                                    });
-                                    ui.horizontal_wrapped(|ui| {
-                                        let tab = &mut self.workspace.tabs[tab_index];
-                                        let set = [tab.anchors[index].is_some(), tab.anchors_second[index].is_some()];
-                                        for (point, is_set) in set.into_iter().enumerate() {
-                                            let editing = tab.anchor_editing == Some(index)
-                                                && tab.anchor_editing_point == point;
-                                            let number = point + 1;
-                                            let label = if editing {
-                                                format!("Click image for anchor {number}…")
-                                            } else {
-                                                format!("{}  Anchor {number}", if is_set { "●" } else { "○" })
-                                            };
-                                            if ui.add(crate::app::ui::AppButton::new(label)
-                                                .selected(editing)
-                                                .enabled(image_loaded))
-                                                .on_hover_text("Click, then click the matching point on this image.")
-                                                .clicked()
-                                            {
-                                                tab.anchor_editing = Some(index);
-                                                tab.anchor_editing_point = point;
-                                            }
-                                        }
-                                        if set.contains(&true)
-                                            && crate::app::ui::button(ui, "Clear").clicked()
-                                        {
-                                            tab.anchors[index] = None;
-                                            tab.anchors_second[index] = None;
-                                            tab.offsets[index] = [0.0, 0.0];
-                                            tab.anchor_editing = None;
-                                        }
                                     });
                                     });
 
@@ -665,7 +682,11 @@ impl crate::app::types::ViewerApp {
                                     }
                                     let pane_clip = rect.intersect(ui.clip_rect());
                                     let pane_painter = ui.painter().with_clip_rect(pane_clip);
-                                    pane_painter.rect_filled(rect, crate::ui_theme::square_corner_radius(ui.ctx()), ui.visuals().faint_bg_color);
+                                    let background = crate::ui_theme::main_view_background_color(
+                                        &self.settings_manager.get().main_view_background,
+                                        ui.visuals().dark_mode,
+                                    );
+                                    pane_painter.rect_filled(rect, crate::ui_theme::square_corner_radius(ui.ctx()), background);
                                     let image_failed = self.workspace.compare_failed.contains(&key);
                                     if !image_loaded && !image_failed && rect.intersects(ui.clip_rect()) {
                                         self.request_compare_image(entry.clone(), key.clone(), ctx);
@@ -685,6 +706,10 @@ impl crate::app::types::ViewerApp {
                                         );
                                         let fit_scale = (pane_width / rotated_size.x.max(1.0))
                                             .min(pane_height / rotated_size.y.max(1.0));
+                                        if actual_size {
+                                            self.workspace.tabs[tab_index].pane_zoom[index] =
+                                                (1.0 / (ctx.pixels_per_point() * fit_scale)).clamp(0.01, 100.0);
+                                        }
                                         let zoom = self.workspace.tabs[tab_index].pane_zoom[index].clamp(0.01, 100.0);
                                         let image_zoom = fit_scale * zoom;
                                         let offset = self.workspace.tabs[tab_index].offsets
@@ -777,6 +802,40 @@ impl crate::app::types::ViewerApp {
                                                         egui::FontId::proportional(11.0),
                                                         color,
                                                     );
+                                                }
+                                            }
+                                        }
+
+                                        if inspect {
+                                            let spot_id = flag_id("spot").with(tab_id);
+                                            if let Some(pointer) = response.hover_pos()
+                                                && image_rect.contains(pointer)
+                                            {
+                                                let shown = (pointer - image_center) / image_zoom.max(0.0001);
+                                                let spot = [
+                                                    (shown.x * cos + shown.y * sin) / size.x + 0.5,
+                                                    (-shown.x * sin + shown.y * cos) / size.y + 0.5,
+                                                ];
+                                                ctx.data_mut(|data| data.insert_temp(spot_id, spot));
+                                                ctx.request_repaint();
+                                            }
+                                            if let Some(spot) = ctx.data(|data| data.get_temp::<[f32; 2]>(spot_id))
+                                                && spot.iter().all(|value| (0.0..1.0).contains(value))
+                                            {
+                                                let local = egui::vec2((spot[0] - 0.5) * size.x, (spot[1] - 0.5) * size.y);
+                                                let point = image_center
+                                                    + egui::vec2(local.x * cos - local.y * sin, local.x * sin + local.y * cos) * image_zoom;
+                                                let stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+                                                pane_painter.line_segment([egui::pos2(point.x, rect.top()), egui::pos2(point.x, rect.bottom())], stroke);
+                                                pane_painter.line_segment([egui::pos2(rect.left(), point.y), egui::pos2(rect.right(), point.y)], stroke);
+                                                let pixel = self.workspace.compare_images.get(&key).and_then(|image| {
+                                                    image.pixel((spot[0] * size.x) as u32, (spot[1] * size.y) as u32)
+                                                });
+                                                if let Some([r, g, b]) = pixel {
+                                                    let badge = egui::Rect::from_min_size(rect.left_bottom() + egui::vec2(8.0, -30.0), egui::vec2(170.0, 22.0));
+                                                    pane_painter.rect_filled(badge, 4.0, egui::Color32::from_black_alpha(210));
+                                                    pane_painter.text(badge.center(), egui::Align2::CENTER_CENTER,
+                                                        format!("R {r} · G {g} · B {b}"), egui::FontId::proportional(12.0), egui::Color32::WHITE);
                                                 }
                                             }
                                         }
@@ -913,10 +972,33 @@ impl crate::app::types::ViewerApp {
                                     let mut offset = self.workspace.tabs[tab_index].offsets[index];
                                     let mut offset_changed = false;
                                     egui::Frame::new()
-                                        .inner_margin(egui::Margin::symmetric(8, 4))
+                                        .inner_margin(egui::Margin::symmetric(4, 1))
                                         .show(ui, |ui| {
-                                    ui.set_width((base_width - 16.0).max(1.0));
+                                    ui.set_width((base_width - 8.0).max(1.0));
                                     ui.horizontal_wrapped(|ui| {
+                                        let tab = &mut self.workspace.tabs[tab_index];
+                                        let set = [tab.anchors[index].is_some(), tab.anchors_second[index].is_some()];
+                                        for (point, is_set) in set.into_iter().enumerate() {
+                                            let editing = tab.anchor_editing == Some(index)
+                                                && tab.anchor_editing_point == point;
+                                            let mark = if is_set { "●" } else { "○" };
+                                            if ui.add(crate::app::ui::AppButton::new(format!("{mark} {}", point + 1))
+                                                .selected(editing)
+                                                .enabled(image_loaded))
+                                                .on_hover_text("Set this anchor: click here, then on the image.")
+                                                .clicked()
+                                            {
+                                                tab.anchor_editing = Some(index);
+                                                tab.anchor_editing_point = point;
+                                            }
+                                        }
+                                        if set.contains(&true) && crate::app::ui::button(ui, "Clear").clicked() {
+                                            tab.anchors[index] = None;
+                                            tab.anchors_second[index] = None;
+                                            tab.offsets[index] = [0.0, 0.0];
+                                            tab.anchor_editing = None;
+                                        }
+                                        ui.separator();
                                         ui.label(egui::RichText::new("Zoom").weak());
                                         if ui.add(egui::Slider::new(&mut pane_zoom, 0.01..=100.0)
                                             .logarithmic(true).show_value(true).suffix("×")).changed() {
@@ -934,7 +1016,7 @@ impl crate::app::types::ViewerApp {
                                             }
                                         }
                                         ui.add_space(8.0);
-                                        ui.label(egui::RichText::new("Pan X").weak());
+                                        ui.label(egui::RichText::new("X").weak());
                                         offset_changed |= ui.add(egui::DragValue::new(&mut offset[0])
                                             .speed(0.001).range(-100.0..=100.0)).changed();
                                         ui.label(egui::RichText::new("Y").weak());
@@ -1077,6 +1159,14 @@ impl crate::app::types::ViewerApp {
                 },
             );
 
+        if let Some((index, tool)) = pane_tool {
+            if matches!(tool, PaneTool::Remove) {
+                remove_pane = Some(index);
+            } else {
+                self.apply_pane_tool(tab_index, index, tool);
+                ctx.request_repaint();
+            }
+        }
         if let Some((index, action)) = pane_context_action {
             match action {
                 ComparePaneContextAction::SetAnchor(anchor_point) => {
@@ -1445,7 +1535,7 @@ impl crate::app::types::ViewerApp {
     }
 
     /// Replace one populated split, or fill the next available empty split.
-    fn replace_compare_pane(
+    pub(super) fn replace_compare_pane(
         &mut self,
         compare_tab_id: u64,
         pane_index: usize,
