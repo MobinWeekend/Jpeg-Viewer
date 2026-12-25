@@ -65,7 +65,13 @@ impl ViewerApp {
         self.indexing_receiver = Some(rx);
 
         spawn(move || {
-            let paths = load_directory_images(&directory, sort_method);
+            let mut paths = load_directory_images(&directory, sort_method);
+            // An explicitly opened file stays navigable even when excluded.
+            if let Some(selected) = &selected_path
+                && !paths.contains(selected)
+            {
+                paths.push(selected.clone());
+            }
             let _ = tx.send((paths, selected_path)); // sends Vec<PathBuf>
         });
     }

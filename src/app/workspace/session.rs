@@ -698,6 +698,12 @@ fn prepare_workspace_session(
 /// worker. Workspace activation calls `index_path_if_missing`; a cache hit here
 /// prevents that activation path from issuing metadata queries on the UI thread.
 fn entry_source_available_and_index(entry: &ImageEntry) -> bool {
+    // Restored sessions follow the current visibility rules.
+    if let ImageEntry::File(path) = entry
+        && !crate::imaging::visibility::is_path_visible(path)
+    {
+        return false;
+    }
     match entry {
         ImageEntry::File(path) => {
             #[cfg(debug_assertions)]

@@ -452,7 +452,7 @@ impl ViewerApp {
                 "Open Favorites in Masonry",
                 !self.favorite_paths.is_empty(),
             ) {
-                let paths = self.favorite_paths.clone();
+                let paths = crate::imaging::visibility::visible_paths(&self.favorite_paths);
                 self.open_masonry_from_paths(&paths, "Masonry · Favorites");
             }
         });
@@ -467,16 +467,20 @@ impl ViewerApp {
         let (columns, card_size) =
             fit_cards(available, self.settings_manager.get().favorites_entry_size);
         let card_height = entry_card_height(card_size, entry_size);
+        let shown = crate::imaging::visibility::visible_paths(&self.favorite_paths);
         virtual_card_grid(
             ui,
             "favorites_sidebar_items",
-            (self.favorite_paths.len(), columns, card_height),
+            (shown.len(), columns, card_height),
             None,
             |ui, range| {
-                let end = range.end.min(self.favorite_paths.len());
-                let row_items = self.favorite_paths[range.start.min(end)..end].to_vec();
-                for (column_index, path) in row_items.iter().enumerate() {
-                    let index = range.start + column_index;
+                let end = range.end.min(shown.len());
+                let row_items = shown[range.start.min(end)..end].to_vec();
+                for path in row_items.iter() {
+                    // Reorder and remove act on the saved list, not the filtered one.
+                    let Some(index) = self.favorite_paths.iter().position(|p| p == path) else {
+                        continue;
+                    };
                     let name = path
                         .file_name()
                         .unwrap_or_default()

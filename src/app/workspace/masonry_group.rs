@@ -575,6 +575,25 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::AddToFavorites(path.clone()));
                             menu.close();
                         }
+                        menu.menu_button("Hide under", |headers| {
+                            for (name, _, _) in crate::imaging::visibility::header_states().1 {
+                                if headers.button(&name).clicked() {
+                                    let paths = if is_selected {
+                                        selected_entries_for_menu
+                                            .iter()
+                                            .filter_map(|entry| match &**entry {
+                                                ImageEntry::File(path) => Some(path.clone()),
+                                                _ => None,
+                                            })
+                                            .collect()
+                                    } else {
+                                        vec![path.clone()]
+                                    };
+                                    *action = Some(MasonryAction::HideUnder(name, paths));
+                                    headers.close();
+                                }
+                            }
+                        });
                         if crate::app::ui::AppMenu::item(menu, "Copy File Path").clicked() {
                             *action = Some(MasonryAction::CopyText(path.display().to_string()));
                             menu.close();

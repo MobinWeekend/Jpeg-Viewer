@@ -1,0 +1,10 @@
+{
+  "dot_hidden": true, "os_hidden": true, "hidden_files": true, "nomedia": true,
+  "exclusions_enabled": true,
+  "headers": [
+    { "name": "NSFW", "enabled": true, "keywords": [{ "text": "nsfw" }] },
+    { "name": "Sketchy", "enabled": true, "keywords": [{ "text": "sketchy" }] },
+    { "name": "Private", "enabled": true, "folders": [], "files": [], "keywords": [{ "text": "private", "exact": true, "applies_to": "folders" }] }
+  ],
+  "always_show": []
+}

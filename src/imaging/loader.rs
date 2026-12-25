@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// returned by the directory metadata query. This does not open or read image
 /// contents; dimensions remain lazy until a visible consumer requests them.
 pub fn load_directory_file_infos(path: &Path) -> Vec<IndexedFileInfo> {
+    let filter = crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), path);
     fs::read_dir(path)
         .ok()
         .into_iter()
@@ -21,7 +22,7 @@ pub fn load_directory_file_infos(path: &Path) -> Vec<IndexedFileInfo> {
                 // Reject unsupported extensions before asking the filesystem
                 // for metadata. `metadata` follows symlinks, preserving the
                 // previous Path::is_file behavior with one target stat.
-                if !is_supported_image(&path) {
+                if !is_supported_image(&path) || !filter.is_visible(&path, false) {
                     return None;
                 }
                 #[cfg(debug_assertions)]
@@ -61,6 +62,7 @@ pub fn load_directory_images_cancellable(
     let Ok(entries) = fs::read_dir(path) else {
         return Some(Vec::new());
     };
+    let filter = crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), path);
     let mut files = Vec::new();
     for entry in entries {
         if cancellation.load(Ordering::Acquire) {
@@ -70,7 +72,7 @@ pub fn load_directory_images_cancellable(
             continue;
         };
         let image_path = entry.path();
-        if !is_supported_image(&image_path) {
+        if !is_supported_image(&image_path) || !filter.is_visible(&image_path, false) {
             continue;
         }
         #[cfg(debug_assertions)]

@@ -187,6 +187,20 @@ impl crate::app::types::ViewerApp {
                     "Image is already in Queue.".into()
                 });
             }
+            MasonryAction::HideUnder(header, paths) => {
+                self.queue_status = Some(match crate::imaging::visibility::hide(&header, &paths) {
+                    Ok(()) => {
+                        self.workspace.tabs[tab_index].entries.retain(
+                            |entry| !matches!(entry, ImageEntry::File(p) if paths.contains(p)),
+                        );
+                        format!(
+                            "Hid {} item(s) under {header}. Undo from the Visibility menu.",
+                            paths.len()
+                        )
+                    }
+                    Err(error) => format!("Could not hide: {error}"),
+                });
+            }
             MasonryAction::AddToFavorites(path) => self.add_favorite_path(path),
             MasonryAction::Rename(path) => self.begin_rename(&path),
             MasonryAction::Reveal(path) => {

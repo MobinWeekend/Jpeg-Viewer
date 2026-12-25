@@ -92,6 +92,8 @@ fn sorted_directory_entries(folder: &Path) -> std::vec::IntoIter<fs::DirEntry> {
         .flatten()
         .filter_map(Result::ok)
         .collect();
+    let filter = crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), folder);
+    entries.retain(|e| filter.is_visible(&e.path(), e.path().is_dir()));
     entries.sort_by_key(|entry| entry.path());
     entries.into_iter()
 }
@@ -118,6 +120,7 @@ fn collect_folder_images_impl(
         let Ok(entries) = fs::read_dir(&folder) else {
             continue;
         };
+        let filter = crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), &folder);
         for entry in entries {
             if cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)) {
                 return None;
@@ -133,6 +136,9 @@ fn collect_folder_images_impl(
             let Ok(metadata) = entry.metadata() else {
                 continue;
             };
+            if !filter.is_visible(&path, metadata.is_dir()) {
+                continue;
+            }
             if metadata.is_dir() {
                 stack.push(path);
             } else if metadata.is_file() && is_supported_image(&path) {

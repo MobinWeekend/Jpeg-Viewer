@@ -376,6 +376,7 @@ enum ConflictResolution {
 /// Actions emitted by Masonry cards, context menus, and selection controls.
 #[derive(Clone)]
 enum MasonryAction {
+    HideUnder(String, Vec<PathBuf>),
     Open(ImageEntry),
     OpenNewTab(ImageEntry),
     Share(ImageEntry),
@@ -416,6 +417,7 @@ mod masonry_actions;
 mod masonry_group;
 mod masonry_search;
 pub(crate) mod tag_index;
+mod visibility_menu;
 
 // Compare rendering and shared entry/file helpers.
 mod compare;

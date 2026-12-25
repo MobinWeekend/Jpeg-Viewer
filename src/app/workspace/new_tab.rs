@@ -169,15 +169,15 @@ impl crate::app::types::ViewerApp {
     }
 
     pub(crate) fn welcome_recent_paths(&mut self) -> Vec<PathBuf> {
-        self.workspace.welcome_recent.clone()
+        crate::imaging::visibility::visible_paths(&self.workspace.welcome_recent)
     }
 
     pub(crate) fn welcome_pinned_paths(&mut self) -> Vec<PathBuf> {
-        self.workspace.welcome_pinned.clone()
+        crate::imaging::visibility::visible_paths(&self.workspace.welcome_pinned)
     }
 
     pub(crate) fn record_welcome_recent_path(&mut self, path: PathBuf) {
-        if !is_welcome_recent_path(&path) {
+        if !is_welcome_recent_path(&path) || !crate::imaging::visibility::is_path_visible(&path) {
             return;
         }
         self.ensure_welcome_data_loaded();
@@ -395,7 +395,7 @@ impl crate::app::types::ViewerApp {
 
     pub(crate) fn load_favorites_from_welcome(&mut self) {
         self.ensure_favorites_loaded();
-        let paths = self.favorite_paths.clone();
+        let paths = crate::imaging::visibility::visible_paths(&self.favorite_paths);
         if paths.is_empty() {
             self.queue_status = Some("Your Favorites list is empty.".into());
             return;

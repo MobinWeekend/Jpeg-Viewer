@@ -1018,6 +1018,9 @@ impl crate::app::types::ViewerApp {
                                         );
                                     }
                                 });
+                            if super::visibility_menu::show(controls) {
+                                reload_folder = true;
+                            }
                             if tab.folder_masonry {
                                 controls.checkbox(&mut tab.recursive, "Subfolders");
                                 if crate::app::ui::small_button(controls, "↻")
