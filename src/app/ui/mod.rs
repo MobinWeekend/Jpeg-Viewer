@@ -1,5 +1,6 @@
 mod buttons;
 mod central_panel;
+mod color_picker;
 #[cfg(debug_assertions)]
 pub(crate) mod debug_window;
 mod desktop_menu_bar;

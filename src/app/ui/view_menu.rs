@@ -2,16 +2,19 @@
 //! the display settings people change while looking at pictures.
 use crate::app::settings_menu::general::{apply_appearance_mode, reload_current_image_for_filter};
 use crate::app::types::ViewerApp;
+use crate::app::ui::color_picker::color_picker;
 use crate::app::ui::{AppButton, AppMenu, SvgIcon};
 use crate::input::shortcuts::ViewerCommand;
 use eframe::egui;
-use eframe::egui::containers::menu::SubMenuButton;
+use eframe::egui::containers::menu::{MenuState, SubMenu};
 
 const MENU_WIDTH: f32 = 270.0;
 /// Space between the menu frame and its contents, on top of the theme's margin.
 const MENU_PADDING: i8 = 8;
 /// Toolbar icon size, as a multiple of the global button size.
 const TOOLBAR_ICON_MULTIPLIER: f32 = 0.8;
+/// How long the pointer must rest on Open before its submenu appears.
+const OPEN_HOVER_DELAY_SECONDS: f64 = 0.5;
 
 // "Follow system" comes first, followed by black, four shades and white,
 // running strictly from dark to light in one row.
@@ -134,7 +137,8 @@ impl ViewerApp {
         });
     }
 
-    /// The Open icon, with a submenu of everything that can be opened.
+    /// The Open icon, with a submenu of everything that can be opened. It
+    /// appears on a click, or once the pointer has rested on the icon.
     fn open_menu_button(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, size: egui::Vec2) {
         let side = crate::ui_theme::scaled_text_size(
             ctx,
@@ -148,7 +152,38 @@ impl ViewerApp {
             .image_tint_follows_text_color(true),
             None => egui::Button::new("Open"),
         };
-        let (response, _) = SubMenuButton::from_button(button.min_size(size)).ui(ui, |ui| {
+        let open_id = egui::Id::unique("view_menu_open_submenu");
+        let hover_id = open_id.with("hover_start");
+        let was_open = ui.data(|data| data.get_temp::<bool>(open_id).unwrap_or(false));
+        let mut button = button.min_size(size);
+        if was_open {
+            button = button.fill(ui.visuals().widgets.open.weak_bg_fill);
+        }
+        let response = ui.add(button).accessible_name("Open");
+
+        let rested = if response.hovered() {
+            let now = ctx.input(|input| input.time);
+            let start = ui.data_mut(|data| *data.get_temp_mut_or(hover_id, now));
+            let remaining = OPEN_HOVER_DELAY_SECONDS - (now - start);
+            if remaining > 0.0 {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+            }
+            remaining <= 0.0
+        } else {
+            ui.data_mut(|data| data.remove::<f64>(hover_id));
+            false
+        };
+
+        // egui opens a submenu as soon as it is hovered, so only hand it the
+        // button after a click or a rest, and for as long as it stays open.
+        let submenu_id = SubMenu::id_from_widget_id(response.id);
+        let already_open = MenuState::from_ui(ui, |state, _| state.open_item == Some(submenu_id));
+        if !(response.clicked() || rested || already_open) {
+            ui.data_mut(|data| data.insert_temp(open_id, false));
+            response.on_hover_text("Open");
+            return;
+        }
+        let shown = SubMenu::new().show(ui, &response, |ui| {
             if AppMenu::icon_item(ui, SvgIcon::OpenFile, "Open file…").clicked() {
                 self.handle_command(ctx, ViewerCommand::OpenFile);
                 ui.close();
@@ -167,7 +202,7 @@ impl ViewerApp {
                 self.open_queue_file_dialog(ctx);
             }
         });
-        response.accessible_name("Open").on_hover_text("Open");
+        ui.data_mut(|data| data.insert_temp(open_id, shown.is_some()));
     }
 
     /// Pick a saved queue and show its images in the viewer.
@@ -212,6 +247,7 @@ impl ViewerApp {
                 let selected = current.eq_ignore_ascii_case(value);
                 if swatch(ui, cell_width, value, name, selected) {
                     background = value.to_owned();
+                    picker_open = false;
                     follow_system = value == "theme";
                 }
             }
@@ -220,19 +256,12 @@ impl ViewerApp {
             }
         });
         if picker_open {
-            let mut color =
+            let color =
                 crate::ui_theme::main_view_background_color(current, ui.visuals().dark_mode);
-            if egui::color_picker::color_picker_color32(
-                ui,
-                &mut color,
-                egui::color_picker::Alpha::Opaque,
-            ) {
-                background = format!(
-                    "custom:#{:02X}{:02X}{:02X}",
-                    color.r(),
-                    color.g(),
-                    color.b()
-                );
+            let mut rgb = [color.r(), color.g(), color.b()];
+            if color_picker(ui, picker_id.with("hsv"), &mut rgb) {
+                let [r, g, b] = rgb;
+                background = format!("custom:#{r:02X}{g:02X}{b:02X}");
             }
         }
         ui.data_mut(|data| data.insert_temp(picker_id, picker_open));
@@ -253,22 +282,9 @@ impl ViewerApp {
             // is behind it, so offer the opacity right next to the colors.
             let mut percent =
                 (crate::ui_theme::main_view_background_opacity(&settings, ctx) * 100.0).round();
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Opacity").weak());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(format!("{percent:.0}%")).strong());
-                });
-            });
-            let slider_changed = ui
-                .scope(|ui| {
-                    ui.spacing_mut().slider_width = ui.available_width().max(80.0);
-                    let slider = egui::Slider::new(&mut percent, 15.0..=100.0)
-                        .step_by(5.0)
-                        .show_value(false);
-                    ui.add(crate::ui_theme::BorderedSlider::new(slider))
-                        .changed()
-                })
-                .inner;
+            let shown = format!("{percent:.0}%");
+            let slider = egui::Slider::new(&mut percent, 15.0..=100.0).step_by(5.0);
+            let slider_changed = labeled_slider(ui, "Opacity", shown, slider);
             if slider_changed {
                 let _ = self.settings_manager.update(|value| {
                     value.main_view_background_opacity = percent / 100.0;
@@ -290,14 +306,9 @@ impl ViewerApp {
         }
         if checker {
             let mut size = settings.alpha_checkerboard_size;
-            if ui
-                .add(
-                    egui::Slider::new(&mut size, 12.0..=64.0)
-                        .step_by(2.0)
-                        .text("Size"),
-                )
-                .changed()
-            {
+            let shown = format!("{size:.0} px");
+            let slider = egui::Slider::new(&mut size, 12.0..=64.0).step_by(2.0);
+            if labeled_slider(ui, "Size", shown, slider) {
                 let _ = self
                     .settings_manager
                     .update(|value| value.alpha_checkerboard_size = size);
@@ -384,6 +395,22 @@ fn mode_for_background(background: &str) -> Option<&'static str> {
     let brightness =
         0.299 * f32::from(color.r()) + 0.587 * f32::from(color.g()) + 0.114 * f32::from(color.b());
     Some(if brightness >= 128.0 { "light" } else { "dark" })
+}
+
+/// A full-width slider under a row naming it and showing its value.
+fn labeled_slider(ui: &mut egui::Ui, label: &str, shown: String, slider: egui::Slider<'_>) -> bool {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(label).weak());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(shown).strong());
+        });
+    });
+    ui.scope(|ui| {
+        ui.spacing_mut().slider_width = ui.available_width().max(80.0);
+        ui.add(crate::ui_theme::BorderedSlider::new(slider.show_value(false)))
+            .changed()
+    })
+    .inner
 }
 
 /// A setting row with its label at the left edge and its switch at the right.
