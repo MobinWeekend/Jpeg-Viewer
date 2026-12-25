@@ -11,6 +11,7 @@ use zip::ZipArchive;
 
 pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
+    let visibility = crate::imaging::visibility::config();
 
     #[cfg(debug_assertions)]
     crate::io_metrics::archive_open();
@@ -47,7 +48,7 @@ pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
                 continue;
             }
         };
-        if is_supported_image(Path::new(&name)) {
+        if is_supported_image(Path::new(&name)) && visibility.member_visible(&name) {
             images.push(ImageEntry::Zip(ArchiveImage {
                 archive_path: path.to_path_buf(),
                 entry_index: i,
@@ -64,6 +65,7 @@ pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
 
 pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
+    let visibility = crate::imaging::visibility::config();
 
     #[cfg(debug_assertions)]
     crate::io_metrics::archive_open();
@@ -82,7 +84,7 @@ pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
 
         let name = entry.name().to_string();
 
-        if is_supported_image(Path::new(&name)) {
+        if is_supported_image(Path::new(&name)) && visibility.member_visible(&name) {
             images.push(ImageEntry::S7z(S7ArchiveImage {
                 archive_path: path.to_path_buf(),
                 name,
@@ -99,6 +101,7 @@ pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
 #[cfg(not(target_arch = "x86"))]
 pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
     let mut images = Vec::new();
+    let visibility = crate::imaging::visibility::config();
 
     #[cfg(debug_assertions)]
     crate::io_metrics::archive_open();
@@ -116,7 +119,7 @@ pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
         if !entry.is_directory() {
             let name = entry.filename.to_string_lossy().to_string();
 
-            if is_supported_image(Path::new(&name)) {
+            if is_supported_image(Path::new(&name)) && visibility.member_visible(&name) {
                 images.push(ImageEntry::Rar(RarArchiveImage {
                     archive_path: path.to_path_buf(),
                     name,

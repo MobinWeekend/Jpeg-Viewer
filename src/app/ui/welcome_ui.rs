@@ -1193,6 +1193,7 @@ fn welcome_preview_entry_at_depth(path: &Path, depth: u8) -> Option<ImageEntry> 
             let (paths, _) = crate::app::queues::read_queue(path).ok()?;
             paths
                 .into_iter()
+                .filter(|item| crate::imaging::visibility::is_path_visible(item))
                 .find_map(|item| welcome_preview_entry_at_depth(&item, depth + 1))
         }
         _ => None,

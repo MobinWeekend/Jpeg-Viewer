@@ -80,7 +80,7 @@ impl crate::app::types::ViewerApp {
             } else if path.is_file() && matches!(extension.as_str(), "jvq" | "txt") {
                 match crate::app::queues::read_queue(path) {
                     Ok((nested, _)) => {
-                        for item in nested {
+                        for item in crate::imaging::visibility::visible_paths(&nested) {
                             append_path(&item, entries, seen, depth + 1);
                         }
                         Vec::new()
@@ -99,7 +99,7 @@ impl crate::app::types::ViewerApp {
 
         let mut entries = Vec::new();
         let mut seen = HashSet::new();
-        for path in paths {
+        for path in &crate::imaging::visibility::visible_paths(paths) {
             append_path(path, &mut entries, &mut seen, 0);
         }
         if entries.is_empty() {

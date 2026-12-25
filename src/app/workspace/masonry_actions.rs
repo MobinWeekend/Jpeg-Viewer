@@ -190,11 +190,23 @@ impl crate::app::types::ViewerApp {
             MasonryAction::HideUnder(header, paths) => {
                 self.queue_status = Some(match crate::imaging::visibility::hide(&header, &paths) {
                     Ok(()) => {
-                        self.workspace.tabs[tab_index].entries.retain(
-                            |entry| !matches!(entry, ImageEntry::File(p) if paths.contains(p)),
-                        );
+                        // "Show all" or "Always Show" can keep a new rule's files visible.
+                        let mut hidden = 0;
+                        self.workspace.tabs[tab_index].entries.retain(|entry| {
+                            let hide = matches!(entry, ImageEntry::File(p)
+                                if paths.contains(p) && !crate::imaging::visibility::is_path_visible(p));
+                            hidden += usize::from(hide);
+                            !hide
+                        });
+                        let shown = paths.len().saturating_sub(hidden);
+                        let note = if shown > 0 {
+                            format!(" {shown} still shown by Show all or Always Show.")
+                        } else {
+                            String::new()
+                        };
+                        self.apply_visibility_change();
                         format!(
-                            "Hid {} item(s) under {header}. Undo from the Visibility menu.",
+                            "Added {} item(s) to {header}.{note} Undo from the Visibility menu.",
                             paths.len()
                         )
                     }

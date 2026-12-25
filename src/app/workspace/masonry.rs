@@ -246,6 +246,7 @@ impl crate::app::types::ViewerApp {
 
         let mut action: Option<MasonryAction> = None;
         let mut reload_folder = false;
+        let mut visibility_changed = false;
         let mut selected_sort_method = self.sort_method;
         let previous_tile_size = self.workspace.tabs[tab_index]
             .masonry_tile_size
@@ -1019,7 +1020,7 @@ impl crate::app::types::ViewerApp {
                                     }
                                 });
                             if super::visibility_menu::show(controls) {
-                                reload_folder = true;
+                                visibility_changed = true;
                             }
                             if tab.folder_masonry {
                                 controls.checkbox(&mut tab.recursive, "Subfolders");
@@ -1082,6 +1083,14 @@ impl crate::app::types::ViewerApp {
             tab.invalidate_masonry_layout();
         }
 
+        if visibility_changed {
+            self.apply_visibility_change();
+        }
+        if self.workspace.visibility_stale_tabs.remove(&tab_id) {
+            reload_folder = true;
+            ctx.request_repaint();
+        }
+
         if reload_folder {
             let (directory, recursive) = {
                 let tab = &self.workspace.tabs[tab_index];
@@ -1116,6 +1125,22 @@ impl crate::app::types::ViewerApp {
         if let Some(action) = action {
             self.handle_masonry_action(tab_index, action, ctx);
         }
+    }
+}
+
+impl crate::app::types::ViewerApp {
+    /// Invalidates whatever was built under the previous visibility rules.
+    pub(crate) fn apply_visibility_change(&mut self) {
+        let folder_tabs = self.workspace.tabs.iter().filter(|tab| tab.folder_masonry);
+        self.workspace
+            .visibility_stale_tabs
+            .extend(folder_tabs.map(|tab| tab.id));
+        // Home cards cache the image found inside each folder or playlist. Drop
+        // the jobs still running too, so they cannot restore an old preview.
+        self.home_preview_receivers
+            .retain(|(source, ..)| source.is_none());
+        self.workspace.welcome_preview_pending.clear();
+        self.workspace.welcome_thumbnail_sources.clear();
     }
 }
 

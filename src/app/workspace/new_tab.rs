@@ -315,7 +315,7 @@ impl crate::app::types::ViewerApp {
         };
         let mut image_paths = Vec::new();
         let mut seen = HashSet::new();
-        for item in paths {
+        for item in crate::imaging::visibility::visible_paths(&paths) {
             let expanded = if item.is_dir() {
                 crate::app::queues::collect_folder_images(&item)
             } else if item.is_file() && crate::imaging::helpers::is_supported_image(&item) {

@@ -58,6 +58,7 @@ impl ViewerApp {
                 let width = (ui.available_width() - 10.0).max(1.0);
                 ui.set_max_width(width);
                 self.info_file_name(ui, &metadata);
+                self.info_visibility(ui);
                 let editable = self.info_tag_path(&metadata).is_some();
                 if editable {
                     if crate::app::ui::button(ui, "Edit tags…")
@@ -123,6 +124,22 @@ impl ViewerApp {
                 .color(ui.visuals().warn_fg_color),
             );
         }
+    }
+
+    /// Says why an explicitly opened file is left out of folder listings.
+    fn info_visibility(&self, ui: &mut egui::Ui) {
+        let Some((path, true)) = self.info_current_path() else {
+            return;
+        };
+        let reasons = crate::imaging::visibility::path_reasons(&path);
+        if reasons.is_empty() {
+            return;
+        }
+        heading(ui, "Excluded by visibility rules");
+        for reason in reasons {
+            body(ui, &reason.to_string());
+        }
+        ui.add_space(SECTION_GAP);
     }
 
     fn info_date(&mut self, ui: &mut egui::Ui, metadata: &FileMetadata) {

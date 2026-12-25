@@ -694,14 +694,23 @@ fn prepare_workspace_session(
     Some((tabs, active_id, next_id, last_image_tab_id))
 }
 
+fn entry_visible(entry: &ImageEntry) -> bool {
+    use crate::imaging::visibility::{config, is_path_visible};
+    let (archive, name) = match entry {
+        ImageEntry::File(path) => return is_path_visible(path),
+        ImageEntry::Zip(item) => (&item.archive_path, &item.name),
+        ImageEntry::S7z(item) => (&item.archive_path, &item.name),
+        ImageEntry::Rar(item) => (&item.archive_path, &item.name),
+    };
+    is_path_visible(archive) && config().member_visible(name)
+}
+
 /// Validate restored sources and prime the shared file metadata cache on the
 /// worker. Workspace activation calls `index_path_if_missing`; a cache hit here
 /// prevents that activation path from issuing metadata queries on the UI thread.
 fn entry_source_available_and_index(entry: &ImageEntry) -> bool {
     // Restored sessions follow the current visibility rules.
-    if let ImageEntry::File(path) = entry
-        && !crate::imaging::visibility::is_path_visible(path)
-    {
+    if !entry_visible(entry) {
         return false;
     }
     match entry {

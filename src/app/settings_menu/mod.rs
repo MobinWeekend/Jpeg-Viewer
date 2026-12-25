@@ -12,6 +12,7 @@ mod theme_editor;
 mod transitions;
 pub(crate) mod updater;
 pub(crate) mod viewing;
+mod visibility;
 
 use crate::app::types::ViewerApp;
 use crate::app::ui::tricks;
@@ -191,10 +192,11 @@ enum SettingsPage {
     Advanced = 6,
     Updates = 7,
     SettingsFile = 8,
+    Visibility = 9,
 }
 
 impl SettingsPage {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Look,
         Self::General,
         Self::Viewing,
@@ -204,6 +206,7 @@ impl SettingsPage {
         Self::Advanced,
         Self::Updates,
         Self::SettingsFile,
+        Self::Visibility,
     ];
 
     fn from_index(index: u8) -> Self {
@@ -225,6 +228,7 @@ impl SettingsPage {
             Self::Advanced => "Advanced",
             Self::Updates => "Updates",
             Self::SettingsFile => "Settings file",
+            Self::Visibility => "Visibility & Exclusions",
         }
     }
 
@@ -241,6 +245,7 @@ impl SettingsPage {
             Self::Advanced => "Performance, caching, frame limits, and low-level options.",
             Self::Updates => "Release checks and application updates.",
             Self::SettingsFile => "Configuration file location and diagnostics.",
+            Self::Visibility => "Choose which files and folders are left out of the app.",
         }
     }
 
@@ -255,6 +260,7 @@ impl SettingsPage {
             Self::Advanced => crate::app::ui::SvgIcon::Performance,
             Self::Updates => crate::app::ui::SvgIcon::Updates,
             Self::SettingsFile => crate::app::ui::SvgIcon::SettingsFile,
+            Self::Visibility => crate::app::ui::SvgIcon::Inspect,
         }
     }
 }
@@ -787,6 +793,7 @@ fn render_settings_window_contents_inner(
                                 SettingsPage::Advanced => advanced::render(app, content, ctx),
                                 SettingsPage::Updates => settings_search_anchor(content, "page_updates", |content| updater::ui::render(app, content, ctx)),
                                 SettingsPage::SettingsFile => settings_search_anchor(content, "page_settings_file", |content| settings_file::render(app, content, ctx)),
+                                SettingsPage::Visibility => visibility::render(app, content, ctx),
                             }
                             content.add_space(12.0);
                         });

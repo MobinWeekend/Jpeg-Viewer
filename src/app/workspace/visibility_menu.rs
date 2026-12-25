@@ -5,7 +5,20 @@ use eframe::egui;
 /// Returns true when a switch changed and the folder should be reloaded.
 pub(super) fn show(ui: &mut egui::Ui) -> bool {
     let mut changed = false;
-    ui.menu_button("Visibility", |ui| {
+    let problem = visibility::problem();
+    let label = if problem.is_some() { "Visibility ⚠" } else { "Visibility" };
+    ui.menu_button(label, |ui| {
+        if let Some(problem) = &problem {
+            ui.set_max_width(320.0);
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!(
+                    "visibility.json could not be loaded: {problem}\n\
+                     Using the last valid rules (none if this happened at startup)."
+                ),
+            );
+            ui.separator();
+        }
         let mut session = visibility::session();
         let (mut list, headers) = visibility::header_states();
         changed |= ui.checkbox(&mut session.show_all, "Show all hidden items").changed();

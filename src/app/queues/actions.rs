@@ -212,6 +212,8 @@ impl ViewerApp {
         for favorite in &self.favorite_paths {
             if paths_equal(favorite, &selected_path) {
                 selected_index = entries.len();
+            } else if !crate::imaging::visibility::is_path_visible(favorite) {
+                continue;
             }
             if favorite.is_dir() {
                 entries.extend(
@@ -441,10 +443,16 @@ impl ViewerApp {
     }
 
     pub fn open_queue_in_viewer(&mut self, ctx: &egui::Context) -> bool {
-        self.open_queue_in_viewer_at(ctx, 0)
+        self.play_queue(ctx, 0, false)
     }
 
     pub(super) fn open_queue_in_viewer_at(&mut self, ctx: &egui::Context, index: usize) -> bool {
+        self.play_queue(ctx, index, true)
+    }
+
+    /// `picked` is true when the person chose the item at `index`, rather than
+    /// playing the queue from the start.
+    fn play_queue(&mut self, ctx: &egui::Context, index: usize, picked: bool) -> bool {
         if self.queue_paths.is_empty() {
             return false;
         }
@@ -453,6 +461,11 @@ impl ViewerApp {
         let mut entries = Vec::new();
         let mut target_index = 0usize;
         for (queue_index, path) in self.queue_paths.iter().enumerate() {
+            // Excluded items stay in the queue but are skipped during playback,
+            // except the one that was picked.
+            if !(picked && queue_index == index) && !crate::imaging::visibility::is_path_visible(path) {
+                continue;
+            }
             let folder_images = if path.is_dir() {
                 collect_folder_images(path)
             } else {
@@ -473,14 +486,14 @@ impl ViewerApp {
         }
         if entries.is_empty() {
             self.queue_status = Some(
-                "Queue has no readable images. Folder entries may be empty or unavailable.".into(),
+                "Queue has no readable images. Entries may be empty, unavailable or excluded.".into(),
             );
             return false;
         }
         if !self.prepare_for_image_change_with_action(
             "Opening the queue will replace the current image collection.",
             move |app, ctx| {
-                app.open_queue_in_viewer_at(ctx, index);
+                app.play_queue(ctx, index, picked);
             },
         ) {
             return false;
