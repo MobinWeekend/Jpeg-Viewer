@@ -702,7 +702,8 @@ fn decode_entry_bytes_with_source(
         .and_then(std::path::Path::extension)
         .and_then(|extension| extension.to_str())
         .and_then(crate::imaging::core::ImageFormat::from_extension)
-        == Some(crate::imaging::core::ImageFormat::CameraRaw);
+        == Some(crate::imaging::core::ImageFormat::CameraRaw)
+        && !crate::decoder::format_detection::is_plain_tiff(&bytes);
     // Some RAW files arrive from archives or have misleading extensions. Use
     // content detection as a second signal before deciding to develop sensor data.
     let detected_format =

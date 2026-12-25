@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 const HEADING_SIZE: f32 = 13.5;
 const BODY_SIZE: f32 = 13.0;
 const SECTION_GAP: f32 = 16.0;
-const PENCIL_COLUMN: f32 = 34.0;
 const HISTOGRAM_HEIGHT: f32 = 118.0;
 const EXIF_DATE: &str = "%Y-%m-%d %H:%M:%S";
 
@@ -372,6 +371,45 @@ fn body(ui: &mut egui::Ui, value: &str) {
     ui.add(egui::Label::new(text(ui, value, BODY_SIZE)).wrap());
 }
 
+/// Lay out `content` with an optional pencil button at the right edge, and
+/// return whether it was clicked.
+///
+/// The button is placed first so the content gets exactly the space left over.
+/// Its width depends on the theme and text scale; reserving a fixed column made
+/// rows overflow and the resizable sidebar grow a little on every frame.
+fn with_pencil(
+    ui: &mut egui::Ui,
+    edit_label: Option<&str>,
+    content: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    let mut clicked = false;
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 0.0),
+        egui::Layout::right_to_left(egui::Align::Min),
+        |ui| {
+            if let Some(label) = edit_label {
+                clicked = crate::app::ui::small_icon_button(
+                    ui,
+                    crate::app::ui::SvgIcon::ContextRename,
+                    label,
+                )
+                .on_hover_text(label)
+                .clicked();
+            }
+            let width = ui.available_width().max(1.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(width);
+                    content(ui);
+                },
+            );
+        },
+    );
+    clicked
+}
+
 /// Heading and lines, with an optional pencil button on the right.
 fn editable_section(
     ui: &mut egui::Ui,
@@ -379,28 +417,10 @@ fn editable_section(
     lines: &[String],
     edit_label: Option<&str>,
 ) -> bool {
-    let mut clicked = false;
-    let width = ui.available_width();
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(
-            egui::vec2((width - PENCIL_COLUMN).max(1.0), 0.0),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.set_width((width - PENCIL_COLUMN).max(1.0));
-                heading(ui, title);
-                for line in lines {
-                    body(ui, line);
-                }
-            },
-        );
-        if let Some(label) = edit_label {
-            clicked = crate::app::ui::small_icon_button(
-                ui,
-                crate::app::ui::SvgIcon::ContextRename,
-                label,
-            )
-            .on_hover_text(label)
-            .clicked();
+    let clicked = with_pencil(ui, edit_label, |ui| {
+        heading(ui, title);
+        for line in lines {
+            body(ui, line);
         }
     });
     ui.add_space(SECTION_GAP);
@@ -830,32 +850,16 @@ fn info_additional(ui: &mut egui::Ui, metadata: &FileMetadata, editable: bool) {
                                 body(ui, &label);
                             },
                         );
-                        let value_width = if field.is_some() {
-                            (ui.available_width() - PENCIL_COLUMN).max(1.0)
-                        } else {
-                            ui.available_width()
-                        };
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(value_width, 0.0),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                ui.set_width(value_width);
-                                let response =
-                                    ui.add(egui::Label::new(text(ui, &value, BODY_SIZE)).wrap());
-                                if let Some(details) = &details {
-                                    response.on_hover_text(details);
-                                }
-                            },
-                        );
-                        if let Some(field) = field
-                            && crate::app::ui::small_icon_button(
-                                ui,
-                                crate::app::ui::SvgIcon::ContextRename,
-                                field.label,
-                            )
-                            .on_hover_text(format!("Edit {}", field.label.to_lowercase()))
-                            .clicked()
-                        {
+                        let edit_label =
+                            field.map(|field| format!("Edit {}", field.label.to_lowercase()));
+                        let clicked = with_pencil(ui, edit_label.as_deref(), |ui| {
+                            let response =
+                                ui.add(egui::Label::new(text(ui, &value, BODY_SIZE)).wrap());
+                            if let Some(details) = &details {
+                                response.on_hover_text(details);
+                            }
+                        });
+                        if clicked && let Some(field) = field {
                             request_tag_edit(ui.ctx(), field.label);
                         }
                     });

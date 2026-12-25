@@ -16,6 +16,10 @@ pub fn detect_format(bytes: &[u8]) -> Option<ImageFormat> {
     // RAW containers often resemble TIFF and may not have a unique extension
     // available (for example, when opened from an archive). Prefer the RAW
     // classifier before generic signature detection.
+    // Ordinary TIFFs are checked first: zenraw also reports many of them as RAW.
+    if is_plain_tiff(bytes) {
+        return Some(ImageFormat::Tiff);
+    }
     if zenraw::is_raw_file(bytes) {
         return Some(ImageFormat::CameraRaw);
     }
@@ -27,6 +31,61 @@ pub fn detect_format(bytes: &[u8]) -> Option<ImageFormat> {
     }
 
     detect_fallback_format(bytes)
+}
+
+/// Whether the bytes are an ordinary raster TIFF rather than a TIFF-based
+/// camera RAW, even if the file carries a RAW extension such as `.cr2`.
+///
+/// This is deliberately conservative. A file is only "plain" when its first
+/// IFD holds a full-size display image and has none of the marks of a camera
+/// file: the CR2 signature, a camera Make, or a DNG version.
+pub(crate) fn is_plain_tiff(bytes: &[u8]) -> bool {
+    const NEW_SUBFILE_TYPE: u16 = 254;
+    const PHOTOMETRIC: u16 = 262;
+    const MAKE: u16 = 271;
+    const DNG_VERSION: u16 = 50706;
+
+    let little_endian = match bytes.get(..4) {
+        Some(b"II*\0") => true,
+        Some(b"MM\0*") => false,
+        _ => return false,
+    };
+    if bytes.get(8..10) == Some(b"CR".as_slice()) {
+        return false;
+    }
+    let read = |offset: usize, length: usize| -> Option<u32> {
+        let slice = bytes.get(offset..offset.checked_add(length)?)?;
+        let push = |value: u32, byte: &u8| (value << 8) | u32::from(*byte);
+        Some(if little_endian {
+            slice.iter().rev().fold(0, push)
+        } else {
+            slice.iter().fold(0, push)
+        })
+    };
+    let Some(ifd) = read(4, 4).map(|offset| offset as usize) else {
+        return false;
+    };
+    let Some(count) = read(ifd, 2) else {
+        return false;
+    };
+
+    let mut ordinary_photometric = false;
+    for index in 0..count as usize {
+        let entry = ifd.saturating_add(2 + index * 12);
+        let (Some(tag), Some(kind)) = (read(entry, 2), read(entry.saturating_add(2), 2)) else {
+            return false;
+        };
+        // Inline SHORT (type 3) values use two bytes; LONG values use four.
+        let value = read(entry.saturating_add(8), if kind == 3 { 2 } else { 4 });
+        match tag as u16 {
+            MAKE | DNG_VERSION => return false,
+            NEW_SUBFILE_TYPE if value.is_some_and(|value| value & 1 != 0) => return false,
+            // Gray, RGB, palette or CMYK; RAW sensor data uses other values.
+            PHOTOMETRIC => ordinary_photometric = matches!(value, Some(0..=3 | 5)),
+            _ => {}
+        }
+    }
+    ordinary_photometric
 }
 
 /// Convert an `infer` type into our internal `ImageFormat`.
@@ -196,8 +255,10 @@ pub(crate) fn load_shared_bytes_with_detection_and_source(
         .and_then(std::path::Path::extension)
         .and_then(|extension| extension.to_str())
         .and_then(ImageFormat::from_extension);
-    let format = extension_format
-        .filter(|format| *format == ImageFormat::CameraRaw)
+    let plain_tiff = is_plain_tiff(source);
+    let format = plain_tiff
+        .then_some(ImageFormat::Tiff)
+        .or_else(|| extension_format.filter(|format| *format == ImageFormat::CameraRaw))
         .or(known_format)
         .or_else(|| detect_format(source))
         .or(extension_format)
@@ -254,6 +315,31 @@ mod tests {
         bytes[14..16].copy_from_slice(&height.to_le_bytes());
         bytes[16] = depth;
         bytes
+    }
+
+    /// A little-endian TIFF header followed by one IFD of SHORT tags.
+    fn tiff_with_tags(tags: &[(u16, u16)]) -> Vec<u8> {
+        let mut bytes = b"II*\0\x08\0\0\0".to_vec();
+        bytes.extend((tags.len() as u16).to_le_bytes());
+        for (tag, value) in tags {
+            bytes.extend(tag.to_le_bytes());
+            bytes.extend(3u16.to_le_bytes());
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend(u32::from(*value).to_le_bytes());
+        }
+        bytes.extend(0u32.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn plain_tiff_is_told_apart_from_camera_raw() {
+        assert!(is_plain_tiff(&tiff_with_tags(&[(262, 2)])));
+        // Camera Make, DNG version, reduced preview and CFA data.
+        assert!(!is_plain_tiff(&tiff_with_tags(&[(262, 2), (271, 1)])));
+        assert!(!is_plain_tiff(&tiff_with_tags(&[(262, 2), (50706, 1)])));
+        assert!(!is_plain_tiff(&tiff_with_tags(&[(254, 1), (262, 2)])));
+        assert!(!is_plain_tiff(&tiff_with_tags(&[(262, 32803)])));
+        assert!(!is_plain_tiff(b"II*\0"));
     }
 
     #[test]

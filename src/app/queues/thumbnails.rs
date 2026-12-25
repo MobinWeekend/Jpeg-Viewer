@@ -1318,12 +1318,13 @@ fn decode_file_thumbnail_fallback(
     source_aspect_ratio = source_aspect_ratio
         .or_else(|| source_dimensions.map(|(width, height)| width as f32 / height as f32));
 
-    let is_raw = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .and_then(crate::imaging::core::ImageFormat::from_extension)
-        == Some(crate::imaging::core::ImageFormat::CameraRaw)
-        || zenraw::is_raw_file(&bytes);
+    let is_raw = !crate::decoder::format_detection::is_plain_tiff(&bytes)
+        && (path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .and_then(crate::imaging::core::ImageFormat::from_extension)
+            == Some(crate::imaging::core::ImageFormat::CameraRaw)
+            || zenraw::is_raw_file(&bytes));
     let output_limit = thumbnail_output_limit_for_format(target_size, source_dimensions, known_format);
     let decoder_target_size = target_size.min(MAX_JPEG_VIEWER_DECODE_THUMBNAIL_SIZE).max(1);
 
@@ -3181,15 +3182,20 @@ impl ViewerApp {
                         crate::imaging::entry::ImageEntry::S7z(item) => item.name.clone(),
                         crate::imaging::entry::ImageEntry::Rar(item) => item.name.clone(),
                     };
-                    let known_format = known_format.or_else(|| {
-                        std::path::Path::new(&name)
-                            .extension()
-                            .and_then(|extension| extension.to_str())
-                            .and_then(crate::imaging::core::ImageFormat::from_extension)
-                    });
-                    let is_raw = known_format
-                        == Some(crate::imaging::core::ImageFormat::CameraRaw)
-                        || zenraw::is_raw_file(&bytes);
+                    let plain_tiff = crate::decoder::format_detection::is_plain_tiff(&bytes);
+                    let known_format = if plain_tiff {
+                        Some(crate::imaging::core::ImageFormat::Tiff)
+                    } else {
+                        known_format.or_else(|| {
+                            std::path::Path::new(&name)
+                                .extension()
+                                .and_then(|extension| extension.to_str())
+                                .and_then(crate::imaging::core::ImageFormat::from_extension)
+                        })
+                    };
+                    let is_raw = !plain_tiff
+                        && (known_format == Some(crate::imaging::core::ImageFormat::CameraRaw)
+                            || zenraw::is_raw_file(&bytes));
                     let source_aspect_ratio =
                         source_dimensions.map(|(width, height)| width as f32 / height as f32);
                     if decoder_cancellation.load(Ordering::Acquire) {
