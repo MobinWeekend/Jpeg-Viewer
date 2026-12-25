@@ -1,10 +1,12 @@
 # File-type icons
 
-One PNG per format. To change an icon:
+Two SVGs per format:
 
-1. Replace `<name>.png` here with your art (square, 1024x1024, transparent background).
-2. Run `python scripts/file_icons.py` (needs Pillow: `pip install pillow`).
-3. Commit the PNG and the regenerated `packaging/icons/filetypes/` folder.
+- `<name>.svg`: the full design, used above 48 px.
+- `<name>-small.svg`: the large-label design, used at 48 px and below.
 
-To give one size different art (for example a simpler 16 px icon), edit the
-generator, because every size is currently scaled from the single PNG.
+Edit them, then run `python scripts/file_icons.py` and commit the SVGs together
+with `packaging/icons/filetypes/`. The script needs Pillow (`pip install pillow`)
+and Inkscape or rsvg-convert. Set `INKSCAPE` if Inkscape is not found.
+
+Labels are stored as paths, so no font is needed to render them.

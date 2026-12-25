@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """Build the per-format document icons for Windows, macOS, and Linux.
 
-Edit assets/icons/filetypes/<key>.png (square, ideally 1024x1024), then run:
+Each format has two designs in assets/icons/filetypes:
 
-    python scripts/file_icons.py
+    <key>.svg        used above 48 px
+    <key>-small.svg  used at 48 px and below
 
-A missing source PNG is replaced by a placeholder; existing art is never
-overwritten. The generated files under packaging/icons/filetypes are committed,
-so builds do not need Python imaging libraries. Requires Pillow to run.
+Edit them, then run `python scripts/file_icons.py`. It needs Pillow, plus
+Inkscape or rsvg-convert to render the SVGs (set INKSCAPE to the executable if
+it is not found). The generated files under packaging/icons/filetypes are
+committed, so builds need none of these tools.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,39 +25,37 @@ SOURCES = ROOT / "assets/icons/filetypes"
 OUTPUT = ROOT / "packaging/icons/filetypes"
 APP_ID = "com.jpegviewer.JpegViewer"
 
-# key: (placeholder label, placeholder color, extensions)
 # Order matters: it fixes the Windows resource IDs (101, 102, ...). Append only.
 TYPES = {
-    "jpeg": ("JPEG", "#d9822b", ("jpg", "jpeg", "jpe")),
-    "png": ("PNG", "#2b7bd9", ("png",)),
-    "gif": ("GIF", "#8e44ad", ("gif",)),
-    "bmp": ("BMP", "#607d8b", ("bmp",)),
-    "webp": ("WEBP", "#2e9e5b", ("webp",)),
-    "tiff": ("TIFF", "#795548", ("tif", "tiff")),
-    "avif": ("AVIF", "#c0398b", ("avif",)),
-    "heif": ("HEIC", "#d9443f", ("heic", "heif")),
-    "jxl": ("JXL", "#00897b", ("jxl",)),
-    "svg": ("SVG", "#e0a800", ("svg",)),
-    "ico": ("ICO", "#3949ab", ("ico",)),
-    "tga": ("TGA", "#6d8b32", ("tga",)),
-    "dds": ("DDS", "#455a64", ("dds",)),
-    "exr": ("EXR", "#5e35b1", ("exr",)),
-    "hdr": ("HDR", "#ef6c00", ("hdr",)),
-    "qoi": ("QOI", "#00838f", ("qoi",)),
-    "farbfeld": ("FF", "#8d6e63", ("ff",)),
-    "pnm": ("PNM", "#757575", ("pnm",)),
-    "raw": ("RAW", "#263238", (
-        "cr2", "cr3", "nef", "nrw", "arw", "dng", "raf", "orf", "rw2", "pef",
-        "srw", "3fr", "fff", "iiq", "kdc", "mos", "mrw", "rwl", "x3f",
-    )),
-    "zip": ("ZIP", "#a1887f", ("zip",)),
-    "7z": ("7Z", "#546e7a", ("7z",)),
-    "rar": ("RAR", "#7b1f4b", ("rar",)),
-    "queue": ("JVQ", "#1565c0", ("jvq",)),
+    "jpeg": ("jpg", "jpeg", "jpe"),
+    "png": ("png",),
+    "gif": ("gif",),
+    "bmp": ("bmp",),
+    "webp": ("webp",),
+    "tiff": ("tif", "tiff"),
+    "avif": ("avif",),
+    "heif": ("heic", "heif"),
+    "jxl": ("jxl",),
+    "svg": ("svg",),
+    "ico": ("ico",),
+    "tga": ("tga",),
+    "dds": ("dds",),
+    "exr": ("exr",),
+    "hdr": ("hdr",),
+    "qoi": ("qoi",),
+    "farbfeld": ("ff",),
+    "pnm": ("pnm",),
+    "raw": ("cr2", "cr3", "nef", "nrw", "arw", "dng", "raf", "orf", "rw2", "pef", "srw", "3fr", "fff", "iiq", "kdc", "mos", "mrw", "rwl", "x3f"),
+    "zip": ("zip",),
+    "7z": ("7z",),
+    "rar": ("rar",),
+    "queue": ("jvq",),
 }
 
 ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+ICNS_SIZES = (32, 64, 128, 256, 512, 1024)
 LINUX_SIZES = (16, 22, 24, 32, 48, 64, 128, 256, 512)
+SMALL_LIMIT = 48
 
 
 def linux_icon_name(key: str) -> str:
@@ -60,50 +63,64 @@ def linux_icon_name(key: str) -> str:
     return f"{APP_ID}-{key}"
 
 
-def placeholder(label: str, color: str):
-    from PIL import Image, ImageDraw, ImageFont
-
-    image = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    page = [(192, 64), (640, 64), (832, 256), (832, 960), (192, 960)]
-    draw.polygon(page, fill="#f5f5f5")
-    draw.line(page + page[:1], fill="#777777", width=24, joint="curve")
-    draw.polygon([(640, 64), (640, 256), (832, 256)], fill="#cccccc")
-    draw.rounded_rectangle((96, 520, 928, 840), radius=48, fill=color)
-    size = 230
-    while True:
-        font = ImageFont.load_default(size=size)
-        if draw.textlength(label, font=font) <= 740:
-            break
-        size -= 10
-    draw.text((512, 680), label, font=font, fill="white", anchor="mm",
-              stroke_width=6, stroke_fill="white")
-    return image
+def find_renderer():
+    """Return a function building the command that renders one SVG to a PNG."""
+    candidates = (
+        os.environ.get("INKSCAPE"),
+        shutil.which("inkscape"),
+        r"C:\Program Files\Inkscape\bin\inkscape.com",
+        "/Applications/Inkscape.app/Contents/MacOS/inkscape",
+    )
+    for inkscape in candidates:
+        if inkscape and Path(inkscape).is_file():
+            return lambda source, target, size: [
+                inkscape, str(source), "--export-type=png",
+                f"--export-filename={target}", "-w", str(size), "-h", str(size),
+            ]
+    rsvg = shutil.which("rsvg-convert")
+    if rsvg:
+        return lambda source, target, size: [
+            rsvg, "-w", str(size), "-h", str(size), "-o", str(target), str(source),
+        ]
+    raise SystemExit("Install Inkscape or rsvg-convert to render the SVG icons.")
 
 
 def main() -> None:
     from PIL import Image
 
-    SOURCES.mkdir(parents=True, exist_ok=True)
+    command = find_renderer()
+    missing = [
+        f"{key}{suffix}.svg" for key in TYPES for suffix in ("", "-small")
+        if not (SOURCES / f"{key}{suffix}.svg").is_file()
+    ]
+    if missing:
+        raise SystemExit(f"Missing sources in {SOURCES}: {', '.join(missing)}")
+
     shutil.rmtree(OUTPUT, ignore_errors=True)
     (OUTPUT / "windows").mkdir(parents=True)
     (OUTPUT / "macos").mkdir()
-    for key, (label, color, _extensions) in TYPES.items():
-        source = SOURCES / f"{key}.png"
-        if not source.exists():
-            placeholder(label, color).save(source, optimize=True)
-        with Image.open(source) as opened:
-            art = opened.convert("RGBA")
-        if art.width != art.height:
-            raise SystemExit(f"{source} must be square, got {art.width}x{art.height}")
-        art = art.resize((1024, 1024), Image.Resampling.LANCZOS)
-        art.save(OUTPUT / f"windows/{key}.ico", sizes=[(s, s) for s in ICO_SIZES])
-        art.save(OUTPUT / f"macos/{key}.icns")
-        for size in LINUX_SIZES:
-            folder = OUTPUT / f"linux/hicolor/{size}x{size}/mimetypes"
-            folder.mkdir(parents=True, exist_ok=True)
-            art.resize((size, size), Image.Resampling.LANCZOS).save(
-                folder / f"{linux_icon_name(key)}.png", optimize=True)
+    sizes = sorted({*ICO_SIZES, *ICNS_SIZES, *LINUX_SIZES})
+    with tempfile.TemporaryDirectory() as temporary:
+        for key in TYPES:
+            art = {}
+            for size in sizes:
+                suffix = "-small" if size <= SMALL_LIMIT else ""
+                target = Path(temporary) / f"{key}-{size}.png"
+                subprocess.run(command(SOURCES / f"{key}{suffix}.svg", target, size),
+                               check=True, capture_output=True)
+                with Image.open(target) as opened:
+                    art[size] = opened.convert("RGBA")
+            art[ICO_SIZES[-1]].save(
+                OUTPUT / f"windows/{key}.ico",
+                sizes=[(size, size) for size in ICO_SIZES],
+                append_images=[art[size] for size in ICO_SIZES[:-1]],
+            )
+            art[1024].save(OUTPUT / f"macos/{key}.icns",
+                           append_images=[art[size] for size in ICNS_SIZES[:-1]])
+            for size in LINUX_SIZES:
+                folder = OUTPUT / f"linux/hicolor/{size}x{size}/mimetypes"
+                folder.mkdir(parents=True, exist_ok=True)
+                art[size].save(folder / f"{linux_icon_name(key)}.png", optimize=True)
     print(f"Built {len(TYPES)} file-type icons in {OUTPUT}")
 
 

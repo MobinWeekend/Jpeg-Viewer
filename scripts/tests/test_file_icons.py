@@ -19,7 +19,8 @@ def read(relative):
 class FileIconTests(unittest.TestCase):
     def test_every_type_has_all_icon_files(self):
         for key in TYPES:
-            self.assertTrue((ROOT / f"assets/icons/filetypes/{key}.png").is_file(), key)
+            for suffix in ("", "-small"):
+                self.assertTrue((ROOT / f"assets/icons/filetypes/{key}{suffix}.svg").is_file(), key)
             self.assertTrue((ICONS / f"windows/{key}.ico").is_file(), key)
             self.assertTrue((ICONS / f"macos/{key}.icns").is_file(), key)
             for size in LINUX_SIZES:
@@ -30,7 +31,7 @@ class FileIconTests(unittest.TestCase):
         source = read("src/imaging/core.rs")
         block = source[source.index("fn extensions(self)"):source.index("fn preferred_extension")]
         supported = set(re.findall(r'"([a-z0-9]+)"', block))
-        covered = {ext for _, _, exts in TYPES.values() for ext in exts}
+        covered = {ext for exts in TYPES.values() for ext in exts}
         self.assertEqual(set(), supported - covered)
 
     def test_windows_registration_matches_resource_ids(self):
@@ -38,7 +39,7 @@ class FileIconTests(unittest.TestCase):
         build = read("build.rs")
         block = build[build.index("for (index, name) in ["):build.index(".iter()", build.index("for (index, name) in ["))]
         self.assertEqual(list(TYPES), re.findall(r'"([a-z0-9]+)"', block))
-        for index, (key, (_, _, extensions)) in enumerate(TYPES.items()):
+        for index, (key, extensions) in enumerate(TYPES.items()):
             self.assertIn(
                 f'JPEGViewer.{key}\\DefaultIcon"; ValueType: string; ValueName: ""; '
                 f'ValueData: "{{app}}\\jpeg_viewer.exe,-{101 + index}"',
