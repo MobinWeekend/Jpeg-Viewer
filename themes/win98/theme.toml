@@ -198,6 +198,7 @@ text = "#EEF0F3"
 text_muted = "#AEB4BC"
 border = "#52555A"
 accent = "#2E6BBD"
+link = "#7FB2FF"
 
 [dark.geometry]
 density = "compact"

@@ -360,10 +360,6 @@ fn menu_style_modifier(ctx: &egui::Context) -> egui::style::StyleModifier {
             style.visuals.selection.stroke.color = foreground;
             style.visuals.widgets.open.fg_stroke.color = foreground;
         }
-        if let Some(disabled) = tokens.context_menu_disabled_foreground {
-            style.visuals.weak_text_color = Some(disabled);
-            style.visuals.weak_text_alpha = 1.0;
-        }
         if let Some(separator) = tokens.context_menu_separator {
             style.visuals.widgets.noninteractive.bg_stroke =
                 egui::Stroke::new(metrics.separator_stroke, separator);

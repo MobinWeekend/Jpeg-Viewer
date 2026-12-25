@@ -8,6 +8,10 @@ use eframe::egui;
 use eframe::egui::containers::menu::SubMenuButton;
 
 const MENU_WIDTH: f32 = 270.0;
+/// Space between the menu frame and its contents, on top of the theme's margin.
+const MENU_PADDING: i8 = 8;
+/// Toolbar icon size, as a multiple of the global button size.
+const TOOLBAR_ICON_MULTIPLIER: f32 = 0.8;
 
 // "Follow system" comes first, followed by black, four shades and white,
 // running strictly from dark to light in one row.
@@ -44,12 +48,23 @@ impl ViewerApp {
         }
         // Toggles keep the menu open so their effect can be compared live.
         AppMenu::persistent_context_menu(response, |menu| {
-            menu.set_min_width(MENU_WIDTH);
-            menu.set_max_width(MENU_WIDTH);
+            let outer_width = MENU_WIDTH + 2.0 * f32::from(MENU_PADDING);
+            menu.set_min_width(outer_width);
+            menu.set_max_width(outer_width);
             let max_height = (ctx.content_rect().height() - 40.0).max(160.0);
+            // A new popup is laid out against egui's default area (400 high),
+            // so also ask for the full height to avoid scrolling needlessly.
             egui::ScrollArea::vertical()
                 .max_height(max_height)
-                .show(menu, |ui| self.view_menu_contents(ui, ctx));
+                .min_scrolled_height(max_height)
+                .show(menu, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::same(MENU_PADDING))
+                        .show(ui, |ui| {
+                            ui.set_width(MENU_WIDTH);
+                            self.view_menu_contents(ui, ctx);
+                        });
+                });
         });
     }
 
@@ -61,16 +76,8 @@ impl ViewerApp {
         } else {
             (SvgIcon::Slideshow, "Start slideshow")
         };
-        // One button switches between fit and actual size.
-        let zoom = if self.b_fit_to_window {
-            (
-                SvgIcon::OneToOne,
-                "Actual size (100%)",
-                ViewerCommand::ResetZoom,
-            )
-        } else {
-            (SvgIcon::Fit, "Fit to window", ViewerCommand::MakeFit)
-        };
+        // The same fit / 100% toggle as the hamburger menu.
+        let zoom = self.zoom_toggle();
         let actions = [
             (zoom.0, zoom.1, Some(zoom.2)),
             (
@@ -92,6 +99,11 @@ impl ViewerApp {
                 },
                 None,
             ),
+            (
+                SvgIcon::Settings,
+                "All settings…",
+                Some(ViewerCommand::Settings),
+            ),
         ];
         ui.horizontal(|ui| {
             // The Open button plus the actions share the row equally.
@@ -102,13 +114,21 @@ impl ViewerApp {
             for (icon, name, command) in actions {
                 let button = AppButton::icon_only(icon, name)
                     .tooltip(name)
+                    .icon_size_multiplier(TOOLBAR_ICON_MULTIPLIER)
                     .selected(command.is_none() && self.inspect_mode);
                 if ui.add_sized([width, 34.0], button).clicked() {
+                    // As in the hamburger menu, zooming keeps the menu open.
+                    let keep_open = matches!(
+                        command,
+                        Some(ViewerCommand::MakeFit | ViewerCommand::ResetZoom)
+                    );
                     match command {
                         Some(command) => self.handle_command(ctx, command),
                         None => self.toggle_inspect_mode(ctx),
                     }
-                    ui.close();
+                    if !keep_open {
+                        ui.close();
+                    }
                 }
             }
         });
@@ -116,7 +136,10 @@ impl ViewerApp {
 
     /// The Open icon, with a submenu of everything that can be opened.
     fn open_menu_button(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, size: egui::Vec2) {
-        let side = crate::ui_theme::scaled_text_size(ctx, 17.0);
+        let side = crate::ui_theme::scaled_text_size(
+            ctx,
+            crate::app::constants::BTN_GSIZE * TOOLBAR_ICON_MULTIPLIER,
+        );
         let button = match crate::app::ui::svg_icons::svg_icon_texture(ctx, SvgIcon::OpenFile) {
             Some(texture) => egui::Button::image(
                 egui::Image::from_texture((texture.id(), egui::Vec2::splat(side)))
@@ -167,7 +190,6 @@ impl ViewerApp {
 
         ui.spacing_mut().item_spacing.y = 6.0;
 
-        section_label(ui, "View");
         self.view_toolbar(ui, ctx);
 
         AppMenu::separator(ui);
@@ -184,7 +206,8 @@ impl ViewerApp {
         let mut follow_system = false;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            let cell_width = ui.available_width() / BACKGROUND_SWATCHES.len() as f32;
+            // One extra cell for the custom color wheel.
+            let cell_width = ui.available_width() / (BACKGROUND_SWATCHES.len() + 1) as f32;
             for (value, name) in BACKGROUND_SWATCHES {
                 let selected = current.eq_ignore_ascii_case(value);
                 if swatch(ui, cell_width, value, name, selected) {
@@ -192,10 +215,10 @@ impl ViewerApp {
                     follow_system = value == "theme";
                 }
             }
+            if color_wheel_swatch(ui, cell_width, custom || picker_open) {
+                picker_open = !picker_open;
+            }
         });
-        if AppMenu::item_selected(ui, custom || picker_open, "Custom color…").clicked() {
-            picker_open = !picker_open;
-        }
         if picker_open {
             let mut color =
                 crate::ui_theme::main_view_background_color(current, ui.visuals().dark_mode);
@@ -347,12 +370,6 @@ impl ViewerApp {
         if switch_row(ui, &mut compact, "Compact mode") {
             self.handle_command(ctx, ViewerCommand::ToggleCompact);
         }
-
-        AppMenu::separator(ui);
-        if AppMenu::icon_item(ui, SvgIcon::Settings, "All settings…").clicked() {
-            self.handle_command(ctx, ViewerCommand::Settings);
-            ui.close();
-        }
     }
 }
 
@@ -393,13 +410,48 @@ fn section_label(ui: &mut egui::Ui, text: &str) {
 
 /// A round background-color choice. The default swatch follows the active theme.
 fn swatch(ui: &mut egui::Ui, width: f32, value: &str, name: &str, selected: bool) -> bool {
+    let (rect, response) = swatch_cell(ui, width, name, selected);
+    let dark = ui.visuals().dark_mode;
+    let color = crate::ui_theme::main_view_background_color(value, dark);
+    ui.painter().circle_filled(rect.center(), 10.0, color);
+    paint_swatch_ring(ui, &response, selected);
+    response.on_hover_text(name).clicked()
+}
+
+/// The last swatch: a color wheel that shows or hides the custom color picker.
+fn color_wheel_swatch(ui: &mut egui::Ui, width: f32, selected: bool) -> bool {
+    const NAME: &str = "Custom color…";
+    const SEGMENTS: u32 = 48;
+    let (rect, response) = swatch_cell(ui, width, NAME, selected);
+    let center = rect.center();
+    let mut wheel = egui::Mesh::default();
+    wheel.colored_vertex(center, egui::Color32::WHITE);
+    for step in 0..=SEGMENTS {
+        let turn = step as f32 / SEGMENTS as f32;
+        let edge = center + 10.0 * egui::Vec2::angled(turn * std::f32::consts::TAU);
+        wheel.colored_vertex(edge, egui::ecolor::Hsva::new(turn, 1.0, 1.0, 1.0).into());
+    }
+    for step in 1..=SEGMENTS {
+        wheel.add_triangle(0, step, step + 1);
+    }
+    ui.painter().add(wheel);
+    paint_swatch_ring(ui, &response, selected);
+    response.on_hover_text(NAME).clicked()
+}
+
+fn swatch_cell(
+    ui: &mut egui::Ui,
+    width: f32,
+    name: &str,
+    selected: bool,
+) -> (egui::Rect, egui::Response) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 30.0), egui::Sense::click());
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name));
-    let dark = ui.visuals().dark_mode;
-    let color = crate::ui_theme::main_view_background_color(value, dark);
-    let painter = ui.painter();
-    painter.circle_filled(rect.center(), 10.0, color);
+    (rect, response)
+}
+
+fn paint_swatch_ring(ui: &egui::Ui, response: &egui::Response, selected: bool) {
     let stroke = if selected {
         egui::Stroke::new(2.5, crate::ui_theme::main_accent_color(ui.ctx()))
     } else if response.hovered() {
@@ -407,8 +459,8 @@ fn swatch(ui: &mut egui::Ui, width: f32, value: &str, name: &str, selected: bool
     } else {
         egui::Stroke::new(1.0, ui.visuals().weak_text_color())
     };
-    painter.circle_stroke(rect.center(), 11.5, stroke);
-    response.on_hover_text(name).clicked()
+    ui.painter()
+        .circle_stroke(response.rect.center(), 11.5, stroke);
 }
 
 #[cfg(test)]

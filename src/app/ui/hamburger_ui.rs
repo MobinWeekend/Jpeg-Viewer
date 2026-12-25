@@ -10,12 +10,10 @@ use eframe::egui;
 const MENU_OFFSET: f32 = 8.0;
 
 impl ViewerApp {
-    /// The most-used actions stay in one compact icon row. Tooltips keep the
-    /// controls discoverable without spending menu width on labels.
-    fn top_content(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let can_share =
-            !self.is_home_surface_active() && self.image_entries.get(self.current_index).is_some();
-        let (zoom_icon, zoom_tooltip, zoom_command) = if self.b_zoom_used {
+    /// Icon, tooltip and command of the fit / 100% button, shared with the
+    /// View options menu so both behave the same.
+    pub(crate) fn zoom_toggle(&self) -> (SvgIcon, &'static str, ViewerCommand) {
+        if self.b_zoom_used {
             (SvgIcon::Fit, "Fit image to window", ViewerCommand::MakeFit)
         } else {
             (
@@ -23,7 +21,15 @@ impl ViewerApp {
                 "Show image at 100%",
                 ViewerCommand::ResetZoom,
             )
-        };
+        }
+    }
+
+    /// The most-used actions stay in one compact icon row. Tooltips keep the
+    /// controls discoverable without spending menu width on labels.
+    fn top_content(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let can_share =
+            !self.is_home_surface_active() && self.image_entries.get(self.current_index).is_some();
+        let (zoom_icon, zoom_tooltip, zoom_command) = self.zoom_toggle();
         let (pin_icon, pin_tooltip) = if self.window_always_on_top {
             (SvgIcon::Unpin, "Remove window from top")
         } else {

@@ -311,6 +311,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                                 ui,
                                 row_height,
                                 menu_available_width,
+                                foreground,
                             );
                         }
 

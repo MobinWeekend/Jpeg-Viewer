@@ -185,7 +185,7 @@ surface_alt = "#2D2E31"
 surface_sunken = "#17181A"
 code_background = "#17191B"
 text = "#EDEFF2"
-text_muted = "#6E747C"
+text_muted = "#9DA3AB"
 border = "#3A3C40"
 accent = "#78AEF5"
 

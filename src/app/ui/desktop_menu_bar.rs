@@ -452,6 +452,7 @@ pub fn render_desktop_menu_bar_in_titlebar(
     ui: &mut egui::Ui,
     row_height: f32,
     available_width: f32,
+    foreground: egui::Color32,
 ) {
     if !uses_desktop_menu_bar(ctx) || available_width <= 0.0 {
         return;
@@ -488,6 +489,11 @@ pub fn render_desktop_menu_bar_in_titlebar(
         .unwrap_or(if compact_labels { 8.0 } else { 12.0 });
     ui.spacing_mut().button_padding.y = 0.0;
     ui.spacing_mut().interact_size.y = row_height;
+    // Menu labels sit directly on the title bar, so they use its text color.
+    // The theme's ordinary text color can vanish there (black on Win98 navy).
+    let visuals = ui.visuals_mut();
+    visuals.override_text_color = Some(foreground);
+    visuals.widgets.noninteractive.fg_stroke.color = foreground;
     // The caller already owns a horizontal title-bar row. Render menu buttons
     // directly into it instead of nesting another MenuBar container, whose
     // allocation can expand to the full available width and erase the title area.
@@ -549,6 +555,13 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
     trigger_style.visuals.widgets.open.bg_fill = egui::Color32::TRANSPARENT;
     trigger_style.visuals.widgets.open.weak_bg_fill = egui::Color32::TRANSPARENT;
     trigger_style.visuals.widgets.open.bg_stroke = egui::Stroke::NONE;
+    // Triggers have no fill in any state, so a text color picked to contrast
+    // with a hover or open fill could vanish. Keep the bar's own text color.
+    let bar_text = trigger_style.visuals.widgets.noninteractive.fg_stroke;
+    trigger_style.visuals.widgets.inactive.fg_stroke = bar_text;
+    trigger_style.visuals.widgets.hovered.fg_stroke = bar_text;
+    trigger_style.visuals.widgets.active.fg_stroke = bar_text;
+    trigger_style.visuals.widgets.open.fg_stroke = bar_text;
     *ui.style_mut() = trigger_style;
 
     // Frameless windows put Masonry in the custom title bar as an icon-only

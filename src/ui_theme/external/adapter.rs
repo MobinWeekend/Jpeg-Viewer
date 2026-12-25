@@ -770,16 +770,9 @@ fn build_style(
         visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, foreground);
         visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, foreground);
     }
-    if let Some(button_foreground) = optional_color(
-        theme,
-        "buttons.colors",
-        "disabled_foreground",
-        button_colors,
-    )? {
-        visuals.weak_text_color = Some(contrast_foreground(button_foreground, palette.panel));
-    } else {
-        visuals.weak_text_color = Some(palette.text_muted);
-    }
+    // Weak text is for captions and hints that must stay readable. Disabled
+    // widgets are faded by egui, so their color is not used here.
+    visuals.weak_text_color = Some(contrast_foreground(palette.text_muted, palette.panel));
     visuals.weak_text_alpha = 1.0;
 
     let window_shadow = theme_shadow(theme, "window")?;
@@ -2188,5 +2181,28 @@ mod tests {
         .unwrap();
         assert_eq!(opaque.visuals.panel_fill.a(), 255);
         assert_eq!(glass.visuals.panel_fill.a(), 128);
+    }
+
+    #[test]
+    fn bundled_theme_muted_text_is_readable_on_every_surface() {
+        for source in [
+            include_str!("../../../themes/jpeg-viewer/theme.toml"),
+            include_str!("../../../themes/cosmic/theme.toml"),
+            include_str!("../../../themes/gnome/theme.toml"),
+            include_str!("../../../themes/win98/theme.toml"),
+        ] {
+            let theme: Table = toml::from_str(source).unwrap();
+            for mode in ["light", "dark"] {
+                let color = |role: &str| {
+                    egui::Color32::from_hex(theme[mode]["colors"][role].as_str().unwrap()).unwrap()
+                };
+                for surface in ["window", "panel", "surface", "surface_alt"] {
+                    assert!(
+                        contrast_ratio(color("text_muted"), color(surface)) >= 4.5,
+                        "{mode} muted text on {surface}:\n{source}"
+                    );
+                }
+            }
+        }
     }
 }

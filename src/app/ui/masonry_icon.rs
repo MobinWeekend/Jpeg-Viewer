@@ -150,7 +150,11 @@ pub(crate) fn masonry_toggle_button(
     } else {
         let response = ui.add_enabled(
             enabled,
-            egui::Button::selectable(active, "").min_size(egui::vec2(size, size)),
+            // Selectable buttons have no face until hovered; keep one so the
+            // dark icon stays visible on a dark title bar.
+            egui::Button::selectable(active, "")
+                .frame_when_inactive(true)
+                .min_size(egui::vec2(size, size)),
         );
         if crate::ui_theme::button_uses_bevel(ui.ctx()) && !response.hovered() {
             crate::ui_theme::paint_theme_bevel(
