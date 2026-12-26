@@ -576,13 +576,6 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::AddToFavorites(path.clone()));
                             menu.close();
                         }
-                        if let Some(folder) = path.parent() {
-                            crate::app::tag_badges::toggles(
-                                menu,
-                                "Hide this folder under",
-                                &[folder.to_path_buf()],
-                            );
-                        }
                         let targets = if is_selected {
                             selected_entries_for_menu
                                 .iter()
@@ -594,18 +587,13 @@ impl crate::app::types::ViewerApp {
                         } else {
                             vec![path.clone()]
                         };
-                        crate::app::tag_badges::menu(menu, &targets);
                         if crate::app::ui::AppMenu::item(menu, "Copy File Path").clicked() {
                             *action = Some(MasonryAction::CopyText(path.display().to_string()));
                             menu.close();
                         }
+                        crate::app::tag_badges::menu_in(menu, "Hide under", &targets, path.parent());
                     }
                     ImageEntry::Zip(item) => {
-                        crate::app::tag_badges::menu_with_title(
-                            menu,
-                            "Hide this archive under",
-                            &[item.archive_path.clone()],
-                        );
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
                         {
                             *action = Some(MasonryAction::OpenArchive(item.archive_path.clone()));
@@ -615,13 +603,13 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::CopyText(item.name.clone()));
                             menu.close();
                         }
+                        crate::app::tag_badges::menu_with_title(
+                            menu,
+                            "Hide this archive under",
+                            &[item.archive_path.clone()],
+                        );
                     }
                     ImageEntry::S7z(item) => {
-                        crate::app::tag_badges::menu_with_title(
-                            menu,
-                            "Hide this archive under",
-                            &[item.archive_path.clone()],
-                        );
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
                         {
                             *action = Some(MasonryAction::OpenArchive(item.archive_path.clone()));
@@ -631,13 +619,13 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::CopyText(item.name.clone()));
                             menu.close();
                         }
+                        crate::app::tag_badges::menu_with_title(
+                            menu,
+                            "Hide this archive under",
+                            &[item.archive_path.clone()],
+                        );
                     }
                     ImageEntry::Rar(item) => {
-                        crate::app::tag_badges::menu_with_title(
-                            menu,
-                            "Hide this archive under",
-                            &[item.archive_path.clone()],
-                        );
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
                         {
                             *action = Some(MasonryAction::OpenArchive(item.archive_path.clone()));
@@ -647,6 +635,11 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::CopyText(item.name.clone()));
                             menu.close();
                         }
+                        crate::app::tag_badges::menu_with_title(
+                            menu,
+                            "Hide this archive under",
+                            &[item.archive_path.clone()],
+                        );
                     }
                 }
             });

@@ -625,22 +625,6 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                             }
                                                             ui.close();
                                                         }
-                                                        let visibility_path = entry.visibility_path();
-                                                        if matches!(
-                                                            entry,
-                                                            ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_)
-                                                        ) {
-                                                            crate::app::tag_badges::menu_with_title(
-                                                                ui,
-                                                                "Hide this archive under",
-                                                                &[visibility_path.to_path_buf()],
-                                                            );
-                                                        } else {
-                                                            crate::app::tag_badges::menu(
-                                                                ui,
-                                                                &[visibility_path.to_path_buf()],
-                                                            );
-                                                        }
                                                         if crate::app::ui::AppMenu::item(ui, "Open in New Tab").clicked() {
                                                             app.open_entry_in_image_tab(entry.clone(), true, ctx);
                                                             ui.close();
@@ -668,6 +652,22 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                                 app.queue_status = Some(format!("Could not open archive: {error}"));
                                                             }
                                                             ui.close();
+                                                        }
+                                                        let visibility_path = entry.visibility_path();
+                                                        if matches!(
+                                                            entry,
+                                                            ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_)
+                                                        ) {
+                                                            crate::app::tag_badges::menu_with_title(
+                                                                ui,
+                                                                "Hide this archive under",
+                                                                &[visibility_path.to_path_buf()],
+                                                            );
+                                                        } else {
+                                                            crate::app::tag_badges::menu(
+                                                                ui,
+                                                                &[visibility_path.to_path_buf()],
+                                                            );
                                                         }
                                                     });
 

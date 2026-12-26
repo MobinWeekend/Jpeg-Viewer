@@ -35,6 +35,10 @@ pub struct Config {
     headers: Vec<Header>,
     always_show: Vec<PathBuf>,
     shortcut: String,
+    hide_all_shortcut: String,
+    show_all_shortcut: String,
+    /// Whether Home shows one circle per header.
+    home_indicator: bool,
 }
 
 impl Default for Config {
@@ -57,6 +61,9 @@ impl Default for Config {
             headers: Vec::new(),
             always_show: Vec::new(),
             shortcut: String::new(),
+            hide_all_shortcut: String::new(),
+            show_all_shortcut: String::new(),
+            home_indicator: true,
         }
     }
 }
@@ -96,6 +103,9 @@ pub struct Header {
     enabled: bool,
     files: Vec<PathBuf>,
     folders: Vec<PathBuf>,
+    /// Entries of `folders` that cover only their own files. Kept as a separate
+    /// list so older versions still hide them, subfolders included.
+    folders_without_subfolders: Vec<PathBuf>,
     keywords: Vec<Keyword>,
     metadata_tags: MetadataTagRules,
     /// Whether this header's files still appear in these lists.
@@ -318,10 +328,8 @@ fn current_config_version() -> u32 {
     CONFIG_VERSION
 }
 
-#[cfg(test)]
-const HEADER_NSFW_ID: &str = "header-nsfw";
-#[cfg(test)]
-const HEADER_SKETCHY_ID: &str = "header-sketchy";
+const HEADER_SENSITIVE_ID: &str = "header-sensitive";
+const HEADER_MODERATE_ID: &str = "header-moderate";
 #[cfg(test)]
 const HEADER_PRIVATE_ID: &str = "header-private";
 
@@ -339,8 +347,8 @@ const DEFAULT_CONFIG: &str = r##"{
   "hidden_files": false, "nomedia": false, "hide_nomedia_folders": false,
   "exclusions_enabled": false,
   "headers": [
-    { "id": "header-nsfw", "name": "NSFW", "color": "#d93025", "enabled": true, "files": [], "folders": [], "keywords": [], "metadata_tags": { "mode": "any", "rules": [] } },
-    { "id": "header-sketchy", "name": "Sketchy", "color": "#e8901c", "enabled": true, "files": [], "folders": [], "keywords": [], "metadata_tags": { "mode": "any", "rules": [] } },
+    { "id": "header-sensitive", "name": "Sensitive", "color": "#d93025", "enabled": true, "files": [], "folders": [], "keywords": [], "metadata_tags": { "mode": "any", "rules": [] } },
+    { "id": "header-moderate", "name": "Moderate", "color": "#e8901c", "enabled": true, "files": [], "folders": [], "keywords": [], "metadata_tags": { "mode": "any", "rules": [] } },
     { "id": "header-private", "name": "Private", "color": "#8e44ad", "enabled": true, "files": [], "folders": [], "keywords": [], "metadata_tags": { "mode": "any", "rules": [] } }
   ],
   "always_show": []
@@ -381,6 +389,10 @@ pub fn session() -> Session {
 }
 
 pub fn set_session(session: Session) {
+    // Settings edits must not change what is shown before Save.
+    if EDITING.get() {
+        return;
+    }
     let generation = current_session().0 + 1;
     *SESSION.lock().unwrap_or_else(|p| p.into_inner()) = Some((generation, session));
     path_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
@@ -534,10 +546,16 @@ pub fn saved_headers() -> Vec<(String, String, String, bool)> {
 }
 
 impl Header {
+    fn is_shallow(&self, folder: &Path) -> bool {
+        self.folders_without_subfolders.iter().any(|p| p == folder)
+            && self.folders.iter().any(|p| p == folder)
+            && !crate::imaging::helpers::is_supported_archive(folder)
+    }
+
     fn display_color(&self) -> &str {
         match (self.color.as_str(), self.id.as_str()) {
-            ("", "header-nsfw") => "#d93025",
-            ("", "header-sketchy") => "#e8901c",
+            ("", "header-sensitive") => "#d93025",
+            ("", "header-moderate") => "#e8901c",
             ("", "header-private") => "#8e44ad",
             (color, _) => color,
         }
@@ -569,6 +587,8 @@ pub enum HeaderEdit {
     Update { name: String, color: String },
     /// `list` is "keywords", "files" or "folders".
     AddRule { list: &'static str, value: String },
+    /// Adds a folder rule, or changes whether an existing one covers subfolders.
+    SetFolderRule { path: String, include_subfolders: bool },
     RemoveRule { list: &'static str, index: usize },
     /// Edit a path rule without replacing surrounding header data.
     UpdateRule {
@@ -605,6 +625,20 @@ fn tag_settings(header: &mut Value) -> Result<&mut serde_json::Map<String, Value
         .or_insert_with(|| Value::Object(serde_json::Map::new()))
         .as_object_mut()
         .ok_or_else(|| "tag rules have an unexpected shape".to_owned())
+}
+
+const SHALLOW: &str = "folders_without_subfolders";
+
+fn set_shallow(header: &mut Value, path: &Value, shallow: bool) {
+    if let Some(list) = header.get_mut(SHALLOW).and_then(Value::as_array_mut) {
+        list.retain(|p| p != path);
+    }
+    if shallow && let Some(object) = header.as_object_mut() {
+        let list = object.entry(SHALLOW).or_insert_with(|| Value::Array(Vec::new()));
+        if let Some(list) = list.as_array_mut() {
+            list.push(path.clone());
+        }
+    }
 }
 
 /// Applies one header edit to the raw JSON, keeping unknown fields.
@@ -673,6 +707,23 @@ fn apply_header_edit(bytes: &[u8], id: &str, edit: HeaderEdit) -> Result<Vec<u8>
                     rules.push(rule);
                 }
             }
+            HeaderEdit::SetFolderRule { path, include_subfolders } => {
+                if path.trim().is_empty() {
+                    return Err("enter a folder path".into());
+                }
+                let path = Value::from(path);
+                let rules = headers[position]
+                    .as_object_mut()
+                    .ok_or("header has an unexpected shape")?
+                    .entry("folders")
+                    .or_insert_with(|| Value::Array(Vec::new()))
+                    .as_array_mut()
+                    .ok_or("rule list has an unexpected shape")?;
+                if !rules.contains(&path) {
+                    rules.push(path.clone());
+                }
+                set_shallow(&mut headers[position], &path, !include_subfolders);
+            }
             HeaderEdit::RemoveRule { list, index } => {
                 let rules = headers[position][list]
                     .as_array_mut()
@@ -680,7 +731,10 @@ fn apply_header_edit(bytes: &[u8], id: &str, edit: HeaderEdit) -> Result<Vec<u8>
                 if index >= rules.len() {
                     return Err("rule not found".into());
                 }
-                rules.remove(index);
+                let removed = rules.remove(index);
+                if list == "folders" {
+                    set_shallow(&mut headers[position], &removed, false);
+                }
             }
             HeaderEdit::UpdateRule { list, index, value } => {
                 if !matches!(list, "files" | "folders") {
@@ -695,7 +749,12 @@ fn apply_header_edit(bytes: &[u8], id: &str, edit: HeaderEdit) -> Result<Vec<u8>
                     .as_array_mut()
                     .ok_or("rule list not found")?;
                 let rule = rules.get_mut(index).ok_or("rule not found")?;
-                *rule = Value::String(value);
+                let old = std::mem::replace(rule, Value::String(value.clone()));
+                let shallow = headers[position][SHALLOW].as_array().is_some_and(|l| l.contains(&old));
+                if list == "folders" && shallow {
+                    set_shallow(&mut headers[position], &old, false);
+                    set_shallow(&mut headers[position], &Value::String(value), true);
+                }
             }
             HeaderEdit::UpdateKeywordRule {
                 index,
@@ -783,6 +842,15 @@ pub fn edit_header(id: &str, edit: HeaderEdit) -> Result<(), String> {
     edit_config_file(&file, |before| apply_header_edit(before, id, edit))?;
     UNDO.lock().unwrap_or_else(|p| p.into_inner()).clear();
     Ok(())
+}
+
+/// Whether this header's rule for `folder` also covers its subfolders.
+pub fn folder_includes_subfolders(id: &str, folder: &str) -> bool {
+    config();
+    !base_config()
+        .headers
+        .iter()
+        .any(|h| h.id == id && h.is_shallow(Path::new(folder)))
 }
 
 /// A header's saved rules as (list, index in that list, text).
@@ -1015,6 +1083,20 @@ fn import_list(current: &[u8], imported: &[u8], replace: bool) -> Result<Vec<u8>
         for header in incoming {
             match headers.iter_mut().find(|h| h["id"] == header["id"]) {
                 Some(existing) if existing["name"] == header["name"] => {
+                    // A folder stays shallow only if no side includes its subfolders.
+                    let has = |h: &Value, key: &str, p: &Value| h[key].as_array().is_some_and(|l| l.contains(p));
+                    let deep = |h: &Value, p: &Value| has(h, "folders", p) && !has(h, SHALLOW, p);
+                    let mut shallow = Vec::new();
+                    for (from, other) in [(&*existing, header), (header, &*existing)] {
+                        for p in from[SHALLOW].as_array().into_iter().flatten() {
+                            if !deep(other, p) && !shallow.contains(p) {
+                                shallow.push(p.clone());
+                            }
+                        }
+                    }
+                    if !shallow.is_empty() || !existing[SHALLOW].is_null() {
+                        existing[SHALLOW] = Value::Array(shallow);
+                    }
                     for list in ["files", "folders", "keywords"] {
                         union(&mut existing[list], &header[list]);
                     }
@@ -1212,10 +1294,12 @@ fn remap_import_paths(imported: &[u8], mappings: &[ImportPathMapping]) -> Result
         } else if let Some(headers) = root.get_mut("headers").and_then(Value::as_array_mut) {
             let key = mapping.list.json_key();
             for header in headers {
-                if let Some(paths) = header.get_mut(key).and_then(Value::as_array_mut) {
-                    for path in paths {
-                        if path.as_str() == Some(mapping.original.as_str()) {
-                            *path = Value::String(replacement.to_owned());
+                for key in [Some(key), (key == "folders").then_some(SHALLOW)].into_iter().flatten() {
+                    if let Some(paths) = header.get_mut(key).and_then(Value::as_array_mut) {
+                        for path in paths {
+                            if path.as_str() == Some(mapping.original.as_str()) {
+                                *path = Value::String(replacement.to_owned());
+                            }
                         }
                     }
                 }
@@ -1339,20 +1423,56 @@ pub fn find_hidden_until(
 
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Shift+H";
 
-pub fn shortcut() -> String {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    QuickControls,
+    HideAll,
+    ShowAll,
+}
+
+impl Shortcut {
+    pub const ALL: [Self; 3] = [Self::QuickControls, Self::HideAll, Self::ShowAll];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::QuickControls => "Open quick controls",
+            Self::HideAll => "Hide every header",
+            Self::ShowAll => "Show all headers / restore",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::QuickControls => "shortcut",
+            Self::HideAll => "hide_all_shortcut",
+            Self::ShowAll => "show_all_shortcut",
+        }
+    }
+}
+
+/// The saved key combination, or an empty string when it was cleared.
+pub fn shortcut(action: Shortcut) -> String {
     config();
-    match base_config().shortcut.as_str() {
-        "" => DEFAULT_SHORTCUT.to_owned(),
+    let config = base_config();
+    let (saved, default) = match action {
+        Shortcut::QuickControls => (&config.shortcut, DEFAULT_SHORTCUT),
+        Shortcut::HideAll => (&config.hide_all_shortcut, "Ctrl+H"),
+        Shortcut::ShowAll => (&config.show_all_shortcut, "Ctrl+Shift+E"),
+    };
+    match saved.as_str() {
+        "" => default.to_owned(),
+        "none" => String::new(),
         saved => saved.to_owned(),
     }
 }
 
-pub fn set_shortcut(text: &str) -> Result<(), String> {
+/// An empty `text` clears the shortcut.
+pub fn set_shortcut(action: Shortcut, text: &str) -> Result<(), String> {
     config();
     let file = config_file().ok_or("no config directory")?;
     edit_config_file(&file, |before| {
         let mut root: Value = serde_json::from_slice(before).map_err(|e| e.to_string())?;
-        root["shortcut"] = text.into();
+        root[action.key()] = if text.is_empty() { "none" } else { text }.into();
         serde_json::to_vec_pretty(&root).map_err(|e| e.to_string())
     })?;
     Ok(())
@@ -1492,8 +1612,24 @@ fn edit_config_file(
 ) -> Result<Edit, String> {
     let raw = fs::read(path).map_err(|error| error.to_string())?;
     let (before, _) = migrate_config(&raw)?;
+    if EDITING.get() {
+        let mut draft = DRAFT.lock().unwrap_or_else(|p| p.into_inner());
+        let (base, current) = match draft.as_ref() {
+            Some(d) => (d.base.clone(), d.bytes.clone()),
+            None => (before.clone(), before),
+        };
+        let after = update(&current)?;
+        let config = Box::leak(Box::new(parse_config(&after)?));
+        *draft = Some(Draft { base, bytes: after.clone(), config });
+        return Ok((current, after));
+    }
     let after = update(&before)?;
     save(path, &after)?;
+    reload_soon();
+    Ok((before, after))
+}
+
+fn reload_soon() {
     if let Some(state) = STATE.get() {
         let mut state = state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let now = Instant::now();
@@ -1502,7 +1638,139 @@ fn edit_config_file(
         state.modified = None;
         state.checked = now.checked_sub(Duration::from_secs(3)).unwrap_or(now);
     }
-    Ok((before, after))
+}
+
+/// Unsaved Settings edits: the file when editing began, and the edited copy.
+struct Draft {
+    base: Vec<u8>,
+    bytes: Vec<u8>,
+    config: &'static Config,
+}
+
+static DRAFT: Mutex<Option<Draft>> = Mutex::new(None);
+
+thread_local! {
+    static EDITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn draft_config() -> Option<&'static Config> {
+    if !EDITING.get() {
+        return None;
+    }
+    DRAFT.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|d| d.config)
+}
+
+/// Runs the Settings page so that its edits go to the draft.
+pub fn draft_scope<R>(run: impl FnOnce() -> R) -> R {
+    EDITING.set(true);
+    let result = run();
+    EDITING.set(false);
+    result
+}
+
+pub fn has_draft_changes() -> bool {
+    DRAFT.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|d| d.base != d.bytes)
+}
+
+pub fn discard_draft() {
+    DRAFT.lock().unwrap_or_else(|p| p.into_inner()).take();
+}
+
+/// Applies `draft`'s changes since `base` on top of `current`, so that rules
+/// added elsewhere while Settings was open are kept.
+fn merge_changes(base: &Value, draft: &Value, current: &Value) -> Value {
+    if draft == base {
+        return current.clone();
+    }
+    if current == base {
+        return draft.clone();
+    }
+    match (draft, current) {
+        (Value::Object(d), Value::Object(c)) => {
+            let mut out = serde_json::Map::new();
+            for key in c.keys().chain(d.keys()) {
+                let value = merge_changes(&base[key.as_str()], &draft[key.as_str()], &current[key.as_str()]);
+                if !value.is_null() {
+                    out.insert(key.clone(), value);
+                }
+            }
+            Value::Object(out)
+        }
+        (Value::Array(d), Value::Array(c)) => {
+            let same = |a: &Value, b: &Value| match (a.get("id"), b.get("id")) {
+                (Some(a), Some(b)) => a == b,
+                _ => a == b,
+            };
+            let empty = Vec::new();
+            let b = base.as_array().unwrap_or(&empty);
+            let mut out = Vec::new();
+            for item in c {
+                let before = b.iter().find(|x| same(x, item));
+                let after = d.iter().find(|x| same(x, item));
+                match (before, after) {
+                    (Some(_), None) => {}
+                    (Some(before), Some(after)) => out.push(merge_changes(before, after, item)),
+                    _ => out.push(item.clone()),
+                }
+            }
+            for item in d {
+                if !b.iter().any(|x| same(x, item)) && !c.iter().any(|x| same(x, item)) {
+                    out.push(item.clone());
+                }
+            }
+            Value::Array(out)
+        }
+        _ => draft.clone(),
+    }
+}
+
+/// Writes the draft to disk. The draft is kept if writing fails.
+pub fn commit_draft() -> Result<(), String> {
+    if !has_draft_changes() {
+        discard_draft();
+        return Ok(());
+    }
+    let (base, bytes) = {
+        let draft = DRAFT.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(d) = draft.as_ref() else { return Ok(()) };
+        (d.base.clone(), d.bytes.clone())
+    };
+    let json = |b: &[u8]| serde_json::from_slice::<Value>(b).map_err(|e| e.to_string());
+    let (base, edited) = (json(&base)?, json(&bytes)?);
+    let file = config_file().ok_or("no config directory")?;
+    edit_config_file(&file, |current| {
+        let merged = merge_changes(&base, &edited, &json(current)?);
+        serde_json::to_vec_pretty(&merged).map_err(|e| e.to_string())
+    })?;
+    discard_draft();
+    UNDO.lock().unwrap_or_else(|p| p.into_inner()).clear();
+
+    // Saved switches replace any temporary override that would mask them.
+    let changed = |key: &str| base[key] != edited[key];
+    let mut next = session();
+    if changed("exclusions_enabled") {
+        next.list = None;
+        next.show_all = false;
+    }
+    if changed("dot_hidden") || changed("os_hidden") || changed("windows_system") {
+        next.show_os = false;
+        next.show_all = false;
+    }
+    if changed("hidden_files") || changed("nomedia") || changed("hide_nomedia_folders") {
+        next.show_markers = false;
+        next.show_all = false;
+    }
+    for header in edited["headers"].as_array().into_iter().flatten() {
+        let old = base["headers"].as_array().into_iter().flatten().find(|h| h["id"] == header["id"]);
+        if old.is_some_and(|old| old["enabled"] != header["enabled"])
+            && let Some(id) = header["id"].as_str()
+        {
+            next.headers.remove(id);
+            next.show_all = false;
+        }
+    }
+    set_session_and_remember(next);
+    Ok(())
 }
 
 fn save_flag(header_id: Option<&str>, key: &str, value: bool) -> Result<(), String> {
@@ -1604,24 +1872,57 @@ pub fn save_custom_startup_session(session: &Session) -> Result<(), String> {
     save_session_field("custom_startup_session", session)
 }
 
-/// Colored headers currently contributing to active filtering, for Home's status dots.
-pub fn active_header_indicators() -> Vec<(String, String)> {
+/// Every header's name, color and whether it is hiding right now, for Home.
+pub fn home_indicators() -> Vec<(String, String, bool)> {
     let config = config();
-    if !config.enabled || !config.exclusions_enabled {
-        return Vec::new();
-    }
-    config
-        .headers
-        .iter()
-        .filter(|header| {
-            let active_somewhere = header.enabled
-                || !header.in_recent
-                || !header.in_favorites
-                || !header.in_queue;
-            active_somewhere && header.has_visibility_rules()
-        })
-        .map(|header| (header.name.clone(), header.display_color().to_owned()))
+    let on = config.enabled && config.exclusions_enabled;
+    let system = [
+        Switch::DotHidden,
+        Switch::OsHidden,
+        Switch::WindowsSystem,
+        Switch::HiddenFiles,
+        Switch::Nomedia,
+    ]
+    .into_iter()
+    .any(|switch| switch.applies_here() && switch.get(config));
+    std::iter::once(("System".to_owned(), "#8a8a8a".to_owned(), config.enabled && system))
+        .chain(config.headers.iter().map(|h| {
+            (h.name.clone(), h.display_color().to_owned(), on && h.enabled)
+        }))
         .collect()
+}
+
+pub fn home_indicator_enabled() -> bool {
+    config().home_indicator
+}
+
+pub fn set_home_indicator(on: bool) -> Result<(), String> {
+    save_flag(None, "home_indicator", on)
+}
+
+pub fn engine_enabled() -> bool {
+    config();
+    base_config().enabled
+}
+
+/// Turns on every header and drops temporary "show" overrides.
+pub fn hide_all_headers() -> Result<(), String> {
+    set_switch(Switch::Exclusions, true)?;
+    for (id, ..) in saved_headers() {
+        set_header(&id, true)?;
+    }
+    set_session_and_remember(Session::default());
+    Ok(())
+}
+
+/// Shows everything the headers hide, or restores them. Each header keeps its
+/// own state, so restoring brings back what was there before.
+pub fn toggle_show_all_headers() {
+    let hiding = config().exclusions_enabled;
+    let mut next = session();
+    next.show_all = false;
+    next.list = Some(!hiding);
+    set_session_and_remember(next);
 }
 
 /// Whether the optional directory/marker watcher is enabled in the saved config.
@@ -1751,6 +2052,8 @@ fn migrate_config(bytes: &[u8]) -> Result<(Vec<u8>, bool), String> {
         }
     }
 
+    changed |= rename_legacy_headers(&mut root);
+
     if changed {
         serde_json::to_vec_pretty(&root)
             .map(|updated| (updated, true))
@@ -1760,10 +2063,45 @@ fn migrate_config(bytes: &[u8]) -> Result<(Vec<u8>, bool), String> {
     }
 }
 
+/// Moves the old built-in headers to their new IDs and names.
+fn rename_legacy_headers(root: &mut Value) -> bool {
+    let mut changed = false;
+    for (old_id, id, old_name, name) in [
+        ("header-nsfw", HEADER_SENSITIVE_ID, "NSFW", "Sensitive"),
+        ("header-sketchy", HEADER_MODERATE_ID, "Sketchy", "Moderate"),
+    ] {
+        let Some(headers) = root.get_mut("headers").and_then(Value::as_array_mut) else {
+            break;
+        };
+        if headers.iter().any(|h| h["id"] == id) {
+            continue;
+        }
+        let Some(header) = headers.iter_mut().find(|h| h["id"] == old_id) else {
+            continue;
+        };
+        header["id"] = id.into();
+        if header["name"] == old_name {
+            header["name"] = name.into();
+        }
+        for session in ["startup_session", "custom_startup_session"] {
+            if let Some(map) = root
+                .get_mut(session)
+                .and_then(|s| s.get_mut("headers"))
+                .and_then(Value::as_object_mut)
+                && let Some(value) = map.remove(old_id)
+            {
+                map.insert(id.into(), value);
+            }
+        }
+        changed = true;
+    }
+    changed
+}
+
 fn builtin_header_id(name: &str) -> Option<&'static str> {
     match name {
-        "NSFW" => Some("header-nsfw"),
-        "Sketchy" => Some("header-sketchy"),
+        "NSFW" | "Sensitive" => Some("header-sensitive"),
+        "Sketchy" | "Moderate" => Some("header-moderate"),
         "Private" => Some("header-private"),
         _ => None,
     }
@@ -2052,6 +2390,9 @@ fn create_default(path: &Path) {
 /// Each accepted edit is leaked so scans in progress keep a stable reference;
 /// the cost is a few kilobytes per manual edit.
 pub fn config() -> &'static Config {
+    if let Some(draft) = draft_config() {
+        return draft;
+    }
     let file = config_file();
     let modified = || file.as_deref().and_then(|p| fs::metadata(p).ok()?.modified().ok());
     let mut state = STATE
@@ -2107,6 +2448,9 @@ static STATE: OnceLock<Mutex<Loaded>> = OnceLock::new();
 
 /// The saved rules without quick-control overrides. Call `config` first.
 fn base_config() -> &'static Config {
+    if let Some(draft) = draft_config() {
+        return draft;
+    }
     STATE
         .get()
         .map_or_else(config, |state| state.lock().unwrap_or_else(|p| p.into_inner()).base)
@@ -2169,6 +2513,10 @@ fn add_file_rules(bytes: &[u8], header_id: &str, paths: &[PathBuf]) -> Result<Ve
         let rule = Value::from(path.to_str().ok_or("path is not valid Unicode")?);
         if !rules.contains(&rule) {
             rules.push(rule);
+        }
+        // Hiding a folder from elsewhere in the app covers its subfolders.
+        if let Some(shallow) = target.get_mut(SHALLOW).and_then(Value::as_array_mut) {
+            shallow.retain(|saved| saved.as_str() != path.to_str());
         }
     }
     if let Some(shown) = root["always_show"].as_array_mut() {
@@ -2417,7 +2765,7 @@ impl Config {
                 });
             };
             let rules = if is_dir { &header.folders } else { &header.files };
-            if rules.iter().any(|rule| rule == path) {
+            if rules.iter().any(|rule| rule == path && !(is_dir && header.is_shallow(rule))) {
                 let found = path.to_path_buf();
                 push(if is_dir { Rule::Folder(found) } else { Rule::File(found) });
             }
@@ -2529,6 +2877,15 @@ impl<'a> DirFilter<'a> {
         self.config.list_reasons(path, list_is_dir, &mut listed);
         if archive {
             self.config.archive_file_reasons(path, &mut listed);
+        }
+        if !is_dir && let Some(parent) = path.parent() {
+            for header in self.config.headers.iter().filter(|h| h.enabled && h.is_shallow(parent)) {
+                listed.push(Reason::List {
+                    header_id: header.id.clone(),
+                    header: header.name.clone(),
+                    rule: Rule::Folder(parent.to_path_buf()),
+                });
+            }
         }
         self.config.apply_always_show(path, list_is_dir, &mut listed);
         out.extend(listed);
@@ -3013,7 +3370,7 @@ mod tests {
             let keyword = Keyword { text: text.into(), exact, ..Default::default() };
             keyword.matches(Path::new(name), false)
         };
-        assert!(matches("NSFW", false, "my-nsfw-pic.jpg"));
+        assert!(matches("Sensitive", false, "my-nsfw-pic.jpg"));
         assert!(!matches("nsfw", true, "nsfw.jpg"));
         assert!(matches("img_??.jpg", true, "IMG_07.jpg"));
         assert!(!matches("img_??.jpg", true, "img_007.jpg"));
@@ -3363,7 +3720,7 @@ mod tests {
             "extra": "preserve me",
             "headers": [
                 { "name": "Private", "enabled": true },
-                { "id": "custom-id", "name": "NSFW", "enabled": false },
+                { "id": "custom-id", "name": "Sensitive", "enabled": false },
                 { "id": "custom-id", "name": "Duplicate", "enabled": true }
             ]
         }"#;
@@ -3451,8 +3808,8 @@ mod tests {
     fn default_config_has_version_and_stable_default_header_ids() {
         let config = parse_config(DEFAULT_CONFIG.as_bytes()).unwrap();
         assert_eq!(config.version, CONFIG_VERSION);
-        assert_eq!(config.headers[0].id, HEADER_NSFW_ID);
-        assert_eq!(config.headers[1].id, HEADER_SKETCHY_ID);
+        assert_eq!(config.headers[0].id, HEADER_SENSITIVE_ID);
+        assert_eq!(config.headers[1].id, HEADER_MODERATE_ID);
         assert_eq!(config.headers[2].id, HEADER_PRIVATE_ID);
     }
 
@@ -3480,7 +3837,7 @@ mod tests {
         let config: Config = serde_json::from_slice(&ruled).unwrap();
         assert_eq!(config.headers[3].keywords.len(), 1);
         let cleared = edit(&ruled, &id, HeaderEdit::RemoveRule { list: "keywords", index: 0 });
-        let removed = edit(&cleared, "header-nsfw", HeaderEdit::Remove);
+        let removed = edit(&cleared, "header-sensitive", HeaderEdit::Remove);
         let config: Config = serde_json::from_slice(&removed).unwrap();
         assert_eq!(config.headers.len(), 3);
         assert!(config.headers[2].keywords.is_empty());
@@ -3491,7 +3848,7 @@ mod tests {
     #[test]
     fn import_merges_by_id_and_name_or_replaces() {
         let file = br##"{"version":1,"headers":[
-            {"id":"header-nsfw","name":"NSFW","keywords":[{"text":"a"}]},
+            {"id":"header-sensitive","name":"Sensitive","keywords":[{"text":"a"}]},
             {"id":"header-private","name":"Other","color":"#000000"}]}"##;
         let current = DEFAULT_CONFIG.as_bytes();
         let merged = import_list(current, file, false).unwrap();
@@ -3907,5 +4264,31 @@ mod tests {
         assert!(!check_path(&config, path));
         config.headers[0].enabled = false;
         assert!(check_path(&config, path));
+    }
+
+    #[test]
+    fn folder_without_subfolders_hides_only_its_own_files() {
+        let config = Config {
+            exclusions_enabled: true,
+            headers: vec![Header {
+                enabled: true,
+                folders: vec![PathBuf::from("/photos/secret")],
+                folders_without_subfolders: vec![PathBuf::from("/photos/secret")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(!check_path(&config, Path::new("/photos/secret/a.jpg")));
+        assert!(check_path(&config, Path::new("/photos/secret/trip/a.jpg")));
+    }
+
+    #[test]
+    fn saving_a_draft_keeps_rules_added_elsewhere() {
+        let base = serde_json::json!({"headers": [{"id": "a", "name": "A", "files": ["1"]}]});
+        let draft = serde_json::json!({"headers": [{"id": "a", "name": "B", "files": []}]});
+        let current = serde_json::json!({"headers": [{"id": "a", "name": "A", "files": ["1", "2"]}]});
+        let merged = merge_changes(&base, &draft, &current);
+        assert_eq!(merged["headers"][0]["name"], "B");
+        assert_eq!(merged["headers"][0]["files"], serde_json::json!(["2"]));
     }
 }

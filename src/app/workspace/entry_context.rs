@@ -330,15 +330,6 @@ impl ViewerApp {
             menu.set_min_width(0.0);
             menu.set_max_width(MENU_MAX_WIDTH);
 
-            if crate::imaging::helpers::is_supported_archive(&container_path) {
-                crate::app::tag_badges::menu_with_title(
-                    menu,
-                    "Hide this archive under",
-                    std::slice::from_ref(&container_path),
-                );
-            } else {
-                crate::app::tag_badges::menu(menu, std::slice::from_ref(&container_path));
-            }
             let mut c = EntryContextMenu {
                 app: self,
                 ctx,
@@ -391,6 +382,15 @@ impl ViewerApp {
 
             c.open_containing_archive(menu);
             c.copy_entry_name(menu);
+            if crate::imaging::helpers::is_supported_archive(&c.container_path) {
+                crate::app::tag_badges::menu_with_title(
+                    menu,
+                    "Hide this archive under",
+                    std::slice::from_ref(&c.container_path),
+                );
+            } else {
+                crate::app::tag_badges::menu(menu, std::slice::from_ref(&c.container_path));
+            }
         });
     }
 }

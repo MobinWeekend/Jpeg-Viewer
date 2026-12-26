@@ -44,8 +44,7 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.separator();
 
     ui.label(
-        "Changes here apply immediately and are kept even if you close Settings without saving. \
-         No file is deleted or moved.",
+        "Press Save to apply changes made here. No file is deleted or moved.",
     );
     if let Some(problem) = visibility::problem() {
         ui.colored_label(
@@ -79,29 +78,36 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         let mut adding_header = ui
             .data(|data| data.get_temp::<bool>(add_open_id))
             .unwrap_or(false);
+        let fill = ui.visuals().faint_bg_color;
+        let line = ui.visuals().widgets.noninteractive.bg_stroke;
+        let mut active_rect = egui::Rect::NOTHING;
         ui.horizontal_wrapped(|ui| {
-            header_status_marker(ui, egui::Color32::GRAY, true);
-            if ui
-                .selectable_label(selected_tab == SYSTEM_TAB_ID, "System")
-                .clicked()
-            {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let active = selected_tab == SYSTEM_TAB_ID;
+            let (tab, _) = browser_tab(ui, SYSTEM_TAB_ID, "System", egui::Color32::GRAY, true, active, false);
+            if active {
+                active_rect = tab.rect;
+            }
+            if tab.clicked() {
                 selected_tab = SYSTEM_TAB_ID.to_owned();
             }
-
             for (id, name, color_hex, hiding) in &headers {
                 let color = egui::Color32::from_hex(color_hex).unwrap_or(egui::Color32::GRAY);
-                let shown = !*hiding;
-                header_status_marker(ui, color, shown);
-                if ui
-                    .selectable_label(selected_tab.as_str() == id.as_str(), name.as_str())
-                    .clicked()
-                {
+                let active = selected_tab == *id;
+                let count = visibility::saved_rules(id).len();
+                let title = if count == 0 { name.clone() } else { format!("{name} ({count})") };
+                let (tab, edit) = browser_tab(ui, id, &title, color, !*hiding, active, true);
+                if active {
+                    active_rect = tab.rect;
+                }
+                if tab.clicked() {
                     selected_tab = id.clone();
                 }
-                show_header_metadata_popup(ui, id, name, color, &mut outcome);
+                if let Some(edit) = edit {
+                    show_header_metadata_popup(&edit, id, name, color, &mut outcome);
+                }
             }
-
-            if ui.button("＋ Add header").clicked() {
+            if ui.button("＋").on_hover_text("Add header").clicked() {
                 adding_header = !adding_header;
             }
         });
@@ -149,20 +155,34 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             });
         }
 
-        ui.separator();
-        match selected_tab.as_str() {
-            SYSTEM_TAB_ID => render_system_tab(app, ui, &mut outcome),
-            selected_id => {
-                if let Some((id, name, color, hiding)) = headers
-                    .iter()
-                    .find(|(id, _, _, _)| id.as_str() == selected_id)
-                    .cloned()
-                {
-                    render_header_tab(ui, &id, &name, &color, hiding, &mut outcome);
-                } else {
-                    ui.weak("The selected header is no longer available.");
+        // The panel starts right under the tabs so the active one joins it.
+        ui.add_space(-ui.spacing().item_spacing.y);
+        let panel = egui::Frame::new()
+            .fill(fill)
+            .stroke(line)
+            .inner_margin(egui::Margin::same(12))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                match selected_tab.as_str() {
+                    SYSTEM_TAB_ID => render_system_tab(app, ui, &mut outcome),
+                    selected_id => {
+                        if let Some((id, name, _, hiding)) =
+                            headers.iter().find(|(id, ..)| id == selected_id)
+                        {
+                            render_header_tab(ui, id, name, *hiding, &mut outcome);
+                        }
+                    }
                 }
-            }
+            })
+            .response
+            .rect;
+        // Erase the panel's top edge beneath the active tab (last row only).
+        if (active_rect.bottom() - panel.top()).abs() < 2.0 {
+            ui.painter().hline(
+                active_rect.x_range().shrink(1.0),
+                panel.top() + line.width * 0.5,
+                egui::Stroke::new(line.width + 1.0, fill),
+            );
         }
         ui.data_mut(|data| data.insert_temp(tab_id, selected_tab));
     });
@@ -170,7 +190,6 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     match outcome {
         Some(Ok(())) => {
             ctx.data_mut(|data| data.remove::<String>(error_id));
-            app.apply_visibility_change();
             ctx.request_repaint_of(egui::ViewportId::ROOT);
             ctx.request_repaint();
         }
@@ -189,8 +208,7 @@ fn render_system_tab(
     ui: &mut egui::Ui,
     outcome: &mut Option<Result<(), String>>,
 ) {
-    ui.heading(egui::RichText::new("System").color(egui::Color32::GRAY));
-    ui.label("General visibility behavior and system-level exclusion rules.");
+    ui.label(egui::RichText::new("What gets hidden").strong());
 
     for (switch, mut value) in visibility::saved_switches() {
         if switch == visibility::Switch::Engine {
@@ -212,7 +230,7 @@ fn render_system_tab(
         });
     }
 
-    ui.add_space(8.0);
+    ui.separator();
     ui.label(egui::RichText::new("Startup behavior").strong());
     ui.label("Choose which visibility state is applied when JPEG Viewer starts.");
     let mut startup_mode = visibility::startup_mode();
@@ -258,7 +276,7 @@ fn render_system_tab(
         *outcome = Some(visibility::save_custom_startup_session(&visibility::session()));
     }
 
-    ui.add_space(8.0);
+    ui.separator();
     ui.label(egui::RichText::new("Folder watching").strong());
     let mut watch_folders = visibility::folder_watching_enabled();
     if crate::ui_theme::switch(
@@ -286,49 +304,20 @@ fn render_system_tab(
     });
     ui.weak("When enabled, open folders are checked at the selected interval (3–120 seconds). When disabled, rules are applied when an index is loaded or the app starts.");
 
-    ui.add_space(8.0);
-    let shortcut_id = egui::Id::unique("jpeg_viewer_visibility_shortcut");
-    let mut shortcut = ui
-        .data(|data| data.get_temp::<String>(shortcut_id))
-        .unwrap_or_else(visibility::shortcut);
-    ui.horizontal(|ui| {
-        ui.label("Quick controls shortcut");
-        ui.add(egui::TextEdit::singleline(&mut shortcut).desired_width(120.0));
-        if ui.button("Save shortcut").clicked() {
-            *outcome = Some(match crate::app::workspace::visibility_menu::parse_shortcut(&shortcut) {
-                Some(binding) => {
-                    if let Some(conflict) =
-                        crate::app::workspace::visibility_menu::shortcut_conflict(
-                            &binding,
-                            &app.input_bindings,
-                        )
-                    {
-                        Err(conflict)
-                    } else {
-                        visibility::set_shortcut(shortcut.trim())
-                    }
-                }
-                None => Err("use Ctrl or Alt with a key, or a function key".into()),
-            });
-        }
-    });
-    let saved_shortcut_conflict =
-        crate::app::workspace::visibility_menu::parse_shortcut(&shortcut).and_then(|binding| {
-            crate::app::workspace::visibility_menu::shortcut_conflict(
-                &binding,
-                &app.input_bindings,
-            )
-        });
-    ui.data_mut(|data| data.insert_temp(shortcut_id, shortcut));
-    if let Some(conflict) = saved_shortcut_conflict {
-        ui.colored_label(
-            ui.visuals().warn_fg_color,
-            format!("The saved shortcut is inactive: {conflict}"),
-        );
+    ui.separator();
+    ui.label(egui::RichText::new("Home screen").strong());
+    let mut home = visibility::home_indicator_enabled();
+    if crate::ui_theme::switch(ui, &mut home, "Show header circles on Home") {
+        *outcome = Some(visibility::set_home_indicator(home));
     }
-    ui.weak(
-        "Application shortcut conflicts are checked when saving. Desktop-environment and other-app shortcuts cannot be queried reliably here; check your system keyboard-shortcut settings too.",
-    );
+    ui.weak("A filled circle means shown; a hollow circle means hidden.");
+
+    ui.separator();
+    ui.label(egui::RichText::new("Keyboard shortcut").strong());
+    for action in visibility::Shortcut::ALL {
+        shortcut_row(app, ui, action, outcome);
+    }
+    ui.weak("Also check your desktop's own shortcuts; they cannot be checked here.");
 
     render_import_export(ui, outcome);
 
@@ -344,101 +333,243 @@ fn render_system_tab(
         });
 }
 
-/// Shows the header's saved visibility state without making the marker itself a toggle.
-fn header_status_marker(ui: &mut egui::Ui, color: egui::Color32, shown: bool) {
-    let size = egui::vec2(14.0, ui.spacing().interact_size.y);
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let center = rect.center();
-    if shown {
-        ui.painter().circle_filled(center, 4.5, color);
-    } else {
-        ui.painter().circle_stroke(center, 4.5, egui::Stroke::new(1.5, color));
-    }
+fn shortcut_row(
+    app: &ViewerApp,
+    ui: &mut egui::Ui,
+    action: visibility::Shortcut,
+    outcome: &mut Option<Result<(), String>>,
+) {
+    use crate::app::workspace::visibility_menu::{parse_shortcut, shortcut_conflict};
+    let key = egui::Id::unique(("visibility_shortcut", action.label()));
+    let saved = visibility::shortcut(action);
+    let mut text = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| saved.clone());
+    let mut done = false;
+    ui.horizontal(|ui| {
+        ui.label(action.label());
+        ui.add(egui::TextEdit::singleline(&mut text).hint_text("Not set").desired_width(120.0));
+        if ui.button("Set").clicked() {
+            let result = match parse_shortcut(&text) {
+                None => Err("use Ctrl or Alt with a key, or a function key".to_owned()),
+                Some(binding) => {
+                    let taken = visibility::Shortcut::ALL.into_iter().any(|other| {
+                        other != action && parse_shortcut(&visibility::shortcut(other)).as_ref() == Some(&binding)
+                    });
+                    if taken {
+                        Err("another visibility shortcut already uses these keys".to_owned())
+                    } else if let Some(conflict) = shortcut_conflict(&binding, &app.input_bindings) {
+                        Err(conflict)
+                    } else {
+                        visibility::set_shortcut(action, text.trim())
+                    }
+                }
+            };
+            done = result.is_ok();
+            *outcome = Some(result);
+        }
+        if ui.add_enabled(!saved.is_empty(), egui::Button::new("Clear")).clicked() {
+            done = true;
+            *outcome = Some(visibility::set_shortcut(action, ""));
+        }
+    });
+    ui.data_mut(|d| {
+        if done {
+            d.remove::<String>(key);
+        } else if text != saved {
+            d.insert_temp(key, text);
+        }
+    });
 }
 
-/// The tab's Edit button opens a small popup for its name and color only.
-fn show_header_metadata_popup(
+/// A browser-style tab: color dot (hollow when hidden), name and edit pencil.
+fn browser_tab(
     ui: &mut egui::Ui,
+    id: &str,
+    name: &str,
+    color: egui::Color32,
+    shown: bool,
+    active: bool,
+    editable: bool,
+) -> (egui::Response, Option<egui::Response>) {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text_color = if active {
+        ui.visuals().strong_text_color()
+    } else {
+        ui.visuals().text_color()
+    };
+    let text = ui.painter().layout_no_wrap(name.to_owned(), font, text_color);
+    let extra = if editable { 26.0 } else { 0.0 };
+    let size = egui::vec2(text.size().x + 38.0 + extra, 32.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let key = ui.scope_id().with(("visibility_tab", id));
+    let tab = ui
+        .interact(rect, key, egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(if shown { "Shown" } else { "Hidden" });
+    tab.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, active, name));
+    // Added after the tab so that it receives its own clicks.
+    let edit = editable.then(|| {
+        let center = egui::pos2(rect.right() - 18.0, rect.center().y);
+        let area = egui::Rect::from_center_size(center, egui::vec2(22.0, 22.0));
+        let edit = ui
+            .interact(area, key.with("edit"), egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("Edit name and color");
+        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Edit {name}")));
+        edit
+    });
+
+    let visuals = ui.visuals();
+    let mut radius = crate::ui_theme::tab_corner_radius(ui.ctx());
+    radius.sw = 0;
+    radius.se = 0;
+    let fill = if active {
+        visuals.faint_bg_color
+    } else if tab.hovered() || edit.as_ref().is_some_and(|e| e.hovered()) {
+        visuals.widgets.hovered.weak_bg_fill
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    let stroke = if tab.has_focus() {
+        visuals.selection.stroke
+    } else if active {
+        visuals.widgets.noninteractive.bg_stroke
+    } else {
+        egui::Stroke::NONE
+    };
+    let painter = ui.painter();
+    painter.rect(rect, radius, fill, stroke, egui::StrokeKind::Inside);
+    let dot = egui::pos2(rect.left() + 17.0, rect.center().y);
+    if shown {
+        painter.circle_filled(dot, 4.5, color);
+    } else {
+        painter.circle_stroke(dot, 4.5, egui::Stroke::new(1.5, color));
+    }
+    let text_pos = egui::pos2(rect.left() + 28.0, rect.center().y - text.size().y * 0.5);
+    painter.galley(text_pos, text, text_color);
+    if let Some(edit) = &edit {
+        let c = edit.rect.center();
+        if edit.hovered() || edit.has_focus() {
+            painter.circle_filled(c, 11.0, visuals.widgets.hovered.bg_fill);
+        }
+        let ink = if edit.hovered() || active {
+            visuals.strong_text_color()
+        } else {
+            visuals.weak_text_color()
+        };
+        // Pencil: a thick shaft and a thin tip.
+        painter.line_segment([c + egui::vec2(-2.0, 2.0), c + egui::vec2(4.0, -4.0)], egui::Stroke::new(3.0, ink));
+        painter.line_segment([c + egui::vec2(-5.0, 5.0), c + egui::vec2(-3.0, 3.0)], egui::Stroke::new(1.5, ink));
+    }
+    (tab, edit)
+}
+
+const SWATCHES: [[u8; 3]; 8] = [
+    [217, 48, 37], [232, 144, 28], [242, 201, 76], [39, 174, 96],
+    [0, 150, 136], [47, 128, 237], [142, 68, 173], [214, 51, 132],
+];
+
+/// The pencil's popup: name, color and deletion. It stays open until dismissed.
+fn show_header_metadata_popup(
+    edit: &egui::Response,
     id: &str,
     name: &str,
     color: egui::Color32,
     outcome: &mut Option<Result<(), String>>,
 ) {
-    let state_id = ui.scope_id().with(("header_metadata_popup", id));
-    let edit_button = ui
-        .small_button("Edit")
-        .on_hover_text("Edit this header's name and color");
+    let state_id = egui::Id::unique(("header_metadata_popup", id));
+    let shown = egui::Popup::menu(edit)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(260.0);
+            let initial = [color.r(), color.g(), color.b()];
+            let (mut draft_name, mut draft_color, mut confirm) = ui
+                .data(|d| d.get_temp::<(String, [u8; 3], bool)>(state_id))
+                .unwrap_or_else(|| (name.to_owned(), initial, false));
 
-    egui::Popup::menu(&edit_button).show(|popup_ui| {
-        popup_ui.set_min_width(270.0);
-        let initial_rgb = [color.r(), color.g(), color.b()];
-        let (mut draft_name, mut draft_color) = popup_ui.data_mut(|data| {
-            data.get_temp::<(String, [u8; 3])>(state_id)
-                .unwrap_or_else(|| (name.to_owned(), initial_rgb))
-        });
+            ui.label("Name");
+            let field = ui.add(egui::TextEdit::singleline(&mut draft_name).desired_width(f32::INFINITY));
+            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            ui.add_space(6.0);
+            ui.label("Color");
+            ui.horizontal(|ui| {
+                for swatch in SWATCHES {
+                    let (rect, response) = ui.allocate_exact_size(egui::vec2(25.0, 25.0), egui::Sense::click());
+                    let [r, g, b] = swatch;
+                    ui.painter().circle_filled(rect.center(), 9.0, egui::Color32::from_rgb(r, g, b));
+                    if draft_color == swatch || response.has_focus() {
+                        let ring = egui::Stroke::new(2.0, ui.visuals().strong_text_color());
+                        ui.painter().circle_stroke(rect.center(), 11.5, ring);
+                    }
+                    if response.clicked() {
+                        draft_color = swatch;
+                    }
+                }
+            });
+            let [r, g, b] = draft_color;
+            let hex = format!("#{r:02x}{g:02x}{b:02x}");
+            ui.collapsing(format!("Custom color  {hex}"), |ui| {
+                crate::app::ui::color_picker::color_picker(ui, state_id.with("wheel"), &mut draft_color);
+            });
+            ui.separator();
 
-        popup_ui.label(egui::RichText::new("Edit header").strong());
-        popup_ui.label("Name");
-        popup_ui.add(egui::TextEdit::singleline(&mut draft_name).desired_width(240.0));
-        popup_ui.label("Color");
-        let color_picker_id = state_id.with("color_wheel");
-        crate::app::ui::color_picker::color_picker(
-            popup_ui,
-            color_picker_id,
-            &mut draft_color,
-        );
-
-        let color_hex = format!(
-            "#{:02x}{:02x}{:02x}",
-            draft_color[0], draft_color[1], draft_color[2]
-        );
-        let mut saved = false;
-        popup_ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(&color_hex).monospace());
-            if ui.button("Save").clicked() {
-                let result = visibility::edit_header(
-                    id,
-                    HeaderEdit::Update {
-                        name: draft_name.clone(),
-                        color: color_hex.clone(),
-                    },
-                );
-                saved = result.is_ok();
-                *outcome = Some(result);
+            let valid = !draft_name.trim().is_empty();
+            let changed = draft_name != name || draft_color != initial;
+            let mut done = false;
+            ui.horizontal(|ui| {
+                let delete = if confirm { "Confirm delete" } else { "Delete…" };
+                let delete = egui::RichText::new(delete).color(ui.visuals().error_fg_color);
+                if ui.button(delete).on_hover_text("Removes this header and all its rules").clicked() {
+                    if confirm {
+                        *outcome = Some(visibility::edit_header(id, HeaderEdit::Remove));
+                        done = true;
+                    }
+                    confirm = !confirm;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let save = ui.add_enabled(valid && changed, egui::Button::new("Apply")).clicked();
+                    if save || (entered && valid && changed) {
+                        let [r, g, b] = draft_color;
+                        let result = visibility::edit_header(
+                            id,
+                            HeaderEdit::Update {
+                                name: draft_name.clone(),
+                                color: format!("#{r:02x}{g:02x}{b:02x}"),
+                            },
+                        );
+                        done = result.is_ok();
+                        *outcome = Some(result);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        done = true;
+                    }
+                });
+            });
+            if done {
+                ui.close();
             }
+            ui.data_mut(|d| d.insert_temp(state_id, (draft_name, draft_color, confirm)));
         });
-
-        popup_ui.data_mut(|data| {
-            if saved {
-                data.remove::<(String, [u8; 3])>(state_id);
-            } else {
-                data.insert_temp(state_id, (draft_name, draft_color));
-            }
-        });
-    });
+    // A closed popup forgets its unsaved draft.
+    if shown.is_none() {
+        edit.ctx.data_mut(|d| d.remove::<(String, [u8; 3], bool)>(state_id));
+    }
 }
 
 fn render_header_tab(
     ui: &mut egui::Ui,
     id: &str,
     name: &str,
-    color_hex: &str,
     hiding: bool,
     outcome: &mut Option<Result<(), String>>,
 ) {
-    let color = egui::Color32::from_hex(color_hex).unwrap_or(egui::Color32::GRAY);
-    ui.horizontal(|ui| {
-        header_status_marker(ui, color, !hiding);
-        ui.heading(name);
-    });
-
     let mut show = !hiding;
-    if crate::ui_theme::switch(ui, &mut show, &format!("Show {name}")) {
+    if crate::ui_theme::switch(ui, &mut show, format!("Show {name}")) {
         *outcome = Some(visibility::set_header(id, !show));
     }
-    ui.weak("This header's rules apply to folders, Masonry and the viewer.");
+    ui.weak("These rules apply to folders, Masonry and the viewer.");
 
-    ui.label(egui::RichText::new("List visibility").strong());
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new("Also show in").strong());
     ui.horizontal_wrapped(|ui| {
         for kind in visibility::ListKind::ALL {
             let mut on = visibility::header_in_list(id, kind);
@@ -663,90 +794,203 @@ pub(super) fn confirm_button(ui: &mut egui::Ui, id: egui::Id, label: &str) -> bo
     armed && clicked
 }
 
-/// Per-header rules and removal actions; name and color are edited from the tab popup.
+/// Per-header file, folder, keyword and tag rules.
 fn header_editor(ui: &mut egui::Ui, id: &str) -> Option<Result<(), String>> {
     let mut edit = None;
     let mut picked = None;
     let key = ui.scope_id().with(("header_rules_editor", id));
-    let (mut value, mut confirm) = ui.data_mut(|data| {
-        data.get_temp::<(String, bool)>(key)
-            .unwrap_or_else(|| (String::new(), false))
-    });
+    let (mut value, mut kind, mut subfolders) = ui
+        .data(|d| d.get_temp::<(String, &'static str, bool)>(key))
+        .unwrap_or_else(|| (String::new(), "folders", true));
 
-    ui.label(egui::RichText::new("Header rules").strong());
-    let rules = visibility::saved_rules(id);
-    if rules.is_empty() {
-        ui.weak("No file, folder or keyword rules yet.");
+    if let Some(result) = excluded_list(ui, id, key.with("list")) {
+        picked = Some(result);
     }
-    for (list, index, text) in rules {
-        ui.horizontal(|ui| {
-            let armed = egui::Id::unique(("jpeg_viewer_remove_rule", id, list, text.as_str()));
-            if confirm_button(ui, armed, "✕") {
-                edit = Some(HeaderEdit::RemoveRule { list, index });
-            }
-            ui.label(format!("{list}: {text}"));
-        });
-    }
-    ui.text_edit_singleline(&mut value);
-    ui.horizontal_wrapped(|ui| {
-        for (label, list) in [
-            ("Add keyword", "keywords"),
-            ("Add file path", "files"),
-            ("Add folder path", "folders"),
-        ] {
-            if ui.button(label).clicked() {
-                edit = Some(HeaderEdit::AddRule {
-                    list,
-                    value: std::mem::take(&mut value),
-                });
-            }
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new("Add a rule").strong());
+    ui.horizontal(|ui| {
+        for (list, label) in [("folders", "Folder"), ("files", "File"), ("keywords", "Keyword")] {
+            ui.selectable_value(&mut kind, list, label);
         }
     });
-    ui.horizontal_wrapped(|ui| {
-        if ui.button("Choose files…").clicked()
+    if kind == "folders" {
+        crate::ui_theme::switch(ui, &mut subfolders, "Include subfolders");
+    }
+    let mut add = Vec::new();
+    ui.horizontal(|ui| {
+        let hint = match kind {
+            "folders" => "Folder path",
+            "files" => "File path",
+            _ => "Keyword",
+        };
+        let field = ui.add(egui::TextEdit::singleline(&mut value).hint_text(hint).desired_width(240.0));
+        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let ready = !value.trim().is_empty();
+        if ui.add_enabled(ready, egui::Button::new("Add")).clicked() || (entered && ready) {
+            add.push(std::mem::take(&mut value));
+        }
+        if kind == "folders"
+            && ui.button("Choose folder…").clicked()
+            && let Some(path) = rfd::FileDialog::new().pick_folder()
+            && let Some(path) = path.to_str()
+        {
+            add.push(path.to_owned());
+        }
+        if kind == "files"
+            && ui.button("Choose files…").clicked()
             && let Some(paths) = rfd::FileDialog::new().pick_files()
         {
-            for path in paths {
-                if let Some(value) = path.to_str() {
-                    let add = HeaderEdit::AddRule {
-                        list: "files",
-                        value: value.to_owned(),
-                    };
-                    picked = Some(visibility::edit_header(id, add));
-                }
-            }
-        }
-        if ui.button("Choose folder…").clicked()
-            && let Some(path) = rfd::FileDialog::new().pick_folder()
-            && let Some(value) = path.to_str()
-        {
-            let add = HeaderEdit::AddRule {
-                list: "folders",
-                value: value.to_owned(),
-            };
-            picked = Some(visibility::edit_header(id, add));
+            add.extend(paths.iter().filter_map(|p| p.to_str().map(str::to_owned)));
         }
     });
+    for value in add {
+        let rule = if kind == "folders" {
+            HeaderEdit::SetFolderRule { path: value, include_subfolders: subfolders }
+        } else {
+            HeaderEdit::AddRule { list: kind, value }
+        };
+        picked = Some(visibility::edit_header(id, rule));
+    }
     ui.separator();
     if let Some(tag_edit) = tag_rule_editor(ui, id, key.with("tags")) {
         edit = Some(tag_edit);
     }
-    ui.separator();
-    let remove = if confirm {
-        "Click again to remove this header and its rules"
-    } else {
-        "Remove header"
-    };
-    if ui.button(remove).clicked() {
-        if confirm {
-            edit = Some(HeaderEdit::Remove);
-        }
-        confirm = !confirm;
-    }
-    ui.data_mut(|data| {
-        data.insert_temp(key, (value, confirm));
-    });
+    ui.data_mut(|d| d.insert_temp(key, (value, kind, subfolders)));
     edit.map(|edit| visibility::edit_header(id, edit)).or(picked)
+}
+
+/// The header's excluded folders, files and keywords: searchable and scrollable.
+fn excluded_list(ui: &mut egui::Ui, id: &str, key: egui::Id) -> Option<Result<(), String>> {
+    let rules = visibility::saved_rules(id);
+    let (mut search, mut only, mut selected, mut confirm) = ui
+        .data(|d| d.get_temp::<(String, &'static str, std::collections::BTreeSet<(&'static str, String)>, bool)>(key))
+        .unwrap_or_else(|| (String::new(), "", Default::default(), false));
+    selected.retain(|(list, text)| rules.iter().any(|(l, _, t)| l == list && t == text));
+    let mut edits = Vec::new();
+
+    ui.label(egui::RichText::new(format!("Excluded items ({})", rules.len())).strong());
+    ui.horizontal_wrapped(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut search).hint_text("Search").desired_width(180.0));
+        for (list, label) in [("", "All"), ("folders", "Folders"), ("files", "Files"), ("keywords", "Keywords")] {
+            ui.selectable_value(&mut only, list, label);
+        }
+    });
+    let needle = search.to_lowercase();
+    let visible: Vec<_> = rules
+        .iter()
+        .filter(|(list, _, text)| (only.is_empty() || *list == only) && text.to_lowercase().contains(&needle))
+        .collect();
+
+    ui.horizontal(|ui| {
+        let mut all = !visible.is_empty()
+            && visible.iter().all(|(l, _, t)| selected.contains(&(*l, t.clone())));
+        if ui.checkbox(&mut all, "Select all").changed() {
+            for (list, _, text) in &visible {
+                if all {
+                    selected.insert((*list, text.clone()));
+                } else {
+                    selected.remove(&(*list, text.clone()));
+                }
+            }
+            confirm = false;
+        }
+        let label = if confirm {
+            format!("Click again to remove {}", selected.len())
+        } else {
+            format!("Remove selected ({})", selected.len())
+        };
+        if ui.add_enabled(!selected.is_empty(), egui::Button::new(label)).clicked() {
+            if confirm {
+                // Highest index first, so earlier indices stay valid.
+                for (list, index, text) in rules.iter().rev() {
+                    if selected.contains(&(*list, text.clone())) {
+                        edits.push(HeaderEdit::RemoveRule { list: *list, index: *index });
+                    }
+                }
+                selected.clear();
+            }
+            confirm = !confirm;
+        }
+    });
+
+    egui::Frame::new()
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .inner_margin(egui::Margin::same(6))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            if visible.is_empty() {
+                ui.weak(if rules.is_empty() {
+                    "Nothing is excluded yet. Exclude something in Masonry or add a rule below."
+                } else {
+                    "No items match."
+                });
+                return;
+            }
+            egui::ScrollArea::vertical()
+                .id_salt(key)
+                .max_height(280.0)
+                .auto_shrink([false, true])
+                .show_rows(ui, 28.0, visible.len(), |ui, range| {
+                    for (list, index, text) in visible[range].iter().copied() {
+                        let size = egui::vec2(ui.available_width(), 28.0);
+                        ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let path = std::path::Path::new(text);
+                            if ui.button("✕").on_hover_text("Remove from this header").clicked() {
+                                edits.push(HeaderEdit::RemoveRule { list: *list, index: *index });
+                            }
+                            if *list != "keywords"
+                                && ui.button("Locate").on_hover_text("Show in file manager").clicked()
+                                && let Err(error) = crate::app::external_open::reveal_in_file_manager(path)
+                            {
+                                eprintln!("Could not open the folder: {error}");
+                            }
+                            if *list == "folders" && !crate::imaging::helpers::is_supported_archive(path) {
+                                let mut include = visibility::folder_includes_subfolders(id, text);
+                                if ui.checkbox(&mut include, "Subfolders").changed() {
+                                    edits.push(HeaderEdit::SetFolderRule {
+                                        path: text.clone(),
+                                        include_subfolders: include,
+                                    });
+                                }
+                            }
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                let item = (*list, text.clone());
+                                let mut ticked = selected.contains(&item);
+                                if ui.checkbox(&mut ticked, "").changed() {
+                                    if ticked {
+                                        selected.insert(item);
+                                    } else {
+                                        selected.remove(&item);
+                                    }
+                                    confirm = false;
+                                }
+                                ui.weak(match *list {
+                                    "folders" => "Folder",
+                                    "files" => "File",
+                                    _ => "Keyword",
+                                });
+                                let name = match path.file_name() {
+                                    Some(name) if *list != "keywords" => name.to_string_lossy().into_owned(),
+                                    _ => text.clone(),
+                                };
+                                ui.add(egui::Label::new(name).truncate()).on_hover_text(text);
+                            });
+                        });
+                    }
+                });
+        });
+
+    ui.data_mut(|d| d.insert_temp(key, (search, only, selected, confirm)));
+    let mut result = None;
+    for edit in edits {
+        let done = visibility::edit_header(id, edit);
+        let failed = done.is_err();
+        result = Some(done);
+        if failed {
+            break;
+        }
+    }
+    result
 }
 
 /// Field names as the tag index reports them.

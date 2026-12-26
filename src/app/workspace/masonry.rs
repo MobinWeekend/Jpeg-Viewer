@@ -1103,7 +1103,7 @@ impl crate::app::types::ViewerApp {
                                         );
                                     }
                                 });
-                            if super::visibility_menu::show(controls) {
+                            if super::visibility_menu::show(controls, tab) {
                                 visibility_changed = true;
                             }
                             if tab.folder_masonry {

@@ -419,7 +419,19 @@ pub fn render_settings_viewport(app: &mut ViewerApp, ctx: &egui::Context) {
 }
 
 impl ViewerApp {
+    fn save_visibility_draft(&mut self) -> Result<(), String> {
+        let changed = crate::imaging::visibility::has_draft_changes();
+        crate::imaging::visibility::commit_draft()?;
+        if changed {
+            self.apply_visibility_change();
+        }
+        Ok(())
+    }
+
     pub(crate) fn settings_have_unsaved_changes(&self) -> bool {
+        if crate::imaging::visibility::has_draft_changes() {
+            return true;
+        }
         // Reset All also previews runtime-only changes (for example stopping a
         // slideshow or leaving fullscreen), even when the saved values were
         // already equal to their defaults.
@@ -439,6 +451,7 @@ impl ViewerApp {
     }
 
     pub(crate) fn finish_settings_window(&mut self) {
+        crate::imaging::visibility::discard_draft();
         self.show_settings_menu = false;
         self.settings_window_initialized = false;
         self.settings_session_snapshot = None;
@@ -803,7 +816,7 @@ fn render_settings_window_contents_inner(
                                 SettingsPage::Updates => settings_search_anchor(content, "page_updates", |content| updater::ui::render(app, content, ctx)),
                                 SettingsPage::SettingsFile => settings_search_anchor(content, "page_settings_file", |content| settings_file::render(app, content, ctx)),
                                 SettingsPage::Visibility => settings_search_anchor(content, "page_visibility", |content| {
-                                    visibility::render(app, content, ctx)
+                                    crate::imaging::visibility::draft_scope(|| visibility::render(app, content, ctx))
                                 }),
                             }
                             content.add_space(12.0);
@@ -830,10 +843,12 @@ fn render_settings_window_contents_inner(
                     crate::app::ui::SvgIcon::ContextArchive,
                     "Save",
                     egui::vec2(88.0, 34.0),
-                    app.settings_manager.is_dirty() || app.settings_reset_all_previewed,
+                    app.settings_manager.is_dirty()
+                        || app.settings_reset_all_previewed
+                        || crate::imaging::visibility::has_draft_changes(),
                 );
                 if save.clicked() {
-                    match app.settings_manager.save_if_dirty() {
+                    match app.save_visibility_draft().and_then(|()| app.settings_manager.save_if_dirty()) {
                         Ok(()) => {
                             app.finish_settings_window();
                             actions.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -931,7 +946,7 @@ fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if crate::app::ui::button(ui, "Save and close").clicked() {
-                    match app.settings_manager.save_if_dirty() {
+                    match app.save_visibility_draft().and_then(|()| app.settings_manager.save_if_dirty()) {
                         Ok(()) => {
                             app.finish_settings_window();
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

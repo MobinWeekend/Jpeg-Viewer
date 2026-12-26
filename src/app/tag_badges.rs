@@ -12,6 +12,9 @@ fn color(tag: &ItemTag) -> egui::Color32 {
 
 /// Splits the left edge of a thumbnail into one segment per tag.
 pub(crate) fn paint_bar(painter: &egui::Painter, rect: egui::Rect, path: &Path) {
+    if !visibility::engine_enabled() {
+        return;
+    }
     let tags = visibility::item_tags(path);
     let height = rect.height() / tags.len().max(1) as f32;
     for (index, tag) in tags.iter().enumerate() {
@@ -23,6 +26,9 @@ pub(crate) fn paint_bar(painter: &egui::Painter, rect: egui::Rect, path: &Path) 
 
 /// Dots at the bottom left; past four, a "+" that lists every tag on hover.
 pub(crate) fn paint_dots(ui: &egui::Ui, rect: egui::Rect, path: &Path) {
+    if !visibility::engine_enabled() {
+        return;
+    }
     let tags = visibility::item_tags(path);
     let mut center = rect.left_bottom() + egui::vec2(10.0, -10.0);
     let painter = ui.painter();
@@ -49,29 +55,62 @@ pub(crate) fn paint_dots(ui: &egui::Ui, rect: egui::Rect, path: &Path) {
     }
 }
 
-/// "Hide under" and "Unhide" for the given files.
+/// The "Visibility" submenu for the given items.
 pub(crate) fn menu(ui: &mut egui::Ui, paths: &[PathBuf]) {
     menu_with_title(ui, "Hide under", paths);
 }
 
-/// The same controls with a context-specific label, such as an archive action.
+/// The same submenu with a context-specific label, such as an archive action.
 pub(crate) fn menu_with_title(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
-    toggles(ui, title, paths);
-    let mut result = None;
-    let tagged = paths
-        .iter()
-        .any(|path| visibility::item_tags(path).iter().any(|tag| tag.from_list));
-    if ui.add_enabled(tagged, egui::Button::new("Unhide")).clicked() {
-        result = Some(visibility::unhide_paths(paths));
-        ui.close();
-    }
-    finish(ui, result, paths);
+    let folder = match paths {
+        [path] if path.is_file() && !crate::imaging::helpers::is_supported_archive(path) => path.parent(),
+        _ => None,
+    };
+    menu_in(ui, title, paths, folder);
 }
 
-/// A submenu with one tick box per tag; ticking adds the rule, unticking removes it.
-pub(crate) fn toggles(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
+pub(crate) fn menu_in(ui: &mut egui::Ui, title: &str, paths: &[PathBuf], folder: Option<&Path>) {
+    if !visibility::engine_enabled() {
+        return;
+    }
+    let listed = |path: &Path| visibility::item_tags(path).iter().any(|tag| tag.from_list);
+    let folder = folder.map(Path::to_path_buf);
+    ui.separator();
+    crate::app::ui::AppMenu::toggle_submenu(ui, "Visibility", |ui| {
+        let items = paths.iter().any(|path| listed(path));
+        let hidden_folder = folder.as_ref().filter(|f| listed(f));
+        let mut unhide = None;
+        if let Some(folder) = hidden_folder {
+            crate::app::ui::AppMenu::toggle_submenu(ui, "Unhide", |ui| {
+                if ui.add_enabled(items, egui::Button::new("This selection")).clicked() {
+                    unhide = Some(paths.to_vec());
+                }
+                if ui.button("Its folder").clicked() {
+                    unhide = Some(vec![folder.clone()]);
+                }
+            });
+        } else if ui.add_enabled(items, egui::Button::new("Unhide")).clicked() {
+            unhide = Some(paths.to_vec());
+        }
+        if let Some(targets) = unhide {
+            finish(ui, Some(visibility::unhide_paths(&targets)), &targets);
+            ui.close();
+        }
+        toggles(ui, title, paths);
+        if let Some(folder) = &folder {
+            toggles(ui, "Hide this folder under", std::slice::from_ref(folder));
+        }
+        if visibility::can_undo() && ui.button("Undo last hide").clicked() {
+            // An undo restores a whole snapshot, so refresh everything.
+            finish(ui, Some(visibility::undo_hide()), &[]);
+            ui.close();
+        }
+    });
+}
+
+/// A submenu with one tick box per header; ticking adds the rule, unticking removes it.
+fn toggles(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
     let mut result = None;
-    let mut undo_requested = false;
     crate::app::ui::AppMenu::toggle_submenu(ui, title, |ui| {
         for (id, name, _, _) in visibility::header_states().1 {
             let state = visibility::rule_state(&id, paths);
@@ -88,20 +127,8 @@ pub(crate) fn toggles(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
                 });
             }
         }
-        if visibility::can_undo() {
-            ui.separator();
-            if ui.button("Undo last hide").clicked() {
-                result = Some(visibility::undo_hide());
-                undo_requested = true;
-                ui.close();
-            }
-        }
     });
-    // Undo restores a whole previous configuration snapshot, not only the
-    // item under this context menu. An empty refresh target tells the shared
-    // visibility pipeline to rebuild all source-backed collections without
-    // trying to drop entries based on this menu's unrelated paths.
-    finish(ui, result, if undo_requested { &[] } else { paths });
+    finish(ui, result, paths);
 }
 
 fn finish(ui: &egui::Ui, result: Option<Result<(), String>>, paths: &[PathBuf]) {

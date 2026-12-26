@@ -37,8 +37,8 @@ pub(crate) fn render_problem_banner(ui: &mut egui::Ui) {
 /// Small Home status indicator showing the color-coded exclusion headers
 /// currently contributing to visibility filtering.
 pub(crate) fn render_home_indicators(ctx: &egui::Context) {
-    let active = visibility::active_header_indicators();
-    if active.is_empty() {
+    let headers = visibility::home_indicators();
+    if !visibility::engine_enabled() || !visibility::home_indicator_enabled() {
         return;
     }
     egui::Area::new(egui::Id::unique("jpeg_viewer_home_visibility_status"))
@@ -50,16 +50,17 @@ pub(crate) fn render_home_indicators(ctx: &egui::Context) {
                 .inner_margin(egui::Margin::symmetric(10, 7))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Visibility").small().weak());
-                        ui.add_space(2.0);
-                        for (name, color) in &active {
+                        for (name, color, hidden) in &headers {
                             let color = egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
-                            let (rect, response) = ui.allocate_exact_size(
-                                egui::vec2(10.0, 10.0),
-                                egui::Sense::hover(),
-                            );
-                            ui.painter().circle_filled(rect.center(), 4.5, color);
-                            response.on_hover_text(format!("{name} visibility filter is active"));
+                            let (rect, response) =
+                                ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                            if *hidden {
+                                ui.painter().circle_stroke(rect.center(), 4.5, egui::Stroke::new(1.5, color));
+                            } else {
+                                ui.painter().circle_filled(rect.center(), 5.0, color);
+                            }
+                            let state = if *hidden { "hidden" } else { "shown" };
+                            response.on_hover_text(format!("{name}: {state}"));
                         }
                     });
                 });
@@ -234,6 +235,20 @@ impl ViewerApp {
             self.apply_visibility_change();
         }
         self.apply_relisted_tabs(ctx);
+        if self.visibility_shortcut_pressed(ctx, visibility::Shortcut::HideAll) {
+            match visibility::hide_all_headers() {
+                Ok(()) => {
+                    self.apply_visibility_change();
+                    ctx.request_repaint();
+                }
+                Err(error) => eprintln!("Could not hide everything: {error}"),
+            }
+        }
+        if self.visibility_shortcut_pressed(ctx, visibility::Shortcut::ShowAll) {
+            visibility::toggle_show_all_headers();
+            self.apply_visibility_change();
+            ctx.request_repaint();
+        }
         if SETTINGS_REQUESTED.swap(false, Ordering::Relaxed) {
             crate::app::settings_menu::open_visibility_page(self, ctx);
         }
@@ -250,6 +265,15 @@ impl ViewerApp {
         }
     }
 
+    fn visibility_shortcut_pressed(&self, ctx: &egui::Context, action: visibility::Shortcut) -> bool {
+        visibility::engine_enabled()
+            && !ctx.egui_wants_keyboard_input()
+            && parse_shortcut(&visibility::shortcut(action)).is_some_and(|binding| {
+                shortcut_conflict(&binding, &self.input_bindings).is_none()
+                    && ctx.input(|input| binding.matches(input))
+            })
+    }
+
     pub(crate) fn visibility_window(&mut self, ctx: &egui::Context) {
         // Do not open or cover modal workflows. The quick-controls window remains
         // logically open and is shown again after the dialog is dismissed.
@@ -264,13 +288,11 @@ impl ViewerApp {
             return;
         }
 
-        let saved_shortcut = visibility::shortcut();
-        let parsed_shortcut = parse_shortcut(&saved_shortcut);
-        if !ctx.egui_wants_keyboard_input()
-            && let Some(binding) = parsed_shortcut.as_ref()
-            && shortcut_conflict(binding, &self.input_bindings).is_none()
-            && ctx.input(|input| binding.matches(input))
-        {
+        if !visibility::engine_enabled() {
+            WINDOW_OPEN.store(false, Ordering::Relaxed);
+            return;
+        }
+        if self.visibility_shortcut_pressed(ctx, visibility::Shortcut::QuickControls) {
             WINDOW_OPEN.fetch_xor(true, Ordering::Relaxed);
         }
         let mut open = WINDOW_OPEN.load(Ordering::Relaxed);
@@ -282,7 +304,13 @@ impl ViewerApp {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| changed = contents(ui));
+            .show(ctx, |ui| {
+                let folders = match self.workspace.active_tab() {
+                    Some(tab) => tab_folders(tab),
+                    None => self.current_directory.iter().map(|d| (d.clone(), false)).collect(),
+                };
+                changed = contents(ui, &folders);
+            });
         WINDOW_OPEN.store(open, Ordering::Relaxed);
         if changed {
             self.apply_visibility_change();
@@ -372,7 +400,10 @@ mod tests {
 }
 
 /// Returns true when a switch changed and the folder should be reloaded.
-pub(super) fn show(ui: &mut egui::Ui) -> bool {
+pub(super) fn show(ui: &mut egui::Ui, tab: &super::WorkspaceTab) -> bool {
+    if !visibility::engine_enabled() {
+        return false;
+    }
     let problem = visibility::problem();
     let label = if problem.is_some() { "Visibility ⚠" } else { "Visibility" };
     let mut changed = false;
@@ -381,12 +412,33 @@ pub(super) fn show(ui: &mut egui::Ui) -> bool {
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     egui::containers::menu::MenuButton::new(label)
         .config(config)
-        .ui(ui, |ui| changed = contents(ui));
+        .ui(ui, |ui| changed = contents(ui, &tab_folders(tab)));
     changed
 }
 
 /// The switches shared by the toolbar menu and the shortcut window.
-fn contents(ui: &mut egui::Ui) -> bool {
+/// The folders a tab shows, and whether their subfolders are included.
+fn tab_folders(tab: &super::WorkspaceTab) -> Vec<(std::path::PathBuf, bool)> {
+    let recursive = tab.masonry_source_recursive || (tab.folder_masonry && tab.recursive);
+    let mut folders: Vec<_> = tab
+        .masonry_source_directories
+        .iter()
+        .map(|d| (d.clone(), recursive))
+        .collect();
+    if folders.is_empty() {
+        folders = tab
+            .entries
+            .iter()
+            .filter_map(|e| e.visibility_path().parent())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|d| (d.to_path_buf(), false))
+            .collect();
+    }
+    folders
+}
+
+fn contents(ui: &mut egui::Ui, folders: &[(std::path::PathBuf, bool)]) -> bool {
     let mut changed = false;
     {
         if let Some(problem) = &visibility::problem() {
@@ -412,7 +464,7 @@ fn contents(ui: &mut egui::Ui) -> bool {
                 "Show marker-file exclusions",
             );
             let mut show_tags = !list;
-            if crate::ui_theme::switch(ui, &mut show_tags, "Show all exclusion tags") {
+            if crate::ui_theme::switch(ui, &mut show_tags, "Show all exclusion headers") {
                 session.list = Some(!show_tags);
                 changed = true;
             }
@@ -437,10 +489,18 @@ fn contents(ui: &mut egui::Ui) -> bool {
             }
             ui.close();
         }
-        let rules = visibility::hidden_rules();
+        let mut rules = visibility::hidden_rules();
+        rules.retain(|rule| {
+            let path = std::path::Path::new(&rule.path);
+            folders.iter().any(|(folder, recursive)| {
+                path.parent() == Some(folder.as_path())
+                    || (rule.list == "folders" && folder.starts_with(path))
+                    || (*recursive && path.starts_with(folder))
+            })
+        });
         if !rules.is_empty() {
             ui.separator();
-            ui.label("Hidden files and folders");
+            ui.label("Hidden in this folder");
             egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                 for rule in &rules {
                     ui.horizontal(|ui| {
