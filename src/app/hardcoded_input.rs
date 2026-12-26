@@ -376,6 +376,11 @@ impl ViewerApp {
     }
 
     pub fn handle_input(&mut self, ctx: &egui::Context) {
+        // The visibility recovery prompt is a modal safety boundary. Do not let
+        // global shortcuts, file drops, or workspace commands run behind it.
+        if crate::imaging::visibility::problem().is_some() {
+            return;
+        }
         self.handle_global_window_mouse_shortcuts(ctx);
 
         #[cfg(debug_assertions)]

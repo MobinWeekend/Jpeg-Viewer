@@ -858,7 +858,9 @@ impl eframe::App for ViewerApp {
 
         // ========== HARDCODED INPUT HANDLING ==========
         self.handle_input(&ctx);
-        self.handle_window_resize(&ctx);
+        if crate::imaging::visibility::problem().is_none() {
+            self.handle_window_resize(&ctx);
+        }
 
         // ========== UI RENDERING ==========
         // With native decorations disabled, render the complete main interface
@@ -946,7 +948,12 @@ impl eframe::App for ViewerApp {
         if !self.close_persistence_saved && ctx.input(|i| i.viewport().close_requested()) {
             self.close_persistence_saved = true;
             self.stop_caching();
-            self.save_workspace_session();
+            // Session restoration is deliberately paused while visibility.json
+            // is damaged. Do not overwrite the previous session with an empty
+            // or partially restored workspace when the user exits recovery.
+            if crate::imaging::visibility::problem().is_none() {
+                self.save_workspace_session();
+            }
             self.save_window_state(&ctx);
         }
 
@@ -976,6 +983,9 @@ impl eframe::App for ViewerApp {
         self.popouts.render_viewports(&ctx);
         // Last, so that actions from this frame are reported straight away.
         crate::app::ui::show_toasts(self, &ctx);
+        // A damaged visibility file blocks normal interaction until the user
+        // chooses a recovery path. Draw this above every other UI surface.
+        crate::app::ui::render_visibility_recovery(self, &ctx);
 
         // WGPU mip uploads are processed after the visible image and tile
         // callbacks have registered their TextureIds, but before eframe locks

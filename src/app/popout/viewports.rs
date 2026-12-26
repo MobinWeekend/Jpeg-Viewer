@@ -169,6 +169,7 @@ impl PopoutManager {
                     .frame(egui::Frame::NONE)
                     .show(viewport_ctx, |ui| window.render(ui, tab_id))
                     .inner;
+                crate::app::ui::render_visibility_recovery_shield(viewport_ctx);
                 // The child has its own repaint loop, but a minimized parent can
                 // otherwise remain asleep after the compositor restores it. Keep
                 // a low-rate wake scheduled on the root context while physics is

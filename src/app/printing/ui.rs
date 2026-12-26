@@ -1405,6 +1405,7 @@ impl ViewerApp {
                         },
                     );
                 });
+            crate::app::ui::render_visibility_recovery_shield(&viewport_ctx);
         });
 
         if let Some(position) = halftone_probe_click {

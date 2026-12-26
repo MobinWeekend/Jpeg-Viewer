@@ -28,10 +28,42 @@ pub(crate) fn render_problem_banner(ui: &mut egui::Ui) {
                 }
             });
             ui.label(format!(
-                "{problem}. The last valid rules remain active; if this happened at startup, no saved visibility rules are currently applied."
+                "{problem}. Image loading is paused until you continue with the last known-good rules or reset the damaged file from the recovery prompt."
             ));
         });
     ui.add_space(6.0);
+}
+
+/// Small Home status indicator showing the color-coded exclusion headers
+/// currently contributing to visibility filtering.
+pub(crate) fn render_home_indicators(ctx: &egui::Context) {
+    let active = visibility::active_header_indicators();
+    if active.is_empty() {
+        return;
+    }
+    egui::Area::new(egui::Id::unique("jpeg_viewer_home_visibility_status"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -14.0))
+        .interactable(true)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style())
+                .inner_margin(egui::Margin::symmetric(10, 7))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("Visibility").small().weak());
+                        ui.add_space(2.0);
+                        for (name, color) in &active {
+                            let color = egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
+                            let (rect, response) = ui.allocate_exact_size(
+                                egui::vec2(10.0, 10.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().circle_filled(rect.center(), 4.5, color);
+                            response.on_hover_text(format!("{name} visibility filter is active"));
+                        }
+                    });
+                });
+        });
 }
 
 /// Reads text such as "Ctrl+Shift+H". A modifier or a function key is required,
@@ -363,7 +395,7 @@ fn contents(ui: &mut egui::Ui) -> bool {
                 ui.visuals().warn_fg_color,
                 format!(
                     "visibility.json could not be loaded: {problem}\n\
-                     Using the last valid rules (none if this happened at startup)."
+                     Image loading is paused until the damaged settings file is resolved."
                 ),
             );
             ui.separator();
@@ -433,7 +465,7 @@ fn contents(ui: &mut egui::Ui) -> bool {
             ui.close();
         }
         if changed {
-            visibility::set_session(session);
+            visibility::set_session_and_remember(session);
         }
     }
     changed

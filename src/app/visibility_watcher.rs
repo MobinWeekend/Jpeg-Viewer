@@ -124,6 +124,22 @@ impl VisibilityAutoReload {
         }
     }
 
+    /// Stop the worker immediately when watching is disabled or no visibility
+    /// rule can currently hide anything.
+    pub(crate) fn stop(&mut self) {
+        if self.roots.is_empty() && self.worker.is_none() {
+            return;
+        }
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.roots.clear();
+        self.receiver = None;
+        self.worker.take();
+        // If watching is enabled again, rebuild roots immediately rather than
+        // waiting for the normal periodic root-refresh interval.
+        self.last_roots_refresh = None;
+        self.last_start_attempt = None;
+    }
+
     pub(crate) fn drain_events(&mut self) -> Vec<PathBuf> {
         let current = self.generation.load(Ordering::Acquire);
         let Some(receiver) = &self.receiver else {
@@ -153,9 +169,19 @@ impl ViewerApp {
     /// Refresh every open surface when a watched directory/marker or the saved
     /// visibility configuration changes outside the application.
     pub(crate) fn poll_visibility_auto_reload(&mut self, ctx: &egui::Context) {
-        if self.visibility_auto_reload.should_refresh_roots() {
-            let roots = collect_watch_roots(self);
-            self.visibility_auto_reload.configure(roots, ctx);
+        // Directory metadata polling is explicitly opt-in. Ordinary indexing and
+        // session restoration always apply the current rules when they enumerate
+        // sources, without a background watcher touching local or network drives.
+        if crate::imaging::visibility::problem().is_none()
+            && crate::imaging::visibility::folder_watching_enabled()
+            && crate::imaging::visibility::has_active_visibility_filters()
+        {
+            if self.visibility_auto_reload.should_refresh_roots() {
+                let roots = collect_watch_roots(self);
+                self.visibility_auto_reload.configure(roots, ctx);
+            }
+        } else {
+            self.visibility_auto_reload.stop();
         }
         let changed_directories = self.visibility_auto_reload.drain_events();
         let revision = crate::imaging::visibility::revision();

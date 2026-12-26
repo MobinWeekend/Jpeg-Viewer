@@ -409,6 +409,7 @@ pub fn render_settings_viewport(app: &mut ViewerApp, ctx: &egui::Context) {
         if app.settings_close_prompt {
             render_settings_close_prompt(app, &viewport_ctx);
         }
+        crate::app::ui::render_visibility_recovery_shield(&viewport_ctx);
     });
 
     if native_close_without_changes {

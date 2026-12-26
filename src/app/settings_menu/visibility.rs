@@ -55,6 +55,60 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     }
 
     ui.add_space(8.0);
+    ui.label(egui::RichText::new("Startup behavior").strong());
+    ui.label("Choose which visibility state is applied when JPEG Viewer starts.");
+    let mut startup_mode = visibility::startup_mode();
+    let previous_startup_mode = startup_mode;
+    egui::ComboBox::from_id_salt("jpeg_viewer_visibility_startup_mode")
+        .selected_text(match startup_mode {
+            visibility::StartupMode::Remember => "Remember last visibility state",
+            visibility::StartupMode::ShowAll => "Start with all images shown",
+            visibility::StartupMode::Custom => "Use custom startup visibility",
+        })
+        .show_ui(ui, |ui| {
+            ui.selectable_value(
+                &mut startup_mode,
+                visibility::StartupMode::Remember,
+                "Remember last visibility state",
+            );
+            ui.selectable_value(
+                &mut startup_mode,
+                visibility::StartupMode::ShowAll,
+                "Start with all images shown",
+            );
+            ui.selectable_value(
+                &mut startup_mode,
+                visibility::StartupMode::Custom,
+                "Use custom startup visibility",
+            );
+        });
+    if startup_mode != previous_startup_mode {
+        outcome = Some(visibility::set_startup_mode(startup_mode));
+    }
+    match startup_mode {
+        visibility::StartupMode::Remember => {
+            ui.weak("Changes made in the quick Visibility controls are saved for the next launch.");
+        }
+        visibility::StartupMode::ShowAll => {
+            ui.weak("All visibility rules remain saved, but are bypassed on startup.");
+        }
+        visibility::StartupMode::Custom => {
+            ui.weak("The saved custom visibility state is applied on startup; quick-control changes do not replace it automatically.");
+        }
+    }
+    // Keep this available in every mode so the user can capture the current
+    // visibility state before switching to Custom.
+    if ui.button("Save current visibility as the custom startup setting").clicked() {
+        outcome = Some(visibility::save_custom_startup_session(&visibility::session()));
+    }
+
+    let mut watch_folders = visibility::folder_watching_enabled();
+    if ui.checkbox(&mut watch_folders, "Watch open folders for visibility changes").changed() {
+        outcome = Some(visibility::set_folder_watching(watch_folders));
+    }
+    ui.weak("Off by default. When enabled, open folders are checked every 3 seconds. Otherwise rules are applied when an index is loaded or the app starts.");
+
+    ui.add_space(8.0);
     let shortcut_id = egui::Id::unique("jpeg_viewer_visibility_shortcut");
     let mut shortcut = ui.data(|d| d.get_temp::<String>(shortcut_id))
         .unwrap_or_else(visibility::shortcut);

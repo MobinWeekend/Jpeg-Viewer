@@ -18,6 +18,7 @@ mod overlay;
 mod svg_icons;
 mod toast;
 mod view_menu;
+mod visibility_recovery;
 pub(crate) mod theme_assets;
 pub(crate) mod tricks;
 mod welcome_ui;
@@ -47,6 +48,10 @@ pub use overlay::{
 };
 pub(crate) use view_menu::switch_row;
 pub(crate) use toast::{notify, show_toasts};
+pub(crate) use visibility_recovery::{
+    render as render_visibility_recovery,
+    render_secondary_viewport_shield as render_visibility_recovery_shield,
+};
 pub(crate) use svg_icons::{SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon};
 
 /// Return a viewport-local rectangle for effects that must stay attached to the

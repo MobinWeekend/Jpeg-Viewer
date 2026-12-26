@@ -4,20 +4,26 @@ use crate::app::workspace::tag_index;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
-    sync::Arc,
     collections::{HashMap, HashSet},
     fmt, fs,
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
-    time::{Duration, Instant, SystemTime},
+    sync::{Arc, Mutex, OnceLock},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Clone, Default, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Config {
     #[allow(dead_code)]
     #[serde(default = "current_config_version")]
     version: u32,
+    #[serde(default = "default_engine_enabled")]
+    enabled: bool,
+    watch_folders: bool,
+    startup_mode: StartupMode,
+    startup_session: Session,
+    custom_startup_session: Session,
     dot_hidden: bool,
     os_hidden: bool,
     windows_system: bool,
@@ -28,6 +34,55 @@ pub struct Config {
     headers: Vec<Header>,
     always_show: Vec<PathBuf>,
     shortcut: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            version: CONFIG_VERSION,
+            enabled: true,
+            watch_folders: false,
+            startup_mode: StartupMode::Remember,
+            startup_session: Session::default(),
+            custom_startup_session: Session::default(),
+            dot_hidden: false,
+            os_hidden: false,
+            windows_system: false,
+            hidden_files: false,
+            nomedia: false,
+            hide_nomedia_folders: false,
+            exclusions_enabled: false,
+            headers: Vec::new(),
+            always_show: Vec::new(),
+            shortcut: String::new(),
+        }
+    }
+}
+
+fn default_engine_enabled() -> bool {
+    true
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupMode {
+    /// Restore the last quick-control state from the previous run.
+    #[default]
+    Remember,
+    /// Start with every visibility layer bypassed.
+    ShowAll,
+    /// Restore the separately saved custom startup state.
+    Custom,
+}
+
+impl StartupMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Remember => "remember",
+            Self::ShowAll => "show_all",
+            Self::Custom => "custom",
+        }
+    }
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -272,6 +327,11 @@ const HEADER_PRIVATE_ID: &str = "header-private";
 /// Every filtering layer starts off, so nothing is hidden until enabled.
 const DEFAULT_CONFIG: &str = r##"{
   "version": 1,
+  "enabled": true,
+  "watch_folders": false,
+  "startup_mode": "remember",
+  "startup_session": {},
+  "custom_startup_session": {},
   "dot_hidden": false, "os_hidden": false, "windows_system": false,
   "hidden_files": false, "nomedia": false, "hide_nomedia_folders": false,
   "exclusions_enabled": false,
@@ -294,8 +354,10 @@ struct Loaded {
     revision: u64,
 }
 
-/// Temporary quick-control overrides. Never written to disk.
-#[derive(Clone, Default)]
+/// Quick-control overrides, persisted inside the visibility config when the
+/// selected startup mode is Remember or when saved as the custom startup state.
+#[derive(Clone, Default, Deserialize, serde::Serialize)]
+#[serde(default)]
 pub struct Session {
     pub show_all: bool,
     pub show_os: bool,
@@ -321,7 +383,36 @@ pub fn set_session(session: Session) {
     path_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
+/// Update quick controls and persist them when startup mode is set to Remember.
+pub fn set_session_and_remember(session: Session) {
+    set_session(session.clone());
+    if startup_mode() == StartupMode::Remember
+        && let Err(error) = save_session_field("startup_session", &session)
+    {
+        eprintln!("Could not remember visibility settings: {error}");
+    }
+}
+
+fn initialize_startup_session(config: &Config) {
+    let mut saved = SESSION.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if saved.is_some() {
+        return;
+    }
+    let initial = match config.startup_mode {
+        StartupMode::Remember => config.startup_session.clone(),
+        StartupMode::ShowAll => Session {
+            show_all: true,
+            ..Session::default()
+        },
+        StartupMode::Custom => config.custom_startup_session.clone(),
+    };
+    *saved = Some((1, initial));
+}
+
 fn apply(mut config: Config, session: &Session) -> Config {
+    // Keep saved filter switches intact while the engine is disabled. The
+    // evaluation paths short-circuit on `enabled`, so re-enabling restores the
+    // user's settings without requiring them to configure everything again.
     if session.show_all || session.show_os {
         config.dot_hidden = false;
         config.os_hidden = false;
@@ -344,6 +435,7 @@ fn apply(mut config: Config, session: &Session) -> Config {
 /// A saved top-level switch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Switch {
+    Engine,
     DotHidden,
     OsHidden,
     WindowsSystem,
@@ -354,7 +446,8 @@ pub enum Switch {
 }
 
 impl Switch {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
+        Self::Engine,
         Self::DotHidden,
         Self::OsHidden,
         Self::WindowsSystem,
@@ -366,6 +459,7 @@ impl Switch {
 
     fn key(self) -> &'static str {
         match self {
+            Self::Engine => "enabled",
             Self::DotHidden => "dot_hidden",
             Self::OsHidden => "os_hidden",
             Self::WindowsSystem => "windows_system",
@@ -378,6 +472,7 @@ impl Switch {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Engine => "Enable visibility filtering",
             Self::DotHidden => "Hide names that start with a dot",
             Self::OsHidden => "Hide items marked Hidden by the operating system",
             Self::WindowsSystem => "Hide Windows system items",
@@ -399,6 +494,7 @@ impl Switch {
 
     fn get(self, config: &Config) -> bool {
         match self {
+            Self::Engine => config.enabled,
             Self::DotHidden => config.dot_hidden,
             Self::OsHidden => config.os_hidden,
             Self::WindowsSystem => config.windows_system,
@@ -1404,12 +1500,25 @@ fn save_flag(header_id: Option<&str>, key: &str, value: bool) -> Result<(), Stri
 /// Saves a switch and drops any temporary override that would mask it.
 pub fn set_switch(switch: Switch, value: bool) -> Result<(), String> {
     save_flag(None, switch.key(), value)?;
-    if switch == Switch::Exclusions {
-        let mut temporary = session();
-        if temporary.list.take().is_some() {
-            set_session(temporary);
+    let mut temporary = session();
+    let override_changed = match switch {
+        Switch::DotHidden | Switch::OsHidden | Switch::WindowsSystem => {
+            let changed = temporary.show_os;
+            temporary.show_os = false;
+            changed
         }
+        Switch::HiddenFiles | Switch::Nomedia | Switch::HideNomediaFolders => {
+            let changed = temporary.show_markers;
+            temporary.show_markers = false;
+            changed
+        }
+        Switch::Exclusions => temporary.list.take().is_some(),
+        Switch::Engine => false,
+    };
+    if override_changed {
+        set_session(temporary.clone());
     }
+    persist_session_if_remember(&temporary)?;
     Ok(())
 }
 
@@ -1417,10 +1526,94 @@ pub fn set_switch(switch: Switch, value: bool) -> Result<(), String> {
 pub fn set_header(id: &str, value: bool) -> Result<(), String> {
     save_flag(Some(id), "enabled", value)?;
     let mut temporary = session();
-    if temporary.headers.remove(id).is_some() {
-        set_session(temporary);
+    temporary.headers.remove(id);
+    set_session(temporary.clone());
+    persist_session_if_remember(&temporary)?;
+    Ok(())
+}
+
+fn persist_session_if_remember(session: &Session) -> Result<(), String> {
+    if startup_mode() == StartupMode::Remember {
+        save_session_field("startup_session", session)?;
     }
     Ok(())
+}
+
+fn save_session_field(key: &str, session: &Session) -> Result<(), String> {
+    let file = config_file().ok_or("no config directory")?;
+    let serialized = serde_json::to_value(session).map_err(|error| error.to_string())?;
+    edit_config_file(&file, |bytes| {
+        let mut root: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        let object = root
+            .as_object_mut()
+            .ok_or("visibility.json must contain a JSON object")?;
+        object.insert(key.to_owned(), serialized);
+        serde_json::to_vec_pretty(&root).map_err(|error| error.to_string())
+    })?;
+    Ok(())
+}
+
+pub fn startup_mode() -> StartupMode {
+    config().startup_mode
+}
+
+pub fn set_startup_mode(mode: StartupMode) -> Result<(), String> {
+    config();
+    let file = config_file().ok_or("no config directory")?;
+    // Selecting a startup mode only changes the next launch; it must not
+    // unexpectedly alter the visibility state of the current workspace. When
+    // switching to Remember, capture the current state as the new remembered
+    // baseline so the next launch starts exactly where the user is now.
+    let remembered = if mode == StartupMode::Remember {
+        Some(serde_json::to_value(session()).map_err(|error| error.to_string())?)
+    } else {
+        None
+    };
+    edit_config_file(&file, |bytes| {
+        let mut root: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        let object = root
+            .as_object_mut()
+            .ok_or("visibility.json must contain a JSON object")?;
+        object.insert("startup_mode".into(), Value::String(mode.as_str().to_owned()));
+        if let Some(remembered) = remembered {
+            object.insert("startup_session".into(), remembered);
+        }
+        serde_json::to_vec_pretty(&root).map_err(|error| error.to_string())
+    })?;
+    Ok(())
+}
+
+pub fn save_custom_startup_session(session: &Session) -> Result<(), String> {
+    save_session_field("custom_startup_session", session)
+}
+
+/// Colored headers currently contributing to active filtering, for Home's status dots.
+pub fn active_header_indicators() -> Vec<(String, String)> {
+    let config = config();
+    if !config.enabled || !config.exclusions_enabled {
+        return Vec::new();
+    }
+    config
+        .headers
+        .iter()
+        .filter(|header| {
+            let active_somewhere = header.enabled
+                || !header.in_recent
+                || !header.in_favorites
+                || !header.in_queue;
+            active_somewhere && header.has_visibility_rules()
+        })
+        .map(|header| (header.name.clone(), header.display_color().to_owned()))
+        .collect()
+}
+
+/// Whether the optional directory/marker watcher is enabled in the saved config.
+pub fn folder_watching_enabled() -> bool {
+    config().watch_folders
+}
+
+pub fn set_folder_watching(enabled: bool) -> Result<(), String> {
+    save_flag(None, "watch_folders", enabled)
 }
 
 /// For the quick controls: whether the list is on, then each header's stable ID,
@@ -1451,6 +1644,23 @@ fn config_file() -> Option<PathBuf> {
 
 /// Why the last attempt to load `visibility.json` failed, if it did.
 static PROBLEM: Mutex<Option<String>> = Mutex::new(None);
+/// Serialized last-good bytes. This distinguishes a real prior configuration
+/// from the default in-memory fallback used when startup parsing fails.
+static LAST_GOOD_BYTES: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+/// True only when a valid on-disk or in-memory last-good configuration exists.
+static RECOVERY_AVAILABLE: AtomicBool = AtomicBool::new(false);
+
+fn remember_last_good_bytes(bytes: &[u8]) {
+    *LAST_GOOD_BYTES.lock().unwrap_or_else(|p| p.into_inner()) = Some(bytes.to_vec());
+    RECOVERY_AVAILABLE.store(true, Ordering::Release);
+}
+
+fn last_good_bytes() -> Option<Vec<u8>> {
+    LAST_GOOD_BYTES
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+}
 
 fn parse_config(bytes: &[u8]) -> Result<Config, String> {
     serde_json::from_slice(bytes).map_err(|error| error.to_string())
@@ -1531,32 +1741,262 @@ fn generate_header_id(used_ids: &mut HashSet<String>) -> String {
     }
 }
 
-fn read_config(path: &Path) -> Option<Config> {
-    let parsed = fs::read(path)
-        .map_err(|error| error.to_string())
-        .and_then(|bytes| {
-            let (migrated, changed) = migrate_config(&bytes)?;
-            if changed {
-                atomic_write(path, &migrated)?;
-            }
-            parse_config(&migrated)
-        });
-    if let Err(error) = &parsed {
-        eprintln!("Could not load visibility.json: {error}");
-    }
-    *PROBLEM.lock().unwrap_or_else(|p| p.into_inner()) = parsed.as_ref().err().cloned();
-    parsed.ok()
+fn backup_file(path: &Path) -> PathBuf {
+    path.with_extension("json.bak")
 }
 
-/// A load failure to show in the UI. While it lasts, the last valid rules stay
-/// in force, which means none if the file was already invalid at startup.
+fn damaged_file_archive_path(path: &Path) -> PathBuf {
+    let file_name = path
+        .file_name()
+        .unwrap_or(std::ffi::OsStr::new("visibility.json"))
+        .to_string_lossy();
+    let first = path.with_file_name(format!("{file_name}.corrupt"));
+    if !first.exists() {
+        return first;
+    }
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let mut suffix = 0_u32;
+    loop {
+        let candidate = path.with_file_name(format!("{file_name}.corrupt.{timestamp}.{suffix}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        suffix = suffix.wrapping_add(1);
+    }
+}
+
+fn read_valid_config(path: &Path) -> Result<(Config, Vec<u8>, bool), String> {
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let (migrated, changed) = migrate_config(&bytes)?;
+    let config = parse_config(&migrated)?;
+    Ok((config, migrated, changed))
+}
+
+fn read_config(path: &Path) -> Option<Config> {
+    match read_valid_config(path) {
+        Ok((config, migrated, changed)) => {
+            if changed && let Err(error) = atomic_write(path, &migrated) {
+                eprintln!("Could not migrate visibility.json: {error}");
+            }
+            // Refresh the backup only from a successfully parsed configuration.
+            if let Err(error) = atomic_write(&backup_file(path), &migrated) {
+                eprintln!("Could not update visibility.json backup: {error}");
+            }
+            remember_last_good_bytes(&migrated);
+            *PROBLEM.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            Some(config)
+        }
+        Err(error) => {
+            eprintln!("Could not load visibility.json: {error}");
+            *PROBLEM.lock().unwrap_or_else(|p| p.into_inner()) = Some(error);
+
+            // While the app is running, prefer the exact configuration that was
+            // already loaded successfully. The disk backup can be older when a
+            // backup write previously failed.
+            if let Some(previous) = last_good_bytes()
+                && let Ok((migrated, changed)) = migrate_config(&previous)
+                && let Ok(config) = parse_config(&migrated)
+            {
+                if let Err(error) = atomic_write(&backup_file(path), &migrated) {
+                    eprintln!("Could not refresh visibility.json backup: {error}");
+                }
+                if changed {
+                    remember_last_good_bytes(&migrated);
+                }
+                RECOVERY_AVAILABLE.store(true, Ordering::Release);
+                return Some(config);
+            }
+
+            // At startup there is no in-memory last-good value yet, so use the
+            // durable backup. A default fallback is never considered a recovery.
+            let backup = backup_file(path);
+            match read_valid_config(&backup) {
+                Ok((config, migrated, changed)) => {
+                    if changed {
+                        let _ = atomic_write(&backup, &migrated);
+                    }
+                    remember_last_good_bytes(&migrated);
+                    Some(config)
+                }
+                Err(_) => {
+                    RECOVERY_AVAILABLE.store(last_good_bytes().is_some(), Ordering::Release);
+                    None
+                }
+            }
+        }
+    }
+}
+
+/// A load failure to show in the UI. Content loading remains paused until the
+/// user explicitly continues with a last-good configuration or resets the file.
 pub fn problem() -> Option<String> {
     config();
     PROBLEM.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 
+pub fn recovery_has_last_good_config() -> bool {
+    config();
+    RECOVERY_AVAILABLE.load(Ordering::Acquire)
+}
+
+/// Continue with the last known-good rules and dismiss the recovery prompt.
+pub fn keep_last_good_config() -> Result<(), String> {
+    if !recovery_has_last_good_config() {
+        return Err("no valid last-good visibility configuration is available".into());
+    }
+
+    let path = config_file();
+    if let Some(path) = path.as_deref() {
+        let backup = backup_file(path);
+        let (last_good, bytes) = if let Some(bytes) = last_good_bytes() {
+            // Prefer the exact in-memory version already used by the app. It
+            // may be newer than the disk backup if a previous backup write failed.
+            let (migrated, _) = migrate_config(&bytes)?;
+            let config = parse_config(&migrated)?;
+            (config, migrated)
+        } else {
+            let (config, bytes, _) = read_valid_config(&backup)?;
+            (config, bytes)
+        };
+
+        // Restore the durable copy too, so the same damaged file does not
+        // trigger recovery on every launch. Keep the original for inspection.
+        let archived_main = if path.exists() {
+            let archived = damaged_file_archive_path(path);
+            fs::rename(path, &archived).map_err(|error| {
+                format!("could not preserve the damaged settings file: {error}")
+            })?;
+            Some(archived)
+        } else {
+            None
+        };
+        let archived_backup = if backup.exists() && read_valid_config(&backup).is_err() {
+            let archived = damaged_file_archive_path(&backup);
+            if let Err(error) = fs::rename(&backup, &archived) {
+                if let Some(main_archive) = archived_main.as_ref() {
+                    let _ = fs::rename(main_archive, path);
+                }
+                return Err(format!("could not preserve the damaged backup: {error}"));
+            }
+            Some(archived)
+        } else {
+            None
+        };
+        if let Err(error) = atomic_write(path, &bytes) {
+            if let Some(archived) = archived_main {
+                let _ = fs::rename(archived, path);
+            }
+            if let Some(archived) = archived_backup {
+                let _ = fs::rename(archived, &backup);
+            }
+            return Err(error);
+        }
+        if let Err(error) = atomic_write(&backup, &bytes) {
+            eprintln!("Could not update visibility.json backup: {error}");
+        }
+        remember_last_good_bytes(&bytes);
+        if let Some(state) = STATE.get() {
+            let mut state = state.lock().unwrap_or_else(|p| p.into_inner());
+            let (generation, session) = current_session();
+            state.base = Box::leak(Box::new(last_good));
+            state.config = Box::leak(Box::new(apply(state.base.clone(), &session)));
+            state.generation = generation;
+            state.modified = fs::metadata(path).ok().and_then(|metadata| metadata.modified().ok());
+            state.checked = Instant::now();
+            state.revision = state.revision.wrapping_add(1);
+        }
+    }
+
+    *PROBLEM.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    RECOVERY_AVAILABLE.store(true, Ordering::Release);
+    path_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
+    Ok(())
+}
+
+/// Preserve the damaged file for manual recovery, reset the active config, and
+/// continue with every visibility layer disabled.
+pub fn discard_damaged_config_and_show_all() -> Result<(), String> {
+    let path = config_file().ok_or("no config directory")?;
+    let preserved_damaged = if path.exists() {
+        let damaged = damaged_file_archive_path(&path);
+        fs::rename(&path, &damaged).map_err(|error| {
+            format!("could not preserve the damaged settings file: {error}")
+        })?;
+        Some(damaged)
+    } else {
+        None
+    };
+    let backup = backup_file(&path);
+    let preserved_damaged_backup = if backup.exists() && read_valid_config(&backup).is_err() {
+        let damaged = damaged_file_archive_path(&backup);
+        if let Err(error) = fs::rename(&backup, &damaged) {
+            if let Some(main_archive) = preserved_damaged.as_ref() {
+                let _ = fs::rename(main_archive, &path);
+            }
+            return Err(format!("could not preserve the damaged backup: {error}"));
+        }
+        Some(damaged)
+    } else {
+        None
+    };
+    if let Err(error) = atomic_write(&path, DEFAULT_CONFIG.as_bytes()) {
+        if let Some(damaged) = preserved_damaged {
+            let _ = fs::rename(damaged, &path);
+        }
+        if let Some(damaged) = preserved_damaged_backup {
+            let _ = fs::rename(damaged, &backup);
+        }
+        return Err(error);
+    }
+    if let Err(error) = atomic_write(&backup_file(&path), DEFAULT_CONFIG.as_bytes()) {
+        eprintln!("Could not update visibility.json backup after reset: {error}");
+    }
+    let base = parse_config(DEFAULT_CONFIG.as_bytes())?;
+    remember_last_good_bytes(DEFAULT_CONFIG.as_bytes());
+    set_session(Session {
+        show_all: true,
+        ..Session::default()
+    });
+    if let Some(state) = STATE.get() {
+        let mut state = state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (generation, session) = current_session();
+        state.base = Box::leak(Box::new(base));
+        state.config = Box::leak(Box::new(apply(state.base.clone(), &session)));
+        state.generation = generation;
+        state.modified = fs::metadata(&path).ok().and_then(|metadata| metadata.modified().ok());
+        state.checked = Instant::now();
+        state.revision = state.revision.wrapping_add(1);
+    }
+    *PROBLEM.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    RECOVERY_AVAILABLE.store(true, Ordering::Release);
+    path_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
+    Ok(())
+}
+
 fn create_default(path: &Path) {
     if path.exists() {
+        return;
+    }
+    let backup = backup_file(path);
+    if backup.exists() {
+        // A missing main file should not destroy the only valid copy. An
+        // existing but damaged backup is also a recovery failure, not a first run.
+        match read_valid_config(&backup) {
+            Ok((_, bytes, changed)) => {
+                if let Err(error) = atomic_write(path, &bytes) {
+                    eprintln!("Could not restore visibility.json from its backup: {error}");
+                } else if changed && let Err(error) = atomic_write(&backup, &bytes) {
+                    eprintln!("Could not update migrated visibility.json backup: {error}");
+                }
+            }
+            Err(error) => {
+                eprintln!("Could not read visibility.json backup: {error}");
+            }
+        }
         return;
     }
     let written = path
@@ -1564,7 +2004,8 @@ fn create_default(path: &Path) {
         .map_or(Ok(()), |parent| {
             fs::create_dir_all(parent).map_err(|error| error.to_string())
         })
-        .and_then(|()| atomic_write(path, DEFAULT_CONFIG.as_bytes()));
+        .and_then(|()| atomic_write(path, DEFAULT_CONFIG.as_bytes()))
+        .and_then(|()| atomic_write(&backup, DEFAULT_CONFIG.as_bytes()));
     if let Err(error) = written {
         eprintln!("Could not create visibility.json: {error}");
     }
@@ -1581,14 +2022,17 @@ pub fn config() -> &'static Config {
             if let Some(path) = &file {
                 create_default(path);
             }
-            let config = file.as_deref().and_then(read_config).unwrap_or_default();
-            let base: &'static Config = Box::leak(Box::new(config));
+            let base_config = file.as_deref().and_then(read_config).unwrap_or_default();
+            initialize_startup_session(&base_config);
+            let (generation, session) = current_session();
+            let base: &'static Config = Box::leak(Box::new(base_config));
+            let config: &'static Config = Box::leak(Box::new(apply(base.clone(), &session)));
             Mutex::new(Loaded {
                 checked: Instant::now(),
                 modified: modified(),
                 base,
-                config: base,
-                generation: 0,
+                config,
+                generation,
                 revision: 0,
             })
         })
@@ -1600,7 +2044,8 @@ pub fn config() -> &'static Config {
         let latest = modified();
         if latest != state.modified {
             state.modified = latest;
-            // An invalid or half-saved edit keeps the previous rules.
+            // An invalid or half-saved edit keeps the previous rules. At startup,
+            // read_config falls back to the durable last-good backup when possible.
             if let Some(config) = file.as_deref().and_then(read_config) {
                 state.base = Box::leak(Box::new(config));
                 changed = true;
@@ -1615,8 +2060,6 @@ pub fn config() -> &'static Config {
     }
     let config = state.config;
     drop(state);
-    // External edits are detected here. Discard cached path decisions at the
-    // same time so search and other open views see the newly loaded rules.
     if changed {
         path_cache().lock().unwrap_or_else(|p| p.into_inner()).clear();
     }
@@ -1803,7 +2246,20 @@ fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result
 
 /// Replaces the file atomically and makes the next `config` call reread it.
 fn save(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    // Validate before touching either the main file or its recovery copy.
+    let (validated, _) = migrate_config(bytes)?;
+    parse_config(&validated)?;
+    // Never replace the last-good backup with unreadable or malformed bytes.
+    if let Ok((_, previous, _)) = read_valid_config(path) {
+        atomic_write(&backup_file(path), &previous)?;
+    }
     atomic_write(path, bytes)?;
+    // The replacement itself is validated by callers. A backup failure must not
+    // report the already-committed main-file edit as failed.
+    if let Err(error) = atomic_write(&backup_file(path), bytes) {
+        eprintln!("Could not update visibility.json backup: {error}");
+    }
+    remember_last_good_bytes(&validated);
     if let Some(state) = STATE.get() {
         let mut state = state.lock().unwrap_or_else(|p| p.into_inner());
         state.modified = None;
@@ -1977,6 +2433,8 @@ impl Config {
 /// Per-directory state, so markers and ancestors are checked once per scan.
 pub struct DirFilter<'a> {
     config: &'a Config,
+    active: bool,
+    exclusions_active: bool,
     listed: HashSet<String>,
     nomedia: bool,
     ancestor_reasons: Vec<Reason>,
@@ -1984,22 +2442,30 @@ pub struct DirFilter<'a> {
 
 impl<'a> DirFilter<'a> {
     pub fn new(config: &'a Config, dir: &Path) -> Self {
-        let listed = config
-            .hidden_files
+        let active = config.has_active_filters();
+        let exclusions_active = config.has_active_exclusion_filters();
+        let listed = (active && config.hidden_files)
             .then(|| fs::read_to_string(dir.join(".hidden")).ok())
             .flatten()
             .map(|text| text.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect())
             .unwrap_or_default();
-        let nomedia = config.nomedia && dir.ancestors().any(|a| a.join(".nomedia").is_file());
+        let nomedia = active
+            && config.nomedia
+            && dir.ancestors().any(|a| a.join(".nomedia").is_file());
         let mut ancestor_reasons = Vec::new();
-        for ancestor in dir.ancestors() {
-            config.list_reasons(ancestor, true, &mut ancestor_reasons);
+        if exclusions_active {
+            for ancestor in dir.ancestors() {
+                config.list_reasons(ancestor, true, &mut ancestor_reasons);
+            }
         }
-        Self { config, listed, nomedia, ancestor_reasons }
+        Self { config, active, exclusions_active, listed, nomedia, ancestor_reasons }
     }
 
     /// Every reason this child is hidden, in layer order. Empty means visible.
     pub fn reasons(&self, path: &Path, is_dir: bool) -> Vec<Reason> {
+        if !self.active || should_block_loading() {
+            return Vec::new();
+        }
         let mut out = Vec::new();
         if self.config.os_hidden(path) {
             out.push(Reason::OsHidden);
@@ -2011,6 +2477,9 @@ impl<'a> DirFilter<'a> {
             || (is_dir && self.config.nomedia && self.config.hide_nomedia_folders && path.join(".nomedia").is_file())
         {
             out.push(Reason::NoMedia);
+        }
+        if !self.exclusions_active {
+            return out;
         }
         // Archives are single folder-like containers for visibility purposes.
         // Their physical file path is evaluated once; no member name or virtual
@@ -2030,13 +2499,16 @@ impl<'a> DirFilter<'a> {
     }
 
     pub fn is_visible(&self, path: &Path, is_dir: bool) -> bool {
-        self.reasons(path, is_dir).is_empty()
+        !should_block_loading() && (!self.active || self.reasons(path, is_dir).is_empty())
     }
 }
 
 /// Every reason a path is hidden, counting its parent folders, without repeats
 /// and in layer order.
 fn collect_reasons(config: &Config, path: &Path) -> Vec<Reason> {
+    if !config.has_active_filters() || should_block_loading() {
+        return Vec::new();
+    }
     let is_dir = path.is_dir();
     let mut out: Vec<Reason> = Vec::new();
     for child in path.ancestors() {
@@ -2080,6 +2552,11 @@ pub fn invalidate_path_cache() {
 /// marker file changes.
 fn with_reasons<T>(path: &Path, read: impl FnOnce(&[Reason]) -> T) -> T {
     let config = config();
+    // When every visibility layer is off (or the master switch is off), skip
+    // path-cache locking, archive checks, marker reads and tag-index lookups.
+    if !config.has_active_filters() {
+        return read(&[]);
+    }
     let tag_generation = config.needs_tag_index().then(tag_index::generation);
     let mut cache = path_cache()
         .lock()
@@ -2101,9 +2578,14 @@ fn with_reasons<T>(path: &Path, read: impl FnOnce(&[Reason]) -> T) -> T {
 
 impl Config {
     fn needs_tag_index(&self) -> bool {
-        self.exclusions_enabled
+        self.enabled
+            && self.exclusions_enabled
             && self.headers.iter().any(|header| {
-                header.enabled && !header.metadata_tags.rules.is_empty()
+                (header.enabled
+                    || !header.in_recent
+                    || !header.in_favorites
+                    || !header.in_queue)
+                    && !header.metadata_tags.rules.is_empty()
             })
     }
 }
@@ -2113,21 +2595,53 @@ pub fn needs_tag_index() -> bool {
     config().needs_tag_index()
 }
 
+impl Header {
+    fn has_visibility_rules(&self) -> bool {
+        !self.files.is_empty()
+            || !self.folders.is_empty()
+            || !self.keywords.is_empty()
+            || !self.metadata_tags.rules.is_empty()
+    }
+}
+
 impl Config {
+    fn has_active_exclusion_filters(&self) -> bool {
+        self.enabled
+            && self.exclusions_enabled
+            && self.headers
+                .iter()
+                .any(|header| header.enabled && header.has_visibility_rules())
+    }
+
+    fn has_active_exclusion_filters_for_list(&self, kind: ListKind) -> bool {
+        self.enabled
+            && self.exclusions_enabled
+            && self.headers
+                .iter()
+                .any(|header| !kind.allows(header) && header.has_visibility_rules())
+    }
+
+    fn has_active_os_filters(&self) -> bool {
+        (cfg!(any(windows, target_os = "macos")) && self.os_hidden)
+            || (cfg!(windows) && self.windows_system)
+    }
+
     fn has_active_filters(&self) -> bool {
-        self.dot_hidden
-            || self.os_hidden
-            || self.windows_system
-            || self.hidden_files
-            || self.nomedia
-            || (self.exclusions_enabled
-                && self.headers.iter().any(|header| {
-                    header.enabled
-                        && (!header.files.is_empty()
-                            || !header.folders.is_empty()
-                            || !header.keywords.is_empty()
-                            || !header.metadata_tags.rules.is_empty())
-                }))
+        self.enabled
+            && (self.dot_hidden
+                || self.has_active_os_filters()
+                || self.hidden_files
+                || self.nomedia
+                || self.has_active_exclusion_filters())
+    }
+
+    fn has_active_filters_for_list(&self, kind: ListKind) -> bool {
+        self.enabled
+            && (self.dot_hidden
+                || self.has_active_os_filters()
+                || self.hidden_files
+                || self.nomedia
+                || self.has_active_exclusion_filters_for_list(kind))
     }
 }
 
@@ -2135,6 +2649,16 @@ impl Config {
 /// Masonry uses this to keep its no-filter fast path when all layers are off.
 pub fn has_active_filters() -> bool {
     config().has_active_filters()
+}
+
+/// Whether any visibility rule can affect a main view or one of the separately
+/// filtered Recent, Favorites, or Queue lists.
+pub fn has_active_visibility_filters() -> bool {
+    let config = config();
+    config.has_active_filters()
+        || ListKind::ALL
+            .iter()
+            .any(|&kind| config.has_active_filters_for_list(kind))
 }
 
 /// Process-local revision of the effective visibility rules.
@@ -2149,7 +2673,19 @@ pub fn revision() -> u64 {
 
 /// Visibility of a stored path (recent, pinned, favorite), including hidden
 /// parent folders. Metadata-tag results participate once indexed.
+fn should_block_loading() -> bool {
+    // Do not load anything behind the recovery overlay, even when a backup is
+    // available. The user must explicitly choose to continue with those rules.
+    PROBLEM.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+}
+
 pub fn is_path_visible(path: &Path) -> bool {
+    // Initialize the on-disk state before checking the recovery gate. This keeps
+    // the very first visibility query fail-closed when startup JSON is damaged.
+    config();
+    if should_block_loading() {
+        return false;
+    }
     with_reasons(path, <[Reason]>::is_empty)
 }
 
@@ -2256,6 +2792,15 @@ fn list_visibility_cache() -> &'static Mutex<SavedListVisibility> {
 }
 
 pub fn is_in_list(path: &Path, kind: ListKind) -> bool {
+    let base = config();
+    if should_block_loading() {
+        return false;
+    }
+    // Each list has a no-op fast path of its own because a header can be enabled
+    // for the main viewer while disabled for Recent, Favorites, or Queue.
+    if !base.has_active_filters_for_list(kind) {
+        return true;
+    }
     let current = revision();
     // Metadata-tag results arrive asynchronously. Include their generation so
     // a list item first seen as visible is rechecked as soon as its tags land,
@@ -2280,7 +2825,7 @@ pub fn is_in_list(path: &Path, kind: ListKind) -> bool {
     let rules = match cached.iter().find(|(saved_kind, ..)| *saved_kind == kind) {
         Some((_, _, rules)) => rules.clone(),
         None => {
-            let rules = Arc::new(list_config(config().clone(), kind));
+            let rules = Arc::new(list_config(base.clone(), kind));
             cached.push((kind, current, rules.clone()));
             rules
         }
@@ -2353,9 +2898,21 @@ mod tests {
     fn default_config_has_three_headers_and_filters_nothing() {
         let config: Config = serde_json::from_str(DEFAULT_CONFIG).unwrap();
         assert_eq!(config.headers.len(), 3);
+        assert!(config.enabled);
+        assert!(!config.watch_folders);
+        assert_eq!(config.startup_mode, StartupMode::Remember);
         assert!(!config.exclusions_enabled && !config.dot_hidden);
         assert!(!config.needs_tag_index());
         assert!(!config.has_active_filters());
+
+        let disabled_engine = Config {
+            enabled: false,
+            dot_hidden: true,
+            hidden_files: true,
+            exclusions_enabled: true,
+            ..Default::default()
+        };
+        assert!(!disabled_engine.has_active_filters());
     }
 
     #[test]
@@ -2387,6 +2944,22 @@ mod tests {
             ..Default::default()
         };
         assert!(enabled_header.has_active_filters());
+
+        let list_only_header = Config {
+            exclusions_enabled: true,
+            headers: vec![Header {
+                enabled: false,
+                in_recent: false,
+                in_favorites: true,
+                in_queue: true,
+                files: vec![PathBuf::from("/private/recent-only.jpg")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(!list_only_header.has_active_filters());
+        assert!(list_only_header.has_active_filters_for_list(ListKind::Recent));
+        assert!(!list_only_header.has_active_filters_for_list(ListKind::Favorites));
     }
 
     #[test]

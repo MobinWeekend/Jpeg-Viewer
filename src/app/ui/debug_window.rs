@@ -987,6 +987,8 @@ impl ViewerApp {
 
         let shared_snapshot = Arc::clone(&shared_snapshot);
         ctx.show_viewport_deferred(viewport_id, builder, move |ui, _class| {
+            let viewport_ctx = ui.ctx().clone();
+            crate::app::ui::render_visibility_recovery_shield(&viewport_ctx);
             let app_snapshot = match shared_snapshot.try_read() {
                 Ok(snapshot) => snapshot.clone(),
                 Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner().clone(),

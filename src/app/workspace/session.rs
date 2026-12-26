@@ -7,6 +7,12 @@ impl crate::app::types::ViewerApp {
     /// Start loading the last workspace snapshot without doing filesystem work
     /// on the UI thread. Results are polled from the regular application logic pass.
     pub(crate) fn check_workspace_session_restore(&mut self, ctx: &egui::Context) {
+        // Do not poll, validate or restore a saved workspace until the user
+        // resolves a damaged visibility file; otherwise a fail-open startup
+        // could prune private entries before the correct rules are chosen.
+        if crate::imaging::visibility::problem().is_some() {
+            return;
+        }
         self.poll_workspace_session_restore(ctx);
         self.cancel_workspace_session_restore_if_workspace_changed();
         if self.workspace.session_checked {

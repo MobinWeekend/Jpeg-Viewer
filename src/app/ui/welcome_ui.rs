@@ -338,6 +338,8 @@ impl ViewerApp {
                 );
             });
 
+        crate::app::workspace::visibility_menu::render_home_indicators(ctx);
+
         #[cfg(debug_assertions)]
         if let Some(timer) = first_home_pass_timer {
             timer.finish(

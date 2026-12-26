@@ -1,5 +1,10 @@
 {
   "version": 1,
+  "enabled": true,
+  "watch_folders": false,
+  "startup_mode": "remember",
+  "startup_session": {},
+  "custom_startup_session": {},
   "dot_hidden": true, "os_hidden": true, "windows_system": false,
   "hidden_files": true, "nomedia": true, "hide_nomedia_folders": false,
   "exclusions_enabled": true,

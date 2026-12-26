@@ -510,6 +510,7 @@ impl ViewerApp {
                     );
                 });
                     });
+                crate::app::ui::render_visibility_recovery_shield(&viewport_ctx);
             });
 
         if active_tab != previous_tab {
