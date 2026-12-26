@@ -43,7 +43,12 @@ pub(crate) fn parse_shortcut(text: &str) -> Option<KeyBinding> {
             "ctrl" => ctrl = true,
             "shift" => shift = true,
             "alt" => alt = true,
-            _ if key.is_none() => key = Some(egui::Key::from_name(&part.to_ascii_uppercase())?),
+            _ if key.is_none() => {
+                key = Some(
+                    egui::Key::from_name(part)
+                        .or_else(|| egui::Key::from_name(&part.to_ascii_uppercase()))?,
+                )
+            }
             _ => return None,
         }
     }
