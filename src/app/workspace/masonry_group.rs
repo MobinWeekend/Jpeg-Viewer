@@ -397,6 +397,9 @@ impl crate::app::types::ViewerApp {
             // Hover is an independent state, not an alternative to selection.
             // The current image can therefore show its eye, its multi-select
             // marker, and the normal hover outline at the same time.
+            if let ImageEntry::File(path) = entry {
+                crate::app::tag_badges::paint_dots(ui, image_rect, path);
+            }
             if response.hovered() {
                 let visuals = ui.visuals().clone();
                 let hover = visuals.widgets.hovered;
@@ -575,25 +578,25 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::AddToFavorites(path.clone()));
                             menu.close();
                         }
-                        menu.menu_button("Hide under", |headers| {
-                            for (id, name, _, _) in crate::imaging::visibility::header_states().1 {
-                                if headers.button(&name).clicked() {
-                                    let paths = if is_selected {
-                                        selected_entries_for_menu
-                                            .iter()
-                                            .filter_map(|entry| match &**entry {
-                                                ImageEntry::File(path) => Some(path.clone()),
-                                                _ => None,
-                                            })
-                                            .collect()
-                                    } else {
-                                        vec![path.clone()]
-                                    };
-                                    *action = Some(MasonryAction::HideUnder(id, name, paths));
-                                    headers.close();
-                                }
-                            }
-                        });
+                        if let Some(folder) = path.parent() {
+                            crate::app::tag_badges::toggles(
+                                menu,
+                                "Hide this folder under",
+                                &[folder.to_path_buf()],
+                            );
+                        }
+                        let targets = if is_selected {
+                            selected_entries_for_menu
+                                .iter()
+                                .filter_map(|entry| match &**entry {
+                                    ImageEntry::File(path) => Some(path.clone()),
+                                    _ => None,
+                                })
+                                .collect()
+                        } else {
+                            vec![path.clone()]
+                        };
+                        crate::app::tag_badges::menu(menu, &targets);
                         if crate::app::ui::AppMenu::item(menu, "Copy File Path").clicked() {
                             *action = Some(MasonryAction::CopyText(path.display().to_string()));
                             menu.close();

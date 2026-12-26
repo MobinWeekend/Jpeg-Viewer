@@ -1012,6 +1012,7 @@ fn render_main_window_panels(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui:
     // remaining space rather than rendering underneath either sidebar.
     crate::app::queues::render_left_sidebar(app, ui, ctx);
     app.render_editing_ui(ui, ctx);
+    app.process_visibility(ctx);
     app.render_central_panel(ui, ctx);
 }
 

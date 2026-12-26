@@ -177,6 +177,21 @@ impl ViewerApp {
     pub fn render_central_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.update_zoom_animation(ctx);
         self.update_view_transform_animation(ctx);
+        if self.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Viewer
+            && self.indexing_receiver.is_none()
+            && crate::app::blocked::take_relist()
+        {
+            self.reindex_viewer();
+        }
+        if let Some(path) = crate::app::blocked::current() {
+            // Something else has been opened since the file was refused.
+            if self.current_image_path.is_some() {
+                crate::app::blocked::clear();
+            } else {
+                self.render_blocked_page(ctx, ui, &path);
+                return;
+            }
+        }
         if self.inspect_mode && self.inspect_source_path != self.current_image_path {
             self.inspect_source = None;
             self.inspect_texture = None;

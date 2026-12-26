@@ -406,8 +406,8 @@ impl crate::app::types::ViewerApp {
                                     .masonry_focus_entry_id
                                     .clone();
                                 let visibility_revision = crate::imaging::visibility::revision();
-                                let visibility_filter_active =
-                                    crate::imaging::visibility::has_active_filters();
+                                let visibility_filter_active = !folder_masonry
+                                    && crate::imaging::visibility::has_active_filters();
                                 let metadata_tag_filter_active =
                                     crate::imaging::visibility::needs_tag_index();
                                 if visibility_filter_active && !selected.is_empty() {
@@ -1126,14 +1126,23 @@ impl crate::app::types::ViewerApp {
 
         if visibility_changed {
             self.apply_visibility_change();
-        }
-        if self.workspace.visibility_stale_tabs.remove(&tab_id) {
-            reload_folder = true;
             ctx.request_repaint();
+        } else if reload_folder {
+            self.reload_folder_tab(tab_index);
         }
 
-        if reload_folder {
-            let (directory, recursive) = {
+
+        if let Some(action) = action {
+            self.handle_masonry_action(tab_index, action, ctx);
+        }
+    }
+}
+
+impl crate::app::types::ViewerApp {
+    /// Invalidates whatever was built under the previous visibility rules.
+    /// Lists a folder-backed tab again under the current rules and sort order.
+    fn reload_folder_tab(&mut self, tab_index: usize) {
+        let (directory, recursive) = {
                 let tab = &self.workspace.tabs[tab_index];
                 (tab.directory.clone(), tab.recursive)
             };
@@ -1161,27 +1170,91 @@ impl crate::app::types::ViewerApp {
                     .retain(|id, _| valid_ids.contains(id));
                 tab.selected.retain(|id| valid_ids.contains(id));
             }
-        }
+    }
 
-        if let Some(action) = action {
-            self.handle_masonry_action(tab_index, action, ctx);
+    /// Swaps in finished folder listings.
+    pub(crate) fn apply_relisted_tabs(&mut self, ctx: &egui::Context) {
+        for listing in super::relist::finished() {
+            self.sync_viewer_with_listing(&listing);
+            // The sidebar was already drawn this frame, so draw once more.
+            ctx.request_repaint();
+            let Some(tab) = self.workspace.tabs.iter_mut().find(|tab| {
+                tab.id == listing.tab_id
+                    && tab.directory.as_ref() == Some(&listing.directory)
+                    && tab.recursive == listing.recursive
+            }) else {
+                continue;
+            };
+            tab.entries = listing.paths.into_iter().map(ImageEntry::File).collect();
+            let valid_ids = tab.entries.iter().map(ImageEntry::get_id).collect::<HashSet<_>>();
+            tab.invalidate_masonry_layout();
+            tab.masonry_aspect_ratios.retain(|id, _| valid_ids.contains(id));
+            tab.masonry_dimensions.retain(|id, _| valid_ids.contains(id));
+            tab.selected.retain(|id| valid_ids.contains(id));
+        }
+        if super::relist::busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
-}
 
-impl crate::app::types::ViewerApp {
-    /// Invalidates whatever was built under the previous visibility rules.
+    /// A viewer opened from a Masonry tab holds a copy of that tab's list, which
+    /// relisting the viewer's own folder cannot rebuild (it may span subfolders).
+    fn sync_viewer_with_listing(&mut self, listing: &super::relist::Listing) {
+        if self.queue_mode
+            || self.workspace.active_kind() != super::WorkspaceTabKind::Viewer
+            || self.workspace.masonry_return_tab_id != Some(listing.tab_id)
+        {
+            return;
+        }
+        let from_that_folder = self.image_entries.iter().all(|entry| {
+            matches!(entry, ImageEntry::File(path) if path.starts_with(&listing.directory))
+        });
+        let Some(current) = self.current_image_path.as_ref() else {
+            return;
+        };
+        let Some(index) = listing.paths.iter().position(|path| path == current) else {
+            return;
+        };
+        if from_that_folder {
+            self.image_entries = listing.paths.iter().cloned().map(ImageEntry::File).collect();
+            self.current_index = index;
+            self.preload_origin = index;
+            let entries = self.image_entries.clone();
+            if let Some(tab) = self.workspace.active_tab_mut() {
+                tab.entries = entries;
+                tab.current_index = index;
+            }
+        }
+    }
+
+    /// Takes newly hidden items out of every tab at once, ahead of the relisting.
+    pub(crate) fn drop_hidden_entries(&mut self, targets: &[std::path::PathBuf]) {
+        for tab in &mut self.workspace.tabs {
+            let before = tab.entries.len();
+            tab.entries.retain(|entry| {
+                !matches!(entry, ImageEntry::File(path)
+                    if targets.iter().any(|target| path.starts_with(target))
+                        && !crate::imaging::visibility::is_path_visible(path))
+            });
+            if tab.entries.len() != before {
+                tab.invalidate_masonry_layout();
+            }
+        }
+    }
+
     pub(crate) fn apply_visibility_change(&mut self) {
-        let folder_tabs = self.workspace.tabs.iter().filter(|tab| tab.folder_masonry);
-        self.workspace
-            .visibility_stale_tabs
-            .extend(folder_tabs.map(|tab| tab.id));
+        for tab in self.workspace.tabs.iter().filter(|tab| tab.folder_masonry) {
+            if let Some(directory) = tab.directory.clone() {
+                super::relist::start(tab.id, directory, tab.recursive, self.sort_method);
+            }
+        }
         // Home cards cache the image found inside each folder or playlist. Drop
         // the jobs still running too, so they cannot restore an old preview.
         self.home_preview_receivers
             .retain(|(source, ..)| source.is_none());
         self.workspace.welcome_preview_pending.clear();
         self.workspace.welcome_thumbnail_sources.clear();
+        crate::app::blocked::request_relist();
     }
 }
 

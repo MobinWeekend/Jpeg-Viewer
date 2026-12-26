@@ -625,6 +625,9 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                             }
                                                             ui.close();
                                                         }
+                                                        if let ImageEntry::File(path) = &entry {
+                                                            crate::app::tag_badges::menu(ui, std::slice::from_ref(path));
+                                                        }
                                                         if crate::app::ui::AppMenu::item(ui, "Open in New Tab").clicked() {
                                                             app.open_entry_in_image_tab(entry.clone(), true, ctx);
                                                             ui.close();
@@ -707,6 +710,10 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                             egui::FontId::proportional(crate::ui_theme::scaled_text_size(ui.ctx(), 11.0)),
                                                             ui.visuals().weak_text_color(),
                                                         );
+                                                    }
+
+                                                    if let ImageEntry::File(path) = &entry {
+                                                        crate::app::tag_badges::paint_bar(ui.painter(), rect, path);
                                                     }
 
                                                     let label_selected = is_current;

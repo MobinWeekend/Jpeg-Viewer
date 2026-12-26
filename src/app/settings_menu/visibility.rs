@@ -2,7 +2,7 @@
 //! independently of the Settings window's Save button.
 
 use crate::app::types::ViewerApp;
-use crate::imaging::visibility;
+use crate::imaging::visibility::{self, HeaderEdit};
 use eframe::egui;
 
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -29,23 +29,123 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 
     for (switch, mut value) in visibility::saved_switches() {
         ui.add_enabled_ui(switch.applies_here(), |ui| {
-            if crate::ui_theme::switch(ui, &mut value, switch.label()) {
+            // The saved flag means "apply the list"; the control only shows things.
+            let show_all = matches!(switch, visibility::Switch::Exclusions);
+            let label = if show_all { "Show all exclusion tags" } else { switch.label() };
+            let mut ticked = value != show_all;
+            if crate::ui_theme::switch(ui, &mut ticked, label) {
+                value = ticked != show_all;
                 outcome = Some(visibility::set_switch(switch, value));
             }
         });
     }
 
     ui.add_space(8.0);
+    let shortcut_id = egui::Id::unique("jpeg_viewer_visibility_shortcut");
+    let mut shortcut = ui.data(|d| d.get_temp::<String>(shortcut_id))
+        .unwrap_or_else(visibility::shortcut);
+    ui.horizontal(|ui| {
+        ui.label("Quick controls shortcut");
+        ui.add(egui::TextEdit::singleline(&mut shortcut).desired_width(120.0));
+        if ui.button("Save shortcut").clicked() {
+            outcome = Some(match crate::app::workspace::visibility_menu::parse_shortcut(&shortcut) {
+                Some(binding) => visibility::set_shortcut(shortcut.trim()).map_err(|e| {
+                    format!("Could not save {binding:?}: {e}")
+                }),
+                None => Err("use Ctrl or Alt with a key, or a function key".into()),
+            });
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(shortcut_id, shortcut));
+
     ui.label(egui::RichText::new("Exclusion list headers").strong());
-    for (id, name, color, mut value) in visibility::saved_headers() {
+    ui.label(
+        "\"Show\" covers folders, Masonry and the viewer. Under Edit, recent files, favorites \
+         and queues each have their own box.",
+    );
+    ui.label("Printing ignores these settings: it prints whatever you select.");
+    for (id, name, color, hiding) in visibility::saved_headers() {
+        let mut show = !hiding;
         let color = egui::Color32::from_hex(&color).unwrap_or(egui::Color32::GRAY);
         ui.horizontal(|ui| {
             ui.colored_label(color, "●");
-            if crate::ui_theme::switch(ui, &mut value, name.as_str()) {
-                outcome = Some(visibility::set_header(&id, value));
+            if crate::ui_theme::switch(ui, &mut show, &format!("Show {name}")) {
+                outcome = Some(visibility::set_header(&id, !show));
             }
         });
+        ui.push_id(&id, |ui| {
+            ui.collapsing("Edit", |ui| {
+                for kind in visibility::ListKind::ALL {
+                    let mut on = visibility::header_in_list(&id, kind);
+                    if ui.checkbox(&mut on, kind.label()).changed() {
+                        outcome = Some(visibility::set_header_in_list(&id, kind, on));
+                    }
+                }
+                ui.separator();
+                if let Some(result) = header_editor(ui, &id, &name, color) {
+                    outcome = Some(result);
+                }
+            });
+        });
     }
+    let new_id = egui::Id::unique("jpeg_viewer_new_header");
+    let mut new_name = ui.data_mut(|d| d.get_temp::<String>(new_id).unwrap_or_default());
+    ui.horizontal(|ui| {
+        ui.text_edit_singleline(&mut new_name);
+        if ui.button("Add header").clicked() {
+            outcome = Some(visibility::edit_header("", HeaderEdit::Add(new_name.clone())));
+            new_name.clear();
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(new_id, new_name));
+
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new("Import and export").strong());
+    let note_id = egui::Id::unique("jpeg_viewer_visibility_import_note");
+    let confirm_id = egui::Id::unique("jpeg_viewer_visibility_replace_confirm");
+    let mut confirm = ui.data(|d| d.get_temp::<bool>(confirm_id).unwrap_or(false));
+    let dialog = || rfd::FileDialog::new().add_filter("JSON", &["json"]);
+    let mut import = None;
+    ui.horizontal(|ui| {
+        if ui.button("Export…").clicked()
+            && let Some(path) = dialog().set_file_name("exclusions.json").save_file()
+        {
+            outcome = Some(visibility::export_to(&path));
+        }
+        if ui.button("Import and merge…").clicked() {
+            import = Some(false);
+        }
+        let label = if confirm {
+            "Click again to replace all headers and rules"
+        } else {
+            "Import and replace…"
+        };
+        if ui.button(label).clicked() {
+            if confirm {
+                import = Some(true);
+            }
+            confirm = !confirm;
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(confirm_id, confirm));
+    if let Some(replace) = import
+        && let Some(path) = dialog().pick_file()
+    {
+        outcome = Some(visibility::import_from(&path, replace).map(|missing| {
+            let note = format!("Imported. {missing} path rule(s) point to items not found here.");
+            ui.data_mut(|d| d.insert_temp(note_id, note));
+        }));
+    }
+    if let Some(note) = ui.data(|d| d.get_temp::<String>(note_id)) {
+        ui.label(note);
+    }
+
+    ui.add_space(8.0);
+    ui.collapsing("Manage hidden items", |ui| {
+        if let Some(result) = super::hidden_items::render(ui) {
+            outcome = Some(result);
+        }
+    });
 
     match outcome {
         Some(Ok(())) => {
@@ -62,4 +162,97 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     if let Some(error) = ctx.data(|data| data.get_temp::<String>(error_id)) {
         ui.colored_label(ui.visuals().error_fg_color, format!("Could not save: {error}"));
     }
+}
+
+/// Name, color, rules and removal for one header.
+fn header_editor(
+    ui: &mut egui::Ui,
+    id: &str,
+    name: &str,
+    color: egui::Color32,
+) -> Option<Result<(), String>> {
+    let mut edit = None;
+    let mut picked = None;
+    let key = ui.scope_id().with("draft");
+    let hex = format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b());
+    let (mut new_name, mut new_color, mut value, mut confirm) = ui.data_mut(|d| {
+        d.get_temp::<(String, String, String, bool)>(key)
+            .unwrap_or_else(|| (name.to_owned(), hex, String::new(), false))
+    });
+    ui.horizontal(|ui| {
+        ui.label("Name");
+        ui.text_edit_singleline(&mut new_name);
+    });
+    ui.horizontal(|ui| {
+        ui.label("Color");
+        ui.text_edit_singleline(&mut new_color);
+    });
+    if ui.button("Save name and color").clicked() {
+        edit = Some(HeaderEdit::Update {
+            name: new_name.clone(),
+            color: new_color.clone(),
+        });
+    }
+    ui.separator();
+    let rules = visibility::saved_rules(id);
+    if rules.is_empty() {
+        ui.weak("No file, folder or keyword rules yet.");
+    }
+    for (list, index, text) in rules {
+        ui.horizontal(|ui| {
+            if ui.small_button("✕").on_hover_text("Remove rule").clicked() {
+                edit = Some(HeaderEdit::RemoveRule { list, index });
+            }
+            ui.label(format!("{list}: {text}"));
+        });
+    }
+    ui.text_edit_singleline(&mut value);
+    ui.horizontal(|ui| {
+        for (label, list) in [
+            ("Add keyword", "keywords"),
+            ("Add file path", "files"),
+            ("Add folder path", "folders"),
+        ] {
+            if ui.button(label).clicked() {
+                edit = Some(HeaderEdit::AddRule {
+                    list,
+                    value: std::mem::take(&mut value),
+                });
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui.button("Choose files…").clicked()
+            && let Some(paths) = rfd::FileDialog::new().pick_files()
+        {
+            // One save per file keeps a single code path for adding rules.
+            for path in paths {
+                if let Some(value) = path.to_str() {
+                    let add = HeaderEdit::AddRule { list: "files", value: value.to_owned() };
+                    picked = Some(visibility::edit_header(id, add));
+                }
+            }
+        }
+        if ui.button("Choose folder…").clicked()
+            && let Some(path) = rfd::FileDialog::new().pick_folder()
+            && let Some(value) = path.to_str()
+        {
+            let add = HeaderEdit::AddRule { list: "folders", value: value.to_owned() };
+            picked = Some(visibility::edit_header(id, add));
+        }
+    });
+    ui.separator();
+    let remove = if confirm {
+        "Click again to remove this header and its rules"
+    } else {
+        "Remove header"
+    };
+    if ui.button(remove).clicked() {
+        if confirm {
+            edit = Some(HeaderEdit::Remove);
+        }
+        confirm = !confirm;
+    }
+    ui.data_mut(|d| d.insert_temp(key, (new_name, new_color, value, confirm)));
+    edit.map(|edit| visibility::edit_header(id, edit)).or(picked)
 }

@@ -212,7 +212,7 @@ impl ViewerApp {
         for favorite in &self.favorite_paths {
             if paths_equal(favorite, &selected_path) {
                 selected_index = entries.len();
-            } else if !crate::imaging::visibility::is_path_visible(favorite) {
+            } else if !crate::imaging::visibility::is_in_list(favorite, crate::imaging::visibility::ListKind::Favorites) {
                 continue;
             }
             if favorite.is_dir() {
@@ -463,7 +463,7 @@ impl ViewerApp {
         for (queue_index, path) in self.queue_paths.iter().enumerate() {
             // Excluded items stay in the queue but are skipped during playback,
             // except the one that was picked.
-            if !(picked && queue_index == index) && !crate::imaging::visibility::is_path_visible(path) {
+            if !(picked && queue_index == index) && !crate::imaging::visibility::is_in_list(path, crate::imaging::visibility::ListKind::Queue) {
                 continue;
             }
             let folder_images = if path.is_dir() {

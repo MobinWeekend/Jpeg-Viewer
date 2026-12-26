@@ -171,6 +171,8 @@ impl ViewerApp {
             );
         }
 
+        crate::app::tag_badges::paint_bar(&painter, image_rect, path);
+
         if compact {
             let label_left = image_rect.right() + 6.0;
             let text_right = if context_mode == 1 {
@@ -278,6 +280,7 @@ impl ViewerApp {
 
         if context_mode == 1 || context_mode == 2 {
             crate::app::ui::AppMenu::context_menu(&response, |ui| {
+                crate::app::tag_badges::menu(ui, &[path.to_path_buf()]);
                 if path.is_dir() {
                     if crate::app::ui::AppMenu::item(ui, "Show folder contents in Browse").clicked()
                     {
@@ -431,6 +434,7 @@ impl ViewerApp {
         // primary Viewer index, but still need the ordinary single-entry menu.
         if context_mode == 0 && context_index.is_none() && browse_tab_id.is_some() {
             crate::app::ui::AppMenu::context_menu(&response, |ui| {
+                crate::app::tag_badges::menu(ui, &[path.to_path_buf()]);
                 if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                     if let Some(tab_id) = browse_tab_id {
                         self.request_activate_workspace_tab(tab_id, ctx);
@@ -580,6 +584,7 @@ impl ViewerApp {
             }
             if context_mode == 0 {
                 crate::app::ui::AppMenu::context_menu(&response, |ui| {
+                    crate::app::tag_badges::menu(ui, &[path.to_path_buf()]);
                     if path.is_file() && crate::app::ui::AppMenu::item(ui, "Share…").clicked() {
                         let entry_for_share =
                             crate::imaging::entry::ImageEntry::File(path.to_path_buf());

@@ -453,6 +453,8 @@ impl ViewerApp {
                 }
             }
 
+            self.visibility_window(ctx);
+
             // Standard keyboard shortcuts
             let compare_active = self
                 .workspace

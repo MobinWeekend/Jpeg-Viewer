@@ -307,6 +307,9 @@ impl ViewerApp {
             menu.set_min_width(0.0);
             menu.set_max_width(MENU_MAX_WIDTH);
 
+            if let Some(path) = &path {
+                crate::app::tag_badges::menu(menu, std::slice::from_ref(path));
+            }
             let mut c = EntryContextMenu {
                 app: self,
                 ctx,

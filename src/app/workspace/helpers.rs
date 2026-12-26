@@ -132,7 +132,8 @@ fn filtered_masonry_entry_ids_with(
 }
 
 pub(super) fn filtered_masonry_entry_ids(tab: &WorkspaceTab) -> HashSet<String> {
-    let apply_visibility = crate::imaging::visibility::has_active_filters();
+    let apply_visibility =
+        !tab.folder_masonry && crate::imaging::visibility::has_active_filters();
     filtered_masonry_entry_ids_with(tab, |path| {
         !apply_visibility || crate::imaging::visibility::is_path_visible(path)
     })

@@ -3,6 +3,7 @@
 mod advanced;
 mod copy_buttons;
 mod external_themes;
+mod hidden_items;
 pub mod general;
 mod look;
 mod search;

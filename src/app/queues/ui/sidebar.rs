@@ -249,7 +249,7 @@ impl ViewerApp {
         let visible_count = self
             .queue_paths
             .iter()
-            .filter(|path| crate::imaging::visibility::is_path_visible(path))
+            .filter(|path| crate::imaging::visibility::is_in_list(path, crate::imaging::visibility::ListKind::Queue))
             .count();
         let entry_size = self.queue_header(ui, ctx, visible_count);
 
@@ -260,7 +260,7 @@ impl ViewerApp {
         let visible_entries = filter_queue_entries(
             &self.queue_paths,
             current,
-            crate::imaging::visibility::is_path_visible,
+            |path| crate::imaging::visibility::is_in_list(path, crate::imaging::visibility::ListKind::Queue),
         );
 
         if self.queue_paths.is_empty() {
@@ -546,7 +546,7 @@ impl ViewerApp {
         let (columns, card_size) =
             fit_cards(available, self.settings_manager.get().favorites_entry_size);
         let card_height = entry_card_height(card_size, entry_size);
-        let shown = crate::imaging::visibility::visible_paths(&self.favorite_paths);
+        let shown = crate::imaging::visibility::paths_in(&self.favorite_paths, crate::imaging::visibility::ListKind::Favorites);
         virtual_card_grid(
             ui,
             "favorites_sidebar_items",

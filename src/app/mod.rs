@@ -1,4 +1,6 @@
 mod aspect_ratio;
+mod blocked;
+mod tag_badges;
 mod cache;
 mod commands;
 pub(crate) mod constants;

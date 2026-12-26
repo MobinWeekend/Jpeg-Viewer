@@ -238,8 +238,6 @@ pub(crate) struct WorkspaceManager {
     pub masonry_return_tab_id: Option<u64>,
     /// Existing comparison workspace awaiting additional entries from Masonry.
     pending_compare_target_id: Option<u64>,
-    /// Folder tabs to rescan when next shown, after visibility rules changed.
-    visibility_stale_tabs: HashSet<u64>,
     pub delete_confirmation: Option<(u64, Vec<ImageEntry>, usize)>,
     pending_file_operation: Option<PendingFileOperation>,
     pub(crate) batch_convert_dialog: Option<BatchConvertDialog>,
@@ -288,7 +286,6 @@ impl Default for WorkspaceManager {
             last_image_tab_id: None,
             masonry_return_tab_id: None,
             pending_compare_target_id: None,
-            visibility_stale_tabs: HashSet::new(),
             delete_confirmation: None,
             pending_file_operation: None,
             batch_convert_dialog: None,
@@ -379,7 +376,6 @@ enum ConflictResolution {
 /// Actions emitted by Masonry cards, context menus, and selection controls.
 #[derive(Clone)]
 enum MasonryAction {
-    HideUnder(String, String, Vec<PathBuf>),
     Open(ImageEntry),
     OpenNewTab(ImageEntry),
     Share(ImageEntry),
@@ -420,7 +416,8 @@ mod masonry_actions;
 mod masonry_group;
 mod masonry_search;
 pub(crate) mod tag_index;
-mod visibility_menu;
+pub(crate) mod visibility_menu;
+mod relist;
 
 // Compare rendering and shared entry/file helpers.
 mod compare;
