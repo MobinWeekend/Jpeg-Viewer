@@ -376,7 +376,7 @@ pub(super) fn show(ui: &mut egui::Ui) -> bool {
     let problem = visibility::problem();
     let label = if problem.is_some() { "Visibility ⚠" } else { "Visibility" };
     let mut changed = false;
-    // Stays open while boxes are ticked; the action buttons close it themselves.
+    // Stays open while switches are changed; the action buttons close it themselves.
     let config = egui::containers::menu::MenuConfig::new()
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
     egui::containers::menu::MenuButton::new(label)
@@ -402,15 +402,17 @@ fn contents(ui: &mut egui::Ui) -> bool {
         }
         let mut session = visibility::session();
         let (list, headers) = visibility::header_states();
-        changed |= ui.checkbox(&mut session.show_all, "Show all hidden items").changed();
+        changed |= crate::ui_theme::switch(ui, &mut session.show_all, "Show all hidden items");
         ui.separator();
         ui.add_enabled_ui(!session.show_all, |ui| {
-            changed |= ui.checkbox(&mut session.show_os, "Show OS-hidden items").changed();
-            changed |= ui
-                .checkbox(&mut session.show_markers, "Show marker-file exclusions")
-                .changed();
+            changed |= crate::ui_theme::switch(ui, &mut session.show_os, "Show OS-hidden items");
+            changed |= crate::ui_theme::switch(
+                ui,
+                &mut session.show_markers,
+                "Show marker-file exclusions",
+            );
             let mut show_tags = !list;
-            if ui.checkbox(&mut show_tags, "Show all exclusion tags").changed() {
+            if crate::ui_theme::switch(ui, &mut show_tags, "Show all exclusion tags") {
                 session.list = Some(!show_tags);
                 changed = true;
             }
@@ -420,7 +422,7 @@ fn contents(ui: &mut egui::Ui) -> bool {
                     let color = egui::Color32::from_hex(&color).unwrap_or(egui::Color32::GRAY);
                     ui.horizontal(|ui| {
                         ui.colored_label(color, "●");
-                        if ui.checkbox(&mut show, format!("Show {name}")).changed() {
+                        if crate::ui_theme::switch(ui, &mut show, format!("Show {name}")) {
                             session.headers.insert(id, !show);
                             changed = true;
                         }

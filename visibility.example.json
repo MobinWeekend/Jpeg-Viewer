@@ -2,6 +2,7 @@
   "version": 1,
   "enabled": true,
   "watch_folders": false,
+  "watch_interval_secs": 3,
   "startup_mode": "remember",
   "startup_session": {},
   "custom_startup_session": {},

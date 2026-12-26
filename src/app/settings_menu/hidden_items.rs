@@ -233,20 +233,18 @@ fn edit_rule_control(
                         .desired_width(220.0)
                         .hint_text("Keyword pattern"),
                 );
-                ui.horizontal(|ui| {
-                    ui.checkbox(exact, "Exact match");
-                    egui::ComboBox::from_id_salt(editor_id.with("keyword_applies_to"))
-                        .selected_text(match applies_to.as_str() {
-                            "files" => "Files",
-                            "folders" => "Folders",
-                            _ => "Files and folders",
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(applies_to, String::new(), "Files and folders");
-                            ui.selectable_value(applies_to, "files".to_owned(), "Files");
-                            ui.selectable_value(applies_to, "folders".to_owned(), "Folders");
-                        });
-                });
+                crate::ui_theme::switch(ui, exact, "Exact match");
+                egui::ComboBox::from_id_salt(editor_id.with("keyword_applies_to"))
+                    .selected_text(match applies_to.as_str() {
+                        "files" => "Files",
+                        "folders" => "Folders",
+                        _ => "Files and folders",
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(applies_to, String::new(), "Files and folders");
+                        ui.selectable_value(applies_to, "files".to_owned(), "Files");
+                        ui.selectable_value(applies_to, "folders".to_owned(), "Folders");
+                    });
             }
             RuleDraft::MetadataTag { field, value, exact } => {
                 ui.horizontal(|ui| {
@@ -260,8 +258,8 @@ fn edit_rule_control(
                             .desired_width(180.0)
                             .hint_text("Value"),
                     );
-                    ui.checkbox(exact, "Exact");
                 });
+                crate::ui_theme::switch(ui, exact, "Exact match");
             }
         }
         ui.horizontal(|ui| {

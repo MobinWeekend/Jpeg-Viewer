@@ -14,7 +14,6 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
-const WATCH_INTERVAL: Duration = Duration::from_secs(3);
 const ROOTS_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 const WATCH_RETRY_DELAY: Duration = Duration::from_secs(10);
 const STOP_CHECK_INTERVAL: Duration = Duration::from_millis(100);
@@ -58,6 +57,7 @@ pub(crate) struct VisibilityAutoReload {
     worker: Option<JoinHandle<()>>,
     last_roots_refresh: Option<Instant>,
     last_start_attempt: Option<Instant>,
+    watch_interval_secs: u64,
 }
 
 impl VisibilityAutoReload {
@@ -69,10 +69,16 @@ impl VisibilityAutoReload {
     }
 
     /// Replace the monitored roots only when the set represented by open views changes.
-    pub(crate) fn configure(&mut self, roots: Vec<(PathBuf, bool)>, ctx: &egui::Context) {
+    pub(crate) fn configure(
+        &mut self,
+        roots: Vec<(PathBuf, bool)>,
+        watch_interval_secs: u64,
+        ctx: &egui::Context,
+    ) {
         let roots = normalize_roots(roots);
+        let watch_interval_secs = watch_interval_secs.clamp(3, 120);
         self.last_roots_refresh = Some(Instant::now());
-        if self.roots == roots {
+        if self.roots == roots && self.watch_interval_secs == watch_interval_secs {
             if roots.is_empty()
                 || self.worker.as_ref().is_some_and(|worker| !worker.is_finished())
                 || self
@@ -87,6 +93,7 @@ impl VisibilityAutoReload {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         self.worker.take(); // The previous worker observes the generation change and exits.
         self.roots = roots.clone();
+        self.watch_interval_secs = watch_interval_secs;
         if roots.is_empty() {
             self.receiver = None;
             self.last_start_attempt = None;
@@ -102,8 +109,9 @@ impl VisibilityAutoReload {
             .name("jpeg-viewer-visibility-watch".to_owned())
             .spawn(move || {
                 let mut snapshot = build_snapshot(&roots, &shared_generation, generation);
+                let interval = Duration::from_secs(watch_interval_secs);
                 while shared_generation.load(Ordering::Acquire) == generation {
-                    if !wait_for_poll(&shared_generation, generation) {
+                    if !wait_for_poll(&shared_generation, generation, interval) {
                         break;
                     }
                     let changed = update_snapshot(
@@ -178,7 +186,11 @@ impl ViewerApp {
         {
             if self.visibility_auto_reload.should_refresh_roots() {
                 let roots = collect_watch_roots(self);
-                self.visibility_auto_reload.configure(roots, ctx);
+                self.visibility_auto_reload.configure(
+                    roots,
+                    crate::imaging::visibility::folder_watch_interval_secs(),
+                    ctx,
+                );
             }
         } else {
             self.visibility_auto_reload.stop();
@@ -300,8 +312,8 @@ fn normalize_roots(roots: Vec<(PathBuf, bool)>) -> Vec<WatchRoot> {
     normalized
 }
 
-fn wait_for_poll(generation: &AtomicU64, expected: u64) -> bool {
-    let steps = WATCH_INTERVAL.as_millis() / STOP_CHECK_INTERVAL.as_millis();
+fn wait_for_poll(generation: &AtomicU64, expected: u64, interval: Duration) -> bool {
+    let steps = interval.as_millis().div_ceil(STOP_CHECK_INTERVAL.as_millis());
     for _ in 0..steps.max(1) {
         if generation.load(Ordering::Acquire) != expected {
             return false;

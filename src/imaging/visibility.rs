@@ -21,6 +21,7 @@ pub struct Config {
     #[serde(default = "default_engine_enabled")]
     enabled: bool,
     watch_folders: bool,
+    watch_interval_secs: u64,
     startup_mode: StartupMode,
     startup_session: Session,
     custom_startup_session: Session,
@@ -42,6 +43,7 @@ impl Default for Config {
             version: CONFIG_VERSION,
             enabled: true,
             watch_folders: false,
+            watch_interval_secs: 3,
             startup_mode: StartupMode::Remember,
             startup_session: Session::default(),
             custom_startup_session: Session::default(),
@@ -329,6 +331,7 @@ const DEFAULT_CONFIG: &str = r##"{
   "version": 1,
   "enabled": true,
   "watch_folders": false,
+  "watch_interval_secs": 3,
   "startup_mode": "remember",
   "startup_session": {},
   "custom_startup_session": {},
@@ -616,6 +619,9 @@ fn apply_header_edit(bytes: &[u8], id: &str, edit: HeaderEdit) -> Result<Vec<u8>
         if name.is_empty() {
             return Err("enter a name".into());
         }
+        if name.eq_ignore_ascii_case("System") {
+            return Err("System is reserved for the built-in visibility settings tab".into());
+        }
         let mut used = headers
             .iter()
             .filter_map(|h| h["id"].as_str().map(str::to_owned))
@@ -640,6 +646,9 @@ fn apply_header_edit(bytes: &[u8], id: &str, edit: HeaderEdit) -> Result<Vec<u8>
                 let hex = color.strip_prefix('#').unwrap_or_default();
                 if name.trim().is_empty() || hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
                     return Err("enter a name and a color such as #d93025".into());
+                }
+                if name.trim().eq_ignore_ascii_case("System") {
+                    return Err("System is reserved for the built-in visibility settings tab".into());
                 }
                 headers[position]["name"] = name.trim().into();
                 headers[position]["color"] = color.into();
@@ -1485,6 +1494,14 @@ fn edit_config_file(
     let (before, _) = migrate_config(&raw)?;
     let after = update(&before)?;
     save(path, &after)?;
+    if let Some(state) = STATE.get() {
+        let mut state = state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let now = Instant::now();
+        // Force the next config() call to reload the bytes just written even on
+        // filesystems whose modification timestamps have coarse precision.
+        state.modified = None;
+        state.checked = now.checked_sub(Duration::from_secs(3)).unwrap_or(now);
+    }
     Ok((before, after))
 }
 
@@ -1614,6 +1631,26 @@ pub fn folder_watching_enabled() -> bool {
 
 pub fn set_folder_watching(enabled: bool) -> Result<(), String> {
     save_flag(None, "watch_folders", enabled)
+}
+
+/// Polling interval used by the optional folder watcher, constrained to 3–120 seconds.
+pub fn folder_watch_interval_secs() -> u64 {
+    config().watch_interval_secs.clamp(3, 120)
+}
+
+pub fn set_folder_watch_interval_secs(seconds: u64) -> Result<(), String> {
+    let seconds = seconds.clamp(3, 120);
+    config();
+    let file = config_file().ok_or("no config directory")?;
+    edit_config_file(&file, |bytes| {
+        let mut root: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        let object = root
+            .as_object_mut()
+            .ok_or("visibility.json must contain a JSON object")?;
+        object.insert("watch_interval_secs".into(), Value::from(seconds));
+        serde_json::to_vec_pretty(&root).map_err(|error| error.to_string())
+    })?;
+    Ok(())
 }
 
 /// For the quick controls: whether the list is on, then each header's stable ID,
@@ -2900,6 +2937,7 @@ mod tests {
         assert_eq!(config.headers.len(), 3);
         assert!(config.enabled);
         assert!(!config.watch_folders);
+        assert_eq!(config.watch_interval_secs, 3);
         assert_eq!(config.startup_mode, StartupMode::Remember);
         assert!(!config.exclusions_enabled && !config.dot_hidden);
         assert!(!config.needs_tag_index());
@@ -2913,6 +2951,13 @@ mod tests {
             ..Default::default()
         };
         assert!(!disabled_engine.has_active_filters());
+    }
+
+    #[test]
+    fn legacy_config_without_watcher_interval_defaults_to_three_seconds() {
+        let legacy = DEFAULT_CONFIG.replace("  \"watch_interval_secs\": 3,\n", "");
+        let config: Config = serde_json::from_str(&legacy).unwrap();
+        assert_eq!(config.watch_interval_secs, 3);
     }
 
     #[test]
@@ -3368,6 +3413,28 @@ mod tests {
         };
         let applied = apply(config, &session);
         assert!(!applied.headers[0].enabled);
+    }
+
+    #[test]
+    fn user_headers_cannot_take_the_reserved_system_tab_name() {
+        assert!(apply_header_edit(
+            DEFAULT_CONFIG.as_bytes(),
+            "",
+            HeaderEdit::Add("System".into()),
+        )
+        .is_err());
+
+        let config: Config = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        let header_id = config.headers[0].id.clone();
+        let update = apply_header_edit(
+            DEFAULT_CONFIG.as_bytes(),
+            &header_id,
+            HeaderEdit::Update {
+                name: "system".into(),
+                color: "#d93025".into(),
+            },
+        );
+        assert!(update.is_err());
     }
 
     #[test]
