@@ -39,10 +39,18 @@ impl crate::app::types::ViewerApp {
                 Some("There are no current image entries to show in Local Masonry.".into());
             return;
         }
+        let (source_directories, source_recursive) = self
+            .workspace
+            .active_tab()
+            .filter(|tab| tab.kind == WorkspaceTabKind::Viewer && !self.queue_mode)
+            .map(|tab| (tab.masonry_source_directories.clone(), tab.masonry_source_recursive))
+            .unwrap_or_default();
         self.open_masonry_collection(
             self.image_entries.clone(),
             "Masonry · Local".to_owned(),
             self.current_directory.clone(),
+            source_directories,
+            source_recursive,
         );
     }
 
@@ -109,7 +117,7 @@ impl crate::app::types::ViewerApp {
             return;
         }
         crate::imaging::sort::sort_images(&mut entries, self.sort_method);
-        self.open_masonry_collection(entries, title.to_owned(), None);
+        self.open_masonry_collection(entries, title.to_owned(), None, Vec::new(), false);
     }
 
     pub(super) fn open_masonry_collection(
@@ -117,6 +125,8 @@ impl crate::app::types::ViewerApp {
         entries: Vec<ImageEntry>,
         title: String,
         directory: Option<PathBuf>,
+        source_directories: Vec<PathBuf>,
+        source_recursive: bool,
     ) {
         if entries.is_empty() {
             self.queue_status =
@@ -178,6 +188,7 @@ impl crate::app::types::ViewerApp {
             tab.search.clear();
             tab.extension_filter.clear();
             tab.collapsed_folders.clear();
+            tab.set_masonry_source_directories(source_directories, source_recursive);
             self.workspace.active_index = index;
         } else {
             let id = self.workspace.allocate_id();
@@ -191,6 +202,7 @@ impl crate::app::types::ViewerApp {
                 .get()
                 .masonry_thumbnail_size
                 .clamp(76.0, 512.0);
+            tab.set_masonry_source_directories(source_directories, source_recursive);
             self.workspace.tabs.push(tab);
             self.workspace.active_index = self.workspace.tabs.len() - 1;
         }
@@ -252,6 +264,7 @@ impl crate::app::types::ViewerApp {
             tab.search.clear();
             tab.extension_filter.clear();
             tab.collapsed_folders.clear();
+            tab.refresh_masonry_source_directories();
             self.workspace.active_index = index;
         } else {
             let id = self.workspace.allocate_id();
@@ -267,6 +280,7 @@ impl crate::app::types::ViewerApp {
                 .masonry_thumbnail_size
                 .clamp(76.0, 512.0);
             tab.folder_masonry = true;
+            tab.refresh_masonry_source_directories();
             self.workspace.tabs.push(tab);
             self.workspace.active_index = self.workspace.tabs.len() - 1;
         }

@@ -51,7 +51,12 @@ pub(crate) fn paint_dots(ui: &egui::Ui, rect: egui::Rect, path: &Path) {
 
 /// "Hide under" and "Unhide" for the given files.
 pub(crate) fn menu(ui: &mut egui::Ui, paths: &[PathBuf]) {
-    toggles(ui, "Hide under", paths);
+    menu_with_title(ui, "Hide under", paths);
+}
+
+/// The same controls with a context-specific label, such as an archive action.
+pub(crate) fn menu_with_title(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
+    toggles(ui, title, paths);
     let mut result = None;
     let tagged = paths
         .iter()
@@ -66,6 +71,7 @@ pub(crate) fn menu(ui: &mut egui::Ui, paths: &[PathBuf]) {
 /// A submenu with one tick box per tag; ticking adds the rule, unticking removes it.
 pub(crate) fn toggles(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
     let mut result = None;
+    let mut undo_requested = false;
     crate::app::ui::AppMenu::toggle_submenu(ui, title, |ui| {
         for (id, name, _, _) in visibility::header_states().1 {
             let state = visibility::rule_state(&id, paths);
@@ -82,8 +88,20 @@ pub(crate) fn toggles(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
                 });
             }
         }
+        if visibility::can_undo() {
+            ui.separator();
+            if ui.button("Undo last hide").clicked() {
+                result = Some(visibility::undo_hide());
+                undo_requested = true;
+                ui.close();
+            }
+        }
     });
-    finish(ui, result, paths);
+    // Undo restores a whole previous configuration snapshot, not only the
+    // item under this context menu. An empty refresh target tells the shared
+    // visibility pipeline to rebuild all source-backed collections without
+    // trying to drop entries based on this menu's unrelated paths.
+    finish(ui, result, if undo_requested { &[] } else { paths });
 }
 
 fn finish(ui: &egui::Ui, result: Option<Result<(), String>>, paths: &[PathBuf]) {

@@ -360,6 +360,29 @@ impl crate::app::types::ViewerApp {
             self.workspace.tabs[0].id
         };
         self.activate_workspace_tab_with_prevalidated_sources(id);
+        // A visibility rule may have changed since this session was saved.
+        // Rebuild local Masonry tabs from their persisted source roots so
+        // newly visible entries are restored immediately after session load.
+        let source_relists = self
+            .workspace
+            .tabs
+            .iter()
+            .filter(|tab| {
+                tab.kind == WorkspaceTabKind::Masonry
+                    && !tab.folder_masonry
+                    && !tab.masonry_source_directories.is_empty()
+            })
+            .map(|tab| {
+                (
+                    tab.id,
+                    tab.masonry_source_directories.clone(),
+                    tab.masonry_source_recursive,
+                )
+            })
+            .collect::<Vec<_>>();
+        for (tab_id, directories, recursive) in source_relists {
+            super::relist::start_sources(tab_id, directories, recursive, self.sort_method);
+        }
         self.workspace.session_prompt = false;
         self.workspace.pending_session = None;
         self.workspace.session_restore_requires_confirmation = false;
@@ -442,6 +465,17 @@ impl crate::app::types::ViewerApp {
                 tab.compare_rows,
                 tab.compare_empty_panes,
             ));
+            let save_source_roots = tab.kind != WorkspaceTabKind::Viewer || !self.queue_mode;
+            if save_source_roots {
+                for directory in &tab.masonry_source_directories {
+                    output.push_str(&format!(
+                        "MSOURCE|{}|{}|{}\n",
+                        tab.id,
+                        tab.masonry_source_recursive,
+                        encode_field(&directory.to_string_lossy()),
+                    ));
+                }
+            }
             for entry in &tab.entries {
                 match entry {
                     ImageEntry::File(path) => output.push_str(&format!(
@@ -606,6 +640,15 @@ fn prepare_workspace_session(
         "Refreshed {refreshed_folder_count} folder-backed Masonry workspace(s) off the UI thread"
     ));
 
+    // Folder Masonry roots are derivable from the folder tab itself. Local
+    // Masonry and Viewer source roots are persisted explicitly so restoring a
+    // selected-file collection never guesses that it represents a whole folder.
+    for tab in &mut tabs {
+        if tab.kind == WorkspaceTabKind::Masonry {
+            tab.refresh_masonry_source_directories();
+        }
+    }
+
     if cancellation.load(Ordering::Acquire) {
         return None;
     }
@@ -695,14 +738,7 @@ fn prepare_workspace_session(
 }
 
 fn entry_visible(entry: &ImageEntry) -> bool {
-    use crate::imaging::visibility::{config, is_path_visible};
-    let (archive, name) = match entry {
-        ImageEntry::File(path) => return is_path_visible(path),
-        ImageEntry::Zip(item) => (&item.archive_path, &item.name),
-        ImageEntry::S7z(item) => (&item.archive_path, &item.name),
-        ImageEntry::Rar(item) => (&item.archive_path, &item.name),
-    };
-    is_path_visible(archive) && config().member_visible(name)
+    crate::imaging::visibility::is_path_visible(entry.visibility_path())
 }
 
 /// Validate restored sources and prime the shared file metadata cache on the
@@ -852,6 +888,17 @@ pub(super) fn load_workspace_session(
                     .unwrap_or(0)
                     .min(16);
                 tabs.push(tab);
+            }
+            "MSOURCE" if fields.len() >= 4 => {
+                let tab_id = fields[1].parse::<u64>().ok()?;
+                let recursive = fields[2] == "true";
+                let directory = PathBuf::from(decode_field(fields[3]));
+                if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                    if !tab.masonry_source_directories.contains(&directory) {
+                        tab.masonry_source_directories.push(directory);
+                    }
+                    tab.masonry_source_recursive = recursive;
+                }
             }
             "E" if fields.len() >= 4 => {
                 let tab_id = fields[1].parse::<u64>().ok()?;

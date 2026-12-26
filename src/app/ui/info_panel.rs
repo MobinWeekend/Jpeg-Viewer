@@ -128,7 +128,9 @@ impl ViewerApp {
 
     /// Says why an explicitly opened file is left out of folder listings.
     fn info_visibility(&self, ui: &mut egui::Ui) {
-        let Some((path, true)) = self.info_current_path() else {
+        // Archive members inherit the archive file's visibility reasons, even
+        // though the archive itself is not a renameable image file.
+        let Some((path, _)) = self.info_current_path() else {
             return;
         };
         let reasons = crate::imaging::visibility::path_reasons(&path);

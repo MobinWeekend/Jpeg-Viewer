@@ -402,6 +402,11 @@ impl ViewerApp {
 
         crate::app::ui::update_overlay_visibility(self, ctx);
 
+        // Keep the quick-controls window alive every frame and process its shortcut
+        // before workspace/editor handlers that may return early. The shortcut is
+        // still ignored while a TextEdit owns keyboard input.
+        self.visibility_window(ctx);
+
         // Do not steal keystrokes while a TextEdit (search, rename, numeric input,
         // etc.) owns keyboard focus. egui widgets still receive their normal keys.
         if ctx.egui_wants_keyboard_input() {
@@ -452,8 +457,6 @@ impl ViewerApp {
                         .update(|settings| settings.show_file_sidebar = true);
                 }
             }
-
-            self.visibility_window(ctx);
 
             // Standard keyboard shortcuts
             let compare_active = self
@@ -608,6 +611,13 @@ impl ViewerApp {
             && !dropped_on_favorites;
         let expanded_folder_drop =
             recursive_folder_drop && dropped_paths.iter().any(|path| path.is_dir());
+        let recursive_source_roots = if expanded_folder_drop
+            && dropped_paths.iter().all(|path| path.is_dir())
+        {
+            dropped_paths.clone()
+        } else {
+            Vec::new()
+        };
         let paths: Vec<PathBuf> = if recursive_folder_drop {
             dropped_paths
                 .into_iter()
@@ -661,6 +671,11 @@ impl ViewerApp {
             // A recursively expanded folder is an explicit selection, even if it
             // contains only one image; do not index neighboring files outside it.
             self.load_dropped_files(paths);
+            if !recursive_source_roots.is_empty()
+                && let Some(tab) = self.workspace.active_tab_mut()
+            {
+                tab.set_masonry_source_directories(recursive_source_roots, true);
+            }
         } else if paths.len() == 1 {
             // Single file: open it (preserve the normal drop behavior outside the queue).
             if let Some(path) = paths.first() {

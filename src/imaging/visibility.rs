@@ -192,11 +192,15 @@ impl Keyword {
 }
 
 /// The exclusion-list rule that matched.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub enum Rule {
     File(PathBuf),
     Folder(PathBuf),
-    Keyword(String),
+    Keyword {
+        text: String,
+        exact: bool,
+        applies_to: String,
+    },
     MetadataTag {
         field: String,
         value: String,
@@ -238,7 +242,7 @@ impl fmt::Display for Reason {
             Self::List { header, rule, .. } => match rule {
                 Rule::File(path) => write!(f, "{header} / file / {}", path.display()),
                 Rule::Folder(path) => write!(f, "{header} / folder / {}", path.display()),
-                Rule::Keyword(text) => write!(f, "{header} / keyword / {text}"),
+                Rule::Keyword { text, .. } => write!(f, "{header} / keyword / {text}"),
                 Rule::MetadataTag { field, value, exact } => {
                     if *exact {
                         write!(f, "{header} / metadata tag / {field} = {value}")
@@ -467,8 +471,28 @@ pub enum HeaderEdit {
     /// `list` is "keywords", "files" or "folders".
     AddRule { list: &'static str, value: String },
     RemoveRule { list: &'static str, index: usize },
+    /// Edit a path rule without replacing surrounding header data.
+    UpdateRule {
+        list: &'static str,
+        index: usize,
+        value: String,
+    },
+    /// Edit all matching options of a keyword without replacing unknown fields.
+    UpdateKeywordRule {
+        index: usize,
+        text: String,
+        exact: bool,
+        applies_to: String,
+    },
     AddTagRule { field: String, value: String, exact: bool },
     RemoveTagRule { index: usize },
+    /// Edit an existing metadata rule while preserving any unrecognized keys.
+    UpdateTagRule {
+        index: usize,
+        field: String,
+        value: String,
+        exact: bool,
+    },
     /// Whether every tag rule must match, or any one of them.
     SetTagMode { all: bool },
 }
@@ -553,6 +577,45 @@ fn apply_header_edit(bytes: &[u8], id: &str, edit: HeaderEdit) -> Result<Vec<u8>
                 }
                 rules.remove(index);
             }
+            HeaderEdit::UpdateRule { list, index, value } => {
+                if !matches!(list, "files" | "folders") {
+                    return Err(
+                        "only file and folder paths can be edited with this operation".into(),
+                    );
+                }
+                if value.trim().is_empty() {
+                    return Err("enter a value".into());
+                }
+                let rules = headers[position][list]
+                    .as_array_mut()
+                    .ok_or("rule list not found")?;
+                let rule = rules.get_mut(index).ok_or("rule not found")?;
+                *rule = Value::String(value);
+            }
+            HeaderEdit::UpdateKeywordRule {
+                index,
+                text,
+                exact,
+                applies_to,
+            } => {
+                let text = text.trim();
+                if text.is_empty() {
+                    return Err("enter a keyword".into());
+                }
+                if !matches!(applies_to.as_str(), "" | "files" | "folders") {
+                    return Err("keyword applies-to must be files, folders, or both".into());
+                }
+                let rules = headers[position]["keywords"]
+                    .as_array_mut()
+                    .ok_or("keyword rules not found")?;
+                let rule = rules.get_mut(index).ok_or("rule not found")?;
+                let object = rule
+                    .as_object_mut()
+                    .ok_or("keyword rule has an unexpected shape")?;
+                object.insert("text".into(), text.into());
+                object.insert("exact".into(), exact.into());
+                object.insert("applies_to".into(), applies_to.into());
+            }
             HeaderEdit::AddTagRule { field, value, exact } => {
                 let (field, value) = (field.trim(), value.trim());
                 if field.is_empty() || value.is_empty() {
@@ -577,6 +640,28 @@ fn apply_header_edit(bytes: &[u8], id: &str, edit: HeaderEdit) -> Result<Vec<u8>
                     return Err("rule not found".into());
                 }
                 rules.remove(index);
+            }
+            HeaderEdit::UpdateTagRule {
+                index,
+                field,
+                value,
+                exact,
+            } => {
+                let (field, value) = (field.trim(), value.trim());
+                if field.is_empty() || value.is_empty() {
+                    return Err("choose a field and enter a value".into());
+                }
+                let rules = tag_settings(&mut headers[position])?
+                    .get_mut("rules")
+                    .and_then(Value::as_array_mut)
+                    .ok_or("tag rules have an unexpected shape")?;
+                let rule = rules.get_mut(index).ok_or("rule not found")?;
+                let object = rule
+                    .as_object_mut()
+                    .ok_or("tag rule has an unexpected shape")?;
+                object.insert("field".into(), field.into());
+                object.insert("value".into(), value.into());
+                object.insert("exact".into(), exact.into());
             }
             HeaderEdit::SetTagMode { all } => {
                 let mode = if all { "all" } else { "any" };
@@ -611,6 +696,54 @@ pub fn saved_rules(id: &str) -> Vec<(&'static str, usize, String)> {
         .collect()
 }
 
+/// Finds a keyword by all matching options, not only its visible text.
+/// Different rules may intentionally share text while targeting different names.
+fn keyword_rule_index(
+    rules: &[Keyword],
+    text: &str,
+    exact: bool,
+    applies_to: &str,
+) -> Option<usize> {
+    rules.iter().position(|rule| {
+        rule.text == text && rule.exact == exact && rule.applies_to == applies_to
+    })
+}
+
+pub fn saved_keyword_rule_index(
+    id: &str,
+    text: &str,
+    exact: bool,
+    applies_to: &str,
+) -> Option<usize> {
+    config();
+    let header = base_config().headers.iter().find(|header| header.id == id)?;
+    keyword_rule_index(&header.keywords, text, exact, applies_to)
+}
+
+fn tag_rule_index(
+    rules: &[MetadataTagRule],
+    field: &str,
+    value: &str,
+    exact: bool,
+) -> Option<usize> {
+    rules
+        .iter()
+        .position(|rule| rule.field == field && rule.value == value && rule.exact == exact)
+}
+
+/// The saved index of a metadata rule with the same match criteria.
+/// The index is suitable for `HeaderEdit::RemoveTagRule`.
+pub fn saved_tag_rule_index(
+    id: &str,
+    field: &str,
+    value: &str,
+    exact: bool,
+) -> Option<usize> {
+    config();
+    let header = base_config().headers.iter().find(|header| header.id == id)?;
+    tag_rule_index(&header.metadata_tags.rules, field, value, exact)
+}
+
 /// Whether a header needs every tag rule to match, and each rule as text.
 /// A rule's position in the list is its index for `HeaderEdit::RemoveTagRule`.
 pub fn saved_tag_rules(id: &str) -> (bool, Vec<String>) {
@@ -626,8 +759,98 @@ pub fn saved_tag_rules(id: &str) -> (bool, Vec<String>) {
     (tags.mode == TagMatchMode::All, rules.collect())
 }
 
+/// Which imported path collection contains a saved path rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImportPathList {
+    Files,
+    Folders,
+    AlwaysShow,
+}
+
+impl ImportPathList {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Files => "File rules",
+            Self::Folders => "Folder rules",
+            Self::AlwaysShow => "Always Show",
+        }
+    }
+
+    fn json_key(self) -> &'static str {
+        match self {
+            Self::Files => "files",
+            Self::Folders => "folders",
+            Self::AlwaysShow => "always_show",
+        }
+    }
+}
+
+/// One imported path group that needs review on this computer.
+#[derive(Clone, Debug)]
+pub struct ImportPathIssue {
+    pub path: String,
+    pub list: ImportPathList,
+    pub references: usize,
+    pub problem: String,
+}
+
+/// A validated import that can be reviewed before it changes the live config.
+/// The original bytes are retained so the source file cannot change between
+/// preview and confirmation.
+#[derive(Clone)]
+pub struct ImportPreview {
+    source: PathBuf,
+    bytes: Arc<Vec<u8>>,
+    issues: Arc<Vec<ImportPathIssue>>,
+    header_count: usize,
+    reviewed_path_count: usize,
+    source_platform: Option<String>,
+}
+
+impl ImportPreview {
+    pub fn source(&self) -> &Path {
+        &self.source
+    }
+
+    pub fn issues(&self) -> &[ImportPathIssue] {
+        &self.issues
+    }
+
+    pub fn header_count(&self) -> usize {
+        self.header_count
+    }
+
+    pub fn reviewed_path_count(&self) -> usize {
+        self.reviewed_path_count
+    }
+
+    pub fn source_platform(&self) -> Option<&str> {
+        self.source_platform.as_deref()
+    }
+}
+
+/// Replaces occurrences of one imported path in the selected rule collection.
+#[derive(Clone, Debug)]
+pub struct ImportPathMapping {
+    pub list: ImportPathList,
+    pub original: String,
+    pub replacement: PathBuf,
+}
+
 /// The parts of the configuration that belong to the exclusion list.
 const LIST_KEYS: [&str; 4] = ["version", "exclusions_enabled", "headers", "always_show"];
+
+fn current_platform_name() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "other"
+    }
+}
 
 fn export_list(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let root: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -637,6 +860,9 @@ fn export_list(bytes: &[u8]) -> Result<Vec<u8>, String> {
             out.insert(key.into(), value.clone());
         }
     }
+    // This export-only field helps review POSIX paths when moving between
+    // Linux and macOS, where the path syntax itself does not identify the OS.
+    out.insert("source_platform".into(), current_platform_name().into());
     serde_json::to_vec_pretty(&out).map_err(|e| e.to_string())
 }
 
@@ -708,28 +934,224 @@ fn import_list(current: &[u8], imported: &[u8], replace: bool) -> Result<Vec<u8>
     serde_json::to_vec_pretty(&root).map_err(|e| e.to_string())
 }
 
+fn foreign_path_style(path: &str, host_is_windows: bool) -> bool {
+    let bytes = path.as_bytes();
+    let windows_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    let windows_unc = path.starts_with("\\\\") || path.starts_with("//");
+    if host_is_windows {
+        path.starts_with('/') && !path.starts_with("//")
+    } else {
+        windows_drive || windows_unc
+    }
+}
+
+fn import_path_problem(
+    path: &str,
+    list: ImportPathList,
+    host_is_windows: bool,
+    source_platform: Option<&str>,
+) -> Option<String> {
+    if foreign_path_style(path, host_is_windows) {
+        return Some(if host_is_windows {
+            "POSIX-style path from another platform".into()
+        } else {
+            "Windows drive/UNC path from another platform".into()
+        });
+    }
+
+    let path_ref = Path::new(path);
+    if !path_ref.exists() {
+        return Some(match source_platform.filter(|source| *source != current_platform_name()) {
+            Some(source) => format!(
+                "path is unavailable here; this export was created on {source}"
+            ),
+            None => "path is not available on this computer".into(),
+        });
+    }
+    match list {
+        ImportPathList::Files if !path_ref.is_file() => {
+            Some("this rule expects a file, but the path is not a file".into())
+        }
+        ImportPathList::Folders
+            if !path_ref.is_dir() && !crate::imaging::helpers::is_supported_archive(path_ref) =>
+        {
+            Some("this rule expects a folder or archive container, but the path is neither".into())
+        }
+        _ => None,
+    }
+}
+
+fn add_import_path_group(
+    groups: &mut Vec<(ImportPathList, String, usize)>,
+    list: ImportPathList,
+    value: &Value,
+) {
+    let Some(path) = value.as_str() else { return };
+    if let Some((_, _, count)) = groups.iter_mut().find(|(existing_list, existing_path, _)| {
+        *existing_list == list && existing_path == path
+    }) {
+        *count += 1;
+    } else {
+        groups.push((list, path.to_owned(), 1));
+    }
+}
+
+fn import_path_issues(
+    root: &Value,
+    host_is_windows: bool,
+    source_platform: Option<&str>,
+) -> (Vec<ImportPathIssue>, usize) {
+    let mut groups: Vec<(ImportPathList, String, usize)> = Vec::new();
+    if let Some(headers) = root.get("headers").and_then(Value::as_array) {
+        for header in headers {
+            for (list, key) in [
+                (ImportPathList::Files, "files"),
+                (ImportPathList::Folders, "folders"),
+            ] {
+                if let Some(paths) = header.get(key).and_then(Value::as_array) {
+                    for path in paths {
+                        add_import_path_group(&mut groups, list, path);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(paths) = root.get("always_show").and_then(Value::as_array) {
+        for path in paths {
+            add_import_path_group(&mut groups, ImportPathList::AlwaysShow, path);
+        }
+    }
+
+    let reviewed = groups.len();
+    let issues = groups
+        .into_iter()
+        .filter_map(|(list, path, references)| {
+            import_path_problem(&path, list, host_is_windows, source_platform).map(|problem| {
+                ImportPathIssue {
+                    path,
+                    list,
+                    references,
+                    problem,
+                }
+            })
+        })
+        .collect();
+    (issues, reviewed)
+}
+
+fn preview_import_bytes(
+    source: PathBuf,
+    bytes: &[u8],
+    host_is_windows: bool,
+) -> Result<ImportPreview, String> {
+    let (migrated, _) = migrate_config(bytes)?;
+    let _: Config = serde_json::from_slice(&migrated).map_err(|error| error.to_string())?;
+    let root: Value = serde_json::from_slice(&migrated).map_err(|error| error.to_string())?;
+    let source_platform = root.get("source_platform").and_then(Value::as_str);
+    let headers = root
+        .get("headers")
+        .and_then(Value::as_array)
+        .ok_or("this file has no exclusion headers")?;
+    let (issues, reviewed_path_count) =
+        import_path_issues(&root, host_is_windows, source_platform);
+    Ok(ImportPreview {
+        source,
+        bytes: Arc::new(migrated),
+        issues: Arc::new(issues),
+        header_count: headers.len(),
+        reviewed_path_count,
+        source_platform: source_platform.map(str::to_owned),
+    })
+}
+
+/// Reads and validates an import file without changing the active settings.
+pub fn inspect_import(source: &Path) -> Result<ImportPreview, String> {
+    let bytes = fs::read(source).map_err(|error| error.to_string())?;
+    preview_import_bytes(source.to_path_buf(), &bytes, cfg!(windows))
+}
+
+fn remap_import_paths(imported: &[u8], mappings: &[ImportPathMapping]) -> Result<Vec<u8>, String> {
+    let mut root: Value = serde_json::from_slice(imported).map_err(|error| error.to_string())?;
+    for mapping in mappings {
+        let replacement = mapping
+            .replacement
+            .to_str()
+            .ok_or("replacement path is not valid Unicode")?;
+        if !mapping.replacement.exists() {
+            return Err(format!("replacement path does not exist: {replacement}"));
+        }
+        match mapping.list {
+            ImportPathList::Files if !mapping.replacement.is_file() => {
+                return Err(format!("replacement must be a file: {replacement}"));
+            }
+            ImportPathList::Folders
+                if !mapping.replacement.is_dir()
+                    && !crate::imaging::helpers::is_supported_archive(&mapping.replacement) =>
+            {
+                return Err(format!("replacement must be a folder or archive: {replacement}"));
+            }
+            _ => {}
+        }
+
+        if mapping.list == ImportPathList::AlwaysShow {
+            if let Some(paths) = root.get_mut("always_show").and_then(Value::as_array_mut) {
+                for path in paths {
+                    if path.as_str() == Some(mapping.original.as_str()) {
+                        *path = Value::String(replacement.to_owned());
+                    }
+                }
+            }
+        } else if let Some(headers) = root.get_mut("headers").and_then(Value::as_array_mut) {
+            let key = mapping.list.json_key();
+            for header in headers {
+                if let Some(paths) = header.get_mut(key).and_then(Value::as_array_mut) {
+                    for path in paths {
+                        if path.as_str() == Some(mapping.original.as_str()) {
+                            *path = Value::String(replacement.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    serde_json::to_vec_pretty(&root).map_err(|error| error.to_string())
+}
+
+fn missing_import_path_count(config: &Config) -> usize {
+    config
+        .headers
+        .iter()
+        .flat_map(|header| header.files.iter().chain(&header.folders))
+        .chain(config.always_show.iter())
+        .filter(|path| !path.exists())
+        .count()
+}
+
 pub fn export_to(destination: &Path) -> Result<(), String> {
     config();
     let file = config_file().ok_or("no config directory")?;
-    let bytes = fs::read(file).map_err(|e| e.to_string())?;
-    fs::write(destination, export_list(&bytes)?).map_err(|e| e.to_string())
+    let bytes = fs::read(file).map_err(|error| error.to_string())?;
+    fs::write(destination, export_list(&bytes)?).map_err(|error| error.to_string())
 }
 
-/// Returns how many file and folder rules point to paths not found here.
-/// Those rules are kept.
-pub fn import_from(source: &Path, replace: bool) -> Result<usize, String> {
+/// Applies a reviewed import. Unmapped paths are intentionally kept verbatim.
+/// A selected replacement changes only the matching rule collection and never
+/// changes or moves anything on the filesystem.
+pub fn import_reviewed(
+    preview: &ImportPreview,
+    replace: bool,
+    mappings: &[ImportPathMapping],
+) -> Result<usize, String> {
     config();
     let file = config_file().ok_or("no config directory")?;
-    let imported = fs::read(source).map_err(|e| e.to_string())?;
-    edit_config_file(&file, |before| import_list(before, &imported, replace))?;
-    UNDO.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    let remapped = remap_import_paths(&preview.bytes, mappings)?;
+    edit_config_file(&file, |before| import_list(before, &remapped, replace))?;
+    UNDO.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
     config();
-    Ok(base_config()
-        .headers
-        .iter()
-        .flat_map(|h| h.files.iter().chain(&h.folders))
-        .filter(|path| !path.exists())
-        .count())
+    Ok(missing_import_path_count(base_config()))
 }
 
 fn set_always_show_rule(bytes: &[u8], path: &Path, on: bool) -> Result<Vec<u8>, String> {
@@ -760,13 +1182,23 @@ pub type HiddenItem = (PathBuf, Vec<Reason>);
 
 /// Hidden folders and images under `root`, without descending into hidden
 /// folders. The flag is true when a limit stopped the search early.
-fn find_hidden_with(config: &Config, root: &Path) -> (Vec<HiddenItem>, bool) {
+fn find_hidden_with(
+    config: &Config,
+    root: &Path,
+    should_stop: impl Fn() -> bool,
+) -> (Vec<HiddenItem>, bool) {
     let (mut found, mut visited) = (Vec::new(), 0_usize);
     let mut stack = vec![root.to_path_buf()];
     while let Some(folder) = stack.pop() {
+        if should_stop() {
+            return (found, false);
+        }
         let Ok(entries) = fs::read_dir(&folder) else { continue };
         let filter = DirFilter::new(config, &folder);
         for entry in entries.flatten() {
+            if should_stop() {
+                return (found, false);
+            }
             visited += 1;
             if visited > 20_000 || found.len() >= 500 {
                 return (found, true);
@@ -774,7 +1206,10 @@ fn find_hidden_with(config: &Config, root: &Path) -> (Vec<HiddenItem>, bool) {
             // `file_type` does not follow links, so link loops are not entered.
             let Ok(kind) = entry.file_type() else { continue };
             let path = entry.path();
-            if !kind.is_dir() && !crate::imaging::helpers::is_supported_image(&path) {
+            if !kind.is_dir()
+                && !crate::imaging::helpers::is_supported_image(&path)
+                && !crate::imaging::helpers::is_supported_archive(&path)
+            {
                 continue;
             }
             let reasons = filter.reasons(&path, kind.is_dir());
@@ -788,8 +1223,13 @@ fn find_hidden_with(config: &Config, root: &Path) -> (Vec<HiddenItem>, bool) {
     (found, false)
 }
 
-pub fn find_hidden(root: &Path) -> (Vec<HiddenItem>, bool) {
-    find_hidden_with(config(), root)
+/// The same hidden-item search, stopping when the caller says its request is
+/// stale. Used to end superseded Settings searches without delaying new ones.
+pub fn find_hidden_until(
+    root: &Path,
+    should_stop: impl Fn() -> bool,
+) -> (Vec<HiddenItem>, bool) {
+    find_hidden_with(config(), root, should_stop)
 }
 
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Shift+H";
@@ -878,14 +1318,14 @@ pub fn item_tags(path: &Path) -> Arc<Vec<ItemTag>> {
     tags
 }
 
-/// Removes the exact file rules for `paths`. A file that a folder or keyword
-/// rule still tags is added to "Always Show".
+/// Removes exact path rules for `paths`. An item still tagged by an inherited
+/// folder or keyword rule is added to "Always Show".
 pub fn unhide_paths(paths: &[PathBuf]) -> Result<(), String> {
     for path in paths {
         let text = path.display().to_string();
         while let Some(rule) = hidden_rules()
             .into_iter()
-            .find(|rule| rule.list == "files" && rule.path == text)
+            .find(|rule| rule.path == text && rule.list != "keywords")
         {
             unhide(&rule)?;
         }
@@ -1233,7 +1673,14 @@ fn add_file_rules(bytes: &[u8], header_id: &str, paths: &[PathBuf]) -> Result<Ve
         .and_then(Value::as_object_mut)
         .ok_or("header not found in visibility.json")?;
     for path in paths {
-        let list = if path.is_dir() { "folders" } else { "files" };
+        // Archives are folder-like visibility containers even though their
+        // backing path is a regular filesystem file. Save one rule for the
+        // archive itself, never rules for its virtual member paths.
+        let list = if path.is_dir() || crate::imaging::helpers::is_supported_archive(path) {
+            "folders"
+        } else {
+            "files"
+        };
         let rules = target
             .entry(list)
             .or_insert_with(|| Value::Array(Vec::new()))
@@ -1252,12 +1699,106 @@ fn add_file_rules(bytes: &[u8], header_id: &str, paths: &[PathBuf]) -> Result<Ve
     serde_json::to_vec_pretty(&root).map_err(|e| e.to_string())
 }
 
-/// Writes a replacement through a sibling temporary file.
+/// Writes a replacement through a unique sibling temporary file.
+///
+/// `std::fs::rename` replaces an existing destination on Unix, but not on
+/// Windows. Use `MoveFileExW(REPLACE_EXISTING)` there so repeated visibility
+/// edits can atomically replace an existing `visibility.json` on every OS.
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, bytes)
-        .and_then(|()| fs::rename(&temporary, path))
-        .map_err(|e| e.to_string())
+    use std::{
+        fs::OpenOptions,
+        io::{self, Write},
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    static NEXT_TEMPORARY_ID: AtomicUsize = AtomicUsize::new(0);
+
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .unwrap_or(std::ffi::OsStr::new("visibility"))
+        .to_string_lossy();
+    let (temporary, mut file) = loop {
+        let id = NEXT_TEMPORARY_ID.fetch_add(1, Ordering::Relaxed);
+        let temporary = parent.join(format!(
+            ".{file_name}.{}.{}.tmp",
+            std::process::id(),
+            id
+        ));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => break (temporary, file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+
+    let result = (|| -> io::Result<()> {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        replace_file_atomically(&temporary, path)
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+
+    result.map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x0000_0001;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x0000_0008;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        #[link_name = "MoveFileExW"]
+        fn move_file_ex_w(
+            existing_file_name: *const u16,
+            new_file_name: *const u16,
+            flags: u32,
+        ) -> i32;
+    }
+
+    let source_wide: Vec<u16> = source
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let destination_wide: Vec<u16> = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+
+    // Both paths are in the same directory, so replacement stays on one volume.
+    let succeeded = unsafe {
+        move_file_ex_w(
+            source_wide.as_ptr(),
+            destination_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if succeeded == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn replace_file_atomically(source: &Path, destination: &Path) -> std::io::Result<()> {
+    fs::rename(source, destination)
 }
 
 /// Replaces the file atomically and makes the next `config` call reread it.
@@ -1303,30 +1844,6 @@ pub fn undo_hide() -> Result<(), String> {
 }
 
 impl Config {
-    /// Visibility of an image inside an archive, judged by the names on its
-    /// path there. Only the dot-prefix layer and keyword rules apply: marker
-    /// files and exact path rules refer to the filesystem.
-    pub fn member_visible(&self, name: &str) -> bool {
-        let mut parts = name
-            .split(['/', '\\'])
-            .filter(|part| !matches!(*part, "" | "." | ".."))
-            .peekable();
-        while let Some(part) = parts.next() {
-            let is_dir = parts.peek().is_some();
-            if self.dot_hidden && part.starts_with('.') {
-                return false;
-            }
-            let listed = self.exclusions_enabled
-                && self.headers.iter().filter(|h| h.enabled).any(|header| {
-                    header.keywords.iter().any(|k| k.matches(Path::new(part), is_dir))
-                });
-            if listed {
-                return false;
-            }
-        }
-        true
-    }
-
     /// An always-shown folder or file overrides every list rule, for itself and
     /// its contents, except a file or folder rule set deeper inside it. Parent
     /// folders stay reachable without revealing their other contents.
@@ -1370,6 +1887,24 @@ impl Config {
         );
     }
 
+    /// Older configurations could contain an exact file rule for an archive.
+    /// Keep honoring those rules while new Hide actions save archive paths as
+    /// folder/container rules. Both kinds still target only the archive file.
+    fn archive_file_reasons(&self, path: &Path, out: &mut Vec<Reason>) {
+        if !self.exclusions_enabled {
+            return;
+        }
+        for header in self.headers.iter().filter(|header| header.enabled) {
+            if header.files.iter().any(|rule| rule == path) {
+                out.push(Reason::List {
+                    header_id: header.id.clone(),
+                    header: header.name.clone(),
+                    rule: Rule::File(path.to_path_buf()),
+                });
+            }
+        }
+    }
+
     fn list_reasons_with_tags(
         &self,
         path: &Path,
@@ -1394,7 +1929,11 @@ impl Config {
                 push(if is_dir { Rule::Folder(found) } else { Rule::File(found) });
             }
             for keyword in header.keywords.iter().filter(|k| k.matches(path, is_dir)) {
-                push(Rule::Keyword(keyword.text.clone()));
+                push(Rule::Keyword {
+                    text: keyword.text.clone(),
+                    exact: keyword.exact,
+                    applies_to: keyword.applies_to.clone(),
+                });
             }
             if !is_dir {
                 for rule in header
@@ -1473,10 +2012,19 @@ impl<'a> DirFilter<'a> {
         {
             out.push(Reason::NoMedia);
         }
+        // Archives are single folder-like containers for visibility purposes.
+        // Their physical file path is evaluated once; no member name or virtual
+        // archive path is passed through the visibility engine.
+        let archive = crate::imaging::helpers::is_supported_archive(path);
+        let list_is_dir = is_dir || archive;
+
         // "Always show" overrides only the JPEG Viewer exclusion list.
         let mut listed = self.ancestor_reasons.clone();
-        self.config.list_reasons(path, is_dir, &mut listed);
-        self.config.apply_always_show(path, is_dir, &mut listed);
+        self.config.list_reasons(path, list_is_dir, &mut listed);
+        if archive {
+            self.config.archive_file_reasons(path, &mut listed);
+        }
+        self.config.apply_always_show(path, list_is_dir, &mut listed);
         out.extend(listed);
         out
     }
@@ -1513,6 +2061,19 @@ type PathCache = Mutex<HashMap<PathBuf, (Instant, Option<u64>, Vec<Reason>)>>;
 fn path_cache() -> &'static PathCache {
     static CACHE: OnceLock<PathCache> = OnceLock::new();
     CACHE.get_or_init(PathCache::default)
+}
+
+/// Discard cached path and per-list decisions after an external marker or
+/// filesystem change. Queue/Favorites/Recent use a separate short-lived cache.
+pub fn invalidate_path_cache() {
+    path_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clear();
+    list_visibility_cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clear();
 }
 
 /// Cached briefly because the UI asks every frame; the expiry also picks up
@@ -1687,17 +2248,28 @@ pub fn paths_in(paths: &[PathBuf], kind: ListKind) -> Vec<PathBuf> {
     paths.iter().filter(|p| is_in_list(p, kind)).cloned().collect()
 }
 
+type SavedListVisibility = HashMap<(PathBuf, ListKind), (Instant, u64, u64, bool)>;
+
+fn list_visibility_cache() -> &'static Mutex<SavedListVisibility> {
+    static SAVED: OnceLock<Mutex<SavedListVisibility>> = OnceLock::new();
+    SAVED.get_or_init(Default::default)
+}
+
 pub fn is_in_list(path: &Path, kind: ListKind) -> bool {
-    type Saved = HashMap<(PathBuf, ListKind), (Instant, u64, bool)>;
-    static SAVED: OnceLock<Mutex<Saved>> = OnceLock::new();
     let current = revision();
-    let mut saved = SAVED
-        .get_or_init(Default::default)
+    // Metadata-tag results arrive asynchronously. Include their generation so
+    // a list item first seen as visible is rechecked as soon as its tags land,
+    // rather than waiting for the ordinary five-second path-cache expiry.
+    let tag_generation = needs_tag_index()
+        .then(tag_index::generation)
+        .unwrap_or_default();
+    let mut saved = list_visibility_cache()
         .lock()
         .unwrap_or_else(|p| p.into_inner());
     let key = (path.to_path_buf(), kind);
-    if let Some((at, at_revision, shown)) = saved.get(&key)
+    if let Some((at, at_revision, at_tag_generation, shown)) = saved.get(&key)
         && *at_revision == current
+        && *at_tag_generation == tag_generation
         && at.elapsed() < Duration::from_secs(5)
     {
         return *shown;
@@ -1714,7 +2286,7 @@ pub fn is_in_list(path: &Path, kind: ListKind) -> bool {
         }
     };
     let shown = collect_reasons(&rules, path).is_empty();
-    saved.insert(key, (Instant::now(), current, shown));
+    saved.insert(key, (Instant::now(), current, tag_generation, shown));
     shown
 }
 
@@ -1725,6 +2297,57 @@ pub fn visible_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atomic_write_replaces_existing_config_and_cleans_up_temporary_files() {
+        use std::time::UNIX_EPOCH;
+
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock is after the Unix epoch")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "jpeg-viewer-visibility-atomic-write-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let config = directory.join("visibility.json");
+
+        fs::write(&config, b"first").unwrap();
+        atomic_write(&config, b"second").unwrap();
+        assert_eq!(fs::read(&config).unwrap(), b"second");
+
+        // A second replacement catches Windows' rename-over-existing behavior.
+        atomic_write(&config, b"third").unwrap();
+        assert_eq!(fs::read(&config).unwrap(), b"third");
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn invalidating_path_cache_also_clears_per_list_results() {
+        let path = std::env::temp_dir().join(format!(
+            "jpeg-viewer-list-cache-invalidation-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let key = (path.clone(), ListKind::Queue);
+        list_visibility_cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(key.clone(), (Instant::now(), 1, 1, false));
+
+        invalidate_path_cache();
+
+        assert!(!list_visibility_cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains_key(&key));
+    }
 
     #[test]
     fn default_config_has_three_headers_and_filters_nothing() {
@@ -1819,6 +2442,32 @@ mod tests {
         assert_eq!(all.matching_rules(&tags).len(), 2);
         assert!(all_missing_one.matching_rules(&tags).is_empty());
         assert!(!rule("keyword", "beach", true).matches(&tags));
+    }
+
+    #[test]
+    fn metadata_tag_rule_index_matches_all_rule_fields() {
+        let rules = vec![
+            MetadataTagRule {
+                field: "keyword".into(),
+                value: "family".into(),
+                exact: false,
+            },
+            MetadataTagRule {
+                field: "keyword".into(),
+                value: "family".into(),
+                exact: true,
+            },
+            MetadataTagRule {
+                field: "artist".into(),
+                value: "alice".into(),
+                exact: true,
+            },
+        ];
+
+        assert_eq!(tag_rule_index(&rules, "keyword", "family", false), Some(0));
+        assert_eq!(tag_rule_index(&rules, "keyword", "family", true), Some(1));
+        assert_eq!(tag_rule_index(&rules, "artist", "alice", true), Some(2));
+        assert_eq!(tag_rule_index(&rules, "artist", "bob", true), None);
     }
 
     #[test]
@@ -1918,6 +2567,176 @@ mod tests {
         assert_eq!(value["headers"][0]["extra"], 1);
         assert!(apply_header_edit(start, "h", add("keyword", " ")).is_err());
         assert!(apply_header_edit(start, "h", HeaderEdit::RemoveTagRule { index: 0 }).is_err());
+    }
+
+    #[test]
+    fn updating_keyword_rules_preserves_rule_and_config_fields() {
+        let start = br#"{
+            "unknown_top_level": true,
+            "headers": [{
+                "id": "h",
+                "name": "Private",
+                "unknown_header": 17,
+                "keywords": [{
+                    "text": "draft",
+                    "exact": true,
+                    "applies_to": "folders",
+                    "unknown_rule": "keep"
+                }]
+            }]
+        }"#;
+        let updated = apply_header_edit(
+            start,
+            "h",
+            HeaderEdit::UpdateKeywordRule {
+                index: 0,
+                text: "private".into(),
+                exact: false,
+                applies_to: "files".into(),
+            },
+        )
+        .unwrap();
+        let value: Value = serde_json::from_slice(&updated).unwrap();
+        assert_eq!(value["unknown_top_level"], true);
+        assert_eq!(value["headers"][0]["unknown_header"], 17);
+        assert_eq!(value["headers"][0]["keywords"][0]["text"], "private");
+        assert_eq!(value["headers"][0]["keywords"][0]["exact"], false);
+        assert_eq!(value["headers"][0]["keywords"][0]["applies_to"], "files");
+        assert_eq!(value["headers"][0]["keywords"][0]["unknown_rule"], "keep");
+        assert!(apply_header_edit(
+            &updated,
+            "h",
+            HeaderEdit::UpdateKeywordRule {
+                index: 3,
+                text: "x".into(),
+                exact: false,
+                applies_to: String::new(),
+            }
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn updating_keyword_rules_edits_all_match_options() {
+        let start = br#"{
+            "headers": [{
+                "id": "h",
+                "name": "Private",
+                "keywords": [
+                    {"text":"tag", "exact":true, "applies_to":"files", "keep":1},
+                    {"text":"tag", "exact":false, "applies_to":"folders", "keep":2}
+                ]
+            }]
+        }"#;
+        let updated = apply_header_edit(
+            start,
+            "h",
+            HeaderEdit::UpdateKeywordRule {
+                index: 1,
+                text: "private".into(),
+                exact: true,
+                applies_to: "files".into(),
+            },
+        )
+        .unwrap();
+        let value: Value = serde_json::from_slice(&updated).unwrap();
+        assert_eq!(value["headers"][0]["keywords"][0]["text"], "tag");
+        assert_eq!(value["headers"][0]["keywords"][1]["text"], "private");
+        assert_eq!(value["headers"][0]["keywords"][1]["exact"], true);
+        assert_eq!(value["headers"][0]["keywords"][1]["applies_to"], "files");
+        assert_eq!(value["headers"][0]["keywords"][1]["keep"], 2);
+    }
+
+    #[test]
+    fn keyword_rule_lookup_distinguishes_same_text_with_different_options() {
+        let rules = vec![
+            Keyword {
+                text: "private".into(),
+                exact: true,
+                applies_to: "files".into(),
+                pattern: OnceLock::new(),
+            },
+            Keyword {
+                text: "private".into(),
+                exact: false,
+                applies_to: "folders".into(),
+                pattern: OnceLock::new(),
+            },
+        ];
+        assert_eq!(keyword_rule_index(&rules, "private", false, "folders"), Some(1));
+        assert_eq!(keyword_rule_index(&rules, "private", true, "files"), Some(0));
+        assert_eq!(keyword_rule_index(&rules, "private", false, "files"), None);
+    }
+
+    #[test]
+    fn updating_path_rules_replaces_only_the_selected_path() {
+        let start = br#"{
+            "headers": [{
+                "id": "h",
+                "name": "Private",
+                "files": ["/old/a.jpg", "/keep/b.jpg"],
+                "folders": ["/old/folder"]
+            }]
+        }"#;
+        let updated = apply_header_edit(
+            start,
+            "h",
+            HeaderEdit::UpdateRule {
+                list: "files",
+                index: 0,
+                value: "/new/a.jpg".into(),
+            },
+        )
+        .unwrap();
+        let value: Value = serde_json::from_slice(&updated).unwrap();
+        assert_eq!(value["headers"][0]["files"][0], "/new/a.jpg");
+        assert_eq!(value["headers"][0]["files"][1], "/keep/b.jpg");
+        assert_eq!(value["headers"][0]["folders"][0], "/old/folder");
+    }
+
+    #[test]
+    fn updating_metadata_rules_preserves_unknown_fields() {
+        let start = br#"{
+            "headers": [{
+                "id": "h",
+                "name": "Private",
+                "metadata_tags": {
+                    "rules": [{
+                        "field": "artist",
+                        "value": "alice",
+                        "exact": true,
+                        "unknown_rule": "keep"
+                    }]
+                }
+            }]
+        }"#;
+        let updated = apply_header_edit(
+            start,
+            "h",
+            HeaderEdit::UpdateTagRule {
+                index: 0,
+                field: "keyword".into(),
+                value: "private".into(),
+                exact: false,
+            },
+        )
+        .unwrap();
+        let value: Value = serde_json::from_slice(&updated).unwrap();
+        assert_eq!(value["headers"][0]["metadata_tags"]["rules"][0]["field"], "keyword");
+        assert_eq!(value["headers"][0]["metadata_tags"]["rules"][0]["value"], "private");
+        assert_eq!(value["headers"][0]["metadata_tags"]["rules"][0]["exact"], false);
+        assert_eq!(value["headers"][0]["metadata_tags"]["rules"][0]["unknown_rule"], "keep");
+        assert!(apply_header_edit(
+            &updated,
+            "h",
+            HeaderEdit::UpdateTagRule {
+                index: 9,
+                field: "keyword".into(),
+                value: "private".into(),
+                exact: false,
+            }
+        )
+        .is_err());
     }
 
     #[test]
@@ -2049,6 +2868,126 @@ mod tests {
         assert!(import_list(current, b"{}", true).is_err());
         let exported: Value = serde_json::from_slice(&export_list(current).unwrap()).unwrap();
         assert!(exported.get("dot_hidden").is_none());
+        assert_eq!(exported["source_platform"], current_platform_name());
+    }
+
+    #[test]
+    fn import_does_not_store_export_platform_marker_in_live_config() {
+        let file = br#"{
+            "version": 1,
+            "source_platform": "windows",
+            "headers": [],
+            "always_show": []
+        }"#;
+        let imported = import_list(DEFAULT_CONFIG.as_bytes(), file, true).unwrap();
+        let value: Value = serde_json::from_slice(&imported).unwrap();
+        assert!(value.get("source_platform").is_none());
+    }
+
+    #[test]
+    fn import_review_detects_foreign_path_syntax() {
+        assert!(foreign_path_style(r"C:\Photos\a.jpg", false));
+        assert!(foreign_path_style(r"\\server\share\a.jpg", false));
+        assert!(!foreign_path_style("/mnt/photos/a.jpg", false));
+        assert!(foreign_path_style("/home/user/photos/a.jpg", true));
+        assert!(!foreign_path_style(r"C:\Photos\a.jpg", true));
+        assert!(!foreign_path_style(r"\\server\share\a.jpg", true));
+    }
+
+    #[test]
+    fn import_path_review_reports_source_platform_for_unavailable_paths() {
+        let missing = std::env::temp_dir().join(format!("jv-import-platform-{}", rand::random::<u64>()));
+        let path = missing.to_string_lossy();
+        let problem = import_path_problem(
+            &path,
+            ImportPathList::Files,
+            cfg!(windows),
+            Some(if cfg!(target_os = "windows") { "linux" } else { "windows" }),
+        )
+        .unwrap();
+        assert!(problem.contains("export was created on"), "{problem}");
+    }
+
+    #[test]
+    fn import_path_review_groups_same_path_by_rule_collection() {
+        let missing = std::env::temp_dir().join(format!("jv-import-missing-{}", rand::random::<u64>()));
+        let path = missing.to_string_lossy().into_owned();
+        let root = serde_json::json!({
+            "headers": [
+                { "files": [path.clone()] },
+                { "files": [path.clone()], "folders": [path.clone()] }
+            ],
+            "always_show": [path.clone()]
+        });
+        let (issues, reviewed) = import_path_issues(&root, cfg!(windows), None);
+        assert_eq!(reviewed, 3);
+        assert_eq!(issues.len(), 3);
+        assert_eq!(issues.iter().find(|issue| issue.list == ImportPathList::Files).unwrap().references, 2);
+        assert_eq!(issues.iter().find(|issue| issue.list == ImportPathList::Folders).unwrap().references, 1);
+        assert_eq!(issues.iter().find(|issue| issue.list == ImportPathList::AlwaysShow).unwrap().references, 1);
+    }
+
+    #[test]
+    fn import_path_remapping_changes_only_the_selected_collection() {
+        let root = std::env::temp_dir().join(format!("jv-import-map-{}", rand::random::<u64>()));
+        fs::create_dir_all(&root).unwrap();
+        let replacement = root.join("replacement.jpg");
+        fs::write(&replacement, b"test").unwrap();
+        let replacement_text = replacement.to_str().unwrap();
+        let start = br#"{
+            "unknown_top_level": true,
+            "headers": [{
+                "id": "h",
+                "files": ["/old/shared", "/old/shared", "/old/other"],
+                "folders": ["/old/shared"],
+                "unknown_header": 7
+            }],
+            "always_show": ["/old/shared"]
+        }"#;
+        let remapped = remap_import_paths(
+            start,
+            &[ImportPathMapping {
+                list: ImportPathList::Files,
+                original: "/old/shared".into(),
+                replacement: replacement.clone(),
+            }],
+        )
+        .unwrap();
+        let value: Value = serde_json::from_slice(&remapped).unwrap();
+        assert_eq!(value["unknown_top_level"], true);
+        assert_eq!(value["headers"][0]["unknown_header"], 7);
+        assert_eq!(value["headers"][0]["files"][0], replacement_text);
+        assert_eq!(value["headers"][0]["files"][1], replacement_text);
+        assert_eq!(value["headers"][0]["files"][2], "/old/other");
+        assert_eq!(value["headers"][0]["folders"][0], "/old/shared");
+        assert_eq!(value["always_show"][0], "/old/shared");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn import_folder_rule_accepts_archive_container_paths() {
+        let root = std::env::temp_dir().join(format!("jv-import-archive-{}", rand::random::<u64>()));
+        fs::create_dir_all(&root).unwrap();
+        let archive = root.join("photos.ZIP");
+        fs::write(&archive, b"not opened by path review").unwrap();
+        assert!(import_path_problem(
+            archive.to_str().unwrap(),
+            ImportPathList::Folders,
+            cfg!(windows),
+            Some(current_platform_name()),
+        ).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn hidden_item_search_stops_when_superseded() {
+        let (found, truncated) = find_hidden_with(
+            &Config::default(),
+            Path::new("/this-path-must-not-be-read"),
+            || true,
+        );
+        assert!(found.is_empty());
+        assert!(!truncated);
     }
 
     #[test]
@@ -2058,7 +2997,7 @@ mod tests {
         fs::write(root.join(".secret/a.jpg"), b"").unwrap();
         fs::write(root.join("b.jpg"), b"").unwrap();
         let config = Config { dot_hidden: true, ..Default::default() };
-        let (found, truncated) = find_hidden_with(&config, &root);
+        let (found, truncated) = find_hidden_with(&config, &root, || false);
         fs::remove_dir_all(&root).unwrap();
         assert!(!truncated);
         assert_eq!(found, vec![(root.join(".secret"), vec![Reason::OsHidden])]);
@@ -2211,15 +3150,49 @@ mod tests {
     }
 
     #[test]
-    fn archive_members_follow_dot_and_keyword_rules() {
-        let mut config = Config {
-            dot_hidden: true,
+    fn hiding_an_archive_saves_one_folder_rule_for_the_archive_path() {
+        let bytes = add_file_rules(
+            DEFAULT_CONFIG.as_bytes(),
+            HEADER_PRIVATE_ID,
+            &[PathBuf::from("/photos/private.zip")],
+        )
+        .unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        let private = value["headers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|header| header["id"] == HEADER_PRIVATE_ID)
+            .unwrap();
+        assert_eq!(private["folders"][0], "/photos/private.zip");
+        assert!(private["files"].as_array().is_none_or(Vec::is_empty));
+    }
+
+    #[test]
+    fn archive_paths_use_folder_rules_as_single_containers() {
+        let config = Config {
+            exclusions_enabled: true,
+            headers: vec![Header {
+                enabled: true,
+                folders: vec![PathBuf::from("/photos/private.zip")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        assert!(!check_path(&config, Path::new("/photos/private.zip")));
+        assert!(check_path(&config, Path::new("/photos/public.zip")));
+    }
+
+    #[test]
+    fn archive_keyword_rules_match_the_archive_name_not_member_names() {
+        let config = Config {
             exclusions_enabled: true,
             headers: vec![Header {
                 enabled: true,
                 keywords: vec![Keyword {
                     text: "private".into(),
-                    exact: true,
+                    exact: false,
                     applies_to: "folders".into(),
                     ..Default::default()
                 }],
@@ -2227,15 +3200,25 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert!(config.member_visible("trip/a.jpg"));
-        assert!(config.member_visible("trip/private"));
-        assert!(!config.member_visible("trip/Private/a.jpg"));
-        assert!(!config.member_visible("trip\\private\\a.jpg"));
-        assert!(!config.member_visible("__MACOSX/._a.jpg"));
-        assert!(config.member_visible("./a.jpg"));
-        config.dot_hidden = false;
-        config.exclusions_enabled = false;
-        assert!(config.member_visible(".private/a.jpg"));
+
+        assert!(!check_path(&config, Path::new("/photos/private-trip.zip")));
+        assert!(check_path(&config, Path::new("/photos/public-trip.zip")));
+    }
+
+    #[test]
+    fn archive_paths_keep_legacy_exact_file_rules_working() {
+        let config = Config {
+            exclusions_enabled: true,
+            headers: vec![Header {
+                enabled: true,
+                files: vec![PathBuf::from("/photos/private.zip")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        assert!(!check_path(&config, Path::new("/photos/private.zip")));
+        assert!(check_path(&config, Path::new("/photos/public.zip")));
     }
 
     #[test]

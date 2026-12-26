@@ -16,6 +16,12 @@ pub(super) fn expand_manager() {
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let error_id = egui::Id::unique("jpeg_viewer_visibility_settings_error");
     let mut outcome: Option<Result<(), String>> = None;
+    let manager_search_targeted =
+        super::settings_search_pending_target(ctx).as_deref()
+            == Some("visibility_manage_hidden_items");
+    if manager_search_targeted {
+        EXPAND_MANAGER.store(true, Ordering::Relaxed);
+    }
 
     ui.label(
         "Changes here apply immediately and are kept even if you close Settings without saving. \
@@ -57,14 +63,39 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.add(egui::TextEdit::singleline(&mut shortcut).desired_width(120.0));
         if ui.button("Save shortcut").clicked() {
             outcome = Some(match crate::app::workspace::visibility_menu::parse_shortcut(&shortcut) {
-                Some(binding) => visibility::set_shortcut(shortcut.trim()).map_err(|e| {
-                    format!("Could not save {binding:?}: {e}")
-                }),
+                Some(binding) => {
+                    if let Some(conflict) =
+                        crate::app::workspace::visibility_menu::shortcut_conflict(
+                            &binding,
+                            &app.input_bindings,
+                        )
+                    {
+                        Err(conflict)
+                    } else {
+                        visibility::set_shortcut(shortcut.trim())
+                    }
+                }
                 None => Err("use Ctrl or Alt with a key, or a function key".into()),
             });
         }
     });
+    let saved_shortcut_conflict =
+        crate::app::workspace::visibility_menu::parse_shortcut(&shortcut).and_then(|binding| {
+            crate::app::workspace::visibility_menu::shortcut_conflict(
+                &binding,
+                &app.input_bindings,
+            )
+        });
     ui.data_mut(|d| d.insert_temp(shortcut_id, shortcut));
+    if let Some(conflict) = saved_shortcut_conflict {
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            format!("The saved shortcut is inactive: {conflict}"),
+        );
+    }
+    ui.weak(
+        "Application shortcut conflicts are checked when saving. Desktop-environment and other-app shortcuts cannot be queried reliably here; check your system keyboard-shortcut settings too.",
+    );
 
     ui.label(egui::RichText::new("Exclusion list headers").strong());
     ui.label(
@@ -72,30 +103,36 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
          and queues each have their own box.",
     );
     ui.label("Printing ignores these settings: it prints whatever you select.");
-    for (id, name, color, hiding) in visibility::saved_headers() {
-        let mut show = !hiding;
-        let color = egui::Color32::from_hex(&color).unwrap_or(egui::Color32::GRAY);
-        ui.horizontal(|ui| {
-            ui.colored_label(color, "●");
-            if crate::ui_theme::switch(ui, &mut show, &format!("Show {name}")) {
-                outcome = Some(visibility::set_header(&id, !show));
-            }
-        });
-        ui.push_id(&id, |ui| {
-            ui.collapsing("Edit", |ui| {
-                for kind in visibility::ListKind::ALL {
-                    let mut on = visibility::header_in_list(&id, kind);
-                    if ui.checkbox(&mut on, kind.label()).changed() {
-                        outcome = Some(visibility::set_header_in_list(&id, kind, on));
-                    }
-                }
-                ui.separator();
-                if let Some(result) = header_editor(ui, &id, &name, color) {
-                    outcome = Some(result);
+    let tag_rules_targeted =
+        super::settings_search_pending_target(ctx).as_deref() == Some("visibility_tag_rules");
+    super::settings_search_anchor(ui, "visibility_tag_rules", |ui| {
+        for (id, name, color, hiding) in visibility::saved_headers() {
+            let mut show = !hiding;
+            let color = egui::Color32::from_hex(&color).unwrap_or(egui::Color32::GRAY);
+            ui.horizontal(|ui| {
+                ui.colored_label(color, "●");
+                if crate::ui_theme::switch(ui, &mut show, &format!("Show {name}")) {
+                    outcome = Some(visibility::set_header(&id, !show));
                 }
             });
-        });
-    }
+            ui.push_id(&id, |ui| {
+                egui::CollapsingHeader::new("Edit")
+                    .open(tag_rules_targeted.then_some(true))
+                    .show(ui, |ui| {
+                        for kind in visibility::ListKind::ALL {
+                            let mut on = visibility::header_in_list(&id, kind);
+                            if ui.checkbox(&mut on, kind.label()).changed() {
+                                outcome = Some(visibility::set_header_in_list(&id, kind, on));
+                            }
+                        }
+                        ui.separator();
+                        if let Some(result) = header_editor(ui, &id, &name, color) {
+                            outcome = Some(result);
+                        }
+                    });
+            });
+        }
+    });
     let new_id = egui::Id::unique("jpeg_viewer_new_header");
     let mut new_name = ui.data_mut(|d| d.get_temp::<String>(new_id).unwrap_or_default());
     ui.horizontal(|ui| {
@@ -111,9 +148,12 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.label(egui::RichText::new("Import and export").strong());
     let note_id = egui::Id::unique("jpeg_viewer_visibility_import_note");
     let confirm_id = egui::Id::unique("jpeg_viewer_visibility_replace_confirm");
+    let preview_id = egui::Id::unique("jpeg_viewer_visibility_import_preview");
+    let mappings_id = egui::Id::unique("jpeg_viewer_visibility_import_mappings");
+    let replace_id = egui::Id::unique("jpeg_viewer_visibility_import_replace");
     let mut confirm = ui.data(|d| d.get_temp::<bool>(confirm_id).unwrap_or(false));
     let dialog = || rfd::FileDialog::new().add_filter("JSON", &["json"]);
-    let mut import = None;
+    let mut start_import = None;
     ui.horizontal(|ui| {
         if ui.button("Export…").clicked()
             && let Some(path) = dialog().set_file_name("exclusions.json").save_file()
@@ -121,7 +161,7 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             outcome = Some(visibility::export_to(&path));
         }
         if ui.button("Import and merge…").clicked() {
-            import = Some(false);
+            start_import = Some(false);
         }
         let label = if confirm {
             "Click again to replace all headers and rules"
@@ -130,19 +170,165 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         };
         if ui.button(label).clicked() {
             if confirm {
-                import = Some(true);
+                start_import = Some(true);
             }
             confirm = !confirm;
         }
     });
     ui.data_mut(|d| d.insert_temp(confirm_id, confirm));
-    if let Some(replace) = import
+    if let Some(replace) = start_import
         && let Some(path) = dialog().pick_file()
     {
-        outcome = Some(visibility::import_from(&path, replace).map(|missing| {
-            let note = format!("Imported. {missing} path rule(s) point to items not found here.");
-            ui.data_mut(|d| d.insert_temp(note_id, note));
-        }));
+        match visibility::inspect_import(&path) {
+            Ok(preview) => {
+                ui.data_mut(|data| {
+                    data.insert_temp(preview_id, preview);
+                    data.insert_temp(mappings_id, Vec::<visibility::ImportPathMapping>::new());
+                    data.insert_temp(replace_id, replace);
+                });
+            }
+            Err(error) => outcome = Some(Err(error)),
+        }
+    }
+
+    if let Some(preview) = ui.data(|data| data.get_temp::<visibility::ImportPreview>(preview_id)) {
+        let mut mappings = ui
+            .data(|data| data.get_temp::<Vec<visibility::ImportPathMapping>>(mappings_id))
+            .unwrap_or_default();
+        let replace = ui.data(|data| data.get_temp::<bool>(replace_id)).unwrap_or(false);
+        let mut clear_preview = false;
+        ui.group(|ui| {
+            ui.label(egui::RichText::new("Review import").strong());
+            ui.label(format!(
+                "{} header(s), {} distinct path rule group(s) checked.",
+                preview.header_count(),
+                preview.reviewed_path_count()
+            ));
+            ui.weak(preview.source().display().to_string());
+            if let Some(platform) = preview.source_platform() {
+                ui.small(format!("Exported on {platform}."));
+            } else {
+                ui.small("This export has no platform marker; path styles are checked heuristically.");
+            }
+            if preview.issues().is_empty() {
+                ui.label("No unavailable or incompatible paths were found.");
+            } else {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!("{} path group(s) need review.", preview.issues().len()),
+                );
+                ui.label(
+                    "Choose a replacement where possible. Unresolved paths are kept exactly as imported; no files or folders are moved or deleted.",
+                );
+                egui::ScrollArea::vertical()
+                    .id_salt("jpeg_viewer_visibility_import_path_review")
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        for issue in preview.issues() {
+                            ui.group(|ui| {
+                                ui.label(egui::RichText::new(issue.list.label()).strong());
+                                ui.label(issue.path.as_str());
+                                ui.colored_label(ui.visuals().warn_fg_color, &issue.problem);
+                                ui.small(format!("{} reference(s)", issue.references));
+                                ui.horizontal_wrapped(|ui| {
+                                    if matches!(
+                                        issue.list,
+                                        visibility::ImportPathList::Files
+                                            | visibility::ImportPathList::AlwaysShow
+                                    ) && ui.button("Choose replacement file…").clicked()
+                                        && let Some(path) = rfd::FileDialog::new().pick_file()
+                                    {
+                                        mappings.retain(|mapping| {
+                                            !(mapping.list == issue.list
+                                                && mapping.original == issue.path)
+                                        });
+                                        mappings.push(visibility::ImportPathMapping {
+                                            list: issue.list,
+                                            original: issue.path.clone(),
+                                            replacement: path,
+                                        });
+                                    }
+                                    if matches!(
+                                        issue.list,
+                                        visibility::ImportPathList::Folders
+                                            | visibility::ImportPathList::AlwaysShow
+                                    ) && ui.button("Choose replacement folder…").clicked()
+                                        && let Some(path) = rfd::FileDialog::new().pick_folder()
+                                    {
+                                        mappings.retain(|mapping| {
+                                            !(mapping.list == issue.list
+                                                && mapping.original == issue.path)
+                                        });
+                                        mappings.push(visibility::ImportPathMapping {
+                                            list: issue.list,
+                                            original: issue.path.clone(),
+                                            replacement: path,
+                                        });
+                                    }
+                                    if issue.list == visibility::ImportPathList::Folders
+                                        && ui.button("Choose archive file…").clicked()
+                                        && let Some(path) = rfd::FileDialog::new()
+                                            .add_filter("Archives", &["zip", "7z", "rar"])
+                                            .pick_file()
+                                    {
+                                        mappings.retain(|mapping| {
+                                            !(mapping.list == issue.list
+                                                && mapping.original == issue.path)
+                                        });
+                                        mappings.push(visibility::ImportPathMapping {
+                                            list: issue.list,
+                                            original: issue.path.clone(),
+                                            replacement: path,
+                                        });
+                                    }
+                                    if let Some(mapping) = mappings.iter().find(|mapping| {
+                                        mapping.list == issue.list && mapping.original == issue.path
+                                    }) {
+                                        ui.label(format!("Mapped to: {}", mapping.replacement.display()));
+                                        if ui.small_button("Clear mapping").clicked() {
+                                            mappings.retain(|item| {
+                                                !(item.list == issue.list && item.original == issue.path)
+                                            });
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    });
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                let import_label = if replace {
+                    "Apply import and replace"
+                } else {
+                    "Apply import and merge"
+                };
+                if ui.button(import_label).clicked() {
+                    outcome = Some(
+                        visibility::import_reviewed(&preview, replace, &mappings).map(|missing| {
+                            let note = format!(
+                                "Imported. {missing} path rule(s) still point to unavailable items; unresolved rules were kept.",
+                            );
+                            ui.data_mut(|data| data.insert_temp(note_id, note));
+                            clear_preview = true;
+                        }),
+                    );
+                }
+                if ui.button("Cancel import").clicked() {
+                    clear_preview = true;
+                }
+            });
+            ui.small(format!("{} replacement(s) selected.", mappings.len()));
+        });
+        if clear_preview {
+            ui.data_mut(|data| {
+                data.remove::<visibility::ImportPreview>(preview_id);
+                data.remove::<Vec<visibility::ImportPathMapping>>(mappings_id);
+                data.remove::<bool>(replace_id);
+            });
+        } else {
+            ui.data_mut(|data| data.insert_temp(mappings_id, mappings));
+        }
     }
     if let Some(note) = ui.data(|d| d.get_temp::<String>(note_id)) {
         ui.label(note);
@@ -152,9 +338,11 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     egui::CollapsingHeader::new("Manage hidden items")
         .open(EXPAND_MANAGER.swap(false, Ordering::Relaxed).then_some(true))
         .show(ui, |ui| {
-            if let Some(result) = super::hidden_items::render(ui) {
-                outcome = Some(result);
-            }
+            super::settings_search_anchor(ui, "visibility_manage_hidden_items", |ui| {
+                if let Some(result) = super::hidden_items::render(ui) {
+                    outcome = Some(result);
+                }
+            });
         });
 
     match outcome {

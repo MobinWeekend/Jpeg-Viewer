@@ -29,6 +29,7 @@ mod texture_mipmap;
 mod theme_editor;
 pub(crate) mod theme_management;
 mod theme_watcher;
+mod visibility_watcher;
 pub(crate) mod transition;
 pub mod types;
 pub(crate) mod ui;

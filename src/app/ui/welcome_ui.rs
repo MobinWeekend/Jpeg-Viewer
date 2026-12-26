@@ -188,6 +188,7 @@ impl ViewerApp {
                             |page| {
                                 page.set_min_width(content_width);
                                 page.set_max_width(content_width);
+                                crate::app::workspace::visibility_menu::render_problem_banner(page);
                                 let settings = self.settings_manager.get();
                                 let glass = crate::ui_theme::os_background_blur_enabled(ctx);
                                 let hero_surface = if settings.tricks_backdrop_enabled {
@@ -1014,6 +1015,18 @@ fn render_new_tab_card(
                 egui::Color32::WHITE,
             );
         }
+    } else if card.kind.contains("archive") {
+        let icon_size = preview_rect.width().min(preview_rect.height()) * 0.46;
+        let icon_rect = egui::Rect::from_center_size(
+            preview_rect.center(),
+            egui::Vec2::splat(icon_size),
+        );
+        crate::app::ui::paint_svg_icon(
+            ui,
+            icon_rect,
+            crate::app::ui::SvgIcon::ContextArchive,
+            card_weak_text_color,
+        );
     } else {
         let glyph = if card.kind.contains("Folder") {
             "📁"
@@ -1028,6 +1041,23 @@ fn render_new_tab_card(
             glyph,
             egui::FontId::proportional(34.0),
             card_weak_text_color,
+        );
+    }
+    if card.thumbnail.is_some() && card.kind.contains("archive") {
+        let badge_rect = egui::Rect::from_min_size(
+            preview_rect.left_top() + egui::vec2(6.0, 6.0),
+            egui::Vec2::splat(24.0),
+        );
+        painter.rect_filled(
+            badge_rect,
+            4.0,
+            egui::Color32::from_black_alpha(170),
+        );
+        crate::app::ui::paint_svg_icon(
+            ui,
+            badge_rect.shrink(4.0),
+            crate::app::ui::SvgIcon::ContextArchive,
+            egui::Color32::WHITE,
         );
     }
 

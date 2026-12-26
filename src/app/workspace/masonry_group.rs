@@ -397,9 +397,7 @@ impl crate::app::types::ViewerApp {
             // Hover is an independent state, not an alternative to selection.
             // The current image can therefore show its eye, its multi-select
             // marker, and the normal hover outline at the same time.
-            if let ImageEntry::File(path) = entry {
-                crate::app::tag_badges::paint_dots(ui, image_rect, path);
-            }
+            crate::app::tag_badges::paint_dots(ui, image_rect, entry.visibility_path());
             if response.hovered() {
                 let visuals = ui.visuals().clone();
                 let hover = visuals.widgets.hovered;
@@ -603,6 +601,11 @@ impl crate::app::types::ViewerApp {
                         }
                     }
                     ImageEntry::Zip(item) => {
+                        crate::app::tag_badges::menu_with_title(
+                            menu,
+                            "Hide this archive under",
+                            &[item.archive_path.clone()],
+                        );
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
                         {
                             *action = Some(MasonryAction::OpenArchive(item.archive_path.clone()));
@@ -614,6 +617,11 @@ impl crate::app::types::ViewerApp {
                         }
                     }
                     ImageEntry::S7z(item) => {
+                        crate::app::tag_badges::menu_with_title(
+                            menu,
+                            "Hide this archive under",
+                            &[item.archive_path.clone()],
+                        );
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
                         {
                             *action = Some(MasonryAction::OpenArchive(item.archive_path.clone()));
@@ -625,6 +633,11 @@ impl crate::app::types::ViewerApp {
                         }
                     }
                     ImageEntry::Rar(item) => {
+                        crate::app::tag_badges::menu_with_title(
+                            menu,
+                            "Hide this archive under",
+                            &[item.archive_path.clone()],
+                        );
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
                         {
                             *action = Some(MasonryAction::OpenArchive(item.archive_path.clone()));

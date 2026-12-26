@@ -42,6 +42,10 @@ struct EntryContextMenu<'a> {
     app: &'a mut ViewerApp,
     ctx: &'a egui::Context,
     entry: ImageEntry,
+    /// Real filesystem path used as the storage/visibility target. For archive
+    /// members this is the containing archive, never the virtual member name.
+    container_path: std::path::PathBuf,
+    /// Only ordinary image files support rename/edit/move/delete/Open With.
     path: Option<std::path::PathBuf>,
     favorite_style: &'a String,
     layout: EntryMenuLayout,
@@ -169,9 +173,8 @@ impl<'a> EntryContextMenu<'a> {
     }
 
     fn toggle_queue(&mut self, menu: &mut egui::Ui) {
-        let Some(path) = self.path.as_ref() else {
-            return;
-        };
+        let path = &self.container_path;
+        let archive = crate::imaging::helpers::is_supported_archive(path);
         let in_queue = self
             .app
             .queue_paths
@@ -182,12 +185,22 @@ impl<'a> EntryContextMenu<'a> {
                 self.app
                     .queue_paths
                     .retain(|item| !crate::app::queues::paths_equal(item, path));
-                self.app.queue_status = Some("Removed image from Queue.".into());
+                self.app.queue_status = Some(if archive {
+                    "Removed archive from Queue.".into()
+                } else {
+                    "Removed image from Queue.".into()
+                });
                 menu.close();
             }
         } else if self.item(menu, SvgIcon::ContextQueue, "Add to Queue") {
             let added = self.app.add_queue_path(path.clone());
-            self.app.queue_status = Some(if added {
+            self.app.queue_status = Some(if archive {
+                if added {
+                    "Added archive to Queue.".into()
+                } else {
+                    "Archive is already in Queue.".into()
+                }
+            } else if added {
                 "Added image to Queue.".into()
             } else {
                 "Image is already in Queue.".into()
@@ -197,9 +210,7 @@ impl<'a> EntryContextMenu<'a> {
     }
 
     fn toggle_favorites(&mut self, menu: &mut egui::Ui) {
-        let Some(path) = self.path.as_ref() else {
-            return;
-        };
+        let path = &self.container_path;
         let in_favorites = self
             .app
             .favorite_paths
@@ -236,9 +247,7 @@ impl<'a> EntryContextMenu<'a> {
     }
 
     fn copy_file_path(&mut self, menu: &mut egui::Ui) {
-        let Some(path) = self.path.as_ref() else {
-            return;
-        };
+        let path = &self.container_path;
         if self.item(menu, SvgIcon::ContextCopyPath, "Copy File Path") {
             self.app.queue_status = Some(
                 match arboard::Clipboard::new()
@@ -297,35 +306,44 @@ impl ViewerApp {
         let Some(entry) = self.image_entries.get(self.current_index).cloned() else {
             return;
         };
+        let container_path = entry.visibility_path().to_path_buf();
         let path = match &entry {
             ImageEntry::File(path) => Some(path.clone()),
             _ => None,
         };
+        let entry_id = entry.get_id();
         let favorite_style = self.settings_manager.get().favorite_icon_style.clone();
 
-        // Hiding the current image moves the viewer on. A menu left open would
-        // then act on the next image, so it closes when the image changes.
-        let opened_for = egui::Id::unique("jpeg_viewer_viewer_menu_path");
+        // Hiding the current image moves the viewer on. Identify archive
+        // members by their entry ID, not an optional filesystem-image path.
+        let opened_for = egui::Id::unique("jpeg_viewer_viewer_menu_entry");
         if response.secondary_clicked() {
-            ctx.data_mut(|data| data.insert_temp(opened_for, path.clone()));
+            ctx.data_mut(|data| data.insert_temp(opened_for, entry_id.clone()));
         }
 
         crate::app::ui::AppMenu::context_menu(&response, |menu| {
-            let opened = menu.data(|data| data.get_temp::<Option<std::path::PathBuf>>(opened_for));
-            if opened.is_some_and(|opened| opened != path) {
+            let opened = menu.data(|data| data.get_temp::<String>(opened_for));
+            if opened.as_deref().is_some_and(|opened| opened != entry_id.as_str()) {
                 menu.close();
                 return;
             }
             menu.set_min_width(0.0);
             menu.set_max_width(MENU_MAX_WIDTH);
 
-            if let Some(path) = &path {
-                crate::app::tag_badges::menu(menu, std::slice::from_ref(path));
+            if crate::imaging::helpers::is_supported_archive(&container_path) {
+                crate::app::tag_badges::menu_with_title(
+                    menu,
+                    "Hide this archive under",
+                    std::slice::from_ref(&container_path),
+                );
+            } else {
+                crate::app::tag_badges::menu(menu, std::slice::from_ref(&container_path));
             }
             let mut c = EntryContextMenu {
                 app: self,
                 ctx,
                 entry,
+                container_path,
                 path,
                 favorite_style: &favorite_style,
                 layout: EntryMenuLayout::Vertical,

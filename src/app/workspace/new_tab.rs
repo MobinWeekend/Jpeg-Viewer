@@ -353,6 +353,9 @@ impl crate::app::types::ViewerApp {
             .collect::<Vec<_>>();
         let directory = entries.first().and_then(entry_parent);
         self.activate_primary_viewer_tab();
+        if let Some(tab) = self.workspace.active_tab_mut() {
+            tab.set_masonry_source_directories(Vec::new(), false);
+        }
         self.current_directory = directory.clone();
         self.set_image_entries(entries.clone(), 0);
         if let Some(tab) = self

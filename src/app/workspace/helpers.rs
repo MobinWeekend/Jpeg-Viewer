@@ -82,21 +82,16 @@ pub(super) fn entry_display_name(entry: &ImageEntry) -> String {
 }
 
 /// Whether a Masonry entry follows the current filesystem visibility rules.
-/// The one image explicitly focused when this collection was opened remains
-/// available, matching the Viewer explicit-open exception. Archive entries keep
-/// the archive-list snapshot semantics and are refreshed by reopening the archive.
+/// The one explicitly focused entry remains available, matching the Viewer
+/// explicit-open exception. Archive members all share their archive path, so
+/// one rule applies to the complete archive rather than individual members.
 fn masonry_entry_visible_with(
     entry: &ImageEntry,
     focus_entry_id: Option<&str>,
     path_is_visible: impl FnOnce(&Path) -> bool,
 ) -> bool {
-    match entry {
-        ImageEntry::File(path) => {
-            let id = entry.get_id();
-            focus_entry_id == Some(id.as_str()) || path_is_visible(path)
-        }
-        ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_) => true,
-    }
+    let id = entry.get_id();
+    focus_entry_id == Some(id.as_str()) || path_is_visible(entry.visibility_path())
 }
 
 pub(super) fn masonry_entry_visible(entry: &ImageEntry, focus_entry_id: Option<&str>) -> bool {
@@ -182,33 +177,29 @@ pub(super) fn entry_folder_parts<'a>(
                 .map(|container| relative_container(container, root)),
             None,
         ),
-        ImageEntry::Zip(item) => (
-            Some(relative_container(&item.archive_path, root)),
-            Path::new(&item.name)
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty()),
-        ),
-        ImageEntry::S7z(item) => (
-            Some(relative_container(&item.archive_path, root)),
-            Path::new(&item.name)
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty()),
-        ),
-        ImageEntry::Rar(item) => (
-            Some(relative_container(&item.archive_path, root)),
-            Path::new(&item.name)
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty()),
-        ),
+        ImageEntry::Zip(item) => (Some(relative_container(&item.archive_path, root)), None),
+        ImageEntry::S7z(item) => (Some(relative_container(&item.archive_path, root)), None),
+        ImageEntry::Rar(item) => (Some(relative_container(&item.archive_path, root)), None),
     }
 }
 
 pub(super) fn entry_breadcrumb(entry: &ImageEntry, root: Option<&Path>) -> String {
-    let (container, inner) = match entry {
+    // Archives are one visibility and Masonry container; member-relative paths
+    // must not contribute a second breadcrumb level.
+    let (container, archive_name) = match entry {
         ImageEntry::File(path) => (path.parent(), None),
-        ImageEntry::Zip(item) => (Some(item.archive_path.as_path()), Some(item.name.as_str())),
-        ImageEntry::S7z(item) => (Some(item.archive_path.as_path()), Some(item.name.as_str())),
-        ImageEntry::Rar(item) => (Some(item.archive_path.as_path()), Some(item.name.as_str())),
+        ImageEntry::Zip(item) => (
+            Some(item.archive_path.as_path()),
+            item.archive_path.file_name(),
+        ),
+        ImageEntry::S7z(item) => (
+            Some(item.archive_path.as_path()),
+            item.archive_path.file_name(),
+        ),
+        ImageEntry::Rar(item) => (
+            Some(item.archive_path.as_path()),
+            item.archive_path.file_name(),
+        ),
     };
     let mut parts = Vec::new();
     if let Some(container) = container {
@@ -220,14 +211,10 @@ pub(super) fn entry_breadcrumb(entry: &ImageEntry, root: Option<&Path>) -> Strin
             parts.push(value.into_owned());
         }
     }
-    if let Some(inner) = inner
-        && let Some(parent) = Path::new(inner).parent()
-        && !parent.as_os_str().is_empty()
-    {
-        parts.push(parent.to_string_lossy().into_owned());
-    }
     if parts.is_empty() {
-        "Current folder".to_owned()
+        archive_name
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Current folder".to_owned())
     } else {
         parts.join(" / ")
     }
@@ -431,6 +418,7 @@ mod masonry_selection_tests {
     use super::{invert_filtered_masonry_selection, select_all_filtered_masonry_entries};
     use crate::app::workspace::{WorkspaceTab, WorkspaceTabKind};
     use crate::imaging::entry::ImageEntry;
+    use std::path::{Path, PathBuf};
 
     fn sample_tab() -> WorkspaceTab {
         let mut tab = WorkspaceTab::new(77, "Masonry test".into(), WorkspaceTabKind::Masonry);
@@ -460,6 +448,52 @@ mod masonry_selection_tests {
         assert!(ids.contains(&cat_id));
         assert!(ids.contains(&dog_id));
         assert!(!ids.contains(&bird_id));
+    }
+
+    #[test]
+    fn archive_members_share_one_masonry_container() {
+        use crate::imaging::entry::ArchiveImage;
+
+        let first = ImageEntry::Zip(ArchiveImage {
+            archive_path: PathBuf::from("/photos/trip.zip"),
+            entry_index: 0,
+            name: "private/one.jpg".into(),
+            size_bytes: 10,
+        });
+        let second = ImageEntry::Zip(ArchiveImage {
+            archive_path: PathBuf::from("/photos/trip.zip"),
+            entry_index: 1,
+            name: "public/two.jpg".into(),
+            size_bytes: 20,
+        });
+
+        assert_eq!(
+            super::entry_folder_parts(&first, Some(Path::new("/photos"))),
+            super::entry_folder_parts(&second, Some(Path::new("/photos"))),
+        );
+        assert_eq!(
+            super::entry_breadcrumb(&first, Some(Path::new("/photos"))),
+            "trip.zip"
+        );
+    }
+
+    #[test]
+    fn archive_visibility_uses_the_container_path() {
+        use crate::imaging::entry::ArchiveImage;
+
+        let entry = ImageEntry::Zip(ArchiveImage {
+            archive_path: PathBuf::from("/photos/hidden.zip"),
+            entry_index: 0,
+            name: "visible/member.jpg".into(),
+            size_bytes: 10,
+        });
+
+        assert!(!super::masonry_entry_visible_with(&entry, None, |path| {
+            path != Path::new("/photos/hidden.zip")
+        }));
+        assert!(super::masonry_entry_visible_with(&entry, None, |path| {
+            path == Path::new("/photos/hidden.zip")
+        }));
     }
 
     #[test]

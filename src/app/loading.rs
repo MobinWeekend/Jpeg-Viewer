@@ -44,6 +44,11 @@ impl ViewerApp {
     ) {
         self.indexing_receiver = None;
         self.current_directory = Some(directory.clone());
+        if let Some(tab) = self.workspace.active_tab_mut()
+            && tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer
+        {
+            tab.set_masonry_source_directories(vec![directory.clone()], false);
+        }
         self.record_welcome_recent_path(directory.clone());
         self.clear_current_image_state();
 
@@ -224,6 +229,7 @@ impl ViewerApp {
         let entry = match self.image_entries.get(self.current_index).cloned() {
             Some(e) => e,
             None => {
+                self.current_image_path = None;
                 self.set_loading_state(LoadingState::Idle);
                 return;
             }
@@ -290,6 +296,7 @@ impl ViewerApp {
         let entry = match self.image_entries.get(self.current_index).cloned() {
             Some(e) => e,
             None => {
+                self.current_image_path = None;
                 self.set_loading_state(LoadingState::Idle);
                 return;
             }
@@ -416,6 +423,7 @@ impl ViewerApp {
         let entry = match self.image_entries.get(self.current_index).cloned() {
             Some(e) => e,
             None => {
+                self.current_image_path = None;
                 self.set_loading_state(LoadingState::Idle);
                 return;
             }

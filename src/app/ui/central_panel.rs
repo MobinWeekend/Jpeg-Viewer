@@ -188,6 +188,7 @@ impl ViewerApp {
             if self.current_image_path.is_some() {
                 crate::app::blocked::clear();
             } else {
+                crate::app::workspace::visibility_menu::render_problem_banner(ui);
                 self.render_blocked_page(ctx, ui, &path);
                 return;
             }
@@ -290,6 +291,15 @@ impl ViewerApp {
             // not subtract sidebar widths a second time.
             self.central_panel_rect = ui.max_rect().intersect(ui.clip_rect());
             self.render_workspace_tabs(ui, ctx);
+            if self.current_image_path.is_some()
+                && matches!(
+                    self.workspace.active_kind(),
+                    crate::app::workspace::WorkspaceTabKind::Viewer
+                        | crate::app::workspace::WorkspaceTabKind::Image
+                )
+            {
+                crate::app::workspace::visibility_menu::render_problem_banner(ui);
+            }
             if self.render_active_workspace(ui, ctx) {
                 return;
             }

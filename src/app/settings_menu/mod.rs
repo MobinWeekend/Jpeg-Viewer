@@ -34,7 +34,7 @@ fn settings_search_highlight_until_id() -> egui::Id {
     *ID.get_or_init(|| egui::Id::unique("jpeg_viewer_settings_search_highlight_until"))
 }
 
-fn settings_search_pending_target(ctx: &egui::Context) -> Option<String> {
+pub(super) fn settings_search_pending_target(ctx: &egui::Context) -> Option<String> {
     ctx.data(|data| data.get_temp::<String>(settings_search_pending_id()))
 }
 
@@ -801,7 +801,9 @@ fn render_settings_window_contents_inner(
                                 SettingsPage::Advanced => advanced::render(app, content, ctx),
                                 SettingsPage::Updates => settings_search_anchor(content, "page_updates", |content| updater::ui::render(app, content, ctx)),
                                 SettingsPage::SettingsFile => settings_search_anchor(content, "page_settings_file", |content| settings_file::render(app, content, ctx)),
-                                SettingsPage::Visibility => visibility::render(app, content, ctx),
+                                SettingsPage::Visibility => settings_search_anchor(content, "page_visibility", |content| {
+                                    visibility::render(app, content, ctx)
+                                }),
                             }
                             content.add_space(12.0);
                         });

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct ArchiveImage {
@@ -34,6 +34,18 @@ pub enum ImageEntry {
 }
 
 impl ImageEntry {
+    /// Filesystem path used for visibility decisions. Archive members all
+    /// share their containing archive path, so rules apply to the archive as a
+    /// whole rather than to virtual paths inside it.
+    pub fn visibility_path(&self) -> &Path {
+        match self {
+            ImageEntry::File(path) => path,
+            ImageEntry::Zip(item) => &item.archive_path,
+            ImageEntry::S7z(item) => &item.archive_path,
+            ImageEntry::Rar(item) => &item.archive_path,
+        }
+    }
+
     pub fn get_id(&self) -> String {
         match self {
             ImageEntry::File(path) => format!("file:{}", path.display()),

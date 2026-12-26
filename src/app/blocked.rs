@@ -130,14 +130,18 @@ impl ViewerApp {
     /// Lists the viewer's folder again so it holds exactly the files that are
     /// now allowed, in the current sort order.
     pub(crate) fn reindex_viewer(&mut self, ctx: &egui::Context) {
+        // Queue playback is its own saved collection, not a folder listing.
+        // Rebuild it from the persisted queue paths so newly hidden items are
+        // skipped and newly revealed items can return without reopening Queue.
+        if self.queue_mode {
+            self.refresh_queue_playback(ctx);
+            return;
+        }
         let Some(directory) = self.current_directory.clone() else { return };
         let Some(current) = self.current_image_path.clone() else { return };
         let shown = |p: &Path| {
             visibility::is_path_visible(p) || gate().allowed_once.as_deref() == Some(p)
         };
-        if self.queue_mode {
-            return;
-        }
         if !shown(&current) {
             // The current file was just hidden. Drop what is now hidden and go
             // to the next image of the same collection, without reloading it

@@ -474,6 +474,21 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "photo backdrop blur effect main color transparency",
     },
     SettingsSearchEntry {
+        label: "Visibility & Exclusions",
+        page: SettingsPage::Visibility,
+        keywords: "hide hidden files folders exclusion rules tags markers dot hidden system nomedia",
+    },
+    SettingsSearchEntry {
+        label: "Manage hidden items",
+        page: SettingsPage::Visibility,
+        keywords: "find search locate reveal unhide edit remove blocked excluded images folders archive",
+    },
+    SettingsSearchEntry {
+        label: "Metadata tag exclusion rules",
+        page: SettingsPage::Visibility,
+        keywords: "EXIF XMP keywords artist title subject rating metadata hidden filters",
+    },
+    SettingsSearchEntry {
         label: "Maximum frame rate and idle timeout",
         page: SettingsPage::Advanced,
         keywords: "FPS idle rendering delay unfocused",
@@ -482,6 +497,9 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
 
 pub(super) fn settings_search_target(entry: &SettingsSearchEntry) -> &'static str {
     match entry.label {
+        "Visibility & Exclusions" => "page_visibility",
+        "Manage hidden items" => "visibility_manage_hidden_items",
+        "Metadata tag exclusion rules" => "visibility_tag_rules",
         // Look.
         "Theme for both modes" | "Appearance mode" => "look_appearance",
         "Custom user themes" => "look_custom_user_themes",

@@ -51,10 +51,13 @@ fn sidebar_icon_button_enabled(
 impl ViewerApp {
     /// Position of the image on screen while the Viewer is playing the queue.
     fn current_queue_index(&self) -> Option<usize> {
+        if !self.queue_mode {
+            return None;
+        }
         let current = self
-            .current_image_path
-            .as_ref()
-            .filter(|_| self.queue_mode)?;
+            .image_entries
+            .get(self.current_index)?
+            .visibility_path();
         self.queue_paths
             .iter()
             .position(|path| crate::app::queues::storage::paths_equal(path, current))
@@ -612,7 +615,9 @@ impl ViewerApp {
         for path in paths {
             if path.is_dir() {
                 added += usize::from(self.add_queue_path(path));
-            } else if path.is_file() && is_supported_image(&path) {
+            } else if path.is_file()
+                && (is_supported_image(&path) || crate::imaging::helpers::is_supported_archive(&path))
+            {
                 added += usize::from(self.add_queue_path(path));
             } else {
                 ignored += 1;

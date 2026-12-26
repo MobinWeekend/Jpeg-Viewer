@@ -7,6 +7,12 @@ use std::time::Instant;
 
 impl eframe::App for ViewerApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        // Metadata visibility checks can originate in Home, Viewer, Queue,
+        // Favorites, Compare, or Masonry. Register the current root context so
+        // the shared tag index can lazily populate missing file metadata from
+        // any of those paths and repaint when the result becomes available.
+        crate::app::workspace::tag_index::set_repaint_context(ctx);
+
         #[cfg(debug_assertions)]
         let first_logic_pass_timer = crate::app::ui::debug_window::first_logic_pass_timer();
         // Winit can restore WS_CAPTION/WS_BORDER while processing native
@@ -18,9 +24,10 @@ impl eframe::App for ViewerApp {
         // System appearance can change without opening Settings. This switch
         // uses the already-resolved Light/Dark variants and does not read files.
         self.sync_external_theme_mode(ctx);
-        // Auto reload only performs file IO after a native watcher event has
-        // queued a message; there is no per-frame filesystem polling.
+        // Theme reload performs file IO only after a native notification. The
+        // visibility watcher polls open-view directory signatures on its worker.
         self.poll_theme_auto_reload(ctx);
+        self.poll_visibility_auto_reload(ctx);
 
         // Check for a stable GitHub release at most once every seven days. The
         // request runs on a dedicated thread and never blocks the UI frame.

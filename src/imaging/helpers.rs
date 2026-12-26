@@ -14,17 +14,31 @@ pub fn is_supported_image(path: &Path) -> bool {
         .is_some()
 }
 
-/*
-// this will be used one day...
+/// Whether a path is one of the archive containers supported by the viewer.
+/// Archive paths are treated as a single folder-like visibility item; their
+/// member names are not independently filtered by the visibility engine.
 pub fn is_supported_archive(path: &Path) -> bool {
-     path.extension()
-        .and_then(|ext| ext.to_str()) //Convert to UTF-8 Option<&OsStr> becomes Option<&Str>
-        // support check
-        .map(|ext| {
-            ARCHIVE_EXT
-                .iter()
-                .any(|supported| supported.eq_ignore_ascii_case(ext))
-        })
-        .unwrap_or(false)
+    matches!(
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("zip" | "7z" | "rar")
+    )
 }
-*/
+
+#[cfg(test)]
+mod tests {
+    use super::is_supported_archive;
+    use std::path::Path;
+
+    #[test]
+    fn supported_archive_extensions_are_case_insensitive() {
+        for path in ["photos.zip", "photos.ZIP", "photos.7z", "photos.RAR"] {
+            assert!(is_supported_archive(Path::new(path)), "{path}");
+        }
+        for path in ["photos.jpg", "photos.zip.txt", "photos"] {
+            assert!(!is_supported_archive(Path::new(path)), "{path}");
+        }
+    }
+}

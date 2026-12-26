@@ -356,6 +356,10 @@ pub struct ViewerApp {
     pub(crate) theme_editor: crate::app::theme_editor::ThemeEditorState,
     /// Native filesystem notifications for selected external theme files.
     pub(crate) theme_auto_reload: crate::app::theme_watcher::ThemeAutoReload,
+    /// Background monitor for directories and marker files represented in open views.
+    pub(crate) visibility_auto_reload: crate::app::visibility_watcher::VisibilityAutoReload,
+    /// Last effective visibility revision observed by the application update loop.
+    pub(crate) last_visibility_revision: Option<u64>,
     /// Most recent native theme-watcher setup/runtime warning shown in Settings.
     pub(crate) theme_auto_reload_status: Option<String>,
     /// Most recent theme selection/reload error shown in Settings.
@@ -544,6 +548,9 @@ pub struct ViewerApp {
     /// Rename dialog for a filesystem image; the extension is preserved.
     pub rename_dialog: Option<(PathBuf, String)>,
     pub queue_mode: bool,
+    /// Saved queue-root path and duplicate occurrence for each flattened entry.
+    /// Used to recover the right queue position after visibility changes.
+    pub(crate) queue_entry_roots: Vec<(PathBuf, usize)>,
     pub queue_repeat: bool,
     pub queue_root: Option<PathBuf>,
     pub queue_status: Option<String>,
@@ -836,6 +843,8 @@ impl ViewerApp {
             theme_discovery_error: None,
             theme_editor: crate::app::theme_editor::ThemeEditorState::default(),
             theme_auto_reload: crate::app::theme_watcher::ThemeAutoReload::default(),
+            visibility_auto_reload: crate::app::visibility_watcher::VisibilityAutoReload::default(),
+            last_visibility_revision: None,
             theme_auto_reload_status: None,
             theme_selection_error: None,
             theme_management_status: None,
@@ -976,6 +985,7 @@ impl ViewerApp {
             sidebar_number_edit: None,
             rename_dialog: None,
             queue_mode: false,
+            queue_entry_roots: Vec::new(),
             queue_repeat: true,
             queue_root: None,
             queue_status: None,

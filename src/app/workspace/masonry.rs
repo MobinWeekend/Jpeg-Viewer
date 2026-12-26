@@ -522,9 +522,17 @@ impl crate::app::types::ViewerApp {
                                     // Recursive Folder Masonry always benefits from
                                     // folder sections. Otherwise detect the first
                                     // different parent only once per collection/filter.
+                                    let contains_archive = filtered_indices.iter().any(|index| {
+                                        matches!(
+                                            &entries[*index],
+                                            ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_)
+                                        )
+                                    });
                                     let show_folder_headers = if !headers_enabled {
                                         false
                                     } else if folder_masonry && recursive {
+                                        true
+                                    } else if contains_archive {
                                         true
                                     } else if let Some(first_index) = filtered_indices.first() {
                                         let first = entry_folder_parts(
@@ -662,16 +670,51 @@ impl crate::app::types::ViewerApp {
                                                 egui::FontId::proportional(24.0),
                                                 visuals.text_color(),
                                             );
-                                            painter.text(
-                                                egui::pos2(
-                                                    header_rect.left() + 26.0,
-                                                    header_rect.center().y,
-                                                ),
-                                                egui::Align2::LEFT_CENTER,
-                                                format!("📁 {folder_label}"),
-                                                egui::FontId::proportional(16.0),
-                                                visuals.text_color(),
-                                            );
+                                            let archive_group = group_entry_indices
+                                                .first()
+                                                .and_then(|entry_index| entries.get(*entry_index))
+                                                .is_some_and(|entry| {
+                                                    matches!(
+                                                        entry,
+                                                        ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_)
+                                                    )
+                                                });
+                                            if archive_group {
+                                                let icon_rect = egui::Rect::from_center_size(
+                                                    egui::pos2(
+                                                        header_rect.left() + 36.0,
+                                                        header_rect.center().y,
+                                                    ),
+                                                    egui::Vec2::splat(16.0),
+                                                );
+                                                crate::app::ui::paint_svg_icon(
+                                                    grid_ui,
+                                                    icon_rect,
+                                                    crate::app::ui::SvgIcon::ContextArchive,
+                                                    visuals.text_color(),
+                                                );
+                                                painter.text(
+                                                    egui::pos2(
+                                                        header_rect.left() + 49.0,
+                                                        header_rect.center().y,
+                                                    ),
+                                                    egui::Align2::LEFT_CENTER,
+                                                    folder_label,
+                                                    egui::FontId::proportional(16.0),
+                                                    visuals.text_color(),
+                                                );
+                                            } else {
+                                                painter.text(
+                                                    egui::pos2(
+                                                        header_rect.left() + 26.0,
+                                                        header_rect.center().y,
+                                                    ),
+                                                    egui::Align2::LEFT_CENTER,
+                                                    format!("📁 {folder_label}"),
+                                                    egui::FontId::proportional(16.0),
+                                                    visuals.text_color(),
+                                                );
+                                            }
                                             painter.text(
                                                 egui::pos2(
                                                     header_rect.right() - 9.0,
@@ -1172,58 +1215,134 @@ impl crate::app::types::ViewerApp {
             }
     }
 
-    /// Swaps in finished folder listings.
+    /// Swaps in completed folder or local-collection listings.
     pub(crate) fn apply_relisted_tabs(&mut self, ctx: &egui::Context) {
         for listing in super::relist::finished() {
-            self.sync_viewer_with_listing(&listing);
-            // The sidebar was already drawn this frame, so draw once more.
             ctx.request_repaint();
-            let Some(tab) = self.workspace.tabs.iter_mut().find(|tab| {
-                tab.id == listing.tab_id
-                    && tab.directory.as_ref() == Some(&listing.directory)
-                    && tab.recursive == listing.recursive
-            }) else {
-                continue;
-            };
-            tab.entries = listing.paths.into_iter().map(ImageEntry::File).collect();
-            let valid_ids = tab.entries.iter().map(ImageEntry::get_id).collect::<HashSet<_>>();
-            tab.invalidate_masonry_layout();
-            tab.masonry_aspect_ratios.retain(|id, _| valid_ids.contains(id));
-            tab.masonry_dimensions.retain(|id, _| valid_ids.contains(id));
-            tab.selected.retain(|id| valid_ids.contains(id));
+            match listing {
+                super::relist::Listing::Folder {
+                    tab_id,
+                    directory,
+                    recursive,
+                    paths,
+                } => {
+                    let Some(tab_index) = self.workspace.tabs.iter().position(|tab| {
+                        tab.id == tab_id
+                            && tab.directory.as_ref() == Some(&directory)
+                            && tab.recursive == recursive
+                            && tab.folder_masonry
+                    }) else {
+                        continue;
+                    };
+                    let entries = paths.into_iter().map(ImageEntry::File).collect::<Vec<_>>();
+                    self.sync_return_viewer_with_listing(
+                        std::slice::from_ref(&directory),
+                        recursive,
+                        &entries,
+                    );
+                    let tab = &mut self.workspace.tabs[tab_index];
+                    tab.entries = entries;
+                    retain_valid_masonry_state(tab);
+                }
+                super::relist::Listing::Sources {
+                    tab_id,
+                    directories,
+                    recursive,
+                    entries,
+                } => {
+                    let Some(tab_index) = self.workspace.tabs.iter().position(|tab| {
+                        tab.id == tab_id
+                            && tab.kind == super::WorkspaceTabKind::Masonry
+                            && !tab.folder_masonry
+                            && tab.masonry_source_directories == directories
+                            && tab.masonry_source_recursive == recursive
+                    }) else {
+                        continue;
+                    };
+                    self.sync_return_viewer_with_listing(&directories, recursive, &entries);
+                    let tab = &mut self.workspace.tabs[tab_index];
+                    tab.entries = entries;
+                    retain_valid_masonry_state(tab);
+                }
+            }
         }
         if super::relist::busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
 
-    /// A viewer opened from a Masonry tab holds a copy of that tab's list, which
-    /// relisting the viewer's own folder cannot rebuild (it may span subfolders).
-    fn sync_viewer_with_listing(&mut self, listing: &super::relist::Listing) {
-        if self.queue_mode
-            || self.workspace.active_kind() != super::WorkspaceTabKind::Viewer
-            || self.workspace.masonry_return_tab_id != Some(listing.tab_id)
-        {
+    /// Keep the Viewer collection that opened Masonry in sync with its new
+    /// source listing. The Masonry tab ID and the return Viewer tab ID are
+    /// intentionally different, so resolve the return target explicitly.
+    fn sync_return_viewer_with_listing(
+        &mut self,
+        source_directories: &[std::path::PathBuf],
+        source_recursive: bool,
+        entries: &[ImageEntry],
+    ) {
+        if self.queue_mode || source_directories.is_empty() {
             return;
         }
-        let from_that_folder = self.image_entries.iter().all(|entry| {
-            matches!(entry, ImageEntry::File(path) if path.starts_with(&listing.directory))
-        });
-        let Some(current) = self.current_image_path.as_ref() else {
+        let viewer_index = self
+            .workspace
+            .masonry_return_tab_id
+            .and_then(|return_tab_id| {
+                self.workspace.tabs.iter().position(|tab| {
+                    tab.id == return_tab_id
+                        && tab.kind == super::WorkspaceTabKind::Viewer
+                        && tab.masonry_source_directories == source_directories
+                })
+            })
+            .or_else(|| {
+                self.workspace.tabs.iter().position(|tab| {
+                    tab.kind == super::WorkspaceTabKind::Viewer
+                        && tab.masonry_source_directories == source_directories
+                })
+            });
+        let Some(viewer_index) = viewer_index else {
             return;
         };
-        let Some(index) = listing.paths.iter().position(|path| path == current) else {
-            return;
-        };
-        if from_that_folder {
-            self.image_entries = listing.paths.iter().cloned().map(ImageEntry::File).collect();
-            self.current_index = index;
-            self.preload_origin = index;
-            let entries = self.image_entries.clone();
-            if let Some(tab) = self.workspace.active_tab_mut() {
-                tab.entries = entries;
-                tab.current_index = index;
+
+        let (next_index, directory, is_active) = {
+            let viewer = &self.workspace.tabs[viewer_index];
+            let within_sources = |path: &std::path::Path| {
+                source_directories
+                    .iter()
+                    .any(|root| path.starts_with(root))
+            };
+            let matches_sources = viewer
+                .directory
+                .as_deref()
+                .is_some_and(within_sources)
+                || (!viewer.entries.is_empty()
+                    && viewer.entries.iter().all(|entry| {
+                        entry.visibility_path().parent().is_some_and(within_sources)
+                    }));
+            if !matches_sources {
+                return;
             }
+            let current_id = viewer.entries.get(viewer.current_index).map(ImageEntry::get_id);
+            let next_index = current_id
+                .as_ref()
+                .and_then(|id| entries.iter().position(|entry| entry.get_id() == id.as_str()))
+                .unwrap_or_else(|| viewer.current_index.min(entries.len().saturating_sub(1)));
+            (
+                next_index,
+                viewer.directory.clone(),
+                self.workspace.active_index == viewer_index,
+            )
+        };
+
+        let updated_entries = entries.to_vec();
+        {
+            let viewer = &mut self.workspace.tabs[viewer_index];
+            viewer.entries = updated_entries.clone();
+            viewer.current_index = next_index;
+            viewer.masonry_source_recursive = source_recursive;
+        }
+        if is_active {
+            self.current_directory = directory;
+            self.set_image_entries_preserving_cache(updated_entries, next_index);
         }
     }
 
@@ -1237,13 +1356,20 @@ impl crate::app::types::ViewerApp {
             )
         });
         for tab in collections {
+            // Local Masonry collections keep their entries until the background
+            // source listing is ready. This prevents a hide from destroying the
+            // information needed to restore an entry on Unhide. Folder-backed
+            // Masonry is relisted below; explicit lists remain fixed collections.
+            if tab.kind == super::WorkspaceTabKind::Masonry && !tab.folder_masonry {
+                continue;
+            }
             let before = tab.entries.len();
             let current = tab.current_index;
             let (mut index, mut removed_before) = (0, 0);
             tab.entries.retain(|entry| {
-                let hidden = matches!(entry, ImageEntry::File(path)
-                    if targets.iter().any(|target| path.starts_with(target))
-                        && !crate::imaging::visibility::is_path_visible(path));
+                let path = entry.visibility_path();
+                let hidden = targets.iter().any(|target| path.starts_with(target))
+                    && !crate::imaging::visibility::is_path_visible(path);
                 if hidden && index < current {
                     removed_before += 1;
                 }
@@ -1260,17 +1386,26 @@ impl crate::app::types::ViewerApp {
     }
 
     pub(crate) fn apply_visibility_change(&mut self) {
+        self.last_visibility_revision = Some(crate::imaging::visibility::revision());
+        // Compare panes retain their selected entries while hidden. Evict only
+        // hidden pane textures; visible panes stay cached and in-flight work
+        // remains tracked until its worker result can be checked for visibility.
+        self.refresh_compare_visibility();
         for tab in &self.workspace.tabs {
-            // Masonry opened from the viewer is not marked as a folder tab, but
-            // usually holds a folder's files and must get unhidden ones back.
-            let listed = tab.folder_masonry
-                || (tab.kind == super::WorkspaceTabKind::Masonry
-                    && tab
-                        .directory
-                        .as_deref()
-                        .is_some_and(|directory| is_folder_listing(&tab.entries, directory)));
-            if listed && let Some(directory) = tab.directory.clone() {
-                super::relist::start(tab.id, directory, tab.recursive, self.sort_method);
+            if tab.kind != super::WorkspaceTabKind::Masonry {
+                continue;
+            }
+            if tab.folder_masonry {
+                if let Some(directory) = tab.directory.clone() {
+                    super::relist::start(tab.id, directory, tab.recursive, self.sort_method);
+                }
+            } else if !tab.masonry_source_directories.is_empty() {
+                super::relist::start_sources(
+                    tab.id,
+                    tab.masonry_source_directories.clone(),
+                    tab.masonry_source_recursive,
+                    self.sort_method,
+                );
             }
         }
         // Home cards cache the image found inside each folder or playlist. Drop
@@ -1281,6 +1416,14 @@ impl crate::app::types::ViewerApp {
         self.workspace.welcome_thumbnail_sources.clear();
         crate::app::blocked::request_relist();
     }
+}
+
+fn retain_valid_masonry_state(tab: &mut super::WorkspaceTab) {
+    let valid_ids = tab.entries.iter().map(ImageEntry::get_id).collect::<HashSet<_>>();
+    tab.invalidate_masonry_layout();
+    tab.masonry_aspect_ratios.retain(|id, _| valid_ids.contains(id));
+    tab.masonry_dimensions.retain(|id, _| valid_ids.contains(id));
+    tab.selected.retain(|id| valid_ids.contains(id));
 }
 
 /// Whether every entry is a file directly inside `directory`.
