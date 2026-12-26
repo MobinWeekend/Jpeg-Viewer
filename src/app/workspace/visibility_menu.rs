@@ -6,6 +6,8 @@ use eframe::egui;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static WINDOW_OPEN: AtomicBool = AtomicBool::new(false);
+/// Set by the menu, which has no access to the app; handled on the next frame.
+static SETTINGS_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Reads text such as "Ctrl+Shift+H". A modifier or a function key is required,
 /// so that typing a letter cannot open the window.
@@ -39,6 +41,9 @@ impl ViewerApp {
             self.apply_visibility_change();
         }
         self.apply_relisted_tabs(ctx);
+        if SETTINGS_REQUESTED.swap(false, Ordering::Relaxed) {
+            crate::app::settings_menu::open_visibility_page(self, ctx);
+        }
         // A refused file that is now allowed opens by itself.
         if let Some(path) = crate::app::blocked::current()
             && self.current_image_path.is_none()
@@ -91,7 +96,12 @@ pub(super) fn show(ui: &mut egui::Ui) -> bool {
     let problem = visibility::problem();
     let label = if problem.is_some() { "Visibility ⚠" } else { "Visibility" };
     let mut changed = false;
-    ui.menu_button(label, |ui| changed = contents(ui));
+    // Stays open while boxes are ticked; the action buttons close it themselves.
+    let config = egui::containers::menu::MenuConfig::new()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    egui::containers::menu::MenuButton::new(label)
+        .config(config)
+        .ui(ui, |ui| changed = contents(ui));
     changed
 }
 
@@ -167,6 +177,12 @@ fn contents(ui: &mut egui::Ui) -> bool {
                     });
                 }
             });
+        }
+        ui.separator();
+        if ui.button("Manage visibility…").clicked() {
+            SETTINGS_REQUESTED.store(true, Ordering::Relaxed);
+            ui.ctx().request_repaint();
+            ui.close();
         }
         if changed {
             visibility::set_session(session);

@@ -411,7 +411,7 @@ mod tabs;
 mod batch_convert;
 pub(crate) use batch_convert::BatchConvertDialog;
 mod file_operations;
-mod masonry;
+pub(crate) mod masonry;
 mod masonry_actions;
 mod masonry_group;
 mod masonry_search;

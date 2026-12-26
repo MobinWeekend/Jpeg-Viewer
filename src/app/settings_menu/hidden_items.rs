@@ -3,9 +3,46 @@
 use crate::imaging::visibility::{self, HeaderEdit, HiddenItem, Reason, Rule};
 use eframe::egui;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 type Outcome = Option<Result<(), String>>;
 type Scan = (PathBuf, Vec<HiddenItem>, bool);
+
+/// The folder search runs on a worker thread; only the newest one counts.
+struct Search {
+    latest: u64,
+    running: Option<PathBuf>,
+    done: Option<Scan>,
+}
+
+static SEARCH: Mutex<Search> = Mutex::new(Search { latest: 0, running: None, done: None });
+
+fn search() -> MutexGuard<'static, Search> {
+    SEARCH.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn start_search(ctx: &egui::Context, root: PathBuf) {
+    let request = {
+        let mut search = search();
+        search.latest += 1;
+        search.running = Some(root.clone());
+        search.done = None;
+        search.latest
+    };
+    // Settings has its own window, which must be the one woken up.
+    let viewport = ctx.viewport_id();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let (items, truncated) = visibility::find_hidden(&root);
+        let mut search = search();
+        if search.latest == request {
+            search.running = None;
+            search.done = Some((root, items, truncated));
+            drop(search);
+            ctx.request_repaint_of(viewport);
+        }
+    });
+}
 
 /// Removes the saved file, folder or keyword rule behind a match.
 fn remove_rule(header_id: &str, rule: &Rule) -> Result<(), String> {
@@ -47,8 +84,17 @@ fn hidden_item(ui: &mut egui::Ui, path: &Path, reasons: &[Reason]) -> Outcome {
                 ui.colored_label(color, "●");
             }
             ui.label(reason.to_string());
-            if !matches!(rule, Rule::MetadataTag { .. }) && ui.button("Remove rule").clicked() {
-                outcome = Some(remove_rule(header_id, rule));
+            if !matches!(rule, Rule::MetadataTag { .. }) {
+                let text = reason.to_string();
+                let armed = egui::Id::unique((
+                    "jpeg_viewer_remove_match",
+                    path,
+                    header_id.as_str(),
+                    text.as_str(),
+                ));
+                if super::visibility::confirm_button(ui, armed, "Remove rule") {
+                    outcome = Some(remove_rule(header_id, rule));
+                }
             }
             if ui.button("Disable header").clicked() {
                 outcome = Some(visibility::set_header(header_id, false));
@@ -71,6 +117,13 @@ pub(super) fn render(ui: &mut egui::Ui) -> Outcome {
     let mut outcome = None;
     let id = egui::Id::unique("jpeg_viewer_hidden_scan");
     let mut scan = ui.data(|d| d.get_temp::<Scan>(id));
+    let (running, done) = {
+        let mut search = search();
+        (search.running.clone(), search.done.take())
+    };
+    if done.is_some() {
+        scan = done;
+    }
 
     if visibility::can_undo() && ui.button("Undo last hide").clicked() {
         outcome = Some(visibility::undo_hide());
@@ -78,8 +131,15 @@ pub(super) fn render(ui: &mut egui::Ui) -> Outcome {
     if ui.button("Search a folder for hidden items…").clicked()
         && let Some(root) = rfd::FileDialog::new().pick_folder()
     {
-        let (items, truncated) = visibility::find_hidden(&root);
-        scan = Some((root, items, truncated));
+        start_search(ui.ctx(), root);
+        scan = None;
+        ui.data_mut(|d| d.remove::<Scan>(id));
+    }
+    if let Some(root) = &running {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(format!("Searching {}…", root.display()));
+        });
     }
     if let Some((root, items, truncated)) = &scan {
         ui.label(format!("{} hidden item(s) in {}", items.len(), root.display()));
@@ -117,7 +177,9 @@ pub(super) fn render(ui: &mut egui::Ui) -> Outcome {
                 continue;
             }
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Remove").clicked() {
+                let armed =
+                    egui::Id::unique(("jpeg_viewer_remove_missing", &header_id, list, &text));
+                if super::visibility::confirm_button(ui, armed, "Remove") {
                     let edit = HeaderEdit::RemoveRule { list, index };
                     outcome = Some(visibility::edit_header(&header_id, edit));
                 }
@@ -126,11 +188,12 @@ pub(super) fn render(ui: &mut egui::Ui) -> Outcome {
         }
     }
 
-    // Rescan after a successful change so the results are current.
+    // Rescan after a successful change so the results are current. The old
+    // results stay on screen until the new ones arrive.
     if matches!(outcome, Some(Ok(())))
-        && let Some((root, items, truncated)) = &mut scan
+        && let Some(root) = running.or_else(|| scan.as_ref().map(|scan| scan.0.clone()))
     {
-        (*items, *truncated) = visibility::find_hidden(root);
+        start_search(ui.ctx(), root);
     }
     if let Some(scan) = scan {
         ui.data_mut(|d| d.insert_temp(id, scan));

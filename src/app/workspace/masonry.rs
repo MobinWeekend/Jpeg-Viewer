@@ -1229,22 +1229,47 @@ impl crate::app::types::ViewerApp {
 
     /// Takes newly hidden items out of every tab at once, ahead of the relisting.
     pub(crate) fn drop_hidden_entries(&mut self, targets: &[std::path::PathBuf]) {
-        for tab in &mut self.workspace.tabs {
+        // Image tabs hold a single file the person opened, so they are left alone.
+        let collections = self.workspace.tabs.iter_mut().filter(|tab| {
+            matches!(
+                tab.kind,
+                super::WorkspaceTabKind::Viewer | super::WorkspaceTabKind::Masonry
+            )
+        });
+        for tab in collections {
             let before = tab.entries.len();
+            let current = tab.current_index;
+            let (mut index, mut removed_before) = (0, 0);
             tab.entries.retain(|entry| {
-                !matches!(entry, ImageEntry::File(path)
+                let hidden = matches!(entry, ImageEntry::File(path)
                     if targets.iter().any(|target| path.starts_with(target))
-                        && !crate::imaging::visibility::is_path_visible(path))
+                        && !crate::imaging::visibility::is_path_visible(path));
+                if hidden && index < current {
+                    removed_before += 1;
+                }
+                index += 1;
+                !hidden
             });
             if tab.entries.len() != before {
+                // Stay on the same image, or the one after it if it was hidden.
+                tab.current_index =
+                    (current - removed_before).min(tab.entries.len().saturating_sub(1));
                 tab.invalidate_masonry_layout();
             }
         }
     }
 
     pub(crate) fn apply_visibility_change(&mut self) {
-        for tab in self.workspace.tabs.iter().filter(|tab| tab.folder_masonry) {
-            if let Some(directory) = tab.directory.clone() {
+        for tab in &self.workspace.tabs {
+            // Masonry opened from the viewer is not marked as a folder tab, but
+            // usually holds a folder's files and must get unhidden ones back.
+            let listed = tab.folder_masonry
+                || (tab.kind == super::WorkspaceTabKind::Masonry
+                    && tab
+                        .directory
+                        .as_deref()
+                        .is_some_and(|directory| is_folder_listing(&tab.entries, directory)));
+            if listed && let Some(directory) = tab.directory.clone() {
                 super::relist::start(tab.id, directory, tab.recursive, self.sort_method);
             }
         }
@@ -1255,6 +1280,29 @@ impl crate::app::types::ViewerApp {
         self.workspace.welcome_preview_pending.clear();
         self.workspace.welcome_thumbnail_sources.clear();
         crate::app::blocked::request_relist();
+    }
+}
+
+/// Whether every entry is a file directly inside `directory`.
+pub(crate) fn is_folder_listing(entries: &[ImageEntry], directory: &Path) -> bool {
+    entries.iter().all(|entry| {
+        matches!(entry, ImageEntry::File(path) if path.parent() == Some(directory))
+    })
+}
+
+#[cfg(test)]
+mod folder_listing_tests {
+    use super::is_folder_listing;
+    use crate::imaging::entry::ImageEntry;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn only_a_folders_own_files_count_as_its_listing() {
+        let file = |path: &str| ImageEntry::File(PathBuf::from(path));
+        let folder = Path::new("/photos");
+        assert!(is_folder_listing(&[file("/photos/a.jpg")], folder));
+        assert!(is_folder_listing(&[], folder));
+        assert!(!is_folder_listing(&[file("/photos/trip/a.jpg")], folder));
     }
 }
 

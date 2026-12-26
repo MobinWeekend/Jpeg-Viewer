@@ -1,6 +1,7 @@
 //! The single gate for opening a hidden file directly, and the page shown instead.
 
 use crate::app::types::ViewerApp;
+use crate::imaging::entry::ImageEntry;
 use crate::imaging::visibility::{self, Reason};
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -128,7 +129,7 @@ impl ViewerApp {
 
     /// Lists the viewer's folder again so it holds exactly the files that are
     /// now allowed, in the current sort order.
-    pub(crate) fn reindex_viewer(&mut self) {
+    pub(crate) fn reindex_viewer(&mut self, ctx: &egui::Context) {
         let Some(directory) = self.current_directory.clone() else { return };
         let Some(current) = self.current_image_path.clone() else { return };
         let shown = |p: &Path| {
@@ -138,25 +139,51 @@ impl ViewerApp {
             return;
         }
         if !shown(&current) {
-            // The current file was just hidden: move on to the next one that
-            // is not. With none left, the not-allowed page appears.
-            let count = self.image_entries.len();
-            let next = (1..count)
-                .map(|step| &self.image_entries[(self.current_index + step) % count])
-                .find_map(|entry| match entry {
-                    crate::imaging::entry::ImageEntry::File(p) if shown(p) => Some(p.clone()),
-                    _ => None,
-                });
-            self.load_image(next.unwrap_or(current), self.sort_method);
+            // The current file was just hidden. Drop what is now hidden and go
+            // to the next image of the same collection, without reloading it
+            // from a folder.
+            let kept = |entry: &ImageEntry| {
+                !matches!(entry, ImageEntry::File(p) if !shown(p))
+            };
+            let before = self
+                .image_entries
+                .iter()
+                .take(self.current_index)
+                .filter(|entry| kept(entry))
+                .count();
+            let remaining: Vec<ImageEntry> = self
+                .image_entries
+                .iter()
+                .filter(|entry| kept(entry))
+                .cloned()
+                .collect();
+            if remaining.is_empty() {
+                // Nothing left to show: the not-allowed page appears.
+                self.load_image(current, self.sort_method);
+                return;
+            }
+            let index = before % remaining.len();
+            self.set_image_entries(remaining, index);
+            self.sync_current_entry_after_collection_change(ctx);
             return;
         }
         // Queues and other collections are not a folder listing.
-        let is_folder_list = self.image_entries.iter().all(|entry| {
-            matches!(entry, crate::imaging::entry::ImageEntry::File(p)
-                if p.parent() == Some(directory.as_path()))
-        });
-        if is_folder_list {
-            self.load_image(current, self.sort_method);
+        if !crate::app::workspace::masonry::is_folder_listing(&self.image_entries, &directory) {
+            return;
         }
+        // List the folder again in the background. The image on screen, its
+        // zoom and its position in the session are left as they are.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let sort = self.sort_method;
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let mut paths = crate::imaging::loader::load_directory_images(&directory, sort);
+            if !paths.contains(&current) {
+                paths.push(current.clone());
+            }
+            let _ = sender.send((paths, Some(current)));
+            ctx.request_repaint();
+        });
+        self.indexing_receiver = Some(receiver);
     }
 }

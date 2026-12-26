@@ -4,6 +4,14 @@
 use crate::app::types::ViewerApp;
 use crate::imaging::visibility::{self, HeaderEdit};
 use eframe::egui;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static EXPAND_MANAGER: AtomicBool = AtomicBool::new(false);
+
+/// Shows "Manage hidden items" expanded the next time the page is drawn.
+pub(super) fn expand_manager() {
+    EXPAND_MANAGER.store(true, Ordering::Relaxed);
+}
 
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let error_id = egui::Id::unique("jpeg_viewer_visibility_settings_error");
@@ -141,11 +149,13 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     }
 
     ui.add_space(8.0);
-    ui.collapsing("Manage hidden items", |ui| {
-        if let Some(result) = super::hidden_items::render(ui) {
-            outcome = Some(result);
-        }
-    });
+    egui::CollapsingHeader::new("Manage hidden items")
+        .open(EXPAND_MANAGER.swap(false, Ordering::Relaxed).then_some(true))
+        .show(ui, |ui| {
+            if let Some(result) = super::hidden_items::render(ui) {
+                outcome = Some(result);
+            }
+        });
 
     match outcome {
         Some(Ok(())) => {
@@ -162,6 +172,19 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     if let Some(error) = ctx.data(|data| data.get_temp::<String>(error_id)) {
         ui.colored_label(ui.visuals().error_fg_color, format!("Could not save: {error}"));
     }
+}
+
+/// A button that acts on the second click. Clicking anywhere else disarms it.
+pub(super) fn confirm_button(ui: &mut egui::Ui, id: egui::Id, label: &str) -> bool {
+    let armed = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
+    let response = ui.button(if armed { "Click again to remove" } else { label });
+    let clicked = response.clicked();
+    if clicked {
+        ui.data_mut(|data| data.insert_temp(id, !armed));
+    } else if armed && response.clicked_elsewhere() {
+        ui.data_mut(|data| data.insert_temp(id, false));
+    }
+    armed && clicked
 }
 
 /// Name, color, rules and removal for one header.
@@ -200,7 +223,8 @@ fn header_editor(
     }
     for (list, index, text) in rules {
         ui.horizontal(|ui| {
-            if ui.small_button("✕").on_hover_text("Remove rule").clicked() {
+            let armed = egui::Id::unique(("jpeg_viewer_remove_rule", id, list, text.as_str()));
+            if confirm_button(ui, armed, "✕") {
                 edit = Some(HeaderEdit::RemoveRule { list, index });
             }
             ui.label(format!("{list}: {text}"));
@@ -242,6 +266,10 @@ fn header_editor(
         }
     });
     ui.separator();
+    if let Some(tag_edit) = tag_rule_editor(ui, id, key.with("tags")) {
+        edit = Some(tag_edit);
+    }
+    ui.separator();
     let remove = if confirm {
         "Click again to remove this header and its rules"
     } else {
@@ -255,4 +283,68 @@ fn header_editor(
     }
     ui.data_mut(|d| d.insert_temp(key, (new_name, new_color, value, confirm)));
     edit.map(|edit| visibility::edit_header(id, edit)).or(picked)
+}
+
+/// Field names as the tag index reports them.
+const TAG_FIELDS: [&str; 11] = [
+    "keyword",
+    "rating",
+    "label",
+    "title",
+    "subject",
+    "headline",
+    "imagedescription",
+    "usercomment",
+    "artist",
+    "copyright",
+    "software",
+];
+
+/// Rules that hide images by their embedded EXIF or XMP tags.
+fn tag_rule_editor(ui: &mut egui::Ui, id: &str, key: egui::Id) -> Option<HeaderEdit> {
+    let mut edit = None;
+    let (all, rules) = visibility::saved_tag_rules(id);
+    let (mut field, mut value, mut exact) = ui.data_mut(|d| {
+        d.get_temp::<(String, String, bool)>(key)
+            .unwrap_or_else(|| (TAG_FIELDS[0].to_owned(), String::new(), false))
+    });
+    ui.label("Hide by image tag");
+    ui.weak("Tags are read in the background, so a match can take a moment to disappear.");
+    ui.horizontal(|ui| {
+        if ui.radio(!all, "Any rule matches").clicked() && all {
+            edit = Some(HeaderEdit::SetTagMode { all: false });
+        }
+        if ui.radio(all, "Every rule matches").clicked() && !all {
+            edit = Some(HeaderEdit::SetTagMode { all: true });
+        }
+    });
+    for (index, text) in rules.iter().enumerate() {
+        ui.horizontal(|ui| {
+            let armed = egui::Id::unique(("jpeg_viewer_remove_tag_rule", id, text.as_str()));
+            if confirm_button(ui, armed, "✕") {
+                edit = Some(HeaderEdit::RemoveTagRule { index });
+            }
+            ui.label(text);
+        });
+    }
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("tag_field")
+            .selected_text(field.as_str())
+            .show_ui(ui, |ui| {
+                for name in TAG_FIELDS {
+                    ui.selectable_value(&mut field, name.to_owned(), name);
+                }
+            });
+        ui.add(egui::TextEdit::singleline(&mut value).desired_width(140.0));
+        ui.checkbox(&mut exact, "Exact");
+        if ui.button("Add tag rule").clicked() {
+            edit = Some(HeaderEdit::AddTagRule {
+                field: field.clone(),
+                value: std::mem::take(&mut value),
+                exact,
+            });
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(key, (field, value, exact)));
+    edit
 }

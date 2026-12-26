@@ -66,7 +66,7 @@ pub(crate) fn menu(ui: &mut egui::Ui, paths: &[PathBuf]) {
 /// A submenu with one tick box per tag; ticking adds the rule, unticking removes it.
 pub(crate) fn toggles(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
     let mut result = None;
-    ui.menu_button(title, |ui| {
+    crate::app::ui::AppMenu::toggle_submenu(ui, title, |ui| {
         for (id, name, _, _) in visibility::header_states().1 {
             let state = visibility::rule_state(&id, paths);
             let mut ticked = state != visibility::RuleState::Off;

@@ -181,7 +181,7 @@ impl ViewerApp {
             && self.indexing_receiver.is_none()
             && crate::app::blocked::take_relist()
         {
-            self.reindex_viewer();
+            self.reindex_viewer(ctx);
         }
         if let Some(path) = crate::app::blocked::current() {
             // Something else has been opened since the file was refused.

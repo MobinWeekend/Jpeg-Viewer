@@ -266,6 +266,13 @@ impl SettingsPage {
     }
 }
 
+/// Opens Settings on the Visibility & Exclusions page, with its manager shown.
+pub(crate) fn open_visibility_page(app: &mut ViewerApp, ctx: &egui::Context) {
+    app.settings_active_page = SettingsPage::Visibility.index();
+    visibility::expand_manager();
+    toggle_settings_menu(app, ctx);
+}
+
 /// Start or focus the single Settings viewport. Existing settings controls still
 /// mutate the shared in-memory settings so supported options preview immediately;
 /// autosaving is suspended until the user explicitly presses Save.

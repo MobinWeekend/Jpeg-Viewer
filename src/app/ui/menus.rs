@@ -23,7 +23,13 @@ impl AppMenu {
         response: &egui::Response,
         add_contents: impl FnOnce(&mut egui::Ui),
     ) -> Option<egui::InnerResponse<()>> {
-        Self::context_menu_closing(response, egui::PopupCloseBehavior::CloseOnClick, add_contents)
+        // While a submenu of tick boxes is showing, only an outside click closes.
+        let behavior = if menu_held_open(&response.ctx) {
+            egui::PopupCloseBehavior::CloseOnClickOutside
+        } else {
+            egui::PopupCloseBehavior::CloseOnClick
+        };
+        Self::context_menu_closing(response, behavior, add_contents)
     }
 
     /// Context menu holding live controls: it stays open while they are used
@@ -103,6 +109,28 @@ impl AppMenu {
             paint_beveled_menu_border_if_needed(&ctx, &inner.response);
         }
         result.1
+    }
+
+    /// A submenu of tick boxes: using one closes neither it nor its parent.
+    pub(crate) fn toggle_submenu<R>(
+        ui: &mut egui::Ui,
+        label: impl Into<egui::WidgetText>,
+        add_contents: impl FnOnce(&mut egui::Ui) -> R,
+    ) {
+        let ctx = ui.ctx().clone();
+        let config = menu_config(&ctx)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let result = egui::containers::menu::SubMenuButton::new(label)
+            .config(config)
+            .ui(ui, |ui| {
+                let pass = ui.ctx().cumulative_pass_nr();
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(menu_hold_id(), pass));
+                add_contents(ui)
+            });
+        if let Some(inner) = result.1.as_ref() {
+            paint_beveled_menu_border_if_needed(&ctx, &inner.response);
+        }
     }
 
     /// Standard enabled menu command.
@@ -278,6 +306,16 @@ impl AppMenu {
     pub(crate) fn label(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
         ui.label(text)
     }
+}
+
+fn menu_hold_id() -> egui::Id {
+    egui::Id::unique("jpeg_viewer_menu_held_open")
+}
+
+/// Whether a tick box submenu was drawn in this pass or the one before.
+fn menu_held_open(ctx: &egui::Context) -> bool {
+    let drawn = ctx.data(|data| data.get_temp::<u64>(menu_hold_id()));
+    drawn.is_some_and(|pass| ctx.cumulative_pass_nr().saturating_sub(pass) <= 1)
 }
 
 fn menu_metrics(ctx: &egui::Context) -> ThemeMenuMetrics {

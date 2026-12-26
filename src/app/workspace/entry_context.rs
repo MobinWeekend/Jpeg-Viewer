@@ -303,7 +303,19 @@ impl ViewerApp {
         };
         let favorite_style = self.settings_manager.get().favorite_icon_style.clone();
 
+        // Hiding the current image moves the viewer on. A menu left open would
+        // then act on the next image, so it closes when the image changes.
+        let opened_for = egui::Id::unique("jpeg_viewer_viewer_menu_path");
+        if response.secondary_clicked() {
+            ctx.data_mut(|data| data.insert_temp(opened_for, path.clone()));
+        }
+
         crate::app::ui::AppMenu::context_menu(&response, |menu| {
+            let opened = menu.data(|data| data.get_temp::<Option<std::path::PathBuf>>(opened_for));
+            if opened.is_some_and(|opened| opened != path) {
+                menu.close();
+                return;
+            }
             menu.set_min_width(0.0);
             menu.set_max_width(MENU_MAX_WIDTH);
 

@@ -467,6 +467,21 @@ pub enum HeaderEdit {
     /// `list` is "keywords", "files" or "folders".
     AddRule { list: &'static str, value: String },
     RemoveRule { list: &'static str, index: usize },
+    AddTagRule { field: String, value: String, exact: bool },
+    RemoveTagRule { index: usize },
+    /// Whether every tag rule must match, or any one of them.
+    SetTagMode { all: bool },
+}
+
+/// The `metadata_tags` object of a raw header, created if it is missing.
+fn tag_settings(header: &mut Value) -> Result<&mut serde_json::Map<String, Value>, String> {
+    header
+        .as_object_mut()
+        .ok_or("header has an unexpected shape")?
+        .entry("metadata_tags")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| "tag rules have an unexpected shape".to_owned())
 }
 
 /// Applies one header edit to the raw JSON, keeping unknown fields.
@@ -538,6 +553,35 @@ fn apply_header_edit(bytes: &[u8], id: &str, edit: HeaderEdit) -> Result<Vec<u8>
                 }
                 rules.remove(index);
             }
+            HeaderEdit::AddTagRule { field, value, exact } => {
+                let (field, value) = (field.trim(), value.trim());
+                if field.is_empty() || value.is_empty() {
+                    return Err("choose a field and enter a value".into());
+                }
+                let rule = serde_json::json!({ "field": field, "value": value, "exact": exact });
+                let rules = tag_settings(&mut headers[position])?
+                    .entry("rules")
+                    .or_insert_with(|| Value::Array(Vec::new()))
+                    .as_array_mut()
+                    .ok_or("tag rules have an unexpected shape")?;
+                if !rules.contains(&rule) {
+                    rules.push(rule);
+                }
+            }
+            HeaderEdit::RemoveTagRule { index } => {
+                let rules = tag_settings(&mut headers[position])?
+                    .get_mut("rules")
+                    .and_then(Value::as_array_mut)
+                    .ok_or("rule list not found")?;
+                if index >= rules.len() {
+                    return Err("rule not found".into());
+                }
+                rules.remove(index);
+            }
+            HeaderEdit::SetTagMode { all } => {
+                let mode = if all { "all" } else { "any" };
+                tag_settings(&mut headers[position])?.insert("mode".into(), mode.into());
+            }
         }
     }
     serde_json::to_vec_pretty(&root).map_err(|e| e.to_string())
@@ -565,6 +609,21 @@ pub fn saved_rules(id: &str) -> Vec<(&'static str, usize, String)> {
         .chain(files.map(|(i, p)| ("files", i, p.display().to_string())))
         .chain(folders.map(|(i, p)| ("folders", i, p.display().to_string())))
         .collect()
+}
+
+/// Whether a header needs every tag rule to match, and each rule as text.
+/// A rule's position in the list is its index for `HeaderEdit::RemoveTagRule`.
+pub fn saved_tag_rules(id: &str) -> (bool, Vec<String>) {
+    config();
+    let Some(header) = base_config().headers.iter().find(|h| h.id == id) else {
+        return (false, Vec::new());
+    };
+    let tags = &header.metadata_tags;
+    let rules = tags.rules.iter().map(|rule| {
+        let relation = if rule.exact { "is" } else { "contains" };
+        format!("{} {relation} \"{}\"", rule.field, rule.value)
+    });
+    (tags.mode == TagMatchMode::All, rules.collect())
 }
 
 /// The parts of the configuration that belong to the exclusion list.
@@ -1834,6 +1893,31 @@ mod tests {
     fn invalid_config_reports_why() {
         let error = parse_config(b"{ \"headers\": [").err().unwrap();
         assert!(error.contains("line 1"), "{error}");
+    }
+
+    #[test]
+    fn tag_rules_can_be_added_matched_and_removed() {
+        let start = br#"{ "headers": [{ "id": "h", "name": "Private", "enabled": true, "extra": 1 }] }"#;
+        let edit = |bytes: &[u8], edit: HeaderEdit| apply_header_edit(bytes, "h", edit).unwrap();
+        let add = |field: &str, value: &str| HeaderEdit::AddTagRule {
+            field: field.into(),
+            value: value.into(),
+            exact: false,
+        };
+        let one = edit(start, add("keyword", " Family "));
+        let two = edit(&edit(&one, add("rating", "1")), HeaderEdit::SetTagMode { all: true });
+        let config = parse_config(&two).unwrap();
+        let tags = &config.headers[0].metadata_tags;
+        assert_eq!(tags.mode, TagMatchMode::All);
+        let found = [("keyword".to_owned(), "my family".to_owned())];
+        assert!(tags.matching_rules(&found).is_empty());
+        let left = edit(&two, HeaderEdit::RemoveTagRule { index: 1 });
+        let config = parse_config(&left).unwrap();
+        assert_eq!(config.headers[0].metadata_tags.matching_rules(&found).len(), 1);
+        let value: Value = serde_json::from_slice(&left).unwrap();
+        assert_eq!(value["headers"][0]["extra"], 1);
+        assert!(apply_header_edit(start, "h", add("keyword", " ")).is_err());
+        assert!(apply_header_edit(start, "h", HeaderEdit::RemoveTagRule { index: 0 }).is_err());
     }
 
     #[test]
