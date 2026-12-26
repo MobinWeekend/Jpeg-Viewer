@@ -423,8 +423,7 @@ impl crate::app::types::ViewerApp {
                                         .map(ImageEntry::get_id)
                                         .collect::<HashSet<_>>();
                                     let tab = &mut self.workspace.tabs[tab_index];
-                                    tab.selected
-                                        .retain(|id| visible_selected_ids.contains(id));
+                                    tab.selected.retain(|id| visible_selected_ids.contains(id));
                                     selected = tab.selected.clone();
                                 }
                                 let selected_entries = if selected.is_empty() {
@@ -525,7 +524,9 @@ impl crate::app::types::ViewerApp {
                                     let contains_archive = filtered_indices.iter().any(|index| {
                                         matches!(
                                             &entries[*index],
-                                            ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_)
+                                            ImageEntry::Zip(_)
+                                                | ImageEntry::S7z(_)
+                                                | ImageEntry::Rar(_)
                                         )
                                     });
                                     let show_folder_headers = if !headers_enabled {
@@ -676,7 +677,9 @@ impl crate::app::types::ViewerApp {
                                                 .is_some_and(|entry| {
                                                     matches!(
                                                         entry,
-                                                        ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_)
+                                                        ImageEntry::Zip(_)
+                                                            | ImageEntry::S7z(_)
+                                                            | ImageEntry::Rar(_)
                                                     )
                                                 });
                                             if archive_group {
@@ -902,13 +905,11 @@ impl crate::app::types::ViewerApp {
                                 |right| {
                                     if right
                                         .add(
-                                            crate::app::ui::AppButton::new(
-                                                if tab.selection_mode {
-                                                    "Finish selecting"
-                                                } else {
-                                                    "Select"
-                                                },
-                                            )
+                                            crate::app::ui::AppButton::new(if tab.selection_mode {
+                                                "Finish selecting"
+                                            } else {
+                                                "Select"
+                                            })
                                             .selected(tab.selection_mode),
                                         )
                                         .clicked()
@@ -946,105 +947,99 @@ impl crate::app::types::ViewerApp {
                         // agree; toggles take effect on the immediately following frame.
                         if selection_mode {
                             dock.horizontal_wrapped(|actions| {
-                                            if crate::app::ui::button(actions, "Select all")
-                                                .on_hover_text(
-                                                    "Select all filtered images (Ctrl+A)",
-                                                )
-                                                .clicked()
-                                            {
-                                                select_all_filtered_masonry_entries(tab);
-                                            }
-                                            if crate::app::ui::button(actions, "Invert selection")
-                                                .on_hover_text(
-                                                    "Invert selection of filtered images (Ctrl+I)",
-                                                )
-                                                .clicked()
-                                            {
-                                                invert_filtered_masonry_selection(tab);
-                                            }
-                                            if actions
-                                                .add(crate::app::ui::AppButton::new("Clear").icon(crate::app::ui::SvgIcon::CaptionClose)).clicked() {
-                                                tab.selected.clear();
-                                            }
-                                            if actions
-                                                .add(crate::app::ui::AppButton::new("View selected").icon(crate::app::ui::SvgIcon::Eye))
-                                                .clicked()
-                                            {
-                                                action = Some(MasonryAction::ViewSelected);
-                                            }
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new(
-                                                        "Print selected",
-                                                    )
-                                                    .icon(crate::app::ui::SvgIcon::Printer)
-                                                    .enabled(!tab.selected.is_empty()),
-                                                )
-                                                .clicked()
-                                            {
-                                                action = Some(MasonryAction::Print);
-                                            }
-                                            let compare_minimum =
-                                                if has_pending_compare_target { 1 } else { 2 };
-                                            let compare_label = if has_pending_compare_target {
-                                                "Add to Compare"
-                                            } else {
-                                                "Compare"
-                                            };
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new(compare_label)
-                                                        .icon(crate::app::ui::SvgIcon::ContextCompare)
-                                                        .enabled(
-                                                            tab.selected.len() >= compare_minimum,
-                                                        ),
-                                                )
-                                                .clicked()
-                                            {
-                                                action = Some(MasonryAction::Compare);
-                                            }
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new(
-                                                        "Copy / Extract…",
-                                                    )
-                                                    .icon(crate::app::ui::SvgIcon::ContextCopy)
-                                                    .enabled(!tab.selected.is_empty()),
-                                                )
-                                                .clicked()
-                                            {
-                                                action = Some(MasonryAction::Copy);
-                                            }
-                                            let all_files = !tab.selected.is_empty()
-                                                && tab
-                                                    .entries
-                                                    .iter()
-                                                    .filter(|entry| {
-                                                        tab.selected.contains(&entry.get_id())
-                                                    })
-                                                    .all(|entry| {
-                                                        matches!(entry, ImageEntry::File(_))
-                                                    });
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new("Move…")
-                                                        .icon(crate::app::ui::SvgIcon::ContextMove)
-                                                        .enabled(all_files),
-                                                )
-                                                .clicked()
-                                            {
-                                                action = Some(MasonryAction::Move);
-                                            }
-                                            if actions
-                                                .add(
-                                                    crate::app::ui::AppButton::new("Delete…")
-                                                        .icon(crate::app::ui::SvgIcon::ContextDelete)
-                                                        .enabled(!tab.selected.is_empty()),
-                                                )
-                                                .clicked()
-                                            {
-                                                action = Some(MasonryAction::Delete);
-                                            }
+                                if crate::app::ui::button(actions, "Select all")
+                                    .on_hover_text("Select all filtered images (Ctrl+A)")
+                                    .clicked()
+                                {
+                                    select_all_filtered_masonry_entries(tab);
+                                }
+                                if crate::app::ui::button(actions, "Invert selection")
+                                    .on_hover_text("Invert selection of filtered images (Ctrl+I)")
+                                    .clicked()
+                                {
+                                    invert_filtered_masonry_selection(tab);
+                                }
+                                if actions
+                                    .add(
+                                        crate::app::ui::AppButton::new("Clear")
+                                            .icon(crate::app::ui::SvgIcon::CaptionClose),
+                                    )
+                                    .clicked()
+                                {
+                                    tab.selected.clear();
+                                }
+                                if actions
+                                    .add(
+                                        crate::app::ui::AppButton::new("View selected")
+                                            .icon(crate::app::ui::SvgIcon::Eye),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(MasonryAction::ViewSelected);
+                                }
+                                if actions
+                                    .add(
+                                        crate::app::ui::AppButton::new("Print selected")
+                                            .icon(crate::app::ui::SvgIcon::Printer)
+                                            .enabled(!tab.selected.is_empty()),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(MasonryAction::Print);
+                                }
+                                let compare_minimum =
+                                    if has_pending_compare_target { 1 } else { 2 };
+                                let compare_label = if has_pending_compare_target {
+                                    "Add to Compare"
+                                } else {
+                                    "Compare"
+                                };
+                                if actions
+                                    .add(
+                                        crate::app::ui::AppButton::new(compare_label)
+                                            .icon(crate::app::ui::SvgIcon::ContextCompare)
+                                            .enabled(tab.selected.len() >= compare_minimum),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(MasonryAction::Compare);
+                                }
+                                if actions
+                                    .add(
+                                        crate::app::ui::AppButton::new("Copy / Extract…")
+                                            .icon(crate::app::ui::SvgIcon::ContextCopy)
+                                            .enabled(!tab.selected.is_empty()),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(MasonryAction::Copy);
+                                }
+                                let all_files = !tab.selected.is_empty()
+                                    && tab
+                                        .entries
+                                        .iter()
+                                        .filter(|entry| tab.selected.contains(&entry.get_id()))
+                                        .all(|entry| matches!(entry, ImageEntry::File(_)));
+                                if actions
+                                    .add(
+                                        crate::app::ui::AppButton::new("Move…")
+                                            .icon(crate::app::ui::SvgIcon::ContextMove)
+                                            .enabled(all_files),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(MasonryAction::Move);
+                                }
+                                if actions
+                                    .add(
+                                        crate::app::ui::AppButton::new("Delete…")
+                                            .icon(crate::app::ui::SvgIcon::ContextDelete)
+                                            .enabled(!tab.selected.is_empty()),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(MasonryAction::Delete);
+                                }
                             });
                         }
                         dock.separator();
@@ -1078,7 +1073,14 @@ impl crate::app::types::ViewerApp {
                                 (SvgIcon::OpenFile, "File size", FILE_SIZE_PRESETS),
                                 (SvgIcon::CaptionClose, "Exclude", EXCLUDE_PRESETS),
                             ] {
-                                preset_dropdown(controls, tab.id, &mut tab.search, icon, title, options);
+                                preset_dropdown(
+                                    controls,
+                                    tab.id,
+                                    &mut tab.search,
+                                    icon,
+                                    title,
+                                    options,
+                                );
                             }
                             controls.separator();
                             toolbar_icon(controls, SvgIcon::Image);
@@ -1116,7 +1118,6 @@ impl crate::app::types::ViewerApp {
                                 }
                             }
                         });
-
                     });
                 let height = dock_frame_response.response.rect.height();
                 if (height - footer_height).abs() > 0.5 {
@@ -1174,7 +1175,6 @@ impl crate::app::types::ViewerApp {
             self.reload_folder_tab(tab_index);
         }
 
-
         if let Some(action) = action {
             self.handle_masonry_action(tab_index, action, ctx);
         }
@@ -1186,33 +1186,32 @@ impl crate::app::types::ViewerApp {
     /// Lists a folder-backed tab again under the current rules and sort order.
     fn reload_folder_tab(&mut self, tab_index: usize) {
         let (directory, recursive) = {
-                let tab = &self.workspace.tabs[tab_index];
-                (tab.directory.clone(), tab.recursive)
+            let tab = &self.workspace.tabs[tab_index];
+            (tab.directory.clone(), tab.recursive)
+        };
+        if let Some(directory) = directory.filter(|_| self.workspace.tabs[tab_index].folder_masonry)
+        {
+            let paths = if recursive {
+                let mut paths = crate::app::queues::collect_folder_images(&directory);
+                crate::imaging::sort::sort_images(&mut paths, self.sort_method);
+                paths
+            } else {
+                crate::imaging::loader::load_directory_images(&directory, self.sort_method)
             };
-            if let Some(directory) =
-                directory.filter(|_| self.workspace.tabs[tab_index].folder_masonry)
-            {
-                let paths = if recursive {
-                    let mut paths = crate::app::queues::collect_folder_images(&directory);
-                    crate::imaging::sort::sort_images(&mut paths, self.sort_method);
-                    paths
-                } else {
-                    crate::imaging::loader::load_directory_images(&directory, self.sort_method)
-                };
-                let refreshed = paths.into_iter().map(ImageEntry::File).collect::<Vec<_>>();
-                let valid_ids = refreshed
-                    .iter()
-                    .map(ImageEntry::get_id)
-                    .collect::<HashSet<_>>();
-                let tab = &mut self.workspace.tabs[tab_index];
-                tab.entries = refreshed;
-                tab.invalidate_masonry_layout();
-                tab.masonry_aspect_ratios
-                    .retain(|id, _| valid_ids.contains(id));
-                tab.masonry_dimensions
-                    .retain(|id, _| valid_ids.contains(id));
-                tab.selected.retain(|id| valid_ids.contains(id));
-            }
+            let refreshed = paths.into_iter().map(ImageEntry::File).collect::<Vec<_>>();
+            let valid_ids = refreshed
+                .iter()
+                .map(ImageEntry::get_id)
+                .collect::<HashSet<_>>();
+            let tab = &mut self.workspace.tabs[tab_index];
+            tab.entries = refreshed;
+            tab.invalidate_masonry_layout();
+            tab.masonry_aspect_ratios
+                .retain(|id, _| valid_ids.contains(id));
+            tab.masonry_dimensions
+                .retain(|id, _| valid_ids.contains(id));
+            tab.selected.retain(|id| valid_ids.contains(id));
+        }
     }
 
     /// Swaps in completed folder or local-collection listings.
@@ -1306,25 +1305,28 @@ impl crate::app::types::ViewerApp {
         let (next_index, directory, is_active) = {
             let viewer = &self.workspace.tabs[viewer_index];
             let within_sources = |path: &std::path::Path| {
-                source_directories
-                    .iter()
-                    .any(|root| path.starts_with(root))
+                source_directories.iter().any(|root| path.starts_with(root))
             };
-            let matches_sources = viewer
-                .directory
-                .as_deref()
-                .is_some_and(within_sources)
+            let matches_sources = viewer.directory.as_deref().is_some_and(within_sources)
                 || (!viewer.entries.is_empty()
-                    && viewer.entries.iter().all(|entry| {
-                        entry.visibility_path().parent().is_some_and(within_sources)
-                    }));
+                    && viewer
+                        .entries
+                        .iter()
+                        .all(|entry| entry.visibility_path().parent().is_some_and(within_sources)));
             if !matches_sources {
                 return;
             }
-            let current_id = viewer.entries.get(viewer.current_index).map(ImageEntry::get_id);
+            let current_id = viewer
+                .entries
+                .get(viewer.current_index)
+                .map(ImageEntry::get_id);
             let next_index = current_id
                 .as_ref()
-                .and_then(|id| entries.iter().position(|entry| entry.get_id() == id.as_str()))
+                .and_then(|id| {
+                    entries
+                        .iter()
+                        .position(|entry| entry.get_id() == id.as_str())
+                })
                 .unwrap_or_else(|| viewer.current_index.min(entries.len().saturating_sub(1)));
             (
                 next_index,
@@ -1419,18 +1421,24 @@ impl crate::app::types::ViewerApp {
 }
 
 fn retain_valid_masonry_state(tab: &mut super::WorkspaceTab) {
-    let valid_ids = tab.entries.iter().map(ImageEntry::get_id).collect::<HashSet<_>>();
+    let valid_ids = tab
+        .entries
+        .iter()
+        .map(ImageEntry::get_id)
+        .collect::<HashSet<_>>();
     tab.invalidate_masonry_layout();
-    tab.masonry_aspect_ratios.retain(|id, _| valid_ids.contains(id));
-    tab.masonry_dimensions.retain(|id, _| valid_ids.contains(id));
+    tab.masonry_aspect_ratios
+        .retain(|id, _| valid_ids.contains(id));
+    tab.masonry_dimensions
+        .retain(|id, _| valid_ids.contains(id));
     tab.selected.retain(|id| valid_ids.contains(id));
 }
 
 /// Whether every entry is a file directly inside `directory`.
 pub(crate) fn is_folder_listing(entries: &[ImageEntry], directory: &Path) -> bool {
-    entries.iter().all(|entry| {
-        matches!(entry, ImageEntry::File(path) if path.parent() == Some(directory))
-    })
+    entries
+        .iter()
+        .all(|entry| matches!(entry, ImageEntry::File(path) if path.parent() == Some(directory)))
 }
 
 #[cfg(test)]

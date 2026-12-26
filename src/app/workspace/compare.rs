@@ -69,9 +69,10 @@ impl crate::app::types::ViewerApp {
                 self.workspace.compare_pending.remove(&key);
                 let still_visible = self.workspace.tabs.iter().any(|tab| {
                     tab.kind == WorkspaceTabKind::Compare
-                        && tab.entries.iter().any(|entry| {
-                            entry.get_id() == key && compare_entry_is_visible(entry)
-                        })
+                        && tab
+                            .entries
+                            .iter()
+                            .any(|entry| entry.get_id() == key && compare_entry_is_visible(entry))
                 });
                 if still_visible {
                     self.workspace.compare_failed.insert(key);
@@ -82,9 +83,10 @@ impl crate::app::types::ViewerApp {
             self.workspace.compare_pending.remove(&key);
             let still_referenced = self.workspace.tabs.iter().any(|tab| {
                 tab.kind == WorkspaceTabKind::Compare
-                    && tab.entries.iter().any(|entry| {
-                        entry.get_id() == key && compare_entry_is_visible(entry)
-                    })
+                    && tab
+                        .entries
+                        .iter()
+                        .any(|entry| entry.get_id() == key && compare_entry_is_visible(entry))
             });
             if !still_referenced {
                 // The user removed this pane or hid its source while the
@@ -298,7 +300,8 @@ impl crate::app::types::ViewerApp {
         let mut replace_pane_request: Option<usize> = None;
         let mut drop_pane_request: Option<(usize, std::path::PathBuf)> = None;
         let mut pane_tool: Option<(usize, PaneTool)> = None;
-        let mut inspect = ctx.data(|data| data.get_temp::<bool>(flag_id("inspect")).unwrap_or(false));
+        let mut inspect =
+            ctx.data(|data| data.get_temp::<bool>(flag_id("inspect")).unwrap_or(false));
         let mut actual_size = false;
         let mut filter_changed = false;
         self.ensure_favorites_loaded();
@@ -318,13 +321,17 @@ impl crate::app::types::ViewerApp {
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         if crate::app::ui::masonry_button(ui, "Masonry", true, 92.0, false, true)
-                            .on_hover_text("Open the Masonry browser while keeping this comparison available")
+                            .on_hover_text(
+                                "Open the Masonry browser while keeping this comparison available",
+                            )
                             .clicked()
                         {
                             open_masonry_from_compare = true;
                         }
                         if crate::app::ui::button(ui, "Add images…")
-                            .on_hover_text("Choose one or more images to fill empty splits or add new ones.")
+                            .on_hover_text(
+                                "Choose one or more images to fill empty splits or add new ones.",
+                            )
                             .clicked()
                         {
                             add_images_requested = true;
@@ -339,11 +346,19 @@ impl crate::app::types::ViewerApp {
                         ui.toggle_value(&mut tab.sync_zoom, "Zoom")
                             .on_hover_text("Zoom all synced splits together");
                         ui.separator();
-                        if ui.button("Fit").on_hover_text("Show each whole image").clicked() {
+                        if ui
+                            .button("Fit")
+                            .on_hover_text("Show each whole image")
+                            .clicked()
+                        {
                             tab.pane_zoom.fill(1.0);
                             tab.offsets.fill([0.0, 0.0]);
                         }
-                        if ui.button("1:1").on_hover_text("One image pixel per screen pixel").clicked() {
+                        if ui
+                            .button("1:1")
+                            .on_hover_text("One image pixel per screen pixel")
+                            .clicked()
+                        {
                             actual_size = true;
                         }
                         ui.toggle_value(&mut inspect, "Inspect")
@@ -354,22 +369,37 @@ impl crate::app::types::ViewerApp {
                             crate::app::ui::switch_row(menu, &mut tab.show_anchors, "Show anchors");
                             crate::app::ui::AppMenu::separator(menu);
                             let hint = "Set both anchors on at least two splits first.";
-                            if crate::app::ui::AppMenu::icon_item_enabled(menu, can_align, crate::app::ui::SvgIcon::Fit, "Align pan + zoom")
-                                .on_disabled_hover_text(hint)
-                                .clicked()
+                            if crate::app::ui::AppMenu::icon_item_enabled(
+                                menu,
+                                can_align,
+                                crate::app::ui::SvgIcon::Fit,
+                                "Align pan + zoom",
+                            )
+                            .on_disabled_hover_text(hint)
+                            .clicked()
                             {
                                 align_anchors_requested = true;
                                 menu.close();
                             }
-                            if crate::app::ui::AppMenu::icon_item_enabled(menu, can_align, crate::app::ui::SvgIcon::RotateRight, "Align rotation")
-                                .on_disabled_hover_text(hint)
-                                .clicked()
+                            if crate::app::ui::AppMenu::icon_item_enabled(
+                                menu,
+                                can_align,
+                                crate::app::ui::SvgIcon::RotateRight,
+                                "Align rotation",
+                            )
+                            .on_disabled_hover_text(hint)
+                            .clicked()
                             {
                                 rotate_anchors_requested = true;
                                 menu.close();
                             }
-                            if crate::app::ui::AppMenu::icon_item_enabled(menu, has_anchors, crate::app::ui::SvgIcon::ContextDelete, "Clear all anchors")
-                                .clicked()
+                            if crate::app::ui::AppMenu::icon_item_enabled(
+                                menu,
+                                has_anchors,
+                                crate::app::ui::SvgIcon::ContextDelete,
+                                "Clear all anchors",
+                            )
+                            .clicked()
                             {
                                 tab.anchors.fill(None);
                                 tab.anchors_second.fill(None);
@@ -393,7 +423,10 @@ impl crate::app::types::ViewerApp {
                             tab.anchor_context_position = None;
                             tab.anchor_editing_point = 0;
                         }
-                        if crate::app::ui::button(ui, "Close").on_hover_text("Close comparison").clicked() {
+                        if crate::app::ui::button(ui, "Close")
+                            .on_hover_text("Close comparison")
+                            .clicked()
+                        {
                             close = true;
                         }
                     });
@@ -1912,7 +1945,6 @@ mod compare_rotation_tests {
         assert!((transformed[1] - 1.0).abs() < 0.0001);
     }
 }
-
 
 #[cfg(test)]
 mod visibility_tests {

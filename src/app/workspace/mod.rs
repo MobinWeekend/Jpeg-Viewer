@@ -301,7 +301,10 @@ mod masonry_source_directory_tests {
         tab.recursive = true;
         tab.refresh_masonry_source_directories();
 
-        assert_eq!(tab.masonry_source_directories, vec![PathBuf::from("photos")]);
+        assert_eq!(
+            tab.masonry_source_directories,
+            vec![PathBuf::from("photos")]
+        );
         assert!(tab.masonry_source_recursive);
     }
 }
@@ -492,9 +495,9 @@ pub(crate) mod masonry;
 mod masonry_actions;
 mod masonry_group;
 mod masonry_search;
+mod relist;
 pub(crate) mod tag_index;
 pub(crate) mod visibility_menu;
-mod relist;
 
 // Compare rendering and shared entry/file helpers.
 mod compare;

@@ -188,7 +188,12 @@ pub fn set_blur_region(
 
     #[cfg(target_os = "macos")]
     {
-        let _ = (rect, points_to_surface, pixels_per_point, maximized_or_fullscreen);
+        let _ = (
+            rect,
+            points_to_surface,
+            pixels_per_point,
+            maximized_or_fullscreen,
+        );
         macos_backdrop::set_frame_corner_radius(
             custom_frame_active,
             max_corner_radius(corner_radius),

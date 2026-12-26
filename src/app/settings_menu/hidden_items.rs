@@ -12,8 +12,16 @@ type Scan = (PathBuf, Vec<HiddenItem>, bool);
 #[derive(Clone)]
 enum RuleDraft {
     Text(String),
-    Keyword { text: String, exact: bool, applies_to: String },
-    MetadataTag { field: String, value: String, exact: bool },
+    Keyword {
+        text: String,
+        exact: bool,
+        applies_to: String,
+    },
+    MetadataTag {
+        field: String,
+        value: String,
+        exact: bool,
+    },
 }
 
 /// The folder search runs on a worker thread; only the newest one counts.
@@ -50,8 +58,7 @@ fn start_search(ctx: &egui::Context, root: PathBuf) {
         search.cancel = Some(cancelled.clone());
         search.running = Some(root.clone());
         search.root = Some(root.clone());
-        search.completed_tag_generation =
-            crate::app::workspace::tag_index::completed_generation();
+        search.completed_tag_generation = crate::app::workspace::tag_index::completed_generation();
         search.done = None;
         (search.latest, cancelled)
     };
@@ -61,9 +68,8 @@ fn start_search(ctx: &egui::Context, root: PathBuf) {
     ctx.request_repaint_of(viewport);
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        let (items, truncated) = visibility::find_hidden_until(&root, || {
-            cancelled.load(Ordering::Acquire)
-        });
+        let (items, truncated) =
+            visibility::find_hidden_until(&root, || cancelled.load(Ordering::Acquire));
         let mut search = search();
         if search.latest == request {
             search.running = None;
@@ -78,20 +84,31 @@ fn start_search(ctx: &egui::Context, root: PathBuf) {
 /// Removes the saved file, folder, keyword or metadata-tag rule behind a match.
 fn remove_rule(header_id: &str, rule: &Rule) -> Result<(), String> {
     let list = match rule {
-        Rule::MetadataTag { field, value, exact } => {
+        Rule::MetadataTag {
+            field,
+            value,
+            exact,
+        } => {
             let index = visibility::saved_tag_rule_index(header_id, field, value, *exact)
                 .ok_or("rule not found")?;
             return visibility::edit_header(header_id, HeaderEdit::RemoveTagRule { index });
         }
         Rule::File(_) => "files",
         Rule::Folder(_) => "folders",
-        Rule::Keyword { text, exact, applies_to } => {
+        Rule::Keyword {
+            text,
+            exact,
+            applies_to,
+        } => {
             let index = visibility::saved_keyword_rule_index(header_id, text, *exact, applies_to)
                 .ok_or("rule not found")?;
-            return visibility::edit_header(header_id, HeaderEdit::RemoveRule {
-                list: "keywords",
-                index,
-            });
+            return visibility::edit_header(
+                header_id,
+                HeaderEdit::RemoveRule {
+                    list: "keywords",
+                    index,
+                },
+            );
         }
     };
     let index = visibility::saved_rules(header_id)
@@ -134,11 +151,19 @@ fn update_rule(header_id: &str, rule: &Rule, draft: &RuleDraft) -> Result<(), St
             let (list, index) = saved_rule_index(header_id, rule)?;
             visibility::edit_header(
                 header_id,
-                HeaderEdit::UpdateRule { list, index, value: value.clone() },
+                HeaderEdit::UpdateRule {
+                    list,
+                    index,
+                    value: value.clone(),
+                },
             )
         }
         (
-            Rule::Keyword { text, exact, applies_to },
+            Rule::Keyword {
+                text,
+                exact,
+                applies_to,
+            },
             RuleDraft::Keyword {
                 text: new_text,
                 exact: new_exact,
@@ -158,7 +183,11 @@ fn update_rule(header_id: &str, rule: &Rule, draft: &RuleDraft) -> Result<(), St
             )
         }
         (
-            Rule::MetadataTag { field, value, exact },
+            Rule::MetadataTag {
+                field,
+                value,
+                exact,
+            },
             RuleDraft::MetadataTag {
                 field: new_field,
                 value: new_value,
@@ -181,12 +210,7 @@ fn update_rule(header_id: &str, rule: &Rule, draft: &RuleDraft) -> Result<(), St
     }
 }
 
-fn edit_rule_control(
-    ui: &mut egui::Ui,
-    path: &Path,
-    header_id: &str,
-    rule: &Rule,
-) -> Outcome {
+fn edit_rule_control(ui: &mut egui::Ui, path: &Path, header_id: &str, rule: &Rule) -> Outcome {
     let editor_id = ui
         .scope_id()
         .with(("jpeg_viewer_hidden_rule_editor", path, header_id, rule));
@@ -202,10 +226,12 @@ fn edit_rule_control(
                 exact: *exact,
                 applies_to: applies_to.clone(),
             },
-            Rule::File(value) | Rule::Folder(value) => {
-                RuleDraft::Text(value.display().to_string())
-            }
-            Rule::MetadataTag { field, value, exact } => RuleDraft::MetadataTag {
+            Rule::File(value) | Rule::Folder(value) => RuleDraft::Text(value.display().to_string()),
+            Rule::MetadataTag {
+                field,
+                value,
+                exact,
+            } => RuleDraft::MetadataTag {
                 field: field.clone(),
                 value: value.clone(),
                 exact: *exact,
@@ -246,7 +272,11 @@ fn edit_rule_control(
                         ui.selectable_value(applies_to, "folders".to_owned(), "Folders");
                     });
             }
-            RuleDraft::MetadataTag { field, value, exact } => {
+            RuleDraft::MetadataTag {
+                field,
+                value,
+                exact,
+            } => {
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(field)
@@ -300,7 +330,10 @@ fn hidden_item(ui: &mut egui::Ui, path: &Path, reasons: &[Reason]) -> Outcome {
     let headers = visibility::saved_headers();
     for reason in reasons {
         ui.horizontal_wrapped(|ui| {
-            let Reason::List { header_id, rule, .. } = reason else {
+            let Reason::List {
+                header_id, rule, ..
+            } = reason
+            else {
                 ui.label(reason.to_string());
                 return;
             };
@@ -309,12 +342,8 @@ fn hidden_item(ui: &mut egui::Ui, path: &Path, reasons: &[Reason]) -> Outcome {
                 ui.colored_label(color, "●");
             }
             ui.label(reason.to_string());
-            let armed = egui::Id::unique((
-                "jpeg_viewer_remove_match",
-                path,
-                header_id.as_str(),
-                rule,
-            ));
+            let armed =
+                egui::Id::unique(("jpeg_viewer_remove_match", path, header_id.as_str(), rule));
             if super::visibility::confirm_button(ui, armed, "Remove rule") {
                 outcome = Some(remove_rule(header_id, rule));
             }
@@ -322,7 +351,9 @@ fn hidden_item(ui: &mut egui::Ui, path: &Path, reasons: &[Reason]) -> Outcome {
                 outcome = Some(visibility::set_header(header_id, false));
             }
         });
-        if let Reason::List { header_id, rule, .. } = reason
+        if let Reason::List {
+            header_id, rule, ..
+        } = reason
             && let Some(result) = edit_rule_control(ui, path, header_id, rule)
         {
             outcome = Some(result);
@@ -331,7 +362,10 @@ fn hidden_item(ui: &mut egui::Ui, path: &Path, reasons: &[Reason]) -> Outcome {
     ui.horizontal(|ui| {
         // "Always show" overrides only the exclusion list.
         let listed = reasons.iter().all(|r| matches!(r, Reason::List { .. }));
-        if ui.add_enabled(listed, egui::Button::new("Always show")).clicked() {
+        if ui
+            .add_enabled(listed, egui::Button::new("Always show"))
+            .clicked()
+        {
             outcome = Some(visibility::set_always_show(path, true));
         }
         open_folder(ui, path);
@@ -383,7 +417,11 @@ pub(super) fn render(ui: &mut egui::Ui) -> Outcome {
         });
     }
     if let Some((root, items, truncated)) = &scan {
-        ui.label(format!("{} hidden item(s) in {}", items.len(), root.display()));
+        ui.label(format!(
+            "{} hidden item(s) in {}",
+            items.len(),
+            root.display()
+        ));
         if *truncated {
             ui.weak("The search stopped early. Choose a smaller folder to see the rest.");
         }

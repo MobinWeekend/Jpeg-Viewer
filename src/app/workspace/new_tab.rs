@@ -169,7 +169,10 @@ impl crate::app::types::ViewerApp {
     }
 
     pub(crate) fn welcome_recent_paths(&mut self) -> Vec<PathBuf> {
-        crate::imaging::visibility::paths_in(&self.workspace.welcome_recent, crate::imaging::visibility::ListKind::Recent)
+        crate::imaging::visibility::paths_in(
+            &self.workspace.welcome_recent,
+            crate::imaging::visibility::ListKind::Recent,
+        )
     }
 
     pub(crate) fn welcome_pinned_paths(&mut self) -> Vec<PathBuf> {
@@ -177,7 +180,12 @@ impl crate::app::types::ViewerApp {
     }
 
     pub(crate) fn record_welcome_recent_path(&mut self, path: PathBuf) {
-        if !is_welcome_recent_path(&path) || !crate::imaging::visibility::is_in_list(&path, crate::imaging::visibility::ListKind::Recent) {
+        if !is_welcome_recent_path(&path)
+            || !crate::imaging::visibility::is_in_list(
+                &path,
+                crate::imaging::visibility::ListKind::Recent,
+            )
+        {
             return;
         }
         self.ensure_welcome_data_loaded();
@@ -315,7 +323,10 @@ impl crate::app::types::ViewerApp {
         };
         let mut image_paths = Vec::new();
         let mut seen = HashSet::new();
-        for item in crate::imaging::visibility::paths_in(&paths, crate::imaging::visibility::ListKind::Queue) {
+        for item in crate::imaging::visibility::paths_in(
+            &paths,
+            crate::imaging::visibility::ListKind::Queue,
+        ) {
             let expanded = if item.is_dir() {
                 crate::app::queues::collect_folder_images(&item)
             } else if item.is_file() && crate::imaging::helpers::is_supported_image(&item) {

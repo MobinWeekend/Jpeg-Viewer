@@ -105,11 +105,7 @@ pub(super) fn start_sources(
     });
 }
 
-fn scan_masonry_sources(
-    roots: &[PathBuf],
-    recursive: bool,
-    sort: SortMethod,
-) -> Vec<ImageEntry> {
+fn scan_masonry_sources(roots: &[PathBuf], recursive: bool, sort: SortMethod) -> Vec<ImageEntry> {
     let mut entries = Vec::new();
     let mut seen_entries = HashSet::new();
     let mut seen_directories = HashSet::new();
@@ -171,4 +167,3 @@ pub(super) fn busy() -> bool {
         .as_ref()
         .is_some_and(|state| !state.latest.is_empty() || !state.done.is_empty())
 }
-

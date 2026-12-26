@@ -578,10 +578,16 @@ impl ViewerApp {
     fn render_about(ui: &mut egui::Ui) {
         ui.add_space(2.0);
         help_heading(ui, "Credits");
-        help_paragraph(ui, "Created by Mobin Sasanpour. Built with the Rust ecosystem, eframe, and egui, alongside the image decoding and platform libraries listed in the project manifests.");
+        help_paragraph(
+            ui,
+            "Created by Mobin Sasanpour. Built with the Rust ecosystem, eframe, and egui, alongside the image decoding and platform libraries listed in the project manifests.",
+        );
         ui.add_space(10.0);
         help_heading(ui, "Project");
-        help_paragraph(ui, "Source code, releases, issue tracking, and project contributions are hosted on GitHub.");
+        help_paragraph(
+            ui,
+            "Source code, releases, issue tracking, and project contributions are hosted on GitHub.",
+        );
         ui.add_space(7.0);
         ui.horizontal_wrapped(|ui| {
             for (label, url) in [
@@ -820,7 +826,7 @@ impl ViewerApp {
                 ("Ctrl+Shift+C", "Copy file path to clipboard"),
             ],
         );
-            if !matched {
+        if !matched {
             help_paragraph(ui, "No shortcut matches that filter.");
         }
     }
@@ -836,7 +842,10 @@ impl ViewerApp {
                 ("Scroll", "Navigate between images"),
                 ("Ctrl + Scroll", "Zoom in / out"),
                 ("Right Drag", "Zoom in / out"),
-                ("Double-click Left on image", "Fit, then switch between fit and 100%"),
+                (
+                    "Double-click Left on image",
+                    "Fit, then switch between fit and 100%",
+                ),
                 (
                     "Touchpad scroll",
                     "Navigate images; Ctrl + scroll zooms unless inverted in Settings",

@@ -323,7 +323,10 @@ impl ViewerApp {
 
         crate::app::ui::AppMenu::context_menu(&response, |menu| {
             let opened = menu.data(|data| data.get_temp::<String>(opened_for));
-            if opened.as_deref().is_some_and(|opened| opened != entry_id.as_str()) {
+            if opened
+                .as_deref()
+                .is_some_and(|opened| opened != entry_id.as_str())
+            {
                 menu.close();
                 return;
             }

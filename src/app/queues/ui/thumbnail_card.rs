@@ -161,10 +161,8 @@ impl ViewerApp {
             );
         } else if is_archive {
             let icon_size = (image_rect.width().min(image_rect.height()) * 0.62).clamp(16.0, 64.0);
-            let icon_rect = egui::Rect::from_center_size(
-                image_rect.center(),
-                egui::Vec2::splat(icon_size),
-            );
+            let icon_rect =
+                egui::Rect::from_center_size(image_rect.center(), egui::Vec2::splat(icon_size));
             crate::app::ui::paint_svg_icon(
                 ui,
                 icon_rect,

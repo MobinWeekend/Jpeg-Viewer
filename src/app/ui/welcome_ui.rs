@@ -1019,10 +1019,8 @@ fn render_new_tab_card(
         }
     } else if card.kind.contains("archive") {
         let icon_size = preview_rect.width().min(preview_rect.height()) * 0.46;
-        let icon_rect = egui::Rect::from_center_size(
-            preview_rect.center(),
-            egui::Vec2::splat(icon_size),
-        );
+        let icon_rect =
+            egui::Rect::from_center_size(preview_rect.center(), egui::Vec2::splat(icon_size));
         crate::app::ui::paint_svg_icon(
             ui,
             icon_rect,
@@ -1050,11 +1048,7 @@ fn render_new_tab_card(
             preview_rect.left_top() + egui::vec2(6.0, 6.0),
             egui::Vec2::splat(24.0),
         );
-        painter.rect_filled(
-            badge_rect,
-            4.0,
-            egui::Color32::from_black_alpha(170),
-        );
+        painter.rect_filled(badge_rect, 4.0, egui::Color32::from_black_alpha(170));
         crate::app::ui::paint_svg_icon(
             ui,
             badge_rect.shrink(4.0),
@@ -1225,7 +1219,12 @@ fn welcome_preview_entry_at_depth(path: &Path, depth: u8) -> Option<ImageEntry> 
             let (paths, _) = crate::app::queues::read_queue(path).ok()?;
             paths
                 .into_iter()
-                .filter(|item| crate::imaging::visibility::is_in_list(item, crate::imaging::visibility::ListKind::Queue))
+                .filter(|item| {
+                    crate::imaging::visibility::is_in_list(
+                        item,
+                        crate::imaging::visibility::ListKind::Queue,
+                    )
+                })
                 .find_map(|item| welcome_preview_entry_at_depth(&item, depth + 1))
         }
         _ => None,

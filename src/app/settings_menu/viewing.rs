@@ -141,11 +141,7 @@ fn render_main_view_background(app: &mut ViewerApp, ui: &mut egui::Ui) {
                         ui.selectable_value(&mut background, "theme".to_string(), "Follow theme");
                         ui.selectable_value(&mut background, "dark".to_string(), "Dark");
                         ui.selectable_value(&mut background, "light".to_string(), "Light");
-                        ui.selectable_value(
-                            &mut background,
-                            custom_value,
-                            "Custom",
-                        );
+                        ui.selectable_value(&mut background, custom_value, "Custom");
                     });
                 if background.starts_with("custom:#") {
                     let mut color = super::general::parse_setting_color(&background);

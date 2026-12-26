@@ -95,7 +95,11 @@ fn masonry_entry_visible_with(
 }
 
 pub(super) fn masonry_entry_visible(entry: &ImageEntry, focus_entry_id: Option<&str>) -> bool {
-    masonry_entry_visible_with(entry, focus_entry_id, crate::imaging::visibility::is_path_visible)
+    masonry_entry_visible_with(
+        entry,
+        focus_entry_id,
+        crate::imaging::visibility::is_path_visible,
+    )
 }
 
 /// IDs of Masonry entries matching the active text, extension and visibility
@@ -117,9 +121,7 @@ fn filtered_masonry_entry_ids_with(
                 .and_then(|value| value.to_str())
                 .unwrap_or("");
             (extension_filter.is_empty() || extension == extension_filter)
-                && masonry_entry_visible_with(entry, focus_entry_id, |path| {
-                    path_is_visible(path)
-                })
+                && masonry_entry_visible_with(entry, focus_entry_id, |path| path_is_visible(path))
                 && query.matches(entry, tab.masonry_dimensions.get(&entry.get_id()).copied())
         })
         .map(ImageEntry::get_id)
@@ -127,8 +129,7 @@ fn filtered_masonry_entry_ids_with(
 }
 
 pub(super) fn filtered_masonry_entry_ids(tab: &WorkspaceTab) -> HashSet<String> {
-    let apply_visibility =
-        !tab.folder_masonry && crate::imaging::visibility::has_active_filters();
+    let apply_visibility = !tab.folder_masonry && crate::imaging::visibility::has_active_filters();
     filtered_masonry_entry_ids_with(tab, |path| {
         !apply_visibility || crate::imaging::visibility::is_path_visible(path)
     })

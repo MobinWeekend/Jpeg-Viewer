@@ -407,8 +407,10 @@ fn labeled_slider(ui: &mut egui::Ui, label: &str, shown: String, slider: egui::S
     });
     ui.scope(|ui| {
         ui.spacing_mut().slider_width = ui.available_width().max(80.0);
-        ui.add(crate::ui_theme::BorderedSlider::new(slider.show_value(false)))
-            .changed()
+        ui.add(crate::ui_theme::BorderedSlider::new(
+            slider.show_value(false),
+        ))
+        .changed()
     })
     .inner
 }

@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// returned by the directory metadata query. This does not open or read image
 /// contents; dimensions remain lazy until a visible consumer requests them.
 pub fn load_directory_file_infos(path: &Path) -> Vec<IndexedFileInfo> {
-    let filter = crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), path);
+    let filter =
+        crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), path);
     fs::read_dir(path)
         .ok()
         .into_iter()
@@ -62,7 +63,8 @@ pub fn load_directory_images_cancellable(
     let Ok(entries) = fs::read_dir(path) else {
         return Some(Vec::new());
     };
-    let filter = crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), path);
+    let filter =
+        crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), path);
     let mut files = Vec::new();
     for entry in entries {
         if cancellation.load(Ordering::Acquire) {

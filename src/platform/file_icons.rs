@@ -116,12 +116,42 @@ const FILE_TYPES: &[FileType] = &[
     FileType {
         key: "pnm",
         extensions: &["pnm"],
-        mimes: &["image/x-portable-anymap", "image/x-portable-bitmap", "image/x-portable-graymap", "image/x-portable-pixmap"],
+        mimes: &[
+            "image/x-portable-anymap",
+            "image/x-portable-bitmap",
+            "image/x-portable-graymap",
+            "image/x-portable-pixmap",
+        ],
     },
     FileType {
         key: "raw",
-        extensions: &["cr2", "cr3", "nef", "nrw", "arw", "dng", "raf", "orf", "rw2", "pef", "srw", "3fr", "fff", "iiq", "kdc", "mos", "mrw", "rwl", "x3f"],
-        mimes: &["image/x-camera-raw", "image/x-dcraw", "image/x-canon-cr2", "image/x-canon-cr3", "image/x-nikon-nef", "image/x-nikon-nrw", "image/x-sony-arw", "image/x-adobe-dng", "image/x-fuji-raf", "image/x-olympus-orf", "image/x-panasonic-rw2", "image/x-pentax-pef", "image/x-samsung-srw", "image/x-hasselblad-3fr", "image/x-hasselblad-fff", "image/x-phaseone-iiq", "image/x-kodak-kdc", "image/x-leaf-mos", "image/x-minolta-mrw", "image/x-leica-rwl", "image/x-sigma-x3f"],
+        extensions: &[
+            "cr2", "cr3", "nef", "nrw", "arw", "dng", "raf", "orf", "rw2", "pef", "srw", "3fr",
+            "fff", "iiq", "kdc", "mos", "mrw", "rwl", "x3f",
+        ],
+        mimes: &[
+            "image/x-camera-raw",
+            "image/x-dcraw",
+            "image/x-canon-cr2",
+            "image/x-canon-cr3",
+            "image/x-nikon-nef",
+            "image/x-nikon-nrw",
+            "image/x-sony-arw",
+            "image/x-adobe-dng",
+            "image/x-fuji-raf",
+            "image/x-olympus-orf",
+            "image/x-panasonic-rw2",
+            "image/x-pentax-pef",
+            "image/x-samsung-srw",
+            "image/x-hasselblad-3fr",
+            "image/x-hasselblad-fff",
+            "image/x-phaseone-iiq",
+            "image/x-kodak-kdc",
+            "image/x-leaf-mos",
+            "image/x-minolta-mrw",
+            "image/x-leica-rwl",
+            "image/x-sigma-x3f",
+        ],
     },
     FileType {
         key: "zip",
@@ -203,15 +233,18 @@ fn reg_default(key: &str) -> Option<String> {
 /// would return JPEG Viewer's own per-user registration.
 #[cfg(windows)]
 fn system_icon(extensions: &[&str]) -> Option<String> {
-    let usable = |value: &String| value.contains(',') || value.to_ascii_lowercase().ends_with(".ico");
+    let usable =
+        |value: &String| value.contains(',') || value.to_ascii_lowercase().ends_with(".ico");
     extensions.iter().find_map(|extension| {
         let classes = r"HKLM\Software\Classes";
-        reg_default(&format!(r"{classes}\SystemFileAssociations\.{extension}\DefaultIcon"))
-            .filter(usable)
-            .or_else(|| {
-                let prog_id = reg_default(&format!(r"{classes}\.{extension}"))?;
-                reg_default(&format!(r"{classes}\{prog_id}\DefaultIcon")).filter(usable)
-            })
+        reg_default(&format!(
+            r"{classes}\SystemFileAssociations\.{extension}\DefaultIcon"
+        ))
+        .filter(usable)
+        .or_else(|| {
+            let prog_id = reg_default(&format!(r"{classes}\.{extension}"))?;
+            reg_default(&format!(r"{classes}\{prog_id}\DefaultIcon")).filter(usable)
+        })
     })
 }
 
@@ -229,9 +262,9 @@ fn apply(policy: IconPolicy) -> Result<(), String> {
         let prog_id = format!(r"HKCU\Software\Classes\JPEGViewer.{}", file_type.key);
         // Leave alone anything this installation did not register.
         let command = reg_default(&format!(r"{prog_id}\shell\open\command"));
-        if !command.is_some_and(|command| {
-            command.to_lowercase().contains(&executable.to_lowercase())
-        }) {
+        if !command
+            .is_some_and(|command| command.to_lowercase().contains(&executable.to_lowercase()))
+        {
             continue;
         }
 
@@ -251,8 +284,17 @@ fn apply(policy: IconPolicy) -> Result<(), String> {
 
         let icon_key = format!(r"{prog_id}\DefaultIcon");
         if reg_default(&icon_key).as_deref() != Some(wanted.as_str()) {
-            reg(&["add", &icon_key, "/ve", "/t", "REG_EXPAND_SZ", "/d", &wanted, "/f"])
-                .ok_or_else(|| format!("Could not update {icon_key}"))?;
+            reg(&[
+                "add",
+                &icon_key,
+                "/ve",
+                "/t",
+                "REG_EXPAND_SZ",
+                "/d",
+                &wanted,
+                "/f",
+            ])
+            .ok_or_else(|| format!("Could not update {icon_key}"))?;
             changed = true;
         }
     }
@@ -269,7 +311,10 @@ const APP_ID: &str = "com.jpegviewer.JpegViewer";
 
 #[cfg(target_os = "linux")]
 fn command_output(program: &str, args: &[&str]) -> Option<String> {
-    let output = std::process::Command::new(program).args(args).output().ok()?;
+    let output = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .ok()?;
     let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     (output.status.success() && !text.is_empty()).then_some(text)
 }
@@ -318,15 +363,25 @@ fn current_icon_theme() -> Option<String> {
             .ok()
             .or_else(|| Some("Cosmic".to_owned()))
     } else if desktop.contains("XFCE") {
-        command_output("xfconf-query", &["-c", "xsettings", "-p", "/Net/IconThemeName"])
+        command_output(
+            "xfconf-query",
+            &["-c", "xsettings", "-p", "/Net/IconThemeName"],
+        )
     } else {
-        command_output("gsettings", &["get", "org.gnome.desktop.interface", "icon-theme"])
+        command_output(
+            "gsettings",
+            &["get", "org.gnome.desktop.interface", "icon-theme"],
+        )
     }?;
     Some(theme.trim().trim_matches(['\'', '"']).to_owned())
 }
 
 #[cfg(target_os = "linux")]
-fn collect_icon_names(directory: &std::path::Path, depth: u8, names: &mut std::collections::HashSet<String>) {
+fn collect_icon_names(
+    directory: &std::path::Path,
+    depth: u8,
+    names: &mut std::collections::HashSet<String>,
+) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
     };
@@ -346,7 +401,10 @@ fn collect_icon_names(directory: &std::path::Path, depth: u8, names: &mut std::c
 /// `hicolor` is skipped: it holds application-supplied icons, including ours.
 #[cfg(target_os = "linux")]
 fn theme_icon_names() -> std::collections::HashSet<String> {
-    let mut roots: Vec<_> = data_dirs().into_iter().map(|dir| dir.join("icons")).collect();
+    let mut roots: Vec<_> = data_dirs()
+        .into_iter()
+        .map(|dir| dir.join("icons"))
+        .collect();
     roots.extend(dirs::home_dir().map(|home| home.join(".icons")));
 
     let mut names = std::collections::HashSet::new();
@@ -422,7 +480,8 @@ fn apply(policy: IconPolicy) -> Result<(), String> {
     }
     match wanted {
         Some(text) => {
-            std::fs::create_dir_all(mime_dir.join("packages")).map_err(|error| error.to_string())?;
+            std::fs::create_dir_all(mime_dir.join("packages"))
+                .map_err(|error| error.to_string())?;
             std::fs::write(&target, text).map_err(|error| error.to_string())?;
         }
         None => std::fs::remove_file(&target).map_err(|error| error.to_string())?,

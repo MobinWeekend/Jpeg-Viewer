@@ -1,6 +1,6 @@
 //! Toolbar popover with temporary visibility switches.
-use crate::imaging::visibility;
 use crate::app::types::ViewerApp;
+use crate::imaging::visibility;
 use crate::input::shortcuts::{InputBindings, KeyBinding, ViewerCommand};
 use eframe::egui;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,11 +51,16 @@ pub(crate) fn render_home_indicators(ctx: &egui::Context) {
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         for (name, color, hidden) in &headers {
-                            let color = egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
-                            let (rect, response) =
-                                ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                            let color =
+                                egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
+                            let (rect, response) = ui
+                                .allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
                             if *hidden {
-                                ui.painter().circle_stroke(rect.center(), 4.5, egui::Stroke::new(1.5, color));
+                                ui.painter().circle_stroke(
+                                    rect.center(),
+                                    4.5,
+                                    egui::Stroke::new(1.5, color),
+                                );
                             } else {
                                 ui.painter().circle_filled(rect.center(), 5.0, color);
                             }
@@ -197,8 +202,14 @@ fn hardcoded_shortcut_conflict(candidate: &KeyBinding) -> Option<&'static str> {
         (ctrl_no_alt_any_shift(egui::Key::Z), "Edit undo/redo"),
         (ctrl_any(egui::Key::PageUp), "Workspace tab navigation"),
         (ctrl_any(egui::Key::PageDown), "Workspace tab navigation"),
-        (ctrl_shift_any(egui::Key::ArrowLeft), "Workspace tab reordering"),
-        (ctrl_shift_any(egui::Key::ArrowRight), "Workspace tab reordering"),
+        (
+            ctrl_shift_any(egui::Key::ArrowLeft),
+            "Workspace tab reordering",
+        ),
+        (
+            ctrl_shift_any(egui::Key::ArrowRight),
+            "Workspace tab reordering",
+        ),
     ];
     #[cfg(debug_assertions)]
     let reserved = {
@@ -222,10 +233,7 @@ impl ViewerApp {
         // Home previews so late metadata matches are applied by the same loader
         // path as every other visibility rule.
         let completed_tags = super::tag_index::completed_generation();
-        let previous_tags = LAST_COMPLETED_TAG_GENERATION.swap(
-            completed_tags,
-            Ordering::Relaxed,
-        );
+        let previous_tags = LAST_COMPLETED_TAG_GENERATION.swap(completed_tags, Ordering::Relaxed);
         if completed_tags != previous_tags && visibility::needs_tag_index() {
             self.apply_visibility_change();
             ctx.request_repaint();
@@ -265,7 +273,11 @@ impl ViewerApp {
         }
     }
 
-    fn visibility_shortcut_pressed(&self, ctx: &egui::Context, action: visibility::Shortcut) -> bool {
+    fn visibility_shortcut_pressed(
+        &self,
+        ctx: &egui::Context,
+        action: visibility::Shortcut,
+    ) -> bool {
         visibility::engine_enabled()
             && !ctx.egui_wants_keyboard_input()
             && parse_shortcut(&visibility::shortcut(action)).is_some_and(|binding| {
@@ -307,7 +319,11 @@ impl ViewerApp {
             .show(ctx, |ui| {
                 let folders = match self.workspace.active_tab() {
                     Some(tab) => tab_folders(tab),
-                    None => self.current_directory.iter().map(|d| (d.clone(), false)).collect(),
+                    None => self
+                        .current_directory
+                        .iter()
+                        .map(|d| (d.clone(), false))
+                        .collect(),
                 };
                 changed = contents(ui, &folders);
             });
@@ -336,7 +352,10 @@ mod tests {
     #[test]
     fn default_visibility_shortcut_does_not_conflict_with_application_bindings() {
         let binding = parse_shortcut("Ctrl+Shift+H").unwrap();
-        assert_eq!(super::shortcut_conflict(&binding, &Default::default()), None);
+        assert_eq!(
+            super::shortcut_conflict(&binding, &Default::default()),
+            None
+        );
     }
 
     #[test]
@@ -349,12 +368,16 @@ mod tests {
     #[test]
     fn visibility_shortcut_conflicts_with_hardcoded_masonry_bindings() {
         let select_all = parse_shortcut("Ctrl+Shift+A").unwrap();
-        assert!(super::shortcut_conflict(&select_all, &Default::default())
-            .is_some_and(|message| message.contains("select all")));
+        assert!(
+            super::shortcut_conflict(&select_all, &Default::default())
+                .is_some_and(|message| message.contains("select all"))
+        );
 
         let escape = parse_shortcut("Ctrl+Escape").unwrap();
-        assert!(super::shortcut_conflict(&escape, &Default::default())
-            .is_some_and(|message| message.contains("Escape")));
+        assert!(
+            super::shortcut_conflict(&escape, &Default::default())
+                .is_some_and(|message| message.contains("Escape"))
+        );
     }
 
     #[test]
@@ -375,11 +398,16 @@ mod tests {
     #[test]
     fn masonry_search_shortcut_is_reserved_without_overblocking_shifted_variant() {
         let search = parse_shortcut("Ctrl+F").unwrap();
-        assert!(super::shortcut_conflict(&search, &Default::default())
-            .is_some_and(|message| message.contains("Search")));
+        assert!(
+            super::shortcut_conflict(&search, &Default::default())
+                .is_some_and(|message| message.contains("Search"))
+        );
 
         let shifted = parse_shortcut("Ctrl+Shift+F").unwrap();
-        assert_eq!(super::shortcut_conflict(&shifted, &Default::default()), None);
+        assert_eq!(
+            super::shortcut_conflict(&shifted, &Default::default()),
+            None
+        );
     }
 
     #[test]
@@ -394,8 +422,10 @@ mod tests {
     #[test]
     fn debug_build_shortcut_is_reserved() {
         let binding = parse_shortcut("Shift+F12").unwrap();
-        assert!(super::shortcut_conflict(&binding, &Default::default())
-            .is_some_and(|message| message.contains("Debug window")));
+        assert!(
+            super::shortcut_conflict(&binding, &Default::default())
+                .is_some_and(|message| message.contains("Debug window"))
+        );
     }
 }
 
@@ -405,7 +435,11 @@ pub(super) fn show(ui: &mut egui::Ui, tab: &super::WorkspaceTab) -> bool {
         return false;
     }
     let problem = visibility::problem();
-    let label = if problem.is_some() { "Visibility ⚠" } else { "Visibility" };
+    let label = if problem.is_some() {
+        "Visibility ⚠"
+    } else {
+        "Visibility"
+    };
     let mut changed = false;
     // Stays open while switches are changed; the action buttons close it themselves.
     let config = egui::containers::menu::MenuConfig::new()
@@ -501,24 +535,26 @@ fn contents(ui: &mut egui::Ui, folders: &[(std::path::PathBuf, bool)]) -> bool {
         if !rules.is_empty() {
             ui.separator();
             ui.label("Hidden in this folder");
-            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                for rule in &rules {
-                    ui.horizontal(|ui| {
-                        if ui.button("Unhide").clicked() {
-                            match visibility::unhide(rule) {
-                                Ok(()) => changed = true,
-                                Err(error) => eprintln!("Could not unhide: {error}"),
+            egui::ScrollArea::vertical()
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    for rule in &rules {
+                        ui.horizontal(|ui| {
+                            if ui.button("Unhide").clicked() {
+                                match visibility::unhide(rule) {
+                                    Ok(()) => changed = true,
+                                    Err(error) => eprintln!("Could not unhide: {error}"),
+                                }
+                                ui.close();
                             }
-                            ui.close();
-                        }
-                        let name = std::path::Path::new(&rule.path)
-                            .file_name()
-                            .map_or(rule.path.clone(), |n| n.to_string_lossy().into_owned());
-                        ui.label(format!("{name} ({})", rule.header))
-                            .on_hover_text(&rule.path);
-                    });
-                }
-            });
+                            let name = std::path::Path::new(&rule.path)
+                                .file_name()
+                                .map_or(rule.path.clone(), |n| n.to_string_lossy().into_owned());
+                            ui.label(format!("{name} ({})", rule.header))
+                                .on_hover_text(&rule.path);
+                        });
+                    }
+                });
         }
         ui.separator();
         if ui.button("Manage visibility…").clicked() {

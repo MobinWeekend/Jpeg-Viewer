@@ -591,7 +591,12 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::CopyText(path.display().to_string()));
                             menu.close();
                         }
-                        crate::app::tag_badges::menu_in(menu, "Hide under", &targets, path.parent());
+                        crate::app::tag_badges::menu_in(
+                            menu,
+                            "Hide under",
+                            &targets,
+                            path.parent(),
+                        );
                     }
                     ImageEntry::Zip(item) => {
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()

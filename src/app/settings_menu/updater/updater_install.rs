@@ -526,7 +526,13 @@ fn install_downloaded_asset(
             };
             let mut command = Command::new("flatpak-spawn");
             command
-                .args(["--host", "sh", "-c", install_command, "jpeg-viewer-flatpak-update"])
+                .args([
+                    "--host",
+                    "sh",
+                    "-c",
+                    install_command,
+                    "jpeg-viewer-flatpak-update",
+                ])
                 .arg(downloaded_asset);
             run_package_installer(command, "host Flatpak installer", update_dir)?;
             spawn_flatpak_restart()?;

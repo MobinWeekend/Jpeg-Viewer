@@ -43,7 +43,12 @@ impl crate::app::types::ViewerApp {
             .workspace
             .active_tab()
             .filter(|tab| tab.kind == WorkspaceTabKind::Viewer && !self.queue_mode)
-            .map(|tab| (tab.masonry_source_directories.clone(), tab.masonry_source_recursive))
+            .map(|tab| {
+                (
+                    tab.masonry_source_directories.clone(),
+                    tab.masonry_source_recursive,
+                )
+            })
             .unwrap_or_default();
         self.open_masonry_collection(
             self.image_entries.clone(),
@@ -88,7 +93,10 @@ impl crate::app::types::ViewerApp {
             } else if path.is_file() && matches!(extension.as_str(), "jvq" | "txt") {
                 match crate::app::queues::read_queue(path) {
                     Ok((nested, _)) => {
-                        for item in crate::imaging::visibility::paths_in(&nested, crate::imaging::visibility::ListKind::Queue) {
+                        for item in crate::imaging::visibility::paths_in(
+                            &nested,
+                            crate::imaging::visibility::ListKind::Queue,
+                        ) {
                             append_path(&item, entries, seen, depth + 1);
                         }
                         Vec::new()

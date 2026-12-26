@@ -36,7 +36,12 @@ pub(super) fn compositor_available() -> bool {
 fn detect_compositor() -> Option<bool> {
     let (connection, screen) = x11rb::connect(None).ok()?;
     let atom = intern_atom(&connection, format!("_NET_WM_CM_S{screen}").as_bytes())?;
-    let owner = connection.get_selection_owner(atom).ok()?.reply().ok()?.owner;
+    let owner = connection
+        .get_selection_owner(atom)
+        .ok()?
+        .reply()
+        .ok()?
+        .owner;
     Some(owner != x11rb::NONE)
 }
 

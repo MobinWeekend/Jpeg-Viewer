@@ -72,10 +72,7 @@ impl crate::app::types::ViewerApp {
             // The Viewer receives the entire Masonry collection, so carry its
             // explicit source provenance with it. Curated collections (Queue,
             // Favorites, selected files) have no roots and remain exact lists.
-            viewer.set_masonry_source_directories(
-                source_directories.clone(),
-                source_recursive,
-            );
+            viewer.set_masonry_source_directories(source_directories.clone(), source_recursive);
             viewer.zoom = 1.0;
             viewer.pan = egui::Vec2::ZERO;
             viewer.fit_to_window = true;

@@ -80,7 +80,10 @@ impl VisibilityAutoReload {
         self.last_roots_refresh = Some(Instant::now());
         if self.roots == roots && self.watch_interval_secs == watch_interval_secs {
             if roots.is_empty()
-                || self.worker.as_ref().is_some_and(|worker| !worker.is_finished())
+                || self
+                    .worker
+                    .as_ref()
+                    .is_some_and(|worker| !worker.is_finished())
                 || self
                     .last_start_attempt
                     .as_ref()
@@ -114,19 +117,14 @@ impl VisibilityAutoReload {
                     if !wait_for_poll(&shared_generation, generation, interval) {
                         break;
                     }
-                    let changed = update_snapshot(
-                        &roots,
-                        &mut snapshot,
-                        &shared_generation,
-                        generation,
-                    );
+                    let changed =
+                        update_snapshot(&roots, &mut snapshot, &shared_generation, generation);
                     if !changed.is_empty() {
                         let _ = sender.send((generation, changed));
                         repaint.request_repaint();
                     }
                 }
-            })
-        {
+            }) {
             Ok(worker) => self.worker = Some(worker),
             Err(error) => eprintln!("Could not start visibility filesystem watcher: {error}"),
         }
@@ -313,7 +311,9 @@ fn normalize_roots(roots: Vec<(PathBuf, bool)>) -> Vec<WatchRoot> {
 }
 
 fn wait_for_poll(generation: &AtomicU64, expected: u64, interval: Duration) -> bool {
-    let steps = interval.as_millis().div_ceil(STOP_CHECK_INTERVAL.as_millis());
+    let steps = interval
+        .as_millis()
+        .div_ceil(STOP_CHECK_INTERVAL.as_millis());
     for _ in 0..steps.max(1) {
         if generation.load(Ordering::Acquire) != expected {
             return false;
@@ -356,7 +356,13 @@ fn build_snapshot(roots: &[WatchRoot], generation: &AtomicU64, expected: u64) ->
         if generation.load(Ordering::Acquire) != expected {
             break;
         }
-        refresh_subtree(&root.path, root.recursive, &mut snapshot, generation, expected);
+        refresh_subtree(
+            &root.path,
+            root.recursive,
+            &mut snapshot,
+            generation,
+            expected,
+        );
     }
     snapshot
 }
@@ -483,19 +489,34 @@ mod tests {
             (root.clone(), true),
             (nested, false),
         ]);
-        assert_eq!(normalized, vec![WatchRoot { path: root, recursive: true }]);
+        assert_eq!(
+            normalized,
+            vec![WatchRoot {
+                path: root,
+                recursive: true
+            }]
+        );
     }
 
     #[test]
     fn marker_creation_and_removal_are_detected() {
         let root = temp_directory("marker");
         let generation = AtomicU64::new(1);
-        let roots = vec![WatchRoot { path: root.clone(), recursive: false }];
+        let roots = vec![WatchRoot {
+            path: root.clone(),
+            recursive: false,
+        }];
         let mut snapshot = build_snapshot(&roots, &generation, 1);
         fs::write(root.join(".hidden"), "image.jpg\n").unwrap();
-        assert_eq!(update_snapshot(&roots, &mut snapshot, &generation, 1), vec![root.clone()]);
+        assert_eq!(
+            update_snapshot(&roots, &mut snapshot, &generation, 1),
+            vec![root.clone()]
+        );
         fs::remove_file(root.join(".hidden")).unwrap();
-        assert_eq!(update_snapshot(&roots, &mut snapshot, &generation, 1), vec![root.clone()]);
+        assert_eq!(
+            update_snapshot(&roots, &mut snapshot, &generation, 1),
+            vec![root.clone()]
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -528,10 +549,16 @@ mod tests {
         let nested = root.join("nested");
         fs::create_dir_all(&nested).unwrap();
         let generation = AtomicU64::new(1);
-        let roots = vec![WatchRoot { path: root.clone(), recursive: true }];
+        let roots = vec![WatchRoot {
+            path: root.clone(),
+            recursive: true,
+        }];
         let mut snapshot = build_snapshot(&roots, &generation, 1);
         fs::write(nested.join(".nomedia"), "").unwrap();
-        assert_eq!(update_snapshot(&roots, &mut snapshot, &generation, 1), vec![nested]);
+        assert_eq!(
+            update_snapshot(&roots, &mut snapshot, &generation, 1),
+            vec![nested]
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -539,12 +566,18 @@ mod tests {
     fn recursive_snapshot_discovers_new_subdirectories() {
         let root = temp_directory("new-subdirectory");
         let generation = AtomicU64::new(1);
-        let roots = vec![WatchRoot { path: root.clone(), recursive: true }];
+        let roots = vec![WatchRoot {
+            path: root.clone(),
+            recursive: true,
+        }];
         let mut snapshot = build_snapshot(&roots, &generation, 1);
         let nested = root.join("new");
         fs::create_dir(&nested).unwrap();
         fs::write(nested.join(".hidden"), "new.jpg\n").unwrap();
-        assert_eq!(update_snapshot(&roots, &mut snapshot, &generation, 1), vec![root.clone()]);
+        assert_eq!(
+            update_snapshot(&roots, &mut snapshot, &generation, 1),
+            vec![root.clone()]
+        );
         assert!(snapshot.contains_key(&nested));
         fs::remove_dir_all(root).unwrap();
     }

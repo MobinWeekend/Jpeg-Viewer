@@ -252,7 +252,12 @@ impl ViewerApp {
         let visible_count = self
             .queue_paths
             .iter()
-            .filter(|path| crate::imaging::visibility::is_in_list(path, crate::imaging::visibility::ListKind::Queue))
+            .filter(|path| {
+                crate::imaging::visibility::is_in_list(
+                    path,
+                    crate::imaging::visibility::ListKind::Queue,
+                )
+            })
             .count();
         let entry_size = self.queue_header(ui, ctx, visible_count);
 
@@ -260,11 +265,12 @@ impl ViewerApp {
         // entries. Derive the displayed rows after that UI has had a chance to
         // change the saved queue.
         let current = self.current_queue_index();
-        let visible_entries = filter_queue_entries(
-            &self.queue_paths,
-            current,
-            |path| crate::imaging::visibility::is_in_list(path, crate::imaging::visibility::ListKind::Queue),
-        );
+        let visible_entries = filter_queue_entries(&self.queue_paths, current, |path| {
+            crate::imaging::visibility::is_in_list(
+                path,
+                crate::imaging::visibility::ListKind::Queue,
+            )
+        });
 
         if self.queue_paths.is_empty() {
             self.queue_empty_state(ui);
@@ -292,9 +298,8 @@ impl ViewerApp {
                     .position(|(queue_index, _)| *queue_index == index)
             });
             let last_current_id = egui::Id::unique("queue_sidebar_last_current");
-            let follow_current =
-                ui.data(|data| data.get_temp::<Option<usize>>(last_current_id))
-                    != Some(current_visible_index);
+            let follow_current = ui.data(|data| data.get_temp::<Option<usize>>(last_current_id))
+                != Some(current_visible_index);
             ui.data_mut(|data| data.insert_temp(last_current_id, current_visible_index));
             virtual_card_grid(
                 ui,
@@ -356,16 +361,8 @@ impl ViewerApp {
                                     .get(visible_index + 1)
                                     .map(|(queue_index, _)| *queue_index);
                                 for (n, (label, tooltip, action)) in [
-                                    (
-                                        "⏶",
-                                        "Move up",
-                                        previous_visible.map(|target| (0, target)),
-                                    ),
-                                    (
-                                        "⏷",
-                                        "Move down",
-                                        next_visible.map(|target| (1, target)),
-                                    ),
+                                    ("⏶", "Move up", previous_visible.map(|target| (0, target))),
+                                    ("⏷", "Move down", next_visible.map(|target| (1, target))),
                                     ("✕", "Remove from queue", Some((2, *index))),
                                 ]
                                 .into_iter()
@@ -549,7 +546,10 @@ impl ViewerApp {
         let (columns, card_size) =
             fit_cards(available, self.settings_manager.get().favorites_entry_size);
         let card_height = entry_card_height(card_size, entry_size);
-        let shown = crate::imaging::visibility::paths_in(&self.favorite_paths, crate::imaging::visibility::ListKind::Favorites);
+        let shown = crate::imaging::visibility::paths_in(
+            &self.favorite_paths,
+            crate::imaging::visibility::ListKind::Favorites,
+        );
         virtual_card_grid(
             ui,
             "favorites_sidebar_items",
@@ -616,7 +616,8 @@ impl ViewerApp {
             if path.is_dir() {
                 added += usize::from(self.add_queue_path(path));
             } else if path.is_file()
-                && (is_supported_image(&path) || crate::imaging::helpers::is_supported_archive(&path))
+                && (is_supported_image(&path)
+                    || crate::imaging::helpers::is_supported_archive(&path))
             {
                 added += usize::from(self.add_queue_path(path));
             } else {
@@ -657,10 +658,7 @@ mod tests {
 
     #[test]
     fn queue_sidebar_keeps_the_explicitly_viewed_hidden_entry() {
-        let paths = [
-            PathBuf::from("hidden.jpg"),
-            PathBuf::from("visible.jpg"),
-        ];
+        let paths = [PathBuf::from("hidden.jpg"), PathBuf::from("visible.jpg")];
 
         let shown = filter_queue_entries(&paths, Some(0), |_| false);
 

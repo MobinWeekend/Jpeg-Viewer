@@ -82,11 +82,8 @@ fn queue_playback_entries(
             continue;
         }
 
-        let root_entries = collect_saved_path_entries(
-            path,
-            crate::imaging::visibility::ListKind::Queue,
-            picked,
-        );
+        let root_entries =
+            collect_saved_path_entries(path, crate::imaging::visibility::ListKind::Queue, picked);
         if picked_index.is_some_and(|picked_index| queue_index < picked_index) {
             target_index = target_index.saturating_add(root_entries.len());
         }
@@ -311,7 +308,8 @@ fn sorted_directory_entries(folder: &Path) -> std::vec::IntoIter<fs::DirEntry> {
         .flatten()
         .filter_map(Result::ok)
         .collect();
-    let filter = crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), folder);
+    let filter =
+        crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), folder);
     entries.retain(|e| filter.is_visible(&e.path(), e.path().is_dir()));
     entries.sort_by_key(|entry| entry.path());
     entries.into_iter()
@@ -339,7 +337,10 @@ fn collect_folder_images_impl(
         let Ok(entries) = fs::read_dir(&folder) else {
             continue;
         };
-        let filter = crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), &folder);
+        let filter = crate::imaging::visibility::DirFilter::new(
+            crate::imaging::visibility::config(),
+            &folder,
+        );
         for entry in entries {
             if cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)) {
                 return None;
@@ -570,9 +571,8 @@ impl ViewerApp {
         if let Some(path) = path {
             self.toggle_favorite_path(path);
         } else {
-            self.queue_status = Some(
-                "Only filesystem images and archive containers can be favorites.".into(),
-            );
+            self.queue_status =
+                Some("Only filesystem images and archive containers can be favorites.".into());
         }
     }
 
@@ -628,10 +628,8 @@ impl ViewerApp {
                 .into(),
             );
         } else {
-            self.queue_status = Some(
-                "Only filesystem images and archive containers can be queued."
-                    .into(),
-            );
+            self.queue_status =
+                Some("Only filesystem images and archive containers can be queued.".into());
         }
     }
 
@@ -690,7 +688,8 @@ impl ViewerApp {
             queue_playback_entries(&self.queue_paths, picked_index);
         if entries.is_empty() {
             self.queue_status = Some(
-                "Queue has no readable images. Entries may be empty, unavailable or excluded.".into(),
+                "Queue has no readable images. Entries may be empty, unavailable or excluded."
+                    .into(),
             );
             return false;
         }
@@ -970,7 +969,6 @@ mod startup_restore_cancellation_tests {
     }
 }
 
-
 #[cfg(test)]
 mod queue_visibility_recovery_tests {
     use super::queue_resume_index;
@@ -1000,7 +998,10 @@ mod queue_visibility_recovery_tests {
     #[test]
     fn archive_entries_use_the_container_path_as_the_queue_root() {
         let entry = zip_member("archive.zip", "nested/photo.jpg");
-        assert_eq!(super::queue_entry_source_path(&entry), Path::new("archive.zip"));
+        assert_eq!(
+            super::queue_entry_source_path(&entry),
+            Path::new("archive.zip")
+        );
     }
 
     #[test]
@@ -1049,12 +1050,10 @@ mod queue_visibility_recovery_tests {
         let visible = vec![file("a.jpg"), file("d.jpg")];
         assert_eq!(
             queue_resume_index(
-                &[
-                    "a.jpg", "b.jpg", "c.jpg", "d.jpg",
-                ]
-                .into_iter()
-                .map(PathBuf::from)
-                .collect::<Vec<_>>(),
+                &["a.jpg", "b.jpg", "c.jpg", "d.jpg",]
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect::<Vec<_>>(),
                 &previous,
                 1,
                 Some(&(PathBuf::from("b.jpg"), 0)),

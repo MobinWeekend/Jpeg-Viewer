@@ -16,11 +16,11 @@ mod metainfo;
 mod navigation_ui;
 mod overlay;
 mod svg_icons;
+pub(crate) mod theme_assets;
 mod toast;
+pub(crate) mod tricks;
 mod view_menu;
 mod visibility_recovery;
-pub(crate) mod theme_assets;
-pub(crate) mod tricks;
 mod welcome_ui;
 mod window_frame;
 
@@ -46,13 +46,13 @@ pub use overlay::{
     custom_titlebar_height, render_overlay_ui, reserve_custom_titlebar_space, toolbar_frame,
     update_overlay_visibility,
 };
-pub(crate) use view_menu::switch_row;
+pub(crate) use svg_icons::{SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon};
 pub(crate) use toast::{notify, show_toasts};
+pub(crate) use view_menu::switch_row;
 pub(crate) use visibility_recovery::{
     render as render_visibility_recovery,
     render_secondary_viewport_shield as render_visibility_recovery_shield,
 };
-pub(crate) use svg_icons::{SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon};
 
 /// Return a viewport-local rectangle for effects that must stay attached to the
 /// window. `ViewportInfo::inner_rect` can carry a desktop-space origin; using it

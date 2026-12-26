@@ -126,7 +126,6 @@ pub(crate) fn render(app: &mut ViewerApp, ctx: &egui::Context) {
     }
 }
 
-
 /// Dim secondary native viewports while the main recovery decision is pending.
 /// The recovery actions live in the main window; child windows only explain
 /// where the user must resolve the damaged settings file.

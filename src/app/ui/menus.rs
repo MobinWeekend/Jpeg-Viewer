@@ -118,8 +118,8 @@ impl AppMenu {
         add_contents: impl FnOnce(&mut egui::Ui) -> R,
     ) {
         let ctx = ui.ctx().clone();
-        let config = menu_config(&ctx)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let config =
+            menu_config(&ctx).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         let result = egui::containers::menu::SubMenuButton::new(label)
             .config(config)
             .ui(ui, |ui| {

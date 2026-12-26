@@ -53,7 +53,10 @@ pub(crate) fn current() -> Option<PathBuf> {
 /// so another tab's entries are never overwritten.
 /// `targets` are the items just changed by a right-click menu.
 pub(crate) fn request_refresh(targets: &[PathBuf]) {
-    gate().refresh.get_or_insert_default().extend_from_slice(targets);
+    gate()
+        .refresh
+        .get_or_insert_default()
+        .extend_from_slice(targets);
 }
 
 pub(crate) fn take_refresh() -> Option<Vec<PathBuf>> {
@@ -84,7 +87,12 @@ fn show_for_session(reasons: &[Reason]) {
 }
 
 impl ViewerApp {
-    pub(crate) fn render_blocked_page(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, path: &Path) {
+    pub(crate) fn render_blocked_page(
+        &mut self,
+        ctx: &egui::Context,
+        ui: &mut egui::Ui,
+        path: &Path,
+    ) {
         let reasons = visibility::path_reasons(path);
         let mut tags = Vec::new();
         for reason in &reasons {
@@ -137,18 +145,19 @@ impl ViewerApp {
             self.refresh_queue_playback(ctx);
             return;
         }
-        let Some(directory) = self.current_directory.clone() else { return };
-        let Some(current) = self.current_image_path.clone() else { return };
-        let shown = |p: &Path| {
-            visibility::is_path_visible(p) || gate().allowed_once.as_deref() == Some(p)
+        let Some(directory) = self.current_directory.clone() else {
+            return;
         };
+        let Some(current) = self.current_image_path.clone() else {
+            return;
+        };
+        let shown =
+            |p: &Path| visibility::is_path_visible(p) || gate().allowed_once.as_deref() == Some(p);
         if !shown(&current) {
             // The current file was just hidden. Drop what is now hidden and go
             // to the next image of the same collection, without reloading it
             // from a folder.
-            let kept = |entry: &ImageEntry| {
-                !matches!(entry, ImageEntry::File(p) if !shown(p))
-            };
+            let kept = |entry: &ImageEntry| !matches!(entry, ImageEntry::File(p) if !shown(p));
             let before = self
                 .image_entries
                 .iter()

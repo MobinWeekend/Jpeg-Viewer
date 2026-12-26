@@ -3,8 +3,8 @@
 mod advanced;
 mod copy_buttons;
 mod external_themes;
-mod hidden_items;
 pub mod general;
+mod hidden_items;
 mod look;
 mod search;
 mod settings_file;
@@ -946,7 +946,10 @@ fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if crate::app::ui::button(ui, "Save and close").clicked() {
-                    match app.save_visibility_draft().and_then(|()| app.settings_manager.save_if_dirty()) {
+                    match app
+                        .save_visibility_draft()
+                        .and_then(|()| app.settings_manager.save_if_dirty())
+                    {
                         Ok(()) => {
                             app.finish_settings_window();
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

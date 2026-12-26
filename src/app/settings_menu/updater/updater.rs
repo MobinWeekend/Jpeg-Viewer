@@ -202,8 +202,7 @@ impl Updater {
         if let Some(status) = result {
             if matches!(
                 &status,
-                UpdateInstallStatus::Restarting
-                    | UpdateInstallStatus::Failed { .. }
+                UpdateInstallStatus::Restarting | UpdateInstallStatus::Failed { .. }
             ) {
                 self.install_receiver = None;
             }

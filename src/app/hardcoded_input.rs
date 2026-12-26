@@ -616,13 +616,12 @@ impl ViewerApp {
             && !dropped_on_favorites;
         let expanded_folder_drop =
             recursive_folder_drop && dropped_paths.iter().any(|path| path.is_dir());
-        let recursive_source_roots = if expanded_folder_drop
-            && dropped_paths.iter().all(|path| path.is_dir())
-        {
-            dropped_paths.clone()
-        } else {
-            Vec::new()
-        };
+        let recursive_source_roots =
+            if expanded_folder_drop && dropped_paths.iter().all(|path| path.is_dir()) {
+                dropped_paths.clone()
+            } else {
+                Vec::new()
+            };
         let paths: Vec<PathBuf> = if recursive_folder_drop {
             dropped_paths
                 .into_iter()

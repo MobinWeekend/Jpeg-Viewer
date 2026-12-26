@@ -19,7 +19,8 @@ pub(crate) fn paint_bar(painter: &egui::Painter, rect: egui::Rect, path: &Path) 
     let height = rect.height() / tags.len().max(1) as f32;
     for (index, tag) in tags.iter().enumerate() {
         let top = rect.top() + height * index as f32;
-        let segment = egui::Rect::from_min_size(egui::pos2(rect.left(), top), egui::vec2(4.0, height));
+        let segment =
+            egui::Rect::from_min_size(egui::pos2(rect.left(), top), egui::vec2(4.0, height));
         painter.rect_filled(segment, 0.0, color(tag));
     }
 }
@@ -33,7 +34,12 @@ pub(crate) fn paint_dots(ui: &egui::Ui, rect: egui::Rect, path: &Path) {
     let mut center = rect.left_bottom() + egui::vec2(10.0, -10.0);
     let painter = ui.painter();
     for tag in tags.iter().take(DOTS) {
-        painter.circle(center, 5.0, color(tag), egui::Stroke::new(1.0, egui::Color32::WHITE));
+        painter.circle(
+            center,
+            5.0,
+            color(tag),
+            egui::Stroke::new(1.0, egui::Color32::WHITE),
+        );
         center.x += 13.0;
     }
     if tags.len() > DOTS {
@@ -46,12 +52,16 @@ pub(crate) fn paint_dots(ui: &egui::Ui, rect: egui::Rect, path: &Path) {
             egui::FontId::proportional(13.0),
             egui::Color32::WHITE,
         );
-        ui.interact(area, ui.scope_id().with(("tags", path)), egui::Sense::hover())
-            .on_hover_ui(|ui| {
-                for tag in tags.iter() {
-                    ui.colored_label(color(tag), format!("● {}", tag.name));
-                }
-            });
+        ui.interact(
+            area,
+            ui.scope_id().with(("tags", path)),
+            egui::Sense::hover(),
+        )
+        .on_hover_ui(|ui| {
+            for tag in tags.iter() {
+                ui.colored_label(color(tag), format!("● {}", tag.name));
+            }
+        });
     }
 }
 
@@ -63,7 +73,9 @@ pub(crate) fn menu(ui: &mut egui::Ui, paths: &[PathBuf]) {
 /// The same submenu with a context-specific label, such as an archive action.
 pub(crate) fn menu_with_title(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
     let folder = match paths {
-        [path] if path.is_file() && !crate::imaging::helpers::is_supported_archive(path) => path.parent(),
+        [path] if path.is_file() && !crate::imaging::helpers::is_supported_archive(path) => {
+            path.parent()
+        }
         _ => None,
     };
     menu_in(ui, title, paths, folder);
@@ -82,7 +94,10 @@ pub(crate) fn menu_in(ui: &mut egui::Ui, title: &str, paths: &[PathBuf], folder:
         let mut unhide = None;
         if let Some(folder) = hidden_folder {
             crate::app::ui::AppMenu::toggle_submenu(ui, "Unhide", |ui| {
-                if ui.add_enabled(items, egui::Button::new("This selection")).clicked() {
+                if ui
+                    .add_enabled(items, egui::Button::new("This selection"))
+                    .clicked()
+                {
                     unhide = Some(paths.to_vec());
                 }
                 if ui.button("Its folder").clicked() {

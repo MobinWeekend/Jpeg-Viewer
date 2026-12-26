@@ -811,7 +811,11 @@ fn highlight(label: &str, token: &[char], score: u32, highlights: &mut [bool]) {
         });
     }
     for (start, length) in ranges {
-        highlights.iter_mut().skip(start).take(length).for_each(|h| *h = true);
+        highlights
+            .iter_mut()
+            .skip(start)
+            .take(length)
+            .for_each(|h| *h = true);
     }
 }
 
@@ -934,8 +938,7 @@ fn result_row(ui: &mut egui::Ui, hit: &SearchHit, selected: bool) -> egui::Respo
 
     let text_left = rect.left() + 40.0;
     let text_width = (rect.right() - text_left - 10.0).max(1.0);
-    let title_font =
-        egui::FontId::proportional(crate::ui_theme::scaled_text_size(ui.ctx(), 13.5));
+    let title_font = egui::FontId::proportional(crate::ui_theme::scaled_text_size(ui.ctx(), 13.5));
     let mut title = egui::text::LayoutJob::default();
     for (character, &highlighted) in hit.entry.label.chars().zip(&hit.highlights) {
         let mut format = egui::TextFormat {
@@ -961,15 +964,13 @@ fn result_row(ui: &mut egui::Ui, hit: &SearchHit, selected: bool) -> egui::Respo
     if !hit.reasons.is_empty() {
         detail.push_str(&format!("  (matches {})", hit.reasons.join(", ")));
     }
-    ui.painter()
-        .with_clip_rect(rect.shrink(2.0))
-        .text(
-            egui::pos2(text_left, rect.bottom() - 13.0),
-            egui::Align2::LEFT_CENTER,
-            detail,
-            egui::FontId::proportional(crate::ui_theme::scaled_text_size(ui.ctx(), 11.0)),
-            visuals.weak_text_color(),
-        );
+    ui.painter().with_clip_rect(rect.shrink(2.0)).text(
+        egui::pos2(text_left, rect.bottom() - 13.0),
+        egui::Align2::LEFT_CENTER,
+        detail,
+        egui::FontId::proportional(crate::ui_theme::scaled_text_size(ui.ctx(), 11.0)),
+        visuals.weak_text_color(),
+    );
 
     response.widget_info(|| {
         egui::WidgetInfo::labeled(

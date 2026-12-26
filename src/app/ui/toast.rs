@@ -73,11 +73,9 @@ pub(crate) fn show_toasts(app: &mut ViewerApp, ctx: &egui::Context) {
                         .show(ui, |ui| {
                             ui.set_max_width(420.0);
                             ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(&toast.message).color(color),
-                                )
-                                .wrap()
-                                .selectable(false),
+                                egui::Label::new(egui::RichText::new(&toast.message).color(color))
+                                    .wrap()
+                                    .selectable(false),
                             );
                         });
                     ui.add_space(6.0);

@@ -87,7 +87,8 @@ fn neighbor(entry: &ImageEntry, shown: &[ImageEntry], step: isize) -> Option<Ima
         return None;
     };
     let parent = path.parent()?;
-    let filter = crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), parent);
+    let filter =
+        crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), parent);
     let mut files: Vec<_> = std::fs::read_dir(parent)
         .ok()?
         .filter_map(|item| item.ok().map(|item| item.path()))
@@ -145,7 +146,11 @@ pub(super) fn view_menu(ui: &mut egui::Ui, manager: &mut crate::settings::Settin
     AppMenu::menu_button(ui, "View ⏷", |menu| {
         let settings = manager.get().clone();
         menu.label(egui::RichText::new("Scaling").weak().small());
-        for (value, label) in [("nearest", "Sharp"), ("linear", "Smooth"), ("mipmap", "Best")] {
+        for (value, label) in [
+            ("nearest", "Sharp"),
+            ("linear", "Smooth"),
+            ("mipmap", "Best"),
+        ] {
             if AppMenu::item_selected(menu, settings.texture_filter == value, label).clicked() {
                 let _ = manager.update(|settings| settings.texture_filter = value.to_owned());
                 filter_changed = true;
