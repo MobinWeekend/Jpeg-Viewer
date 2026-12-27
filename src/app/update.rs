@@ -201,23 +201,6 @@ impl eframe::App for ViewerApp {
         // Indexing process so ui would load fast
         self.process_indexing();
         self.process_printing(ctx);
-        // Initialize logo texture
-        if self.logo_texture.is_none() {
-            match image::load_from_memory(include_bytes!("../../assets/icons/icon.ico")) {
-                Ok(img) => {
-                    let image = img.into_rgba8();
-                    let size = [image.width() as usize, image.height() as usize];
-                    let color_image =
-                        egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-                    self.logo_texture =
-                        Some(ctx.load_texture("logo", color_image, Default::default()));
-                }
-                Err(e) => {
-                    eprintln!("Failed to load logo icon: {}. Using fallback.", e);
-                }
-            }
-        }
-
         // Load frame limiter settings on first run
         if self.max_fps == 0.0 && self.idle_fps_limit == 0.0 {
             self.load_frame_limiter_settings();

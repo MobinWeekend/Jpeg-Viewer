@@ -234,20 +234,11 @@ impl ViewerApp {
                                     .show(page, |hero| {
                                         hero.set_min_width((content_width - 42.0).max(0.0));
                                         hero.horizontal(|hero| {
-                                            if let Some(icon) = &self.logo_texture {
-                                                hero.image((icon.id(), egui::vec2(140.0, 140.0)));
-                                            } else {
-                                                let (logo_rect, _) = hero.allocate_exact_size(
-                                                    egui::vec2(160.0, 160.0),
-                                                    egui::Sense::hover(),
-                                                );
-                                                crate::app::ui::paint_svg_icon(
-                                                    hero,
-                                                    logo_rect,
-                                                    crate::app::ui::SvgIcon::AppLogo,
-                                                    hero.visuals().text_color(),
-                                                );
-                                            }
+                                            let (logo_rect, _) = hero.allocate_exact_size(
+                                                egui::vec2(140.0, 140.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            crate::app::ui::paint_application_icon(hero, logo_rect);
                                             hero.add_space(22.0);
                                             hero.vertical(|content| {
                                                 content.set_min_width((content.available_width()).max(1.0));

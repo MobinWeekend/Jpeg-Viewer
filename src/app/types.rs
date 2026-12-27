@@ -222,6 +222,7 @@ pub struct ViewerApp {
     pub is_preview: bool,
     /// True when the user explicitly requested full RAW sensor development.
     pub showing_raw_developed: bool,
+    pub(crate) svg_view: super::svg_view::SvgView,
     pub image_error: Option<String>,
 
     // ====== IMAGE VIEW ======
@@ -374,8 +375,6 @@ pub struct ViewerApp {
     pub input_bindings: InputBindings,
 
     // ====== UI ======
-    pub logo_texture: Option<egui::TextureHandle>,
-
     pub show_delete_confirmation: bool,
     pub delete_key_was_pressed: bool,
 
@@ -729,6 +728,7 @@ impl ViewerApp {
             is_gif: false,
             is_preview: false,
             showing_raw_developed: false,
+            svg_view: Default::default(),
             image_error: None,
 
             // ====== IMAGE VIEW ======
@@ -854,8 +854,6 @@ impl ViewerApp {
             input_bindings: InputBindings::default(),
 
             // ====== UI ======
-            logo_texture: None,
-
             show_delete_confirmation: false,
             delete_key_was_pressed: false,
 

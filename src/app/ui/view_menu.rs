@@ -144,7 +144,8 @@ impl ViewerApp {
             ctx,
             crate::app::constants::BTN_GSIZE * TOOLBAR_ICON_MULTIPLIER,
         );
-        let button = match crate::app::ui::svg_icons::svg_icon_texture(ctx, SvgIcon::OpenFile) {
+        let button = match crate::app::ui::svg_icons::svg_icon_texture(ctx, SvgIcon::OpenFile, side)
+        {
             Some(texture) => egui::Button::image(
                 egui::Image::from_texture((texture.id(), egui::Vec2::splat(side)))
                     .fit_to_exact_size(egui::Vec2::splat(side)),

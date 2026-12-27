@@ -24,6 +24,7 @@ pub(crate) mod queues;
 pub(crate) mod settings_menu;
 mod sharing;
 pub(crate) mod slideshow;
+mod svg_view;
 mod tag_badges;
 mod texture_mipmap;
 mod theme_editor;

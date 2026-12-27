@@ -1,9 +1,9 @@
 # UI SVG icons
 
 These are the editable source assets for the application's custom-drawn UI icons.
-They are embedded into the executable at compile time and rasterized by the
-project's existing `resvg` dependency when first used. The resulting textures
-are cached per egui context and tinted with the active theme's text/foreground
+They are embedded into the executable at compile time and rendered by the
+project's existing `resvg` dependency at the exact pixel size they are drawn
+at. The resulting textures are cached per size and tinted with the active theme's text/foreground
 color.
 
 ## Asset conventions
@@ -18,7 +18,7 @@ color.
 
 | File | UI purpose |
 |---|---|
-| `app-logo.svg` | Fallback mark shown while the application logo texture is unavailable |
+| `app-logo.svg` | Application logo on the Home page and in the Help window |
 | `hamburger.svg` | Main application menu button |
 | `navigation-previous.svg`, `navigation-next.svg` | Main-view image navigation |
 | `zoom-in.svg`, `zoom-out.svg` | Incremental zoom controls |

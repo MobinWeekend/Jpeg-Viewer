@@ -6,9 +6,6 @@ pub const MAX_TILE_SIZE: u32 = 16384;
 /// Button global size
 pub const BTN_GSIZE: f32 = 25.0;
 
-/// Icon rasterization size, a bit higher than global button size to be sharper at higher dpi
-pub const ICON_RASTER_SIZE: u32 = 30;
-
 // Shared ordinary-button sizing policy. Theme files control visual appearance;
 // these application-owned values control physical sizing.
 pub const BTN_STANDARD_HEIGHT_MULTIPLIER: f32 = 1.0;

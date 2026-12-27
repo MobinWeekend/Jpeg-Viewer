@@ -132,7 +132,7 @@ impl AppMenu {
             menu_config(&ctx).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         let size = egui::Vec2::splat(menu_metrics(&ctx).icon_size);
         let image = icon
-            .and_then(|icon| svg_icon_texture(&ctx, icon))
+            .and_then(|icon| svg_icon_texture(&ctx, icon, size.x))
             .map(|texture| egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size));
         let submenu = if let Some(image) = image {
             egui::containers::menu::SubMenuButton::from_button(
@@ -277,7 +277,7 @@ impl AppMenu {
         label: impl Into<egui::WidgetText>,
     ) -> egui::Response {
         let metrics = menu_metrics(ui.ctx());
-        let image = svg_icon_texture(ui.ctx(), icon).map(|texture| {
+        let image = svg_icon_texture(ui.ctx(), icon, metrics.icon_size).map(|texture| {
             let size = egui::vec2(metrics.icon_size, metrics.icon_size);
             egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size)
         });
@@ -296,7 +296,7 @@ impl AppMenu {
     /// The hover text is also assigned as the accessible name.
     pub(crate) fn icon_action(ui: &mut egui::Ui, icon: SvgIcon, label: &str) -> egui::Response {
         let metrics = menu_metrics(ui.ctx());
-        let image = svg_icon_texture(ui.ctx(), icon).map(|texture| {
+        let image = svg_icon_texture(ui.ctx(), icon, metrics.icon_size).map(|texture| {
             let size = egui::vec2(metrics.icon_size, metrics.icon_size);
             egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size)
         });

@@ -578,7 +578,21 @@ impl ViewerApp {
                 let texture_options = self.get_texture_options();
                 let mipmap_upload_budget = std::sync::Arc::clone(&self.mipmap_upload_budget);
 
-                if let Some(vt) = &mut self.virtual_texture {
+                // Very large SVGs load as tiles; the vector layer replaces them.
+                let vector_layer = self.svg_vector_layer(
+                    ctx,
+                    egui::TextureId::default(),
+                    virtual_image_rect,
+                    image_clip_rect,
+                );
+                if let Some((vector_id, vector_rect)) = vector_layer {
+                    ui.painter().with_clip_rect(image_clip_rect).image(
+                        vector_id,
+                        vector_rect,
+                        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE),
+                        egui::Color32::WHITE,
+                    );
+                } else if let Some(vt) = &mut self.virtual_texture {
                     let painter = ui.painter().with_clip_rect(image_clip_rect);
 
                     vt.render(
@@ -860,6 +874,18 @@ impl ViewerApp {
             if !settings.tricks_snow_above_image {
                 self.paint_tricks_snow(&painter, available_rect, &settings, tricks_time);
             }
+            // Vector view only applies to the untouched document at rest: not
+            // to edited pixels, Inspect output, transitions, or slideshow motion.
+            let shows_source_bitmap = !self.inspect_mode
+                && !self.slideshow_enabled
+                && transition_frame.is_none()
+                && self.texture_image_id.is_some()
+                && self.texture_image_id == self.get_image_id(self.current_index);
+            let vector_layer = if shows_source_bitmap {
+                self.svg_vector_layer(ctx, texture_id, image_rect, image_clip_rect)
+            } else {
+                None
+            };
             if let Some((
                 previous,
                 previous_rect,
@@ -894,9 +920,10 @@ impl ViewerApp {
                     tricks_time,
                 );
             } else {
+                let (shown_id, shown_rect) = vector_layer.unwrap_or((texture_id, image_rect));
                 painter.image(
-                    texture_id,
-                    image_rect,
+                    shown_id,
+                    shown_rect,
                     egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE),
                     egui::Color32::WHITE,
                 );
