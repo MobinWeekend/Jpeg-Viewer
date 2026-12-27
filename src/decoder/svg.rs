@@ -95,7 +95,9 @@ impl SvgDecoder {
         let cache = svg_tree_cache();
 
         {
-            let mut cache = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut cache = cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(cached) = cache.entries.get(&key) {
                 return Ok(Arc::clone(&cached.tree));
             }
@@ -106,16 +108,16 @@ impl SvgDecoder {
             return Ok(tree);
         }
 
-        let mut cache = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut cache = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // Another worker may have completed the same parse while this one was
         // running. Reuse its tree instead of replacing it or duplicating cost.
         if let Some(cached) = cache.entries.get(&key) {
             return Ok(Arc::clone(&cached.tree));
         }
 
-        while cache.estimated_bytes.saturating_add(estimated_bytes)
-            > SVG_TREE_CACHE_BUDGET_BYTES
-        {
+        while cache.estimated_bytes.saturating_add(estimated_bytes) > SVG_TREE_CACHE_BUDGET_BYTES {
             let Some((_old_key, removed)) = cache.entries.pop_lru() else {
                 break;
             };
@@ -149,12 +151,17 @@ impl SvgDecoder {
         allow_upscale: bool,
     ) -> Result<(u32, u32, f32), ImageError> {
         if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
-            return Err(ImageError::Decode("SVG has zero or invalid dimensions".to_string()));
+            return Err(ImageError::Decode(
+                "SVG has zero or invalid dimensions".to_string(),
+            ));
         }
 
         let max_dimension = f64::from(max_dimension.max(1));
-        let fit_scale = (max_dimension / f64::from(width.max(height)))
-            .min(if allow_upscale { f64::INFINITY } else { 1.0 });
+        let fit_scale = (max_dimension / f64::from(width.max(height))).min(if allow_upscale {
+            f64::INFINITY
+        } else {
+            1.0
+        });
         let source_ratio = f64::from(width) / f64::from(height);
 
         // Derive the short side from the long side (and vice versa for very
@@ -163,9 +170,7 @@ impl SvgDecoder {
             let long_side = (f64::from(width) * fit_scale)
                 .round()
                 .clamp(1.0, max_dimension);
-            let short_side = (long_side / source_ratio)
-                .round()
-                .clamp(1.0, max_dimension);
+            let short_side = (long_side / source_ratio).round().clamp(1.0, max_dimension);
             let ratio_matched_long_side = (short_side * source_ratio).round();
             if ratio_matched_long_side <= max_dimension {
                 (ratio_matched_long_side as u32, short_side as u32)
@@ -181,9 +186,7 @@ impl SvgDecoder {
             let long_side = (f64::from(height) * fit_scale)
                 .round()
                 .clamp(1.0, max_dimension);
-            let short_side = (long_side * source_ratio)
-                .round()
-                .clamp(1.0, max_dimension);
+            let short_side = (long_side * source_ratio).round().clamp(1.0, max_dimension);
             let ratio_matched_long_side = (short_side / source_ratio).round();
             if ratio_matched_long_side <= max_dimension {
                 (short_side as u32, ratio_matched_long_side as u32)
@@ -238,12 +241,8 @@ impl SvgDecoder {
         allow_upscale: bool,
     ) -> Result<DecodedImage, ImageError> {
         let size = tree.size();
-        let (width, height, scale) = Self::pixel_dimensions(
-            size.width(),
-            size.height(),
-            max_dimension,
-            allow_upscale,
-        )?;
+        let (width, height, scale) =
+            Self::pixel_dimensions(size.width(), size.height(), max_dimension, allow_upscale)?;
         let transform = tiny_skia::Transform::from_scale(scale, scale);
         let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or_else(|| {
             ImageError::Decode(format!(
@@ -265,11 +264,16 @@ impl SvgDecoder {
         if data.len() != expected_len {
             return Err(ImageError::Decode(format!(
                 "SVG raster buffer size mismatch: got {}, expected {}",
-                data.len(), expected_len
+                data.len(),
+                expected_len
             )));
         }
 
-        Ok(DecodedImage { width, height, data })
+        Ok(DecodedImage {
+            width,
+            height,
+            data,
+        })
     }
 }
 
@@ -366,7 +370,8 @@ mod tests {
 
     #[test]
     fn thumbnail_decode_upscales_small_vector_documents_to_target_size() {
-        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="12" viewBox="0 0 24 12">
+        let svg =
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="12" viewBox="0 0 24 12">
             <rect width="24" height="12" fill="red" />
         </svg>"#;
 

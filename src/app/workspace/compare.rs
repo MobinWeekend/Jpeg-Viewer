@@ -4,6 +4,17 @@ use super::compare_menu::{ComparePaneContextAction, PaneMenuState, pane_menu};
 use super::compare_tools::{PaneTool, flag_id, icon_button, info_line, pane_info, view_menu};
 use super::*;
 
+fn compare_entry_is_visible_with(
+    entry: &ImageEntry,
+    is_path_visible: impl FnOnce(&std::path::Path) -> bool,
+) -> bool {
+    is_path_visible(entry.visibility_path())
+}
+
+fn compare_entry_is_visible(entry: &ImageEntry) -> bool {
+    compare_entry_is_visible_with(entry, crate::imaging::visibility::is_path_visible)
+}
+
 impl crate::app::types::ViewerApp {
     /// Drop comparison tile textures when the global filtering configuration
     /// changes. VirtualTexture keeps sampler state inside each resident tile,
@@ -15,6 +26,25 @@ impl crate::app::types::ViewerApp {
         // Dropping receivers makes in-flight workers abandon their result when
         // they finish instead of reintroducing textures built with the old filter.
         self.workspace.compare_receivers.clear();
+    }
+
+    /// Evict only hidden Compare panes after a visibility change. Keep pending
+    /// jobs tracked: clearing their keys could let a second large decode start
+    /// before the first worker exits. Completion checks visibility before cache.
+    pub(crate) fn refresh_compare_visibility(&mut self) {
+        let hidden_keys = self
+            .workspace
+            .tabs
+            .iter()
+            .filter(|tab| tab.kind == WorkspaceTabKind::Compare)
+            .flat_map(|tab| tab.entries.iter())
+            .filter(|entry| !compare_entry_is_visible(entry))
+            .map(ImageEntry::get_id)
+            .collect::<std::collections::HashSet<_>>();
+        for key in hidden_keys {
+            self.workspace.compare_images.remove(&key);
+            self.workspace.compare_failed.remove(&key);
+        }
     }
 
     pub(super) fn collect_compare_images(&mut self) {
@@ -37,18 +67,30 @@ impl crate::app::types::ViewerApp {
             // blocking every later pane forever after a worker panic.
             if let Some(key) = self.workspace.compare_pending.iter().next().cloned() {
                 self.workspace.compare_pending.remove(&key);
-                self.workspace.compare_failed.insert(key);
+                let still_visible = self.workspace.tabs.iter().any(|tab| {
+                    tab.kind == WorkspaceTabKind::Compare
+                        && tab
+                            .entries
+                            .iter()
+                            .any(|entry| entry.get_id() == key && compare_entry_is_visible(entry))
+                });
+                if still_visible {
+                    self.workspace.compare_failed.insert(key);
+                }
             }
         }
         for (key, result) in completed {
             self.workspace.compare_pending.remove(&key);
             let still_referenced = self.workspace.tabs.iter().any(|tab| {
                 tab.kind == WorkspaceTabKind::Compare
-                    && tab.entries.iter().any(|entry| entry.get_id() == key)
+                    && tab
+                        .entries
+                        .iter()
+                        .any(|entry| entry.get_id() == key && compare_entry_is_visible(entry))
             });
             if !still_referenced {
-                // The user removed this pane while its decoder was running.
-                // Drop the result instead of retaining an orphaned full image.
+                // The user removed this pane or hid its source while the
+                // decoder was running. Do not retain an orphaned/hidden image.
                 continue;
             }
             match result {
@@ -78,6 +120,11 @@ impl crate::app::types::ViewerApp {
         key: String,
         ctx: &egui::Context,
     ) {
+        // Compare keeps its selected pane while hidden so it can return after
+        // Unhide, but hidden sources must never start a decoder or metadata read.
+        if !compare_entry_is_visible(&entry) {
+            return;
+        }
         if self.workspace.compare_images.contains_key(&key)
             || self.workspace.compare_failed.contains(&key)
             || self.workspace.compare_pending.contains(&key)
@@ -253,7 +300,8 @@ impl crate::app::types::ViewerApp {
         let mut replace_pane_request: Option<usize> = None;
         let mut drop_pane_request: Option<(usize, std::path::PathBuf)> = None;
         let mut pane_tool: Option<(usize, PaneTool)> = None;
-        let mut inspect = ctx.data(|data| data.get_temp::<bool>(flag_id("inspect")).unwrap_or(false));
+        let mut inspect =
+            ctx.data(|data| data.get_temp::<bool>(flag_id("inspect")).unwrap_or(false));
         let mut actual_size = false;
         let mut filter_changed = false;
         self.ensure_favorites_loaded();
@@ -273,13 +321,17 @@ impl crate::app::types::ViewerApp {
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         if crate::app::ui::masonry_button(ui, "Masonry", true, 92.0, false, true)
-                            .on_hover_text("Open the Masonry browser while keeping this comparison available")
+                            .on_hover_text(
+                                "Open the Masonry browser while keeping this comparison available",
+                            )
                             .clicked()
                         {
                             open_masonry_from_compare = true;
                         }
                         if crate::app::ui::button(ui, "Add images…")
-                            .on_hover_text("Choose one or more images to fill empty splits or add new ones.")
+                            .on_hover_text(
+                                "Choose one or more images to fill empty splits or add new ones.",
+                            )
                             .clicked()
                         {
                             add_images_requested = true;
@@ -294,11 +346,19 @@ impl crate::app::types::ViewerApp {
                         ui.toggle_value(&mut tab.sync_zoom, "Zoom")
                             .on_hover_text("Zoom all synced splits together");
                         ui.separator();
-                        if ui.button("Fit").on_hover_text("Show each whole image").clicked() {
+                        if ui
+                            .button("Fit")
+                            .on_hover_text("Show each whole image")
+                            .clicked()
+                        {
                             tab.pane_zoom.fill(1.0);
                             tab.offsets.fill([0.0, 0.0]);
                         }
-                        if ui.button("1:1").on_hover_text("One image pixel per screen pixel").clicked() {
+                        if ui
+                            .button("1:1")
+                            .on_hover_text("One image pixel per screen pixel")
+                            .clicked()
+                        {
                             actual_size = true;
                         }
                         ui.toggle_value(&mut inspect, "Inspect")
@@ -309,22 +369,37 @@ impl crate::app::types::ViewerApp {
                             crate::app::ui::switch_row(menu, &mut tab.show_anchors, "Show anchors");
                             crate::app::ui::AppMenu::separator(menu);
                             let hint = "Set both anchors on at least two splits first.";
-                            if crate::app::ui::AppMenu::icon_item_enabled(menu, can_align, crate::app::ui::SvgIcon::Fit, "Align pan + zoom")
-                                .on_disabled_hover_text(hint)
-                                .clicked()
+                            if crate::app::ui::AppMenu::icon_item_enabled(
+                                menu,
+                                can_align,
+                                crate::app::ui::SvgIcon::Fit,
+                                "Align pan + zoom",
+                            )
+                            .on_disabled_hover_text(hint)
+                            .clicked()
                             {
                                 align_anchors_requested = true;
                                 menu.close();
                             }
-                            if crate::app::ui::AppMenu::icon_item_enabled(menu, can_align, crate::app::ui::SvgIcon::RotateRight, "Align rotation")
-                                .on_disabled_hover_text(hint)
-                                .clicked()
+                            if crate::app::ui::AppMenu::icon_item_enabled(
+                                menu,
+                                can_align,
+                                crate::app::ui::SvgIcon::RotateRight,
+                                "Align rotation",
+                            )
+                            .on_disabled_hover_text(hint)
+                            .clicked()
                             {
                                 rotate_anchors_requested = true;
                                 menu.close();
                             }
-                            if crate::app::ui::AppMenu::icon_item_enabled(menu, has_anchors, crate::app::ui::SvgIcon::ContextDelete, "Clear all anchors")
-                                .clicked()
+                            if crate::app::ui::AppMenu::icon_item_enabled(
+                                menu,
+                                has_anchors,
+                                crate::app::ui::SvgIcon::ContextDelete,
+                                "Clear all anchors",
+                            )
+                            .clicked()
                             {
                                 tab.anchors.fill(None);
                                 tab.anchors_second.fill(None);
@@ -348,7 +423,10 @@ impl crate::app::types::ViewerApp {
                             tab.anchor_context_position = None;
                             tab.anchor_editing_point = 0;
                         }
-                        if crate::app::ui::button(ui, "Close").on_hover_text("Close comparison").clicked() {
+                        if crate::app::ui::button(ui, "Close")
+                            .on_hover_text("Close comparison")
+                            .clicked()
+                        {
                             close = true;
                         }
                     });
@@ -472,7 +550,16 @@ impl crate::app::types::ViewerApp {
                         (compare_viewport_height - controls_height).clamp(120.0, 1400.0)
                     };
 
-                    let infos: Vec<_> = entries.iter().map(|entry| pane_info(ctx, entry)).collect();
+                    let infos: Vec<_> = entries
+                        .iter()
+                        .map(|entry| {
+                            if compare_entry_is_visible(entry) {
+                                pane_info(ctx, entry)
+                            } else {
+                                Default::default()
+                            }
+                        })
+                        .collect();
 
                     egui::Grid::new(("compare_grid", tab_id))
                         .num_columns(columns)
@@ -490,7 +577,9 @@ impl crate::app::types::ViewerApp {
                                     ui.set_min_width(base_width);
                                     ui.set_max_width(base_width);
                                     let key = entry.get_id();
-                                    let image_loaded = self.workspace.compare_images.contains_key(&key);
+                                    let entry_visible = compare_entry_is_visible(entry);
+                                    let image_loaded = entry_visible
+                                        && self.workspace.compare_images.contains_key(&key);
                                     let name = match entry {
                                         ImageEntry::File(path) => path
                                             .file_name()
@@ -522,7 +611,7 @@ impl crate::app::types::ViewerApp {
                                             if icon_button(ui, SvgIcon::CaptionClose, "Remove from comparison") {
                                                 pane_tool = Some((index, PaneTool::Remove));
                                             }
-                                            if let Some(path) = file {
+                                            if let Some(path) = file.filter(|_| entry_visible) {
                                                 if icon_button(ui, SvgIcon::ContextDelete, "Move to trash…") {
                                                     pane_tool = Some((index, PaneTool::Trash));
                                                 }
@@ -687,8 +776,13 @@ impl crate::app::types::ViewerApp {
                                         ui.visuals().dark_mode,
                                     );
                                     pane_painter.rect_filled(rect, crate::ui_theme::square_corner_radius(ui.ctx()), background);
-                                    let image_failed = self.workspace.compare_failed.contains(&key);
-                                    if !image_loaded && !image_failed && rect.intersects(ui.clip_rect()) {
+                                    let image_failed = entry_visible
+                                        && self.workspace.compare_failed.contains(&key);
+                                    if entry_visible
+                                        && !image_loaded
+                                        && !image_failed
+                                        && rect.intersects(ui.clip_rect())
+                                    {
                                         self.request_compare_image(entry.clone(), key.clone(), ctx);
                                     }
 
@@ -927,6 +1021,36 @@ impl crate::app::types::ViewerApp {
                                                 // with different aspect ratios drift apart.
                                                 pan_delta = Some((index, [delta.x, delta.y]));
                                             }
+                                        }
+                                    } else if !entry_visible {
+                                        pane_painter.rect_filled(
+                                            rect,
+                                            crate::ui_theme::widget_corner_radius(ui.ctx()),
+                                            ui.visuals().faint_bg_color,
+                                        );
+                                        pane_painter.text(
+                                            rect.center() - egui::vec2(0.0, 12.0),
+                                            egui::Align2::CENTER_CENTER,
+                                            "Hidden by visibility rules",
+                                            egui::FontId::proportional(13.0),
+                                            ui.visuals().text_color(),
+                                        );
+                                        let reasons = crate::imaging::visibility::path_reasons(
+                                            entry.visibility_path(),
+                                        )
+                                        .into_iter()
+                                        .take(3)
+                                        .map(|reason| reason.to_string())
+                                        .collect::<Vec<_>>()
+                                        .join("\n");
+                                        if !reasons.is_empty() {
+                                            pane_painter.text(
+                                                rect.center() + egui::vec2(0.0, 16.0),
+                                                egui::Align2::CENTER_CENTER,
+                                                reasons,
+                                                egui::FontId::proportional(11.0),
+                                                ui.visuals().weak_text_color(),
+                                            );
                                         }
                                     } else {
                                         pane_painter.rect_filled(
@@ -1819,5 +1943,45 @@ mod compare_rotation_tests {
         );
         assert!((transformed[0] - 0.5).abs() < 0.0001);
         assert!((transformed[1] - 1.0).abs() < 0.0001);
+    }
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::compare_entry_is_visible_with;
+    use crate::imaging::entry::{ArchiveImage, ImageEntry, RarArchiveImage, S7ArchiveImage};
+    use std::path::PathBuf;
+
+    #[test]
+    fn archive_compare_panes_use_the_container_visibility_path() {
+        let archive_path = PathBuf::from("library/photos.zip");
+        let entries = [
+            ImageEntry::Zip(ArchiveImage {
+                archive_path: archive_path.clone(),
+                entry_index: 0,
+                name: "first.jpg".to_owned(),
+                size_bytes: 10,
+            }),
+            ImageEntry::S7z(S7ArchiveImage {
+                archive_path: archive_path.clone(),
+                name: "second.jpg".to_owned(),
+                size_bytes: 20,
+            }),
+            ImageEntry::Rar(RarArchiveImage {
+                archive_path: archive_path.clone(),
+                name: "third.jpg".to_owned(),
+                size_bytes: 30,
+            }),
+        ];
+
+        for entry in entries {
+            let mut observed_path = None;
+            let visible = compare_entry_is_visible_with(&entry, |path| {
+                observed_path = Some(path.to_path_buf());
+                false
+            });
+            assert!(!visible);
+            assert_eq!(observed_path, Some(archive_path.clone()));
+        }
     }
 }

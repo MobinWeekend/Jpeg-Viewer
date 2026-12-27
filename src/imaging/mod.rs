@@ -11,3 +11,4 @@ pub mod loader;
 pub mod sort;
 pub mod source_bytes;
 pub mod source_info;
+pub mod visibility;

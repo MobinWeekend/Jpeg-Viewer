@@ -382,7 +382,12 @@ fn limit_corner_radius(radius: egui::CornerRadius) -> egui::CornerRadius {
 }
 
 /// Return the theme's root-frame corner radii after applying the frame's hard limit.
+/// A tiled, snapped or vertically maximized window meets a screen edge or a
+/// neighbor, so it is square.
 pub(crate) fn main_window_frame_corner_radius(ctx: &egui::Context) -> egui::CornerRadius {
+    if crate::ui_theme::platform_backdrop::window_is_tiled() {
+        return egui::CornerRadius::ZERO;
+    }
     limit_corner_radius(crate::ui_theme::window_corner_radius(ctx))
 }
 

@@ -41,7 +41,7 @@ pub enum MouseAction {
     DoubleClick,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct KeyBinding {
     pub key: egui::Key,
     pub ctrl: Option<bool>,

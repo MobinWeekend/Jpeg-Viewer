@@ -7,6 +7,12 @@ use std::time::Instant;
 
 impl eframe::App for ViewerApp {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        // Metadata visibility checks can originate in Home, Viewer, Queue,
+        // Favorites, Compare, or Masonry. Register the current root context so
+        // the shared tag index can lazily populate missing file metadata from
+        // any of those paths and repaint when the result becomes available.
+        crate::app::workspace::tag_index::set_repaint_context(ctx);
+
         #[cfg(debug_assertions)]
         let first_logic_pass_timer = crate::app::ui::debug_window::first_logic_pass_timer();
         // Winit can restore WS_CAPTION/WS_BORDER while processing native
@@ -18,9 +24,10 @@ impl eframe::App for ViewerApp {
         // System appearance can change without opening Settings. This switch
         // uses the already-resolved Light/Dark variants and does not read files.
         self.sync_external_theme_mode(ctx);
-        // Auto reload only performs file IO after a native watcher event has
-        // queued a message; there is no per-frame filesystem polling.
+        // Theme reload performs file IO only after a native notification. The
+        // visibility watcher polls open-view directory signatures on its worker.
         self.poll_theme_auto_reload(ctx);
+        self.poll_visibility_auto_reload(ctx);
 
         // Check for a stable GitHub release at most once every seven days. The
         // request runs on a dedicated thread and never blocks the UI frame.
@@ -194,23 +201,6 @@ impl eframe::App for ViewerApp {
         // Indexing process so ui would load fast
         self.process_indexing();
         self.process_printing(ctx);
-        // Initialize logo texture
-        if self.logo_texture.is_none() {
-            match image::load_from_memory(include_bytes!("../../assets/icons/icon.ico")) {
-                Ok(img) => {
-                    let image = img.into_rgba8();
-                    let size = [image.width() as usize, image.height() as usize];
-                    let color_image =
-                        egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-                    self.logo_texture =
-                        Some(ctx.load_texture("logo", color_image, Default::default()));
-                }
-                Err(e) => {
-                    eprintln!("Failed to load logo icon: {}. Using fallback.", e);
-                }
-            }
-        }
-
         // Load frame limiter settings on first run
         if self.max_fps == 0.0 && self.idle_fps_limit == 0.0 {
             self.load_frame_limiter_settings();
@@ -800,6 +790,8 @@ impl eframe::App for ViewerApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         crate::app::ui::sync_native_window_decorations(&ctx, self.settings_manager.get());
+        // Read before anything draws rounded chrome.
+        crate::ui_theme::platform_backdrop::update_window_tiled();
 
         // A hidden root UI pass exists only to keep deferred child viewport
         // registrations alive. Avoid interpreting any retained input as fresh
@@ -851,7 +843,9 @@ impl eframe::App for ViewerApp {
 
         // ========== HARDCODED INPUT HANDLING ==========
         self.handle_input(&ctx);
-        self.handle_window_resize(&ctx);
+        if crate::imaging::visibility::problem().is_none() {
+            self.handle_window_resize(&ctx);
+        }
 
         // ========== UI RENDERING ==========
         // With native decorations disabled, render the complete main interface
@@ -939,7 +933,12 @@ impl eframe::App for ViewerApp {
         if !self.close_persistence_saved && ctx.input(|i| i.viewport().close_requested()) {
             self.close_persistence_saved = true;
             self.stop_caching();
-            self.save_workspace_session();
+            // Session restoration is deliberately paused while visibility.json
+            // is damaged. Do not overwrite the previous session with an empty
+            // or partially restored workspace when the user exits recovery.
+            if crate::imaging::visibility::problem().is_none() {
+                self.save_workspace_session();
+            }
             self.save_window_state(&ctx);
         }
 
@@ -969,6 +968,9 @@ impl eframe::App for ViewerApp {
         self.popouts.render_viewports(&ctx);
         // Last, so that actions from this frame are reported straight away.
         crate::app::ui::show_toasts(self, &ctx);
+        // A damaged visibility file blocks normal interaction until the user
+        // chooses a recovery path. Draw this above every other UI surface.
+        crate::app::ui::render_visibility_recovery(self, &ctx);
 
         // WGPU mip uploads are processed after the visible image and tile
         // callbacks have registered their TextureIds, but before eframe locks
@@ -1012,6 +1014,7 @@ fn render_main_window_panels(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui:
     // remaining space rather than rendering underneath either sidebar.
     crate::app::queues::render_left_sidebar(app, ui, ctx);
     app.render_editing_ui(ui, ctx);
+    app.process_visibility(ctx);
     app.render_central_panel(ui, ctx);
 }
 

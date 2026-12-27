@@ -10,7 +10,26 @@ use unrar::Archive as RarArchive;
 use zip::ZipArchive;
 
 pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
+    scan_zip_with_visibility(path, crate::imaging::visibility::is_path_visible(path))
+}
+
+pub(crate) fn scan_zip_after_admit(path: &Path) -> Vec<ImageEntry> {
+    scan_zip_with_visibility(path, true)
+}
+
+/// Expand an archive for a list whose per-header visibility settings allow it.
+pub(crate) fn scan_zip_for_list(
+    path: &Path,
+    kind: crate::imaging::visibility::ListKind,
+) -> Vec<ImageEntry> {
+    scan_zip_with_visibility(path, crate::imaging::visibility::is_in_list(path, kind))
+}
+
+fn scan_zip_with_visibility(path: &Path, visible: bool) -> Vec<ImageEntry> {
     let mut images = Vec::new();
+    if !visible {
+        return images;
+    }
 
     #[cfg(debug_assertions)]
     crate::io_metrics::archive_open();
@@ -63,7 +82,25 @@ pub fn scan_zip(path: &Path) -> Vec<ImageEntry> {
 }
 
 pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
+    scan_7z_with_visibility(path, crate::imaging::visibility::is_path_visible(path))
+}
+
+pub(crate) fn scan_7z_after_admit(path: &Path) -> Vec<ImageEntry> {
+    scan_7z_with_visibility(path, true)
+}
+
+pub(crate) fn scan_7z_for_list(
+    path: &Path,
+    kind: crate::imaging::visibility::ListKind,
+) -> Vec<ImageEntry> {
+    scan_7z_with_visibility(path, crate::imaging::visibility::is_in_list(path, kind))
+}
+
+fn scan_7z_with_visibility(path: &Path, visible: bool) -> Vec<ImageEntry> {
     let mut images = Vec::new();
+    if !visible {
+        return images;
+    }
 
     #[cfg(debug_assertions)]
     crate::io_metrics::archive_open();
@@ -98,7 +135,28 @@ pub fn scan_7z(path: &Path) -> Vec<ImageEntry> {
 
 #[cfg(not(target_arch = "x86"))]
 pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
+    scan_rar_with_visibility(path, crate::imaging::visibility::is_path_visible(path))
+}
+
+#[cfg(not(target_arch = "x86"))]
+pub(crate) fn scan_rar_after_admit(path: &Path) -> Vec<ImageEntry> {
+    scan_rar_with_visibility(path, true)
+}
+
+#[cfg(not(target_arch = "x86"))]
+pub(crate) fn scan_rar_for_list(
+    path: &Path,
+    kind: crate::imaging::visibility::ListKind,
+) -> Vec<ImageEntry> {
+    scan_rar_with_visibility(path, crate::imaging::visibility::is_in_list(path, kind))
+}
+
+#[cfg(not(target_arch = "x86"))]
+fn scan_rar_with_visibility(path: &Path, visible: bool) -> Vec<ImageEntry> {
     let mut images = Vec::new();
+    if !visible {
+        return images;
+    }
 
     #[cfg(debug_assertions)]
     crate::io_metrics::archive_open();
@@ -137,6 +195,19 @@ pub fn scan_rar(path: &Path) -> Vec<ImageEntry> {
     println!("Found {} image(s) in RAR.", images.len());
 
     images
+}
+
+#[cfg(target_arch = "x86")]
+pub(crate) fn scan_rar_after_admit(path: &Path) -> Vec<ImageEntry> {
+    scan_rar(path)
+}
+
+#[cfg(target_arch = "x86")]
+pub(crate) fn scan_rar_for_list(
+    path: &Path,
+    _kind: crate::imaging::visibility::ListKind,
+) -> Vec<ImageEntry> {
+    scan_rar(path)
 }
 
 #[cfg(target_arch = "x86")]

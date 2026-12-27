@@ -15,7 +15,8 @@ use super::assets::{ResolvedThemeAsset, ThemeAssetKind};
 use super::model::{ResolvedThemeVariant, ThemeMode};
 
 const THEME_TEXTURE_CACHE_ID: &str = "jpeg_viewer_theme_asset_texture_cache";
-const MAX_TEXTURE_CACHE_ENTRIES: usize = 24;
+// Vector icons are cached once per on-screen pixel size.
+const MAX_TEXTURE_CACHE_ENTRIES: usize = 256;
 const PREVIEW_TEXTURE_DIMENSION: u32 = 512;
 const ICON_TEXTURE_DIMENSION: u32 = 192;
 const SURFACE_TEXTURE_DIMENSION: u32 = 512;
@@ -73,10 +74,17 @@ impl ThemeTextureCache {
 pub fn active_theme_icon_texture(
     ctx: &egui::Context,
     semantic_name: &str,
+    vector_pixels: u32,
 ) -> Option<egui::TextureHandle> {
     let theme = active_resolved_theme(ctx)?;
     let asset = theme.assets.icon(theme.mode, semantic_name)?;
-    texture_for_asset(ctx, &theme, asset, ICON_TEXTURE_DIMENSION)
+    // SVG icons are rendered at their on-screen size; raster ones are bounded.
+    let dimension = if matches!(asset.kind, ThemeAssetKind::VectorIcon) {
+        vector_pixels
+    } else {
+        ICON_TEXTURE_DIMENSION
+    };
+    texture_for_asset(ctx, &theme, asset, dimension)
 }
 
 /// Return the selected theme's optional preview image as a cached texture.

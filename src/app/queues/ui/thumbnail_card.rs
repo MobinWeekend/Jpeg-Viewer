@@ -8,6 +8,18 @@ use crate::ui_theme::scaled_text_size;
 use eframe::egui;
 use std::path::Path;
 
+fn render_visibility_context_menu(ui: &mut egui::Ui, path: &Path) {
+    if crate::imaging::helpers::is_supported_archive(path) {
+        crate::app::tag_badges::menu_with_title(
+            ui,
+            "Hide this archive under",
+            &[path.to_path_buf()],
+        );
+    } else {
+        crate::app::tag_badges::menu(ui, &[path.to_path_buf()]);
+    }
+}
+
 impl ViewerApp {
     pub fn render_thumbnail_card(
         &mut self,
@@ -72,8 +84,10 @@ impl ViewerApp {
         // has the same resolution regardless of its rendered size.
         let target_thumbnail_size = crate::app::queues::thumbnail_request_size(image_rect, ctx);
         let cached_thumbnail = self.get_shared_thumbnail(key, target_thumbnail_size);
-        let needs_thumbnail_upgrade =
-            !path.is_dir() && !self.has_shared_thumbnail_at_least(key, target_thumbnail_size);
+        let is_archive = crate::imaging::helpers::is_supported_archive(path);
+        let needs_thumbnail_upgrade = !path.is_dir()
+            && !is_archive
+            && !self.has_shared_thumbnail_at_least(key, target_thumbnail_size);
 
         let card_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
         if hover_t > 0.01 || selected {
@@ -105,7 +119,7 @@ impl ViewerApp {
         };
 
         let image_visible = ui.is_rect_visible(image_rect);
-        if image_visible && !path.is_dir() {
+        if image_visible && !path.is_dir() && !is_archive {
             self.sidebar_visible_sources.insert(key.to_owned());
             if needs_thumbnail_upgrade {
                 let current_image = selected
@@ -145,6 +159,16 @@ impl ViewerApp {
                 )),
                 card_text_color,
             );
+        } else if is_archive {
+            let icon_size = (image_rect.width().min(image_rect.height()) * 0.62).clamp(16.0, 64.0);
+            let icon_rect =
+                egui::Rect::from_center_size(image_rect.center(), egui::Vec2::splat(icon_size));
+            crate::app::ui::paint_svg_icon(
+                ui,
+                icon_rect,
+                crate::app::ui::SvgIcon::ContextArchive,
+                card_text_color,
+            );
         } else if let Some(texture) = cached_thumbnail.as_ref() {
             let size = texture.resolution_vec2();
             if size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0 {
@@ -170,6 +194,8 @@ impl ViewerApp {
                 card_weak_text_color,
             );
         }
+
+        crate::app::tag_badges::paint_bar(&painter, image_rect, path);
 
         if compact {
             let label_left = image_rect.right() + 6.0;
@@ -423,6 +449,7 @@ impl ViewerApp {
                     }
                     ui.close();
                 }
+                render_visibility_context_menu(ui, path);
             });
         }
 
@@ -484,6 +511,7 @@ impl ViewerApp {
                     }
                     ui.close();
                 }
+                render_visibility_context_menu(ui, path);
             });
         }
 
@@ -659,6 +687,7 @@ impl ViewerApp {
                         }
                         ui.close();
                     }
+                    render_visibility_context_menu(ui, path);
                 });
             }
             if response.clicked() && context_mode == 0 {

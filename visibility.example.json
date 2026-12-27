@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "enabled": true,
+  "watch_folders": false,
+  "watch_interval_secs": 3,
+  "startup_mode": "remember",
+  "startup_session": {},
+  "custom_startup_session": {},
+  "dot_hidden": true, "os_hidden": true, "windows_system": false,
+  "hidden_files": true, "nomedia": true, "hide_nomedia_folders": false,
+  "exclusions_enabled": true,
+  "headers": [
+    { "id": "header-sensitive", "name": "Sensitive", "enabled": true, "keywords": [{ "text": "nsfw" }], "metadata_tags": { "mode": "any", "rules": [{ "field": "keyword", "value": "nsfw", "exact": false }] } },
+    { "id": "header-moderate", "name": "Moderate", "enabled": true, "keywords": [{ "text": "sketchy" }], "metadata_tags": { "mode": "all", "rules": [{ "field": "keyword", "value": "sketchy", "exact": true }, { "field": "rating", "value": "1", "exact": true }] } },
+    { "id": "header-private", "name": "Private", "enabled": true, "folders": [], "files": [], "keywords": [{ "text": "private", "exact": true, "applies_to": "folders" }], "metadata_tags": { "mode": "all", "rules": [{ "field": "keyword", "value": "private", "exact": false }, { "field": "artist", "value": "unknown", "exact": true }] } }
+  ],
+  "always_show": []
+}

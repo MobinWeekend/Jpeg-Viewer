@@ -376,6 +376,11 @@ impl ViewerApp {
     }
 
     pub fn handle_input(&mut self, ctx: &egui::Context) {
+        // The visibility recovery prompt is a modal safety boundary. Do not let
+        // global shortcuts, file drops, or workspace commands run behind it.
+        if crate::imaging::visibility::problem().is_some() {
+            return;
+        }
         self.handle_global_window_mouse_shortcuts(ctx);
 
         #[cfg(debug_assertions)]
@@ -401,6 +406,11 @@ impl ViewerApp {
         }
 
         crate::app::ui::update_overlay_visibility(self, ctx);
+
+        // Keep the quick-controls window alive every frame and process its shortcut
+        // before workspace/editor handlers that may return early. The shortcut is
+        // still ignored while a TextEdit owns keyboard input.
+        self.visibility_window(ctx);
 
         // Do not steal keystrokes while a TextEdit (search, rename, numeric input,
         // etc.) owns keyboard focus. egui widgets still receive their normal keys.
@@ -606,6 +616,12 @@ impl ViewerApp {
             && !dropped_on_favorites;
         let expanded_folder_drop =
             recursive_folder_drop && dropped_paths.iter().any(|path| path.is_dir());
+        let recursive_source_roots =
+            if expanded_folder_drop && dropped_paths.iter().all(|path| path.is_dir()) {
+                dropped_paths.clone()
+            } else {
+                Vec::new()
+            };
         let paths: Vec<PathBuf> = if recursive_folder_drop {
             dropped_paths
                 .into_iter()
@@ -659,6 +675,11 @@ impl ViewerApp {
             // A recursively expanded folder is an explicit selection, even if it
             // contains only one image; do not index neighboring files outside it.
             self.load_dropped_files(paths);
+            if !recursive_source_roots.is_empty()
+                && let Some(tab) = self.workspace.active_tab_mut()
+            {
+                tab.set_masonry_source_directories(recursive_source_roots, true);
+            }
         } else if paths.len() == 1 {
             // Single file: open it (preserve the normal drop behavior outside the queue).
             if let Some(path) = paths.first() {

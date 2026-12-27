@@ -127,11 +127,13 @@ fn gradient(
     let mut mesh = egui::Mesh::default();
     for &offset in &rows {
         let from_end = offset.min(height - offset).clamp(0.0, RADIUS);
-        let inset = RADIUS - (RADIUS * RADIUS - (RADIUS - from_end).powi(2)).max(0.0).sqrt();
+        let inset = RADIUS
+            - (RADIUS * RADIUS - (RADIUS - from_end).powi(2))
+                .max(0.0)
+                .sqrt();
         for column in 0..=columns {
-            let x = rect.left()
-                + inset
-                + (rect.width() - 2.0 * inset) * column as f32 / columns as f32;
+            let x =
+                rect.left() + inset + (rect.width() - 2.0 * inset) * column as f32 / columns as f32;
             let position = egui::pos2(x, rect.top() + offset);
             let color = color_at((x - rect.left()) / rect.width(), offset / height);
             mesh.colored_vertex(position, color);

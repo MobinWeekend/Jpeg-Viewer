@@ -125,10 +125,8 @@ pub(super) fn edit_section(
         .unwrap_or(default_open);
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), 24.0),
-            egui::Sense::click(),
-        );
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
         let color = ui.visuals().strong_text_color();
         let icon_rect = egui::Rect::from_center_size(

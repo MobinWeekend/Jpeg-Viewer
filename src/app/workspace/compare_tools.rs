@@ -1,6 +1,5 @@
 //! Judging tools for the comparison view: image facts, stepping through a
 //! folder, favorite and trash, 1:1, view options and a linked pixel readout.
-use super::*;
 use crate::app::ui::{AppButton, AppMenu, SvgIcon};
 use crate::imaging::entry::ImageEntry;
 use eframe::egui;
@@ -87,10 +86,15 @@ fn neighbor(entry: &ImageEntry, shown: &[ImageEntry], step: isize) -> Option<Ima
     let ImageEntry::File(path) = entry else {
         return None;
     };
-    let mut files: Vec<_> = std::fs::read_dir(path.parent()?)
+    let parent = path.parent()?;
+    let filter =
+        crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), parent);
+    let mut files: Vec<_> = std::fs::read_dir(parent)
         .ok()?
         .filter_map(|item| item.ok().map(|item| item.path()))
         .filter(|file| file.is_file() && crate::imaging::helpers::is_supported_image(file))
+        // The current image stays in the list so that stepping has a start.
+        .filter(|file| file == path || filter.is_visible(file, false))
         .collect();
     files.sort_by_key(|file| file.to_string_lossy().to_lowercase());
     let start = files.iter().position(|file| file == path)? as isize;
@@ -142,7 +146,11 @@ pub(super) fn view_menu(ui: &mut egui::Ui, manager: &mut crate::settings::Settin
     AppMenu::menu_button(ui, "View ⏷", |menu| {
         let settings = manager.get().clone();
         menu.label(egui::RichText::new("Scaling").weak().small());
-        for (value, label) in [("nearest", "Sharp"), ("linear", "Smooth"), ("mipmap", "Best")] {
+        for (value, label) in [
+            ("nearest", "Sharp"),
+            ("linear", "Smooth"),
+            ("mipmap", "Best"),
+        ] {
             if AppMenu::item_selected(menu, settings.texture_filter == value, label).clicked() {
                 let _ = manager.update(|settings| settings.texture_filter = value.to_owned());
                 filter_changed = true;

@@ -152,24 +152,28 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         egui::pos2(frame_rect.right() - border_inset, bottom),
                     );
                     let inset = border_inset.ceil().clamp(0.0, u8::MAX as f32) as u8;
+                    // Only the top follows the frame; the bar's lower edge
+                    // meets the content and stays straight.
                     let fill_radius = egui::CornerRadius {
                         nw: radius.nw.saturating_sub(inset),
                         ne: radius.ne.saturating_sub(inset),
-                        sw: radius.sw.saturating_sub(inset),
-                        se: radius.se.saturating_sub(inset),
+                        sw: 0,
+                        se: 0,
                     };
                     (fill_rect, fill_radius)
                 } else {
                     (panel_rect, radius)
                 };
-                panel_ui
-                    .painter()
-                    .rect_filled(fill_rect, fill_radius, background);
+                // The panel clips to its own rectangle, which sits inside the
+                // frame. Widen the clip so the fill reaches the rounded edge.
+                let mut painter = panel_ui.painter().clone();
+                painter.set_clip_rect(fill_rect);
+                painter.rect_filled(fill_rect, fill_radius, background);
                 if let Some(border) = theme_tokens
                     .as_ref()
                     .and_then(|tokens| tokens.titlebar_border)
                 {
-                    panel_ui.painter().line_segment(
+                    painter.line_segment(
                         [fill_rect.left_bottom(), fill_rect.right_bottom()],
                         egui::Stroke::new(1.0, border),
                     );

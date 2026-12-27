@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Build the per-format document icons for Windows, macOS, and Linux.
 
-Each format has two designs in assets/icons/filetypes:
+Each format has these designs in assets/icons/filetypes. The label tag grows
+as the icon shrinks:
 
-    <key>.svg        used above 48 px
-    <key>-small.svg  used at 48 px and below
+    <key>.svg         full design, used above 64 px
+    <key>-small.svg   large-label design, used at 64 px and below
+    <key>-<size>.svg  hand-fitted design for one size in SIZED, used instead
 
 Edit them, then run `python scripts/file_icons.py`. It needs Pillow, plus
 Inkscape or rsvg-convert to render the SVGs (set INKSCAPE to the executable if
@@ -55,7 +57,15 @@ TYPES = {
 ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 ICNS_SIZES = (32, 64, 128, 256, 512, 1024)
 LINUX_SIZES = (16, 22, 24, 32, 48, 64, 128, 256, 512)
-SMALL_LIMIT = 48
+SMALL_LIMIT = 64
+# Sizes with their own source; 32 px and below are drawn on the pixel grid.
+SIZED = (16, 20, 22, 24, 32, 128)
+
+
+def source_name(key: str, size: int) -> str:
+    if size in SIZED:
+        return f"{key}-{size}.svg"
+    return f"{key}-small.svg" if size <= SMALL_LIMIT else f"{key}.svg"
 
 
 def linux_icon_name(key: str) -> str:
@@ -89,24 +99,21 @@ def main() -> None:
     from PIL import Image
 
     command = find_renderer()
-    missing = [
-        f"{key}{suffix}.svg" for key in TYPES for suffix in ("", "-small")
-        if not (SOURCES / f"{key}{suffix}.svg").is_file()
-    ]
+    sizes = sorted({*ICO_SIZES, *ICNS_SIZES, *LINUX_SIZES})
+    needed = dict.fromkeys(source_name(key, size) for key in TYPES for size in sizes)
+    missing = [name for name in needed if not (SOURCES / name).is_file()]
     if missing:
         raise SystemExit(f"Missing sources in {SOURCES}: {', '.join(missing)}")
 
     shutil.rmtree(OUTPUT, ignore_errors=True)
     (OUTPUT / "windows").mkdir(parents=True)
     (OUTPUT / "macos").mkdir()
-    sizes = sorted({*ICO_SIZES, *ICNS_SIZES, *LINUX_SIZES})
     with tempfile.TemporaryDirectory() as temporary:
         for key in TYPES:
             art = {}
             for size in sizes:
-                suffix = "-small" if size <= SMALL_LIMIT else ""
                 target = Path(temporary) / f"{key}-{size}.png"
-                subprocess.run(command(SOURCES / f"{key}{suffix}.svg", target, size),
+                subprocess.run(command(SOURCES / source_name(key, size), target, size),
                                check=True, capture_output=True)
                 with Image.open(target) as opened:
                     art[size] = opened.convert("RGBA")

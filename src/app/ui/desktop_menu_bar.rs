@@ -776,6 +776,17 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
                 ui.close();
             }
         }
+        if app.current_entry_is_svg() {
+            let svg_label = if app.current_svg_rasterized() {
+                "View SVG as vector"
+            } else {
+                "Rasterize SVG"
+            };
+            if crate::app::ui::AppMenu::item(ui, svg_label).clicked() {
+                app.toggle_svg_rasterized();
+                ui.close();
+            }
+        }
         crate::app::ui::AppMenu::separator(ui);
         if crate::app::ui::AppMenu::item(ui, "Compare")
             .on_hover_text("Open the side-by-side image comparison workspace")

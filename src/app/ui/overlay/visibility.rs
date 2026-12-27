@@ -58,7 +58,18 @@ pub fn update_overlay_visibility(app: &mut ViewerApp, ctx: &egui::Context) {
 
     if should_hide {
         set_visible(app, ctx, false);
-        ctx.set_cursor_icon(egui::CursorIcon::None);
+        // The pointer only disappears over the picture itself. Masonry and Home
+        // are for pointing at things, and the sidebars lie outside the central view.
+        let over_picture = !app.is_home_surface_active()
+            && app.workspace.active_kind() != crate::app::workspace::WorkspaceTabKind::Masonry
+            && ctx
+                .input(|input| input.pointer.hover_pos())
+                .is_some_and(|pointer| app.central_panel_rect.contains(pointer));
+        ctx.set_cursor_icon(if over_picture {
+            egui::CursorIcon::None
+        } else {
+            egui::CursorIcon::Default
+        });
     } else {
         set_visible(app, ctx, true);
         ctx.set_cursor_icon(egui::CursorIcon::Default);

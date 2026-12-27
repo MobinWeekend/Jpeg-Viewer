@@ -109,11 +109,17 @@ fn render_file_icons(app: &mut ViewerApp, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new(text).small().weak());
     };
     if cfg!(target_os = "macos") {
-        note(ui, "macOS takes file icons from the app bundle. JPEG Viewer icons appear only for formats that open with it by default, and cannot be changed here.");
+        note(
+            ui,
+            "macOS takes file icons from the app bundle. JPEG Viewer icons appear only for formats that open with it by default, and cannot be changed here.",
+        );
         return;
     }
     if cfg!(target_os = "linux") && std::path::Path::new("/.flatpak-info").exists() {
-        note(ui, "The Flatpak sandbox cannot change the system's file icons.");
+        note(
+            ui,
+            "The Flatpak sandbox cannot change the system's file icons.",
+        );
         return;
     }
 
@@ -125,12 +131,22 @@ fn render_file_icons(app: &mut ViewerApp, ui: &mut egui::Ui) {
     let mut changed = crate::ui_theme::switch(ui, &mut enabled, "Use JPEG Viewer file icons");
     if enabled {
         changed |= crate::ui_theme::switch(ui, &mut prefer_system, "Prefer system icons");
-        note(ui, "If the OS or icon theme has its own icon for a format, show that one.");
+        note(
+            ui,
+            "If the OS or icon theme has its own icon for a format, show that one.",
+        );
         if cfg!(windows) {
-            note(ui, "Windows shows JPEG Viewer icons only for formats that open with it by default.");
+            note(
+                ui,
+                "Windows shows JPEG Viewer icons only for formats that open with it by default.",
+            );
         } else {
-            changed |= crate::ui_theme::switch(ui, &mut only_associated, "Only for associated formats");
-            note(ui, "Use JPEG Viewer icons only for formats it is the default app for.");
+            changed |=
+                crate::ui_theme::switch(ui, &mut only_associated, "Only for associated formats");
+            note(
+                ui,
+                "Use JPEG Viewer icons only for formats it is the default app for.",
+            );
         }
     }
     // Default apps and icon themes can change outside JPEG Viewer.
@@ -144,7 +160,9 @@ fn render_file_icons(app: &mut ViewerApp, ui: &mut egui::Ui) {
         });
     }
     if changed || refresh {
-        crate::platform::file_icons::apply_in_background(file_icon_policy(app.settings_manager.get()));
+        crate::platform::file_icons::apply_in_background(file_icon_policy(
+            app.settings_manager.get(),
+        ));
     }
 }
 

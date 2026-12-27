@@ -3,7 +3,7 @@ use super::super::types::ViewerApp;
 use super::entry_path;
 use super::storage::{absolute_path, paths_equal, read_queue, remap_paths, write_queue};
 use crate::imaging::entry::ImageEntry;
-use crate::imaging::helpers::is_supported_image;
+use crate::imaging::helpers::{is_supported_archive, is_supported_image};
 use eframe::egui;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +12,222 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Collect supported images recursively from a folder in stable path order.
 pub(crate) fn collect_folder_images(root: &Path) -> Vec<PathBuf> {
     collect_folder_images_impl(root, None).unwrap_or_default()
+}
+
+/// Expand one saved Queue/Favorites path into Viewer entries. Archive visibility
+/// belongs to the archive path as a whole; the member entries are only the
+/// images displayed and navigated after that container has been admitted.
+fn collect_saved_path_entries(
+    path: &Path,
+    kind: crate::imaging::visibility::ListKind,
+    allow_hidden: bool,
+) -> Vec<ImageEntry> {
+    if path.is_dir() {
+        let images = if allow_hidden {
+            collect_folder_images(path)
+        } else {
+            collect_list_folder_images(path, kind)
+        };
+        return images.into_iter().map(ImageEntry::File).collect();
+    }
+
+    if !path.is_file() {
+        return Vec::new();
+    }
+
+    if is_supported_archive(path) {
+        return match path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "zip" if allow_hidden => crate::imaging::archive::scan_zip_after_admit(path),
+            "7z" if allow_hidden => crate::imaging::archive::scan_7z_after_admit(path),
+            "rar" if allow_hidden => crate::imaging::archive::scan_rar_after_admit(path),
+            "zip" => crate::imaging::archive::scan_zip_for_list(path, kind),
+            "7z" => crate::imaging::archive::scan_7z_for_list(path, kind),
+            "rar" => crate::imaging::archive::scan_rar_for_list(path, kind),
+            _ => Vec::new(),
+        };
+    }
+
+    if is_supported_image(path) {
+        vec![ImageEntry::File(path.to_path_buf())]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Build the flattened image collection represented by the saved queue.
+/// `picked_index` is the one queue row the user explicitly opened; it keeps
+/// the existing one-item visibility exception for that action.
+fn queue_playback_entries(
+    queue_paths: &[PathBuf],
+    picked_index: Option<usize>,
+) -> (Vec<ImageEntry>, Vec<(PathBuf, usize)>, usize) {
+    let mut entries = Vec::new();
+    let mut roots = Vec::new();
+    let mut target_index = 0usize;
+
+    for (queue_index, path) in queue_paths.iter().enumerate() {
+        let picked = picked_index == Some(queue_index);
+        if !picked
+            && !crate::imaging::visibility::is_in_list(
+                path,
+                crate::imaging::visibility::ListKind::Queue,
+            )
+        {
+            continue;
+        }
+
+        let root_entries =
+            collect_saved_path_entries(path, crate::imaging::visibility::ListKind::Queue, picked);
+        if picked_index.is_some_and(|picked_index| queue_index < picked_index) {
+            target_index = target_index.saturating_add(root_entries.len());
+        }
+
+        let root = queue_root_key(queue_paths, queue_index);
+        for entry in root_entries {
+            entries.push(entry);
+            roots.push(root.clone());
+        }
+    }
+
+    (entries, roots, target_index)
+}
+
+/// Expand a folder using the saved list's per-header visibility settings.
+/// This is intentionally independent of the header's general Show switch:
+/// Stage 26 gives Queue, Favorites and Recent their own visibility choices.
+/// OS-hidden and marker layers apply unless that list is set to show them.
+fn collect_list_folder_images(
+    root: &Path,
+    kind: crate::imaging::visibility::ListKind,
+) -> Vec<PathBuf> {
+    let mut stack = vec![root.to_path_buf()];
+    let mut found = Vec::new();
+    while let Some(folder) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            #[cfg(debug_assertions)]
+            crate::io_metrics::metadata_query();
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if !crate::imaging::visibility::is_in_list(&path, kind) {
+                continue;
+            }
+            if metadata.is_dir() {
+                stack.push(path);
+            } else if metadata.is_file() && is_supported_image(&path) {
+                let info = crate::imaging::source_info::IndexedFileInfo::from_path_and_metadata(
+                    path.clone(),
+                    &metadata,
+                );
+                crate::imaging::source_info::insert(info);
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Identify a queue row even when the same path was added more than once.
+/// The occurrence ordinal remains stable when unrelated queue rows are moved.
+fn queue_root_key(queue_paths: &[PathBuf], queue_index: usize) -> (PathBuf, usize) {
+    let path = &queue_paths[queue_index];
+    let occurrence = queue_paths[..queue_index]
+        .iter()
+        .filter(|candidate| paths_equal(candidate, path))
+        .count();
+    (path.clone(), occurrence)
+}
+
+fn queue_root_index(queue_paths: &[PathBuf], root: &(PathBuf, usize)) -> Option<usize> {
+    let mut occurrence = 0usize;
+    for (index, candidate) in queue_paths.iter().enumerate() {
+        if paths_equal(candidate, &root.0) {
+            if occurrence == root.1 {
+                return Some(index);
+            }
+            occurrence += 1;
+        }
+    }
+    None
+}
+
+fn queue_entry_source_path(entry: &ImageEntry) -> &Path {
+    match entry {
+        ImageEntry::File(path) => path,
+        ImageEntry::Zip(image) => &image.archive_path,
+        ImageEntry::S7z(image) => &image.archive_path,
+        ImageEntry::Rar(image) => &image.archive_path,
+    }
+}
+
+/// Select the current item if it remains visible; otherwise select the next
+/// visible queue item in saved queue order. `current_root` disambiguates a file
+/// that appears more than once because both a folder and the file itself were
+/// added to the queue. Repeating queues wrap to the start.
+fn queue_resume_index(
+    queue_paths: &[PathBuf],
+    previous: &[ImageEntry],
+    previous_index: usize,
+    current_root: Option<&(PathBuf, usize)>,
+    visible: &[ImageEntry],
+    visible_roots: &[(PathBuf, usize)],
+    repeat: bool,
+) -> Option<usize> {
+    if visible.is_empty() {
+        return None;
+    }
+    let Some(current) = previous.get(previous_index) else {
+        return Some(0);
+    };
+    let current_id = current.get_id();
+    if let Some(index) = visible.iter().enumerate().find_map(|(index, entry)| {
+        let same_root = current_root.is_none_or(|current_root| {
+            visible_roots.get(index).is_some_and(|root| {
+                paths_equal(&root.0, &current_root.0) && root.1 == current_root.1
+            })
+        });
+        (same_root && entry.get_id() == current_id).then_some(index)
+    }) {
+        return Some(index);
+    }
+
+    let current_path = queue_entry_source_path(current);
+    let current_root_index =
+        current_root.and_then(|current_root| queue_root_index(queue_paths, current_root));
+    if let Some(current_root_index) = current_root_index
+        && let Some(index) = visible.iter().enumerate().find_map(|(index, entry)| {
+            let root = visible_roots.get(index)?;
+            let root_index = queue_root_index(queue_paths, root)?;
+            let path = queue_entry_source_path(entry);
+            (root_index > current_root_index
+                || (root_index == current_root_index && path > current_path))
+                .then_some(index)
+        })
+    {
+        return Some(index);
+    }
+
+    // Fallback for a queue collection created before root-position tracking was
+    // available, or for a manually replaced active collection.
+    let old_successor = previous
+        .iter()
+        .skip(previous_index.saturating_add(1))
+        .find_map(|candidate| {
+            let id = candidate.get_id();
+            visible.iter().position(|entry| entry.get_id() == id)
+        });
+    old_successor.or_else(|| repeat.then_some(0))
 }
 
 /// Find the same first image that `collect_folder_images(root).into_iter().next()`
@@ -92,6 +308,9 @@ fn sorted_directory_entries(folder: &Path) -> std::vec::IntoIter<fs::DirEntry> {
         .flatten()
         .filter_map(Result::ok)
         .collect();
+    let filter =
+        crate::imaging::visibility::DirFilter::new(crate::imaging::visibility::config(), folder);
+    entries.retain(|e| filter.is_visible(&e.path(), e.path().is_dir()));
     entries.sort_by_key(|entry| entry.path());
     entries.into_iter()
 }
@@ -118,6 +337,10 @@ fn collect_folder_images_impl(
         let Ok(entries) = fs::read_dir(&folder) else {
             continue;
         };
+        let filter = crate::imaging::visibility::DirFilter::new(
+            crate::imaging::visibility::config(),
+            &folder,
+        );
         for entry in entries {
             if cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)) {
                 return None;
@@ -133,6 +356,9 @@ fn collect_folder_images_impl(
             let Ok(metadata) = entry.metadata() else {
                 continue;
             };
+            if !filter.is_visible(&path, metadata.is_dir()) {
+                continue;
+            }
             if metadata.is_dir() {
                 stack.push(path);
             } else if metadata.is_file() && is_supported_image(&path) {
@@ -183,6 +409,9 @@ impl ViewerApp {
         let count = paths.len();
         self.current_directory = Some(folder.to_path_buf());
         self.load_dropped_files(paths);
+        if let Some(tab) = self.workspace.active_tab_mut() {
+            tab.set_masonry_source_directories(vec![folder.to_path_buf()], true);
+        }
         self.sync_current_entry_after_collection_change(ctx);
         self.queue_status = Some(format!(
             "Showing {count} image(s) from {}.",
@@ -204,18 +433,20 @@ impl ViewerApp {
         let mut entries = Vec::new();
         let mut selected_index = 0usize;
         for favorite in &self.favorite_paths {
-            if paths_equal(favorite, &selected_path) {
+            let selected = paths_equal(favorite, &selected_path);
+            if selected {
                 selected_index = entries.len();
+            } else if !crate::imaging::visibility::is_in_list(
+                favorite,
+                crate::imaging::visibility::ListKind::Favorites,
+            ) {
+                continue;
             }
-            if favorite.is_dir() {
-                entries.extend(
-                    collect_folder_images(favorite)
-                        .into_iter()
-                        .map(ImageEntry::File),
-                );
-            } else {
-                entries.push(ImageEntry::File(favorite.clone()));
-            }
+            entries.extend(collect_saved_path_entries(
+                favorite,
+                crate::imaging::visibility::ListKind::Favorites,
+                selected,
+            ));
         }
         if entries.is_empty() {
             self.queue_status = Some("Favorites contain no available images.".into());
@@ -224,6 +455,9 @@ impl ViewerApp {
         let selected_index = selected_index.min(entries.len().saturating_sub(1));
         self.queue_mode = false;
         self.activate_primary_viewer_tab();
+        if let Some(tab) = self.workspace.active_tab_mut() {
+            tab.set_masonry_source_directories(Vec::new(), false);
+        }
         let directory = if selected_path.is_dir() {
             Some(selected_path.clone())
         } else {
@@ -337,7 +571,8 @@ impl ViewerApp {
         if let Some(path) = path {
             self.toggle_favorite_path(path);
         } else {
-            self.queue_status = Some("Only filesystem images can be favorites.".into());
+            self.queue_status =
+                Some("Only filesystem images and archive containers can be favorites.".into());
         }
     }
 
@@ -393,10 +628,8 @@ impl ViewerApp {
                 .into(),
             );
         } else {
-            self.queue_status = Some(
-                "Only filesystem image files can be queued; archive entries are not supported yet."
-                    .into(),
-            );
+            self.queue_status =
+                Some("Only filesystem images and archive containers can be queued.".into());
         }
     }
 
@@ -435,46 +668,35 @@ impl ViewerApp {
     }
 
     pub fn open_queue_in_viewer(&mut self, ctx: &egui::Context) -> bool {
-        self.open_queue_in_viewer_at(ctx, 0)
+        self.play_queue(ctx, 0, false)
     }
 
     pub(super) fn open_queue_in_viewer_at(&mut self, ctx: &egui::Context, index: usize) -> bool {
+        self.play_queue(ctx, index, true)
+    }
+
+    /// `picked` is true when the person chose the item at `index`, rather than
+    /// playing the queue from the start.
+    fn play_queue(&mut self, ctx: &egui::Context, index: usize, picked: bool) -> bool {
         if self.queue_paths.is_empty() {
             return false;
         }
         // Build and validate the next collection before touching the current edit
         // session or queue-mode state. Empty folder-only queues must be a no-op.
-        let mut entries = Vec::new();
-        let mut target_index = 0usize;
-        for (queue_index, path) in self.queue_paths.iter().enumerate() {
-            let folder_images = if path.is_dir() {
-                collect_folder_images(path)
-            } else {
-                Vec::new()
-            };
-            if queue_index < index {
-                target_index += if path.is_dir() {
-                    folder_images.len()
-                } else {
-                    1
-                };
-            }
-            if path.is_dir() {
-                entries.extend(folder_images.into_iter().map(ImageEntry::File));
-            } else {
-                entries.push(ImageEntry::File(path.clone()));
-            }
-        }
+        let picked_index = picked.then_some(index);
+        let (entries, roots, target_index) =
+            queue_playback_entries(&self.queue_paths, picked_index);
         if entries.is_empty() {
             self.queue_status = Some(
-                "Queue has no readable images. Folder entries may be empty or unavailable.".into(),
+                "Queue has no readable images. Entries may be empty, unavailable or excluded."
+                    .into(),
             );
             return false;
         }
         if !self.prepare_for_image_change_with_action(
             "Opening the queue will replace the current image collection.",
             move |app, ctx| {
-                app.open_queue_in_viewer_at(ctx, index);
+                app.play_queue(ctx, index, picked);
             },
         ) {
             return false;
@@ -484,6 +706,7 @@ impl ViewerApp {
             self.queue_previous_index = self.current_index;
         }
         self.queue_mode = true;
+        self.queue_entry_roots = roots;
         let target_index = target_index.min(entries.len().saturating_sub(1));
         self.set_image_entries(entries, target_index);
         self.sync_current_entry_after_collection_change(ctx);
@@ -493,6 +716,72 @@ impl ViewerApp {
         );
         ctx.request_repaint();
         true
+    }
+
+    /// Rebuild the active queue after visibility changes. If its current item
+    /// became hidden, continue at the next visible item without editing the
+    /// persisted queue. A queue whose every item is hidden becomes an empty
+    /// Viewer collection and can recover when an item is shown again.
+    pub(crate) fn refresh_queue_playback(&mut self, ctx: &egui::Context) {
+        if !self.queue_mode {
+            return;
+        }
+
+        let previous = self.image_entries.clone();
+        let previous_index = self.current_index;
+        let current_root = self.queue_entry_roots.get(previous_index).cloned();
+        let (entries, roots, _) = queue_playback_entries(&self.queue_paths, None);
+        let has_visible_entries = !entries.is_empty();
+        let Some(next_index) = queue_resume_index(
+            &self.queue_paths,
+            &previous,
+            previous_index,
+            current_root.as_ref(),
+            &entries,
+            &roots,
+            self.queue_repeat,
+        ) else {
+            if !previous.is_empty() {
+                self.slideshow_enabled = false;
+                self.queue_entry_roots.clear();
+                self.set_image_entries(Vec::new(), 0);
+                self.update_window_title(ctx);
+                let status = if has_visible_entries {
+                    "The current item was hidden and no later visible queue items remain. Playback stopped; the saved queue was kept."
+                } else {
+                    "No visible queue items remain. The saved queue has been kept."
+                };
+                self.queue_status = Some(status.into());
+                ctx.request_repaint();
+            }
+            return;
+        };
+
+        let unchanged = previous.len() == entries.len()
+            && previous
+                .iter()
+                .zip(&entries)
+                .all(|(old, new)| old.get_id() == new.get_id())
+            && previous_index == next_index;
+        self.queue_entry_roots = roots;
+        if unchanged {
+            return;
+        }
+
+        let skipped_current = previous
+            .get(previous_index)
+            .zip(entries.get(next_index))
+            .is_some_and(|(old, new)| old.get_id() != new.get_id());
+        self.set_image_entries_preserving_cache(entries, next_index);
+        self.sync_current_entry_after_collection_change(ctx);
+        if skipped_current {
+            self.queue_status = Some(
+                "Skipped an item hidden by visibility rules; queue order was preserved.".into(),
+            );
+        } else {
+            self.queue_status = Some("Queue updated for the current visibility rules.".into());
+        }
+        ctx.request_repaint();
     }
 
     pub fn return_to_previous_view(&mut self, ctx: &egui::Context) -> bool {
@@ -509,6 +798,7 @@ impl ViewerApp {
             return false;
         };
         self.queue_mode = false;
+        self.queue_entry_roots.clear();
         let index = self
             .queue_previous_index
             .min(entries.len().saturating_sub(1));
@@ -676,5 +966,221 @@ mod startup_restore_cancellation_tests {
         assert_eq!(actual, Some(nested.join("a.jpg")));
 
         let _ = fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod queue_visibility_recovery_tests {
+    use super::queue_resume_index;
+    use crate::imaging::entry::ImageEntry;
+    use std::path::{Path, PathBuf};
+
+    fn file(path: &str) -> ImageEntry {
+        ImageEntry::File(PathBuf::from(path))
+    }
+
+    fn zip_member(archive_path: &str, name: &str) -> ImageEntry {
+        crate::imaging::entry::ImageEntry::Zip(crate::imaging::entry::ArchiveImage {
+            archive_path: PathBuf::from(archive_path),
+            entry_index: 0,
+            name: name.to_owned(),
+            size_bytes: 1,
+        })
+    }
+
+    fn roots(paths: &[(&str, usize)]) -> Vec<(PathBuf, usize)> {
+        paths
+            .iter()
+            .map(|(path, occurrence)| (PathBuf::from(*path), *occurrence))
+            .collect()
+    }
+
+    #[test]
+    fn archive_entries_use_the_container_path_as_the_queue_root() {
+        let entry = zip_member("archive.zip", "nested/photo.jpg");
+        assert_eq!(
+            super::queue_entry_source_path(&entry),
+            Path::new("archive.zip")
+        );
+    }
+
+    #[test]
+    fn hiding_an_archive_advances_to_the_next_visible_queue_root() {
+        let previous = vec![
+            zip_member("archive.zip", "one.jpg"),
+            zip_member("archive.zip", "nested/two.jpg"),
+            file("next.jpg"),
+        ];
+        let visible = vec![file("next.jpg")];
+        assert_eq!(
+            queue_resume_index(
+                &[PathBuf::from("archive.zip"), PathBuf::from("next.jpg")],
+                &previous,
+                0,
+                Some(&(PathBuf::from("archive.zip"), 0)),
+                &visible,
+                &roots(&[("next.jpg", 0)]),
+                false,
+            ),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn current_queue_item_is_preserved_when_still_visible() {
+        let previous = vec![file("a.jpg"), file("b.jpg")];
+        let visible = vec![file("a.jpg"), file("b.jpg")];
+        assert_eq!(
+            queue_resume_index(
+                &[PathBuf::from("a.jpg"), PathBuf::from("b.jpg")],
+                &previous,
+                1,
+                Some(&(PathBuf::from("b.jpg"), 0)),
+                &visible,
+                &roots(&[("a.jpg", 0), ("b.jpg", 0)]),
+                false,
+            ),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn hidden_current_item_advances_to_next_visible_queue_root() {
+        let previous = vec![file("a.jpg"), file("b.jpg"), file("c.jpg"), file("d.jpg")];
+        let visible = vec![file("a.jpg"), file("d.jpg")];
+        assert_eq!(
+            queue_resume_index(
+                &["a.jpg", "b.jpg", "c.jpg", "d.jpg",]
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect::<Vec<_>>(),
+                &previous,
+                1,
+                Some(&(PathBuf::from("b.jpg"), 0)),
+                &visible,
+                &roots(&[("a.jpg", 0), ("d.jpg", 0)]),
+                false,
+            ),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn hidden_current_item_uses_newly_visible_successor_in_same_folder() {
+        let previous = vec![file("folder/a.jpg"), file("folder/c.jpg")];
+        let visible = vec![file("folder/b.jpg"), file("folder/c.jpg")];
+        assert_eq!(
+            queue_resume_index(
+                &[PathBuf::from("folder")],
+                &previous,
+                0,
+                Some(&(PathBuf::from("folder"), 0)),
+                &visible,
+                &roots(&[("folder", 0), ("folder", 0)]),
+                false,
+            ),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn hidden_current_item_does_not_wrap_when_repeat_is_disabled() {
+        let previous = vec![file("a.jpg"), file("b.jpg"), file("c.jpg")];
+        let visible = vec![file("a.jpg"), file("b.jpg")];
+        assert_eq!(
+            queue_resume_index(
+                &["a.jpg", "b.jpg", "c.jpg"]
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect::<Vec<_>>(),
+                &previous,
+                2,
+                Some(&(PathBuf::from("c.jpg"), 0)),
+                &visible,
+                &roots(&[("a.jpg", 0), ("b.jpg", 0)]),
+                false,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn hidden_current_item_wraps_when_repeat_is_enabled() {
+        let previous = vec![file("a.jpg"), file("b.jpg"), file("c.jpg")];
+        let visible = vec![file("a.jpg"), file("b.jpg")];
+        assert_eq!(
+            queue_resume_index(
+                &["a.jpg", "b.jpg", "c.jpg"]
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect::<Vec<_>>(),
+                &previous,
+                2,
+                Some(&(PathBuf::from("c.jpg"), 0)),
+                &visible,
+                &roots(&[("a.jpg", 0), ("b.jpg", 0)]),
+                true,
+            ),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn empty_queue_restores_to_first_newly_visible_item() {
+        let visible = vec![file("a.jpg")];
+        assert_eq!(
+            queue_resume_index(
+                &[PathBuf::from("a.jpg")],
+                &[],
+                0,
+                None,
+                &visible,
+                &roots(&[("a.jpg", 0)]),
+                false,
+            ),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn duplicate_queue_roots_keep_the_selected_occurrence() {
+        let previous = vec![file("folder/a.jpg"), file("folder/a.jpg")];
+        let visible = vec![file("folder/a.jpg"), file("folder/a.jpg")];
+        let queue_paths = vec![PathBuf::from("folder"), PathBuf::from("folder")];
+        assert_eq!(
+            queue_resume_index(
+                &queue_paths,
+                &previous,
+                1,
+                Some(&(PathBuf::from("folder"), 1)),
+                &visible,
+                &roots(&[("folder", 0), ("folder", 1)]),
+                false,
+            ),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn duplicate_queue_roots_advance_after_the_selected_occurrence() {
+        let previous = vec![file("folder/a.jpg"), file("folder/b.jpg")];
+        let visible = vec![file("folder/a.jpg"), file("other/c.jpg")];
+        let queue_paths = vec![
+            PathBuf::from("folder"),
+            PathBuf::from("folder"),
+            PathBuf::from("other"),
+        ];
+        assert_eq!(
+            queue_resume_index(
+                &queue_paths,
+                &previous,
+                1,
+                Some(&(PathBuf::from("folder"), 1)),
+                &visible,
+                &roots(&[("folder", 0), ("other", 0)]),
+                false,
+            ),
+            Some(1)
+        );
     }
 }

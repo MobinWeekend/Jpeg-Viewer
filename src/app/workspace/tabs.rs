@@ -254,17 +254,35 @@ impl crate::app::types::ViewerApp {
         let Some(viewer_index) = viewer_index else {
             return;
         };
-        let (entries, directory) = if self.workspace.active_index == viewer_index {
-            (self.image_entries.clone(), self.current_directory.clone())
-        } else {
-            let tab = &self.workspace.tabs[viewer_index];
-            (tab.entries.clone(), tab.directory.clone())
-        };
+        let (entries, directory, source_directories, source_recursive) =
+            if self.workspace.active_index == viewer_index {
+                let tab = &self.workspace.tabs[viewer_index];
+                (
+                    self.image_entries.clone(),
+                    self.current_directory.clone(),
+                    tab.masonry_source_directories.clone(),
+                    tab.masonry_source_recursive,
+                )
+            } else {
+                let tab = &self.workspace.tabs[viewer_index];
+                (
+                    tab.entries.clone(),
+                    tab.directory.clone(),
+                    tab.masonry_source_directories.clone(),
+                    tab.masonry_source_recursive,
+                )
+            };
         if entries.is_empty() {
             self.queue_status = Some("There are no Browse images to show in Masonry.".into());
             return;
         }
-        self.open_masonry_collection(entries, "Masonry · Browse".to_owned(), directory);
+        self.open_masonry_collection(
+            entries,
+            "Masonry · Browse".to_owned(),
+            directory,
+            source_directories,
+            source_recursive,
+        );
     }
 
     pub(crate) fn request_activate_workspace_tab(&mut self, id: u64, ctx: &egui::Context) {

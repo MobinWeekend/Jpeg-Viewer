@@ -397,6 +397,7 @@ impl crate::app::types::ViewerApp {
             // Hover is an independent state, not an alternative to selection.
             // The current image can therefore show its eye, its multi-select
             // marker, and the normal hover outline at the same time.
+            crate::app::tag_badges::paint_dots(ui, image_rect, entry.visibility_path());
             if response.hovered() {
                 let visuals = ui.visuals().clone();
                 let hover = visuals.widgets.hovered;
@@ -575,10 +576,27 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::AddToFavorites(path.clone()));
                             menu.close();
                         }
+                        let targets = if is_selected {
+                            selected_entries_for_menu
+                                .iter()
+                                .filter_map(|entry| match &**entry {
+                                    ImageEntry::File(path) => Some(path.clone()),
+                                    _ => None,
+                                })
+                                .collect()
+                        } else {
+                            vec![path.clone()]
+                        };
                         if crate::app::ui::AppMenu::item(menu, "Copy File Path").clicked() {
                             *action = Some(MasonryAction::CopyText(path.display().to_string()));
                             menu.close();
                         }
+                        crate::app::tag_badges::menu_in(
+                            menu,
+                            "Hide under",
+                            &targets,
+                            path.parent(),
+                        );
                     }
                     ImageEntry::Zip(item) => {
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
@@ -590,6 +608,11 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::CopyText(item.name.clone()));
                             menu.close();
                         }
+                        crate::app::tag_badges::menu_with_title(
+                            menu,
+                            "Hide this archive under",
+                            &[item.archive_path.clone()],
+                        );
                     }
                     ImageEntry::S7z(item) => {
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
@@ -601,6 +624,11 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::CopyText(item.name.clone()));
                             menu.close();
                         }
+                        crate::app::tag_badges::menu_with_title(
+                            menu,
+                            "Hide this archive under",
+                            &[item.archive_path.clone()],
+                        );
                     }
                     ImageEntry::Rar(item) => {
                         if crate::app::ui::AppMenu::item(menu, "Open Containing Archive").clicked()
@@ -612,6 +640,11 @@ impl crate::app::types::ViewerApp {
                             *action = Some(MasonryAction::CopyText(item.name.clone()));
                             menu.close();
                         }
+                        crate::app::tag_badges::menu_with_title(
+                            menu,
+                            "Hide this archive under",
+                            &[item.archive_path.clone()],
+                        );
                     }
                 }
             });

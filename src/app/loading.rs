@@ -15,11 +15,23 @@ impl ViewerApp {
     /// Open a specific image.
     pub fn load_image(&mut self, path: PathBuf, sort_method: SortMethod) {
         let Some(parent) = path.parent() else { return };
+        // A hidden file is never read or indexed unless the user allows it.
+        if !crate::app::blocked::admit(&path) {
+            self.indexing_receiver = None;
+            self.clear_current_image_state();
+            self.image_entries.clear();
+            self.current_index = 0;
+            self.current_image_path = None;
+            self.current_directory = None;
+            self.workspace.home_page_visible = false;
+            return;
+        }
         self.start_directory_indexing(parent.to_path_buf(), Some(path), sort_method);
     }
 
     /// Open a directory.
     pub fn load_directory(&mut self, path: &PathBuf, sort_method: SortMethod) {
+        crate::app::blocked::clear();
         self.start_directory_indexing(path.clone(), None, sort_method);
     }
 
@@ -32,6 +44,11 @@ impl ViewerApp {
     ) {
         self.indexing_receiver = None;
         self.current_directory = Some(directory.clone());
+        if let Some(tab) = self.workspace.active_tab_mut()
+            && tab.kind == crate::app::workspace::WorkspaceTabKind::Viewer
+        {
+            tab.set_masonry_source_directories(vec![directory.clone()], false);
+        }
         self.record_welcome_recent_path(directory.clone());
         self.clear_current_image_state();
 
@@ -65,7 +82,13 @@ impl ViewerApp {
         self.indexing_receiver = Some(rx);
 
         spawn(move || {
-            let paths = load_directory_images(&directory, sort_method);
+            let mut paths = load_directory_images(&directory, sort_method);
+            // A file allowed by "Show once" is not in the filtered listing.
+            if let Some(selected) = &selected_path
+                && !paths.contains(selected)
+            {
+                paths.push(selected.clone());
+            }
             let _ = tx.send((paths, selected_path)); // sends Vec<PathBuf>
         });
     }
@@ -206,6 +229,7 @@ impl ViewerApp {
         let entry = match self.image_entries.get(self.current_index).cloned() {
             Some(e) => e,
             None => {
+                self.current_image_path = None;
                 self.set_loading_state(LoadingState::Idle);
                 return;
             }
@@ -272,6 +296,7 @@ impl ViewerApp {
         let entry = match self.image_entries.get(self.current_index).cloned() {
             Some(e) => e,
             None => {
+                self.current_image_path = None;
                 self.set_loading_state(LoadingState::Idle);
                 return;
             }
@@ -398,6 +423,7 @@ impl ViewerApp {
         let entry = match self.image_entries.get(self.current_index).cloned() {
             Some(e) => e,
             None => {
+                self.current_image_path = None;
                 self.set_loading_state(LoadingState::Idle);
                 return;
             }

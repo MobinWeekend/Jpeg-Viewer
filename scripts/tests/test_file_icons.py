@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from file_icons import LINUX_SIZES, TYPES, linux_icon_name  # noqa: E402
+from file_icons import LINUX_SIZES, SIZED, TYPES, linux_icon_name  # noqa: E402
 
 ICONS = ROOT / "packaging/icons/filetypes"
 
@@ -19,7 +19,7 @@ def read(relative):
 class FileIconTests(unittest.TestCase):
     def test_every_type_has_all_icon_files(self):
         for key in TYPES:
-            for suffix in ("", "-small"):
+            for suffix in ("", "-small", *(f"-{size}" for size in SIZED)):
                 self.assertTrue((ROOT / f"assets/icons/filetypes/{key}{suffix}.svg").is_file(), key)
             self.assertTrue((ICONS / f"windows/{key}.ico").is_file(), key)
             self.assertTrue((ICONS / f"macos/{key}.icns").is_file(), key)

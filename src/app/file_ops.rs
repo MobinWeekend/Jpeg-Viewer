@@ -1,6 +1,5 @@
 use super::types::{LoadingState, ViewerApp};
 use crate::app::constants::ARCHIVE_EXT;
-use crate::imaging::archive::{scan_7z, scan_rar, scan_zip};
 use crate::imaging::core::ImageFormat;
 use crate::imaging::entry::ImageEntry;
 use crate::imaging::helpers::{get_extension, is_supported_image};
@@ -34,12 +33,12 @@ impl ViewerApp {
         ) {
             return;
         }
-        if path.is_dir() || is_archive {
-            self.record_welcome_recent_path(path.clone());
-        }
         // File-open actions always target the primary collection Viewer, not a
         // background Image/Masonry/Compare workspace left active from the session.
         self.activate_primary_viewer_tab();
+        if let Some(tab) = self.workspace.active_tab_mut() {
+            tab.set_masonry_source_directories(Vec::new(), false);
+        }
         self.queue_mode = false;
         self.queue_previous_entries = None;
         if self.edit_session.is_some() {
@@ -78,6 +77,19 @@ impl ViewerApp {
         self.preloading_indices.clear();
         self.should_stop_caching = false; // ensure caching is re-enabled
 
+        if is_archive && !crate::app::blocked::admit(&path) {
+            self.indexing_receiver = None;
+            self.image_entries.clear();
+            self.current_index = 0;
+            self.current_image_path = None;
+            self.current_directory = None;
+            self.workspace.home_page_visible = false;
+            return;
+        }
+        if path.is_dir() || is_archive {
+            self.record_welcome_recent_path(path.clone());
+        }
+
         if path.is_dir() {
             self.load_directory(&path, self.sort_method);
             return;
@@ -85,13 +97,13 @@ impl ViewerApp {
 
         match get_extension(&path).as_deref() {
             Some("zip") => {
-                self.set_image_entries(scan_zip(&path), 0);
+                self.set_image_entries(crate::imaging::archive::scan_zip_after_admit(&path), 0);
             }
             Some("7z") => {
-                self.set_image_entries(scan_7z(&path), 0);
+                self.set_image_entries(crate::imaging::archive::scan_7z_after_admit(&path), 0);
             }
             Some("rar") => {
-                self.set_image_entries(scan_rar(&path), 0);
+                self.set_image_entries(crate::imaging::archive::scan_rar_after_admit(&path), 0);
             }
             Some(_) if is_supported_image(&path) => {
                 self.load_image(path, self.sort_method);
@@ -177,6 +189,9 @@ impl ViewerApp {
         let count = paths.len();
         self.load_dropped_files(paths);
         self.current_directory = Some(folder.clone());
+        if let Some(tab) = self.workspace.active_tab_mut() {
+            tab.set_masonry_source_directories(vec![folder.clone()], true);
+        }
         self.record_welcome_recent_path(folder.clone());
         self.queue_status = Some(format!(
             "Opened {count} image(s) from {} and its subfolders.",
@@ -362,6 +377,9 @@ impl ViewerApp {
         // Dropped multi-selections and explicit file lists belong to the normal
         // collection Viewer even when a Masonry or Compare workspace was active.
         self.activate_primary_viewer_tab();
+        if let Some(tab) = self.workspace.active_tab_mut() {
+            tab.set_masonry_source_directories(Vec::new(), false);
+        }
         self.b_zoom_used = false;
         self.b_fit_to_window = true;
         self.image_rect = None;

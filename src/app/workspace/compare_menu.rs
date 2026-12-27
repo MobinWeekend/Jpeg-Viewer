@@ -63,14 +63,21 @@ pub(super) fn pane_menu(
             } else {
                 "Not set yet."
             };
-            if segment(ui, width, true, &label).on_hover_text(help).clicked() {
+            if segment(ui, width, true, &label)
+                .on_hover_text(help)
+                .clicked()
+            {
                 chosen = Some(Action::SetAnchor(point));
             }
         }
     });
     for (icon, label, action) in [
         (SvgIcon::Fit, "Align pan + zoom", Action::AlignPanZoom),
-        (SvgIcon::RotateRight, "Align rotation", Action::AlignRotation),
+        (
+            SvgIcon::RotateRight,
+            "Align rotation",
+            Action::AlignRotation,
+        ),
     ] {
         if AppMenu::icon_item_enabled(ui, state.can_align, icon, label)
             .on_disabled_hover_text(ALIGN_HINT)

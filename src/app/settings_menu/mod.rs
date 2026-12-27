@@ -4,6 +4,7 @@ mod advanced;
 mod copy_buttons;
 mod external_themes;
 pub mod general;
+mod hidden_items;
 mod look;
 mod search;
 mod settings_file;
@@ -12,6 +13,7 @@ mod theme_editor;
 mod transitions;
 pub(crate) mod updater;
 pub(crate) mod viewing;
+mod visibility;
 
 use crate::app::types::ViewerApp;
 use crate::app::ui::tricks;
@@ -32,7 +34,7 @@ fn settings_search_highlight_until_id() -> egui::Id {
     *ID.get_or_init(|| egui::Id::unique("jpeg_viewer_settings_search_highlight_until"))
 }
 
-fn settings_search_pending_target(ctx: &egui::Context) -> Option<String> {
+pub(super) fn settings_search_pending_target(ctx: &egui::Context) -> Option<String> {
     ctx.data(|data| data.get_temp::<String>(settings_search_pending_id()))
 }
 
@@ -191,10 +193,11 @@ enum SettingsPage {
     Advanced = 6,
     Updates = 7,
     SettingsFile = 8,
+    Visibility = 9,
 }
 
 impl SettingsPage {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Look,
         Self::General,
         Self::Viewing,
@@ -204,6 +207,7 @@ impl SettingsPage {
         Self::Advanced,
         Self::Updates,
         Self::SettingsFile,
+        Self::Visibility,
     ];
 
     fn from_index(index: u8) -> Self {
@@ -225,6 +229,7 @@ impl SettingsPage {
             Self::Advanced => "Advanced",
             Self::Updates => "Updates",
             Self::SettingsFile => "Settings file",
+            Self::Visibility => "Visibility & Exclusions",
         }
     }
 
@@ -241,6 +246,7 @@ impl SettingsPage {
             Self::Advanced => "Performance, caching, frame limits, and low-level options.",
             Self::Updates => "Release checks and application updates.",
             Self::SettingsFile => "Configuration file location and diagnostics.",
+            Self::Visibility => "Choose which files and folders are left out of the app.",
         }
     }
 
@@ -255,8 +261,16 @@ impl SettingsPage {
             Self::Advanced => crate::app::ui::SvgIcon::Performance,
             Self::Updates => crate::app::ui::SvgIcon::Updates,
             Self::SettingsFile => crate::app::ui::SvgIcon::SettingsFile,
+            Self::Visibility => crate::app::ui::SvgIcon::Inspect,
         }
     }
+}
+
+/// Opens Settings on the Visibility & Exclusions page, with its manager shown.
+pub(crate) fn open_visibility_page(app: &mut ViewerApp, ctx: &egui::Context) {
+    app.settings_active_page = SettingsPage::Visibility.index();
+    visibility::expand_manager();
+    toggle_settings_menu(app, ctx);
 }
 
 /// Start or focus the single Settings viewport. Existing settings controls still
@@ -395,6 +409,7 @@ pub fn render_settings_viewport(app: &mut ViewerApp, ctx: &egui::Context) {
         if app.settings_close_prompt {
             render_settings_close_prompt(app, &viewport_ctx);
         }
+        crate::app::ui::render_visibility_recovery_shield(&viewport_ctx);
     });
 
     if native_close_without_changes {
@@ -404,7 +419,19 @@ pub fn render_settings_viewport(app: &mut ViewerApp, ctx: &egui::Context) {
 }
 
 impl ViewerApp {
+    fn save_visibility_draft(&mut self) -> Result<(), String> {
+        let changed = crate::imaging::visibility::has_draft_changes();
+        crate::imaging::visibility::commit_draft()?;
+        if changed {
+            self.apply_visibility_change();
+        }
+        Ok(())
+    }
+
     pub(crate) fn settings_have_unsaved_changes(&self) -> bool {
+        if crate::imaging::visibility::has_draft_changes() {
+            return true;
+        }
         // Reset All also previews runtime-only changes (for example stopping a
         // slideshow or leaving fullscreen), even when the saved values were
         // already equal to their defaults.
@@ -424,6 +451,7 @@ impl ViewerApp {
     }
 
     pub(crate) fn finish_settings_window(&mut self) {
+        crate::imaging::visibility::discard_draft();
         self.show_settings_menu = false;
         self.settings_window_initialized = false;
         self.settings_session_snapshot = None;
@@ -787,6 +815,9 @@ fn render_settings_window_contents_inner(
                                 SettingsPage::Advanced => advanced::render(app, content, ctx),
                                 SettingsPage::Updates => settings_search_anchor(content, "page_updates", |content| updater::ui::render(app, content, ctx)),
                                 SettingsPage::SettingsFile => settings_search_anchor(content, "page_settings_file", |content| settings_file::render(app, content, ctx)),
+                                SettingsPage::Visibility => settings_search_anchor(content, "page_visibility", |content| {
+                                    crate::imaging::visibility::draft_scope(|| visibility::render(app, content, ctx))
+                                }),
                             }
                             content.add_space(12.0);
                         });
@@ -812,10 +843,12 @@ fn render_settings_window_contents_inner(
                     crate::app::ui::SvgIcon::ContextArchive,
                     "Save",
                     egui::vec2(88.0, 34.0),
-                    app.settings_manager.is_dirty() || app.settings_reset_all_previewed,
+                    app.settings_manager.is_dirty()
+                        || app.settings_reset_all_previewed
+                        || crate::imaging::visibility::has_draft_changes(),
                 );
                 if save.clicked() {
-                    match app.settings_manager.save_if_dirty() {
+                    match app.save_visibility_draft().and_then(|()| app.settings_manager.save_if_dirty()) {
                         Ok(()) => {
                             app.finish_settings_window();
                             actions.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -913,7 +946,10 @@ fn render_settings_close_prompt(app: &mut ViewerApp, ctx: &egui::Context) {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if crate::app::ui::button(ui, "Save and close").clicked() {
-                    match app.settings_manager.save_if_dirty() {
+                    match app
+                        .save_visibility_draft()
+                        .and_then(|()| app.settings_manager.save_if_dirty())
+                    {
                         Ok(()) => {
                             app.finish_settings_window();
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

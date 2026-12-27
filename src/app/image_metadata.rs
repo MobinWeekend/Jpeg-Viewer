@@ -4,8 +4,8 @@ use crate::decoder::format_detection::detect_format;
 use crate::imaging::core::ImageFormat;
 use crate::imaging::entry::ImageEntry;
 use chrono::{DateTime, Local};
-use exif::{Reader as ExifReader, Value as ExifValue};
 use encoding_rs::{ISO_2022_JP, SHIFT_JIS};
+use exif::{Reader as ExifReader, Value as ExifValue};
 use std::io::Cursor;
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -375,7 +375,10 @@ fn read_exif(bytes: &[u8]) -> (Vec<MetadataEntry>, Option<(f64, f64)>, Option<u3
                         MetadataEntry {
                             category: MetadataCategory::Technical,
                             name: "XMP packet".to_owned(),
-                            value: format!("No supported XMP properties found ({} bytes)", packet.len()),
+                            value: format!(
+                                "No supported XMP properties found ({} bytes)",
+                                packet.len()
+                            ),
                             tag_id: Some(tag_id),
                             namespace: Some(format!("{:?}", field.tag.context())),
                             ifd: Some(ifd),
@@ -491,9 +494,16 @@ fn read_exif(bytes: &[u8]) -> (Vec<MetadataEntry>, Option<(f64, f64)>, Option<u3
                     "Canon private tag 0xC6DC".to_owned(),
                 ),
                 0xC640 => (MetadataCategory::Technical, "RAW slice layout".to_owned()),
-                _ => (MetadataCategory::Technical, format!("TIFF tag 0x{tag_id:04X}")),
+                _ => (
+                    MetadataCategory::Technical,
+                    format!("TIFF tag 0x{tag_id:04X}"),
+                ),
             };
-            (category, name, canon_cr2_tag_value(tag_id, &field.value, field, &exif))
+            (
+                category,
+                name,
+                canon_cr2_tag_value(tag_id, &field.value, field, &exif),
+            )
         } else if tag_name.starts_with("Tag(") {
             // Unknown/private TIFF tags are technical information by default.
             // Keep their numeric values when small, but never dump binary blobs.
@@ -550,12 +560,8 @@ fn read_exif(bytes: &[u8]) -> (Vec<MetadataEntry>, Option<(f64, f64)>, Option<u3
         );
     }
 
-    let x = exif
-        .fields()
-        .find(|f| f.tag.to_string() == "XResolution");
-    let y = exif
-        .fields()
-        .find(|f| f.tag.to_string() == "YResolution");
+    let x = exif.fields().find(|f| f.tag.to_string() == "XResolution");
+    let y = exif.fields().find(|f| f.tag.to_string() == "YResolution");
     let dpi = match (x, y) {
         (Some(x), Some(y)) => match (rational_value(&x.value), rational_value(&y.value)) {
             (Some(x), Some(y)) if x > 0.0 && y > 0.0 => Some((x, y)),
@@ -592,8 +598,14 @@ fn is_user_metadata_tag(tag_id: u16, tag_name: &str) -> bool {
     matches!(tag_id, 0x010E | 0x013B | 0x8298 | 0x4746)
         || matches!(
             tag_name,
-            "ImageDescription" | "Artist" | "Copyright" | "XPTitle" | "XPComment"
-                | "XPAuthor" | "XPKeywords" | "XPSubject"
+            "ImageDescription"
+                | "Artist"
+                | "Copyright"
+                | "XPTitle"
+                | "XPComment"
+                | "XPAuthor"
+                | "XPKeywords"
+                | "XPSubject"
         )
 }
 
@@ -626,9 +638,7 @@ fn canon_cr2_tag_value(
         if let [slice_count, first_width, final_width] = values.as_slice()
             && *slice_count > 0
         {
-            return format!(
-                "{slice_count} slices; first {first_width} px, last {final_width} px"
-            );
+            return format!("{slice_count} slices; first {first_width} px, last {final_width} px");
         }
     }
     safe_exif_value(field, exif)
@@ -665,7 +675,10 @@ fn safe_exif_value(field: &exif::Field, exif: &exif::Exif) -> String {
         // dedicated standard-tag decoder above recognizes their layout.
         ExifValue::Byte(values) if values.len() == 1 => values[0].to_string(),
         ExifValue::Byte(_) | ExifValue::Undefined(_, _) => {
-            format!("Binary data ({} bytes)", exif_value_byte_length(&field.value))
+            format!(
+                "Binary data ({} bytes)",
+                exif_value_byte_length(&field.value)
+            )
         }
         _ => {
             let value = field.display_value().with_unit(exif).to_string();
@@ -724,7 +737,8 @@ fn decode_binary_exif_tag(field: &exif::Field) -> Option<String> {
             other => format!("Unknown scene type ({other})"),
         }),
         (exif::Context::Gps, 0x0000) if bytes.len() == 4 => Some(format!(
-            "{}.{}.{}.{}", bytes[0], bytes[1], bytes[2], bytes[3]
+            "{}.{}.{}.{}",
+            bytes[0], bytes[1], bytes[2], bytes[3]
         )),
         _ => None,
     }
@@ -790,7 +804,7 @@ fn exif_value_byte_length(value: &ExifValue) -> usize {
                 _ => 1,
             };
             (*count as usize).saturating_mul(type_size)
-        },
+        }
     }
 }
 
@@ -807,13 +821,15 @@ pub(crate) fn decode_user_comment(bytes: &[u8], little_endian: bool) -> Option<S
         if !iso_errors {
             iso_2022.into_owned()
         } else {
-            SHIFT_JIS.decode_without_bom_handling(content).0.into_owned()
+            SHIFT_JIS
+                .decode_without_bom_handling(content)
+                .0
+                .into_owned()
         }
     } else if encoding == b"UNICODE\0" {
         decode_utf16(content, little_endian)?
     } else if encoding.iter().all(|byte| *byte == 0) {
-        decode_utf16(content, little_endian)
-            .or_else(|| String::from_utf8(content.to_vec()).ok())?
+        decode_utf16(content, little_endian).or_else(|| String::from_utf8(content.to_vec()).ok())?
     } else {
         return None;
     };
@@ -960,7 +976,8 @@ fn xmp_property_values(
                 .descendants()
                 .filter(|child| {
                     child.is_element()
-                        && child.tag_name().namespace() == Some("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
+                        && child.tag_name().namespace()
+                            == Some("http://www.w3.org/1999/02/22-rdf-syntax-ns#")
                         && child.tag_name().name() == "li"
                 })
                 .filter_map(|child| child.text())
@@ -1086,7 +1103,6 @@ pub(crate) fn rgb_histogram(rgba: &[u8]) -> [[u32; 256]; 3] {
     histogram
 }
 
-
 #[cfg(test)]
 mod metadata_tests {
     use super::*;
@@ -1095,7 +1111,10 @@ mod metadata_tests {
     fn user_comment_ascii_header_is_removed_and_decoded() {
         let mut bytes = b"ASCII\0\0\0".to_vec();
         bytes.extend_from_slice(b"Camera test\0");
-        assert_eq!(decode_user_comment(&bytes, true).as_deref(), Some("Camera test"));
+        assert_eq!(
+            decode_user_comment(&bytes, true).as_deref(),
+            Some("Camera test")
+        );
     }
 
     #[test]
@@ -1179,12 +1198,7 @@ mod metadata_tests {
             ifd_num: exif::In(3),
             value: ExifValue::Long(vec![3]),
         };
-        let value = canon_cr2_tag_value(
-            0xC5E0,
-            &field.value,
-            &field,
-            &empty_exif_for_test(),
-        );
+        let value = canon_cr2_tag_value(0xC5E0, &field.value, &field, &empty_exif_for_test());
         assert_eq!(value, "3");
     }
 
@@ -1195,12 +1209,7 @@ mod metadata_tests {
             ifd_num: exif::In(3),
             value: ExifValue::Short(vec![2, 1728, 1888]),
         };
-        let value = canon_cr2_tag_value(
-            0xC640,
-            &field.value,
-            &field,
-            &empty_exif_for_test(),
-        );
+        let value = canon_cr2_tag_value(0xC640, &field.value, &field, &empty_exif_for_test());
         assert_eq!(value, "2 slices; first 1728 px, last 1888 px");
     }
 

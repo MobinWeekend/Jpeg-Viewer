@@ -23,7 +23,13 @@ impl AppMenu {
         response: &egui::Response,
         add_contents: impl FnOnce(&mut egui::Ui),
     ) -> Option<egui::InnerResponse<()>> {
-        Self::context_menu_closing(response, egui::PopupCloseBehavior::CloseOnClick, add_contents)
+        // While a submenu of tick boxes is showing, only an outside click closes.
+        let behavior = if menu_held_open(&response.ctx) {
+            egui::PopupCloseBehavior::CloseOnClickOutside
+        } else {
+            egui::PopupCloseBehavior::CloseOnClick
+        };
+        Self::context_menu_closing(response, behavior, add_contents)
     }
 
     /// Context menu holding live controls: it stays open while they are used
@@ -103,6 +109,49 @@ impl AppMenu {
             paint_beveled_menu_border_if_needed(&ctx, &inner.response);
         }
         result.1
+    }
+
+    /// A submenu of tick boxes: using one closes neither it nor its parent.
+    pub(crate) fn toggle_submenu<R>(
+        ui: &mut egui::Ui,
+        label: impl Into<egui::WidgetText>,
+        add_contents: impl FnOnce(&mut egui::Ui) -> R,
+    ) {
+        Self::toggle_submenu_icon(ui, None, label, add_contents);
+    }
+
+    /// `toggle_submenu` with an optional leading icon on its row.
+    pub(crate) fn toggle_submenu_icon<R>(
+        ui: &mut egui::Ui,
+        icon: Option<SvgIcon>,
+        label: impl Into<egui::WidgetText>,
+        add_contents: impl FnOnce(&mut egui::Ui) -> R,
+    ) {
+        let ctx = ui.ctx().clone();
+        let config =
+            menu_config(&ctx).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let size = egui::Vec2::splat(menu_metrics(&ctx).icon_size);
+        let image = icon
+            .and_then(|icon| svg_icon_texture(&ctx, icon, size.x))
+            .map(|texture| egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size));
+        let submenu = if let Some(image) = image {
+            egui::containers::menu::SubMenuButton::from_button(
+                egui::Button::image_and_text(image, label)
+                    .image_tint_follows_text_color(true)
+                    .right_text(egui::containers::menu::SubMenuButton::arrow_atom(None)),
+            )
+        } else {
+            egui::containers::menu::SubMenuButton::new(label)
+        };
+        let result = submenu.config(config).ui(ui, |ui| {
+            let pass = ui.ctx().cumulative_pass_nr();
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(menu_hold_id(), pass));
+            add_contents(ui)
+        });
+        if let Some(inner) = result.1.as_ref() {
+            paint_beveled_menu_border_if_needed(&ctx, &inner.response);
+        }
     }
 
     /// Standard enabled menu command.
@@ -228,7 +277,7 @@ impl AppMenu {
         label: impl Into<egui::WidgetText>,
     ) -> egui::Response {
         let metrics = menu_metrics(ui.ctx());
-        let image = svg_icon_texture(ui.ctx(), icon).map(|texture| {
+        let image = svg_icon_texture(ui.ctx(), icon, metrics.icon_size).map(|texture| {
             let size = egui::vec2(metrics.icon_size, metrics.icon_size);
             egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size)
         });
@@ -247,7 +296,7 @@ impl AppMenu {
     /// The hover text is also assigned as the accessible name.
     pub(crate) fn icon_action(ui: &mut egui::Ui, icon: SvgIcon, label: &str) -> egui::Response {
         let metrics = menu_metrics(ui.ctx());
-        let image = svg_icon_texture(ui.ctx(), icon).map(|texture| {
+        let image = svg_icon_texture(ui.ctx(), icon, metrics.icon_size).map(|texture| {
             let size = egui::vec2(metrics.icon_size, metrics.icon_size);
             egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size)
         });
@@ -278,6 +327,16 @@ impl AppMenu {
     pub(crate) fn label(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
         ui.label(text)
     }
+}
+
+fn menu_hold_id() -> egui::Id {
+    egui::Id::unique("jpeg_viewer_menu_held_open")
+}
+
+/// Whether a tick box submenu was drawn in this pass or the one before.
+fn menu_held_open(ctx: &egui::Context) -> bool {
+    let drawn = ctx.data(|data| data.get_temp::<u64>(menu_hold_id()));
+    drawn.is_some_and(|pass| ctx.cumulative_pass_nr().saturating_sub(pass) <= 1)
 }
 
 fn menu_metrics(ctx: &egui::Context) -> ThemeMenuMetrics {

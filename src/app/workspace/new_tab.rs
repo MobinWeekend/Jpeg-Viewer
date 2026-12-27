@@ -169,15 +169,23 @@ impl crate::app::types::ViewerApp {
     }
 
     pub(crate) fn welcome_recent_paths(&mut self) -> Vec<PathBuf> {
-        self.workspace.welcome_recent.clone()
+        crate::imaging::visibility::paths_in(
+            &self.workspace.welcome_recent,
+            crate::imaging::visibility::ListKind::Recent,
+        )
     }
 
     pub(crate) fn welcome_pinned_paths(&mut self) -> Vec<PathBuf> {
-        self.workspace.welcome_pinned.clone()
+        crate::imaging::visibility::visible_paths(&self.workspace.welcome_pinned)
     }
 
     pub(crate) fn record_welcome_recent_path(&mut self, path: PathBuf) {
-        if !is_welcome_recent_path(&path) {
+        if !is_welcome_recent_path(&path)
+            || !crate::imaging::visibility::is_in_list(
+                &path,
+                crate::imaging::visibility::ListKind::Recent,
+            )
+        {
             return;
         }
         self.ensure_welcome_data_loaded();
@@ -315,7 +323,10 @@ impl crate::app::types::ViewerApp {
         };
         let mut image_paths = Vec::new();
         let mut seen = HashSet::new();
-        for item in paths {
+        for item in crate::imaging::visibility::paths_in(
+            &paths,
+            crate::imaging::visibility::ListKind::Queue,
+        ) {
             let expanded = if item.is_dir() {
                 crate::app::queues::collect_folder_images(&item)
             } else if item.is_file() && crate::imaging::helpers::is_supported_image(&item) {
@@ -353,6 +364,9 @@ impl crate::app::types::ViewerApp {
             .collect::<Vec<_>>();
         let directory = entries.first().and_then(entry_parent);
         self.activate_primary_viewer_tab();
+        if let Some(tab) = self.workspace.active_tab_mut() {
+            tab.set_masonry_source_directories(Vec::new(), false);
+        }
         self.current_directory = directory.clone();
         self.set_image_entries(entries.clone(), 0);
         if let Some(tab) = self
@@ -395,7 +409,7 @@ impl crate::app::types::ViewerApp {
 
     pub(crate) fn load_favorites_from_welcome(&mut self) {
         self.ensure_favorites_loaded();
-        let paths = self.favorite_paths.clone();
+        let paths = crate::imaging::visibility::visible_paths(&self.favorite_paths);
         if paths.is_empty() {
             self.queue_status = Some("Your Favorites list is empty.".into());
             return;

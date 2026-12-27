@@ -1,4 +1,5 @@
 mod aspect_ratio;
+mod blocked;
 mod cache;
 mod commands;
 pub(crate) mod constants;
@@ -23,6 +24,8 @@ pub(crate) mod queues;
 pub(crate) mod settings_menu;
 mod sharing;
 pub(crate) mod slideshow;
+mod svg_view;
+mod tag_badges;
 mod texture_mipmap;
 mod theme_editor;
 pub(crate) mod theme_management;
@@ -32,6 +35,7 @@ pub mod types;
 pub(crate) mod ui;
 mod update;
 mod virtual_texture;
+mod visibility_watcher;
 mod window_sizing;
 pub(crate) mod workspace;
 

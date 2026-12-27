@@ -905,9 +905,7 @@ fn source_dimensions_from_file(path: &std::path::Path) -> Option<(u32, u32)> {
         )
         .ok()
         .flatten()
-        .and_then(|bytes| {
-            crate::decoder::SvgDecoder::intrinsic_dimensions(bytes.as_slice()).ok()
-        })
+        .and_then(|bytes| crate::decoder::SvgDecoder::intrinsic_dimensions(bytes.as_slice()).ok())
         .filter(|(width, height)| *width > 0 && *height > 0);
         crate::imaging::source_info::update_dimensions(path, dimensions);
         return dimensions;
@@ -1325,8 +1323,11 @@ fn decode_file_thumbnail_fallback(
             .and_then(crate::imaging::core::ImageFormat::from_extension)
             == Some(crate::imaging::core::ImageFormat::CameraRaw)
             || zenraw::is_raw_file(&bytes));
-    let output_limit = thumbnail_output_limit_for_format(target_size, source_dimensions, known_format);
-    let decoder_target_size = target_size.min(MAX_JPEG_VIEWER_DECODE_THUMBNAIL_SIZE).max(1);
+    let output_limit =
+        thumbnail_output_limit_for_format(target_size, source_dimensions, known_format);
+    let decoder_target_size = target_size
+        .min(MAX_JPEG_VIEWER_DECODE_THUMBNAIL_SIZE)
+        .max(1);
 
     if !is_raw
         && let Some(embedded) = extract_embedded_metadata_thumbnail(&bytes)
@@ -1438,7 +1439,9 @@ fn schedule_file_native_stage(
 
         let is_svg = is_svg_path(&stage_path);
         let source_dimensions = source_dimensions.or_else(|| {
-            is_svg.then(|| source_dimensions_from_file(&stage_path)).flatten()
+            is_svg
+                .then(|| source_dimensions_from_file(&stage_path))
+                .flatten()
         });
         let native_request_size = if is_svg {
             target_size.max(1)
@@ -3208,7 +3211,9 @@ impl ViewerApp {
                         None,
                         source_dimensions,
                         known_format,
-                        target_size.min(MAX_JPEG_VIEWER_DECODE_THUMBNAIL_SIZE).max(1),
+                        target_size
+                            .min(MAX_JPEG_VIEWER_DECODE_THUMBNAIL_SIZE)
+                            .max(1),
                     )?;
                     let source_aspect_ratio = source_aspect_ratio_or_preview(
                         source_aspect_ratio,
@@ -3557,8 +3562,8 @@ impl ViewerApp {
 #[cfg(test)]
 mod tests {
     use super::{
-        ThumbnailCandidate, candidate_output_limit, fit_svg_native_thumbnail_to,
-        fit_thumbnail_to, native_thumbnail_quality_floor, normalize_thumbnail_aspect_ratio,
+        ThumbnailCandidate, candidate_output_limit, fit_svg_native_thumbnail_to, fit_thumbnail_to,
+        native_thumbnail_quality_floor, normalize_thumbnail_aspect_ratio,
         offer_thumbnail_candidate, oriented_dimensions, source_thumbnail_key, thumbnail_cache_size,
         thumbnail_fit_rect, thumbnail_output_limit, thumbnail_output_limit_for_format,
         thumbnail_source_key_from_cache_key,
@@ -3636,7 +3641,6 @@ mod tests {
         assert_eq!(normalized.dimensions(), (228, 128));
     }
 
-
     #[test]
     fn svg_native_square_canvas_is_cropped_to_wide_viewport_without_stretching() {
         let mut preview = image::RgbaImage::from_pixel(128, 128, image::Rgba([0, 0, 255, 255]));
@@ -3654,7 +3658,11 @@ mod tests {
 
         assert_eq!((width, height), (128, 72));
         assert_eq!(resolution, 128);
-        assert!(image.pixels().all(|pixel| *pixel == image::Rgba([255, 0, 0, 255])));
+        assert!(
+            image
+                .pixels()
+                .all(|pixel| *pixel == image::Rgba([255, 0, 0, 255]))
+        );
     }
 
     #[test]
@@ -3673,7 +3681,11 @@ mod tests {
             .expect("valid normalized thumbnail");
 
         assert_eq!((width, height), (72, 128));
-        assert!(image.pixels().all(|pixel| *pixel == image::Rgba([255, 0, 0, 255])));
+        assert!(
+            image
+                .pixels()
+                .all(|pixel| *pixel == image::Rgba([255, 0, 0, 255]))
+        );
     }
 
     #[test]

@@ -5,7 +5,10 @@ use crate::app::types::ViewerApp;
 use crate::app::ui::{AppMenu, SvgIcon};
 use eframe::egui;
 
-const MENU_MAX_WIDTH: f32 = 150.0;
+const MENU_MAX_WIDTH: f32 = 176.0;
+/// Added to the theme's menu spacing so this menu is less tightly packed.
+const EXTRA_ROW_HEIGHT: f32 = 4.0;
+const EXTRA_ROW_PADDING: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EntryMenuLayout {
@@ -42,6 +45,10 @@ struct EntryContextMenu<'a> {
     app: &'a mut ViewerApp,
     ctx: &'a egui::Context,
     entry: ImageEntry,
+    /// Real filesystem path used as the storage/visibility target. For archive
+    /// members this is the containing archive, never the virtual member name.
+    container_path: std::path::PathBuf,
+    /// Only ordinary image files support rename/edit/move/delete/Open With.
     path: Option<std::path::PathBuf>,
     favorite_style: &'a String,
     layout: EntryMenuLayout,
@@ -169,9 +176,8 @@ impl<'a> EntryContextMenu<'a> {
     }
 
     fn toggle_queue(&mut self, menu: &mut egui::Ui) {
-        let Some(path) = self.path.as_ref() else {
-            return;
-        };
+        let path = &self.container_path;
+        let archive = crate::imaging::helpers::is_supported_archive(path);
         let in_queue = self
             .app
             .queue_paths
@@ -182,12 +188,22 @@ impl<'a> EntryContextMenu<'a> {
                 self.app
                     .queue_paths
                     .retain(|item| !crate::app::queues::paths_equal(item, path));
-                self.app.queue_status = Some("Removed image from Queue.".into());
+                self.app.queue_status = Some(if archive {
+                    "Removed archive from Queue.".into()
+                } else {
+                    "Removed image from Queue.".into()
+                });
                 menu.close();
             }
         } else if self.item(menu, SvgIcon::ContextQueue, "Add to Queue") {
             let added = self.app.add_queue_path(path.clone());
-            self.app.queue_status = Some(if added {
+            self.app.queue_status = Some(if archive {
+                if added {
+                    "Added archive to Queue.".into()
+                } else {
+                    "Archive is already in Queue.".into()
+                }
+            } else if added {
                 "Added image to Queue.".into()
             } else {
                 "Image is already in Queue.".into()
@@ -197,9 +213,7 @@ impl<'a> EntryContextMenu<'a> {
     }
 
     fn toggle_favorites(&mut self, menu: &mut egui::Ui) {
-        let Some(path) = self.path.as_ref() else {
-            return;
-        };
+        let path = &self.container_path;
         let in_favorites = self
             .app
             .favorite_paths
@@ -236,9 +250,7 @@ impl<'a> EntryContextMenu<'a> {
     }
 
     fn copy_file_path(&mut self, menu: &mut egui::Ui) {
-        let Some(path) = self.path.as_ref() else {
-            return;
-        };
+        let path = &self.container_path;
         if self.item(menu, SvgIcon::ContextCopyPath, "Copy File Path") {
             self.app.queue_status = Some(
                 match arboard::Clipboard::new()
@@ -297,20 +309,40 @@ impl ViewerApp {
         let Some(entry) = self.image_entries.get(self.current_index).cloned() else {
             return;
         };
+        let container_path = entry.visibility_path().to_path_buf();
         let path = match &entry {
             ImageEntry::File(path) => Some(path.clone()),
             _ => None,
         };
+        let entry_id = entry.get_id();
         let favorite_style = self.settings_manager.get().favorite_icon_style.clone();
 
+        // Hiding the current image moves the viewer on. Identify archive
+        // members by their entry ID, not an optional filesystem-image path.
+        let opened_for = egui::Id::unique("jpeg_viewer_viewer_menu_entry");
+        if response.secondary_clicked() {
+            ctx.data_mut(|data| data.insert_temp(opened_for, entry_id.clone()));
+        }
+
         crate::app::ui::AppMenu::context_menu(&response, |menu| {
-            menu.set_min_width(0.0);
+            let opened = menu.data(|data| data.get_temp::<String>(opened_for));
+            if opened
+                .as_deref()
+                .is_some_and(|opened| opened != entry_id.as_str())
+            {
+                menu.close();
+                return;
+            }
+            menu.set_min_width(MENU_MAX_WIDTH);
             menu.set_max_width(MENU_MAX_WIDTH);
+            menu.spacing_mut().interact_size.y += EXTRA_ROW_HEIGHT;
+            menu.spacing_mut().button_padding.x += EXTRA_ROW_PADDING;
 
             let mut c = EntryContextMenu {
                 app: self,
                 ctx,
                 entry,
+                container_path,
                 path,
                 favorite_style: &favorite_style,
                 layout: EntryMenuLayout::Vertical,
@@ -321,7 +353,7 @@ impl ViewerApp {
             c.layout = EntryMenuLayout::Horizontal;
             menu.spacing_mut().item_spacing.y = 4.0;
             menu.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().item_spacing.x = 8.0;
                 c.copy_image_file(ui);
                 c.rename(ui);
                 c.share(ui);
@@ -358,6 +390,19 @@ impl ViewerApp {
 
             c.open_containing_archive(menu);
             c.copy_entry_name(menu);
+            if crate::imaging::helpers::is_supported_archive(&c.container_path) {
+                crate::app::tag_badges::menu_with_eye(
+                    menu,
+                    "Hide this archive under",
+                    std::slice::from_ref(&c.container_path),
+                );
+            } else {
+                crate::app::tag_badges::menu_with_eye(
+                    menu,
+                    "Hide under",
+                    std::slice::from_ref(&c.container_path),
+                );
+            }
         });
     }
 }

@@ -4,41 +4,26 @@
 //! uses the `resvg` dependency already used by the image decoder, so the icon
 //! assets stay as editable SVG files without adding another runtime dependency.
 
-use crate::app::constants::ICON_RASTER_SIZE;
 use eframe::egui;
 use resvg::tiny_skia;
 
-// Rasterize well above normal UI icon size, then downsample through egui's
-// linear texture sampler. This produces cleaner diagonals at fractional UI scales.
+// egui draws textures, not vector paths, so each icon is rendered from its SVG
+// at exactly the number of physical pixels it covers. Nothing is resampled.
 
-/// Paint the same full-color PNG used by the native application window icon.
+/// Largest icon texture side; far above any icon the UI draws.
+const MAX_ICON_PIXELS: u32 = 512;
+
+fn icon_pixels(ctx: &egui::Context, side_points: f32) -> u32 {
+    ((side_points * ctx.pixels_per_point()).round() as u32).clamp(1, MAX_ICON_PIXELS)
+}
+
+/// Paint the full-color application logo from its SVG source. (The native
+/// window icon stays a PNG: window systems only accept pixels.)
 pub(crate) fn paint_application_icon(ui: &egui::Ui, rect: egui::Rect) {
-    static TEXTURE_ID: std::sync::OnceLock<egui::Id> = std::sync::OnceLock::new();
-    let texture_id =
-        *TEXTURE_ID.get_or_init(|| egui::Id::unique("jpeg_viewer_application_icon_texture"));
-
-    let texture = ui
-        .ctx()
-        .data(|data| data.get_temp::<egui::TextureHandle>(texture_id));
-    let texture = texture.unwrap_or_else(|| {
-        // Reuse the same decoded PNG pixels that are supplied to native OS
-        // window icons. This keeps the Help/Settings branding identical and
-        // avoids introducing another image-decoding path in the UI module.
-        let icon = crate::application_window_icon_data();
-        let color_image = egui::ColorImage::from_rgba_unmultiplied(
-            [icon.width as usize, icon.height as usize],
-            &icon.rgba,
-        );
-        let texture = ui.ctx().load_texture(
-            "jpeg_viewer_application_icon",
-            color_image,
-            egui::TextureOptions::LINEAR,
-        );
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(texture_id, texture.clone()));
-        texture
-    });
-
+    let px = icon_pixels(ui.ctx(), rect.width().min(rect.height()));
+    let Some(texture) = icon_texture(ui.ctx(), SvgIcon::AppLogo, px) else {
+        return;
+    };
     ui.painter().image(
         texture.id(),
         rect,
@@ -105,6 +90,7 @@ svg_icons! {
     SidebarShow          => "sidebar-show",
     SidebarHide          => "sidebar-hide",
     Masonry              => "masonry",
+    ReturnToViewer       => "return-to-viewer",
     Home                 => "home",
     ContextShare         => "context-share",
     ContextLocate        => "context-locate",
@@ -245,7 +231,7 @@ impl SvgIcon {
             Self::Input => Some("input"),
             Self::Image => Some("image"),
             Self::Startup => Some("startup"),
-            Self::AppLogo => None,
+            Self::AppLogo | Self::ReturnToViewer => None,
         }
     }
 }
@@ -261,7 +247,7 @@ pub(crate) fn favorite_svg_icon(style: &str, filled: bool) -> SvgIcon {
 }
 
 /// Paint an SVG icon into an existing rectangle without affecting layout.
-/// The SVG is rasterized only once per egui context and the texture is reused.
+/// Each pixel size is rendered once per egui context and the texture is reused.
 pub(crate) fn paint_svg_icon(ui: &egui::Ui, rect: egui::Rect, icon: SvgIcon, tint: egui::Color32) {
     let side = rect.width().min(rect.height());
     if !side.is_finite() || side <= 0.0 {
@@ -269,7 +255,7 @@ pub(crate) fn paint_svg_icon(ui: &egui::Ui, rect: egui::Rect, icon: SvgIcon, tin
     }
 
     let icon_rect = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(side));
-    let Some(texture) = svg_icon_texture(ui.ctx(), icon) else {
+    let Some(texture) = svg_icon_texture(ui.ctx(), icon, side) else {
         return;
     };
 
@@ -279,26 +265,31 @@ pub(crate) fn paint_svg_icon(ui: &egui::Ui, rect: egui::Rect, icon: SvgIcon, tin
         .paint_at(ui, icon_rect);
 }
 
-pub(crate) fn svg_icon_texture(ctx: &egui::Context, icon: SvgIcon) -> Option<egui::TextureHandle> {
+pub(crate) fn svg_icon_texture(
+    ctx: &egui::Context,
+    icon: SvgIcon,
+    side_points: f32,
+) -> Option<egui::TextureHandle> {
+    let px = icon_pixels(ctx, side_points);
     if let Some(theme_key) = icon.theme_key() {
-        if let Some(texture) = crate::ui_theme::active_theme_icon_texture(ctx, theme_key) {
+        if let Some(texture) = crate::ui_theme::active_theme_icon_texture(ctx, theme_key, px) {
             return Some(texture);
         }
     }
-    icon_texture(ctx, icon)
+    icon_texture(ctx, icon, px)
 }
 
-fn icon_texture(ctx: &egui::Context, icon: SvgIcon) -> Option<egui::TextureHandle> {
+fn icon_texture(ctx: &egui::Context, icon: SvgIcon, px: u32) -> Option<egui::TextureHandle> {
     let (name, svg_bytes) = icon.source();
-    let cache_id = egui::Id::unique(("jpeg_viewer_svg_icon", name));
+    let cache_id = egui::Id::unique(("jpeg_viewer_svg_icon", name, px));
 
     if let Some(texture) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(cache_id)) {
         return Some(texture);
     }
 
-    let image = rasterize_svg(svg_bytes)?;
+    let image = rasterize_svg(svg_bytes, px)?;
     let texture = ctx.load_texture(
-        format!("jpeg_viewer_svg_icon_{name}"),
+        format!("jpeg_viewer_svg_icon_{name}_{px}"),
         image,
         egui::TextureOptions::LINEAR,
     );
@@ -308,32 +299,31 @@ fn icon_texture(ctx: &egui::Context, icon: SvgIcon) -> Option<egui::TextureHandl
     Some(texture)
 }
 
-fn rasterize_svg(bytes: &[u8]) -> Option<egui::ColorImage> {
+fn rasterize_svg(bytes: &[u8], px: u32) -> Option<egui::ColorImage> {
     let tree = crate::decoder::SvgDecoder::parse_tree(bytes).ok()?;
     let intrinsic_size = tree.size();
     if intrinsic_size.width() <= 0.0 || intrinsic_size.height() <= 0.0 {
         return None;
     }
 
-    let scale = (ICON_RASTER_SIZE as f32 / intrinsic_size.width())
-        .min(ICON_RASTER_SIZE as f32 / intrinsic_size.height());
+    let scale = (px as f32 / intrinsic_size.width()).min(px as f32 / intrinsic_size.height());
     if !scale.is_finite() || scale <= 0.0 {
         return None;
     }
     let render_width = (intrinsic_size.width() * scale).round();
     let render_height = (intrinsic_size.height() * scale).round();
-    let offset_x = (ICON_RASTER_SIZE as f32 - render_width) * 0.5;
-    let offset_y = (ICON_RASTER_SIZE as f32 - render_height) * 0.5;
+    let offset_x = (px as f32 - render_width) * 0.5;
+    let offset_y = (px as f32 - render_height) * 0.5;
     let transform =
         tiny_skia::Transform::from_scale(scale, scale).post_translate(offset_x, offset_y);
-    let mut pixmap = tiny_skia::Pixmap::new(ICON_RASTER_SIZE, ICON_RASTER_SIZE)?;
+    let mut pixmap = tiny_skia::Pixmap::new(px, px)?;
     resvg::render(&tree, transform, &mut pixmap.as_mut());
 
     // Take ownership and convert from tiny-skia's premultiplied format once.
     let rgba = pixmap.take_demultiplied();
 
     Some(egui::ColorImage::from_rgba_unmultiplied(
-        [ICON_RASTER_SIZE as usize, ICON_RASTER_SIZE as usize],
+        [px as usize, px as usize],
         &rgba,
     ))
 }
@@ -347,7 +337,7 @@ mod tests {
         for &icon in ALL_SVG_ICONS {
             let (name, bytes) = icon.source();
             assert!(
-                rasterize_svg(bytes).is_some(),
+                rasterize_svg(bytes, 24).is_some(),
                 "SVG icon {name} did not rasterize"
             );
         }

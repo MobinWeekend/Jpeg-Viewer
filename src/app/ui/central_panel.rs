@@ -177,6 +177,22 @@ impl ViewerApp {
     pub fn render_central_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.update_zoom_animation(ctx);
         self.update_view_transform_animation(ctx);
+        if self.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Viewer
+            && self.indexing_receiver.is_none()
+            && crate::app::blocked::take_relist()
+        {
+            self.reindex_viewer(ctx);
+        }
+        if let Some(path) = crate::app::blocked::current() {
+            // Something else has been opened since the file was refused.
+            if self.current_image_path.is_some() {
+                crate::app::blocked::clear();
+            } else {
+                crate::app::workspace::visibility_menu::render_problem_banner(ui);
+                self.render_blocked_page(ctx, ui, &path);
+                return;
+            }
+        }
         if self.inspect_mode && self.inspect_source_path != self.current_image_path {
             self.inspect_source = None;
             self.inspect_texture = None;
@@ -275,6 +291,15 @@ impl ViewerApp {
             // not subtract sidebar widths a second time.
             self.central_panel_rect = ui.max_rect().intersect(ui.clip_rect());
             self.render_workspace_tabs(ui, ctx);
+            if self.current_image_path.is_some()
+                && matches!(
+                    self.workspace.active_kind(),
+                    crate::app::workspace::WorkspaceTabKind::Viewer
+                        | crate::app::workspace::WorkspaceTabKind::Image
+                )
+            {
+                crate::app::workspace::visibility_menu::render_problem_banner(ui);
+            }
             if self.render_active_workspace(ui, ctx) {
                 return;
             }
@@ -553,7 +578,21 @@ impl ViewerApp {
                 let texture_options = self.get_texture_options();
                 let mipmap_upload_budget = std::sync::Arc::clone(&self.mipmap_upload_budget);
 
-                if let Some(vt) = &mut self.virtual_texture {
+                // Very large SVGs load as tiles; the vector layer replaces them.
+                let vector_layer = self.svg_vector_layer(
+                    ctx,
+                    egui::TextureId::default(),
+                    virtual_image_rect,
+                    image_clip_rect,
+                );
+                if let Some((vector_id, vector_rect)) = vector_layer {
+                    ui.painter().with_clip_rect(image_clip_rect).image(
+                        vector_id,
+                        vector_rect,
+                        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE),
+                        egui::Color32::WHITE,
+                    );
+                } else if let Some(vt) = &mut self.virtual_texture {
                     let painter = ui.painter().with_clip_rect(image_clip_rect);
 
                     vt.render(
@@ -835,6 +874,18 @@ impl ViewerApp {
             if !settings.tricks_snow_above_image {
                 self.paint_tricks_snow(&painter, available_rect, &settings, tricks_time);
             }
+            // Vector view only applies to the untouched document at rest: not
+            // to edited pixels, Inspect output, transitions, or slideshow motion.
+            let shows_source_bitmap = !self.inspect_mode
+                && !self.slideshow_enabled
+                && transition_frame.is_none()
+                && self.texture_image_id.is_some()
+                && self.texture_image_id == self.get_image_id(self.current_index);
+            let vector_layer = if shows_source_bitmap {
+                self.svg_vector_layer(ctx, texture_id, image_rect, image_clip_rect)
+            } else {
+                None
+            };
             if let Some((
                 previous,
                 previous_rect,
@@ -869,9 +920,10 @@ impl ViewerApp {
                     tricks_time,
                 );
             } else {
+                let (shown_id, shown_rect) = vector_layer.unwrap_or((texture_id, image_rect));
                 painter.image(
-                    texture_id,
-                    image_rect,
+                    shown_id,
+                    shown_rect,
                     egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ONE),
                     egui::Color32::WHITE,
                 );

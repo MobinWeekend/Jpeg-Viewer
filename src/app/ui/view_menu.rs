@@ -144,7 +144,8 @@ impl ViewerApp {
             ctx,
             crate::app::constants::BTN_GSIZE * TOOLBAR_ICON_MULTIPLIER,
         );
-        let button = match crate::app::ui::svg_icons::svg_icon_texture(ctx, SvgIcon::OpenFile) {
+        let button = match crate::app::ui::svg_icons::svg_icon_texture(ctx, SvgIcon::OpenFile, side)
+        {
             Some(texture) => egui::Button::image(
                 egui::Image::from_texture((texture.id(), egui::Vec2::splat(side)))
                     .fit_to_exact_size(egui::Vec2::splat(side)),
@@ -407,8 +408,10 @@ fn labeled_slider(ui: &mut egui::Ui, label: &str, shown: String, slider: egui::S
     });
     ui.scope(|ui| {
         ui.spacing_mut().slider_width = ui.available_width().max(80.0);
-        ui.add(crate::ui_theme::BorderedSlider::new(slider.show_value(false)))
-            .changed()
+        ui.add(crate::ui_theme::BorderedSlider::new(
+            slider.show_value(false),
+        ))
+        .changed()
     })
     .inner
 }

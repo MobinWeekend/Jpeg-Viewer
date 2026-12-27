@@ -182,8 +182,7 @@ fn parse_term(raw: &str) -> Option<Term> {
             (!value.is_empty()).then(|| Term::Type(canonical_type(value.trim_start_matches('.'))))
         }
         "name" => (!value.is_empty()).then(|| Term::Name(value.to_owned())),
-        _ => (!value.is_empty())
-            .then(|| Term::Field(key.to_owned(), comparison, value.to_owned())),
+        _ => (!value.is_empty()).then(|| Term::Field(key.to_owned(), comparison, value.to_owned())),
     }
 }
 
@@ -224,9 +223,8 @@ fn term_matches(term: &Term, subject: &Subject, exact_only: bool) -> bool {
         Term::Megapixels(comparison, wanted) => dimensions.is_some_and(|(w, h)| {
             comparison.test(f64::from(w) * f64::from(h) / 1_000_000.0, *wanted)
         }),
-        Term::Ratio(wanted) => dimensions.is_some_and(|(w, h)| {
-            (f64::from(w) / f64::from(h) - wanted).abs() <= wanted * 0.01
-        }),
+        Term::Ratio(wanted) => dimensions
+            .is_some_and(|(w, h)| (f64::from(w) / f64::from(h) - wanted).abs() <= wanted * 0.01),
         Term::Type(wanted) => subject.extension == *wanted,
         Term::Name(wanted) => subject.name.contains(wanted.as_str()),
         Term::Field(key, comparison, wanted) => subject.tags.as_ref().is_some_and(|tags| {
@@ -321,9 +319,9 @@ fn dimension_tag(word: &str, (width, height): (u32, u32)) -> bool {
         "hd" => long >= 1280 && short >= 720,
         "fullhd" | "fhd" => long >= 1920 && short >= 1080,
         "4k" | "uhd" => long >= 3840 && short >= 2160,
-        _ => word.split_once('x').is_some_and(|(w, h)| {
-            w.parse::<u32>() == Ok(width) && h.parse::<u32>() == Ok(height)
-        }),
+        _ => word
+            .split_once('x')
+            .is_some_and(|(w, h)| w.parse::<u32>() == Ok(width) && h.parse::<u32>() == Ok(height)),
     }
 }
 

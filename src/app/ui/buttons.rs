@@ -190,8 +190,8 @@ impl egui::Widget for AppButton {
             .icon_size_multiplier
             .unwrap_or(BTN_ICON_SIZE_MULTIPLIER);
         let image = self.icon.and_then(|icon| {
-            let texture = svg_icon_texture(ui.ctx(), icon)?;
             let side = scaled_text_size(ui.ctx(), BTN_GSIZE * icon_size_multiplier).max(8.0);
+            let texture = svg_icon_texture(ui.ctx(), icon, side)?;
             let size = egui::vec2(side, side);
             Some(egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size))
         });

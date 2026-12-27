@@ -27,14 +27,40 @@ struct Index {
 
 /// Advances whenever more results are ready, so cached filters can refresh.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Advances only after the current request queue drains. The visibility UI
+/// uses this to relist source-filtered collections after asynchronous tags land.
+static COMPLETED_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn index() -> &'static Mutex<Index> {
     static INDEX: OnceLock<Mutex<Index>> = OnceLock::new();
     INDEX.get_or_init(Mutex::default)
 }
 
+/// Context used to repaint the UI when a visibility lookup lazily requests
+/// metadata tags. Masonry may still submit bulk requests directly, while all
+/// other views get the same index through the central visibility engine.
+fn repaint_context() -> &'static Mutex<Option<egui::Context>> {
+    static CONTEXT: OnceLock<Mutex<Option<egui::Context>>> = OnceLock::new();
+    CONTEXT.get_or_init(|| Mutex::new(None))
+}
+
+pub(crate) fn set_repaint_context(ctx: &egui::Context) {
+    if let Ok(mut context) = repaint_context().lock() {
+        *context = Some(ctx.clone());
+    }
+}
+
+fn is_indexable_image(path: &Path) -> bool {
+    crate::imaging::helpers::is_supported_image(path)
+        && !crate::imaging::helpers::is_supported_archive(path)
+}
+
 pub(crate) fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
+}
+
+pub(crate) fn completed_generation() -> u64 {
+    COMPLETED_GENERATION.load(Ordering::Relaxed)
 }
 
 pub(crate) fn is_working() -> bool {
@@ -42,7 +68,18 @@ pub(crate) fn is_working() -> bool {
 }
 
 pub(crate) fn lookup(path: &Path) -> Option<Tags> {
-    index().lock().ok()?.tags.get(path).cloned()
+    let found = index().lock().ok()?.tags.get(path).cloned();
+    if found.is_none() && is_indexable_image(path) {
+        let ctx = repaint_context()
+            .lock()
+            .ok()
+            .and_then(|context| context.as_ref().cloned());
+        if let Some(ctx) = ctx {
+            let owned_path = path.to_path_buf();
+            request(std::iter::once(&owned_path), &ctx);
+        }
+    }
+    found
 }
 
 /// Drop what is known about a file that has been rewritten.
@@ -81,7 +118,11 @@ pub(crate) fn request<'a>(paths: impl Iterator<Item = &'a PathBuf>, ctx: &egui::
                 }
                 Err(_) => return,
             };
-            let Some(path) = next else { break };
+            let Some(path) = next else {
+                COMPLETED_GENERATION.fetch_add(1, Ordering::Relaxed);
+                ctx.request_repaint();
+                break;
+            };
             let tags = Arc::new(read_tags(&path));
             if let Ok(mut guard) = index().lock() {
                 guard.queued.remove(&path);
@@ -192,6 +233,19 @@ fn read_xmp(text: &str, tags: &mut Vec<(String, String)>) {
 #[cfg(test)]
 mod tests {
     use super::read_xmp;
+
+    #[test]
+    fn only_physical_images_are_indexable() {
+        use super::is_indexable_image;
+        use std::path::Path;
+
+        assert!(is_indexable_image(Path::new("photo.jpg")));
+        assert!(is_indexable_image(Path::new("photo.tiff")));
+        assert!(!is_indexable_image(Path::new("photos.zip")));
+        assert!(!is_indexable_image(Path::new("photos.7z")));
+        assert!(!is_indexable_image(Path::new("photos.rar")));
+        assert!(!is_indexable_image(Path::new("folder")));
+    }
 
     #[test]
     fn xmp_rating_and_keywords_are_read() {

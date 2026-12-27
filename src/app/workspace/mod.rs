@@ -54,6 +54,12 @@ pub(crate) struct WorkspaceTab {
     pub current_index: usize,
     pub directory: Option<PathBuf>,
     pub folder_masonry: bool,
+    /// Explicit filesystem roots used to rebuild a directory-backed collection after
+    /// visibility changes. On Viewer tabs this records the collection's origin; local
+    /// Masonry copies it. Explicit selections, playlists, Queue and Favorites stay exact lists.
+    pub masonry_source_directories: Vec<PathBuf>,
+    /// Whether the source roots were opened recursively.
+    pub masonry_source_recursive: bool,
     pub zoom: f32,
     pub pan: egui::Vec2,
     pub fit_to_window: bool,
@@ -148,6 +154,30 @@ pub(crate) struct WorkspaceTab {
 }
 
 impl WorkspaceTab {
+    /// Set the known filesystem origin for a Viewer or local Masonry collection.
+    /// Empty roots mean the collection is an explicit selection and must not grow
+    /// to include neighboring files.
+    pub(crate) fn set_masonry_source_directories(
+        &mut self,
+        mut directories: Vec<PathBuf>,
+        recursive: bool,
+    ) {
+        directories.sort();
+        directories.dedup();
+        self.masonry_source_directories = directories;
+        self.masonry_source_recursive = recursive && !self.masonry_source_directories.is_empty();
+    }
+
+    /// Folder Masonry has a known, explicit source even when it contains no images.
+    pub(crate) fn refresh_masonry_source_directories(&mut self) {
+        if self.folder_masonry {
+            self.set_masonry_source_directories(
+                self.directory.iter().cloned().collect(),
+                self.recursive,
+            );
+        }
+    }
+
     pub(crate) fn invalidate_masonry_layout(&mut self) {
         self.masonry_layout_revision = self.masonry_layout_revision.wrapping_add(1);
         self.masonry_groups_revision = self.masonry_groups_revision.wrapping_add(1);
@@ -172,6 +202,8 @@ impl WorkspaceTab {
             current_index: 0,
             directory: None,
             folder_masonry: false,
+            masonry_source_directories: Vec::new(),
+            masonry_source_recursive: false,
             zoom: 1.0,
             pan: egui::Vec2::ZERO,
             fit_to_window: true,
@@ -226,6 +258,54 @@ impl WorkspaceTab {
         tab.title = title;
         tab.kind = kind;
         tab
+    }
+}
+
+#[cfg(test)]
+mod masonry_source_directory_tests {
+    use super::{WorkspaceTab, WorkspaceTabKind};
+    use std::path::PathBuf;
+
+    #[test]
+    fn source_roots_are_sorted_and_deduplicated() {
+        let mut tab = WorkspaceTab::new(2, "Masonry".into(), WorkspaceTabKind::Masonry);
+        tab.set_masonry_source_directories(
+            vec![
+                PathBuf::from("photos/trips"),
+                PathBuf::from("photos"),
+                PathBuf::from("photos/trips"),
+            ],
+            true,
+        );
+
+        assert_eq!(
+            tab.masonry_source_directories,
+            vec![PathBuf::from("photos"), PathBuf::from("photos/trips")]
+        );
+        assert!(tab.masonry_source_recursive);
+    }
+
+    #[test]
+    fn an_explicit_selection_has_no_rebuild_roots() {
+        let mut tab = WorkspaceTab::new(2, "Masonry".into(), WorkspaceTabKind::Masonry);
+        tab.set_masonry_source_directories(Vec::new(), true);
+        assert!(tab.masonry_source_directories.is_empty());
+        assert!(!tab.masonry_source_recursive);
+    }
+
+    #[test]
+    fn folder_masonry_uses_only_its_selected_root_and_recursive_setting() {
+        let mut tab = WorkspaceTab::new(2, "Masonry".into(), WorkspaceTabKind::Masonry);
+        tab.directory = Some(PathBuf::from("photos"));
+        tab.folder_masonry = true;
+        tab.recursive = true;
+        tab.refresh_masonry_source_directories();
+
+        assert_eq!(
+            tab.masonry_source_directories,
+            vec![PathBuf::from("photos")]
+        );
+        assert!(tab.masonry_source_recursive);
     }
 }
 
@@ -411,11 +491,13 @@ mod tabs;
 mod batch_convert;
 pub(crate) use batch_convert::BatchConvertDialog;
 mod file_operations;
-mod masonry;
+pub(crate) mod masonry;
 mod masonry_actions;
 mod masonry_group;
 mod masonry_search;
+mod relist;
 pub(crate) mod tag_index;
+pub(crate) mod visibility_menu;
 
 // Compare rendering and shared entry/file helpers.
 mod compare;

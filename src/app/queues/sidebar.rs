@@ -653,6 +653,22 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                             }
                                                             ui.close();
                                                         }
+                                                        let visibility_path = entry.visibility_path();
+                                                        if matches!(
+                                                            entry,
+                                                            ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_)
+                                                        ) {
+                                                            crate::app::tag_badges::menu_with_title(
+                                                                ui,
+                                                                "Hide this archive under",
+                                                                &[visibility_path.to_path_buf()],
+                                                            );
+                                                        } else {
+                                                            crate::app::tag_badges::menu(
+                                                                ui,
+                                                                &[visibility_path.to_path_buf()],
+                                                            );
+                                                        }
                                                     });
 
                                                     let target_thumbnail_size = crate::app::queues::thumbnail_request_size(rect, ctx);
@@ -708,6 +724,12 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                                                             ui.visuals().weak_text_color(),
                                                         );
                                                     }
+
+                                                    crate::app::tag_badges::paint_bar(
+                                                        ui.painter(),
+                                                        rect,
+                                                        entry.visibility_path(),
+                                                    );
 
                                                     let label_selected = is_current;
                                                     let label_position = ui.cursor().min;

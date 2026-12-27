@@ -188,6 +188,7 @@ impl ViewerApp {
                             |page| {
                                 page.set_min_width(content_width);
                                 page.set_max_width(content_width);
+                                crate::app::workspace::visibility_menu::render_problem_banner(page);
                                 let settings = self.settings_manager.get();
                                 let glass = crate::ui_theme::os_background_blur_enabled(ctx);
                                 let hero_surface = if settings.tricks_backdrop_enabled {
@@ -233,20 +234,11 @@ impl ViewerApp {
                                     .show(page, |hero| {
                                         hero.set_min_width((content_width - 42.0).max(0.0));
                                         hero.horizontal(|hero| {
-                                            if let Some(icon) = &self.logo_texture {
-                                                hero.image((icon.id(), egui::vec2(140.0, 140.0)));
-                                            } else {
-                                                let (logo_rect, _) = hero.allocate_exact_size(
-                                                    egui::vec2(160.0, 160.0),
-                                                    egui::Sense::hover(),
-                                                );
-                                                crate::app::ui::paint_svg_icon(
-                                                    hero,
-                                                    logo_rect,
-                                                    crate::app::ui::SvgIcon::AppLogo,
-                                                    hero.visuals().text_color(),
-                                                );
-                                            }
+                                            let (logo_rect, _) = hero.allocate_exact_size(
+                                                egui::vec2(140.0, 140.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            crate::app::ui::paint_application_icon(hero, logo_rect);
                                             hero.add_space(22.0);
                                             hero.vertical(|content| {
                                                 content.set_min_width((content.available_width()).max(1.0));
@@ -336,6 +328,8 @@ impl ViewerApp {
                     },
                 );
             });
+
+        crate::app::workspace::visibility_menu::render_home_indicators(ctx);
 
         #[cfg(debug_assertions)]
         if let Some(timer) = first_home_pass_timer {
@@ -1014,6 +1008,16 @@ fn render_new_tab_card(
                 egui::Color32::WHITE,
             );
         }
+    } else if card.kind.contains("archive") {
+        let icon_size = preview_rect.width().min(preview_rect.height()) * 0.46;
+        let icon_rect =
+            egui::Rect::from_center_size(preview_rect.center(), egui::Vec2::splat(icon_size));
+        crate::app::ui::paint_svg_icon(
+            ui,
+            icon_rect,
+            crate::app::ui::SvgIcon::ContextArchive,
+            card_weak_text_color,
+        );
     } else {
         let glyph = if card.kind.contains("Folder") {
             "📁"
@@ -1028,6 +1032,19 @@ fn render_new_tab_card(
             glyph,
             egui::FontId::proportional(34.0),
             card_weak_text_color,
+        );
+    }
+    if card.thumbnail.is_some() && card.kind.contains("archive") {
+        let badge_rect = egui::Rect::from_min_size(
+            preview_rect.left_top() + egui::vec2(6.0, 6.0),
+            egui::Vec2::splat(24.0),
+        );
+        painter.rect_filled(badge_rect, 4.0, egui::Color32::from_black_alpha(170));
+        crate::app::ui::paint_svg_icon(
+            ui,
+            badge_rect.shrink(4.0),
+            crate::app::ui::SvgIcon::ContextArchive,
+            egui::Color32::WHITE,
         );
     }
 
@@ -1193,6 +1210,12 @@ fn welcome_preview_entry_at_depth(path: &Path, depth: u8) -> Option<ImageEntry> 
             let (paths, _) = crate::app::queues::read_queue(path).ok()?;
             paths
                 .into_iter()
+                .filter(|item| {
+                    crate::imaging::visibility::is_in_list(
+                        item,
+                        crate::imaging::visibility::ListKind::Queue,
+                    )
+                })
                 .find_map(|item| welcome_preview_entry_at_depth(&item, depth + 1))
         }
         _ => None,

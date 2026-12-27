@@ -184,6 +184,7 @@ impl ViewerApp {
         self.hamburger_edit_image_button(ctx, ui);
         self.hamburger_delete_image_button(ctx, ui);
         self.hamburger_raw_develop_button(ui);
+        self.hamburger_svg_button(ui);
 
         // ---- Loading indicator (only when loading) with it's own separator ----
         self.hamburger_loading_indicator(ctx, ui);
@@ -489,6 +490,28 @@ impl ViewerApp {
             "Open Folder Masonry",
         ) {
             self.open_folder_masonry();
+            self.hamburger_menu_open = false;
+        }
+    }
+
+    fn hamburger_svg_button(&mut self, ui: &mut egui::Ui) {
+        if !self.current_entry_is_svg() {
+            return;
+        }
+        let rasterized = self.current_svg_rasterized();
+        let label = if rasterized {
+            "View SVG as vector"
+        } else {
+            "Rasterize SVG"
+        };
+        if Self::hamburger_menu_item(
+            ui,
+            SvgIcon::Image,
+            label,
+            true,
+            "Switch between sharp vector rendering and a fixed bitmap",
+        ) {
+            self.toggle_svg_rasterized();
             self.hamburger_menu_open = false;
         }
     }

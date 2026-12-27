@@ -66,14 +66,18 @@ fn apply_adjustment_bytes(bytes: &mut [u8], adjustments: ImageAdjustments) {
     let saturation_multiplier = adjustments.saturation as f32 / 100.0;
 
     // Each channel curve runs first, then the all-channel curve.
-    let curve_luts = adjustments.curves.iter().any(|c| !c.is_identity()).then(|| {
-        let master = adjustments.curves[0].lut();
-        [1, 2, 3].map(|channel| {
-            adjustments.curves[channel]
-                .lut()
-                .map(|value| sample(&master, value))
-        })
-    });
+    let curve_luts = adjustments
+        .curves
+        .iter()
+        .any(|c| !c.is_identity())
+        .then(|| {
+            let master = adjustments.curves[0].lut();
+            [1, 2, 3].map(|channel| {
+                adjustments.curves[channel]
+                    .lut()
+                    .map(|value| sample(&master, value))
+            })
+        });
 
     bytes.par_chunks_mut(4).for_each(|pixel| {
         let alpha = pixel[3];

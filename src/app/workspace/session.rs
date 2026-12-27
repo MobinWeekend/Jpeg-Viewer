@@ -7,6 +7,12 @@ impl crate::app::types::ViewerApp {
     /// Start loading the last workspace snapshot without doing filesystem work
     /// on the UI thread. Results are polled from the regular application logic pass.
     pub(crate) fn check_workspace_session_restore(&mut self, ctx: &egui::Context) {
+        // Do not poll, validate or restore a saved workspace until the user
+        // resolves a damaged visibility file; otherwise a fail-open startup
+        // could prune private entries before the correct rules are chosen.
+        if crate::imaging::visibility::problem().is_some() {
+            return;
+        }
         self.poll_workspace_session_restore(ctx);
         self.cancel_workspace_session_restore_if_workspace_changed();
         if self.workspace.session_checked {
@@ -360,6 +366,29 @@ impl crate::app::types::ViewerApp {
             self.workspace.tabs[0].id
         };
         self.activate_workspace_tab_with_prevalidated_sources(id);
+        // A visibility rule may have changed since this session was saved.
+        // Rebuild local Masonry tabs from their persisted source roots so
+        // newly visible entries are restored immediately after session load.
+        let source_relists = self
+            .workspace
+            .tabs
+            .iter()
+            .filter(|tab| {
+                tab.kind == WorkspaceTabKind::Masonry
+                    && !tab.folder_masonry
+                    && !tab.masonry_source_directories.is_empty()
+            })
+            .map(|tab| {
+                (
+                    tab.id,
+                    tab.masonry_source_directories.clone(),
+                    tab.masonry_source_recursive,
+                )
+            })
+            .collect::<Vec<_>>();
+        for (tab_id, directories, recursive) in source_relists {
+            super::relist::start_sources(tab_id, directories, recursive, self.sort_method);
+        }
         self.workspace.session_prompt = false;
         self.workspace.pending_session = None;
         self.workspace.session_restore_requires_confirmation = false;
@@ -442,6 +471,17 @@ impl crate::app::types::ViewerApp {
                 tab.compare_rows,
                 tab.compare_empty_panes,
             ));
+            let save_source_roots = tab.kind != WorkspaceTabKind::Viewer || !self.queue_mode;
+            if save_source_roots {
+                for directory in &tab.masonry_source_directories {
+                    output.push_str(&format!(
+                        "MSOURCE|{}|{}|{}\n",
+                        tab.id,
+                        tab.masonry_source_recursive,
+                        encode_field(&directory.to_string_lossy()),
+                    ));
+                }
+            }
             for entry in &tab.entries {
                 match entry {
                     ImageEntry::File(path) => output.push_str(&format!(
@@ -606,6 +646,15 @@ fn prepare_workspace_session(
         "Refreshed {refreshed_folder_count} folder-backed Masonry workspace(s) off the UI thread"
     ));
 
+    // Folder Masonry roots are derivable from the folder tab itself. Local
+    // Masonry and Viewer source roots are persisted explicitly so restoring a
+    // selected-file collection never guesses that it represents a whole folder.
+    for tab in &mut tabs {
+        if tab.kind == WorkspaceTabKind::Masonry {
+            tab.refresh_masonry_source_directories();
+        }
+    }
+
     if cancellation.load(Ordering::Acquire) {
         return None;
     }
@@ -694,10 +743,18 @@ fn prepare_workspace_session(
     Some((tabs, active_id, next_id, last_image_tab_id))
 }
 
+fn entry_visible(entry: &ImageEntry) -> bool {
+    crate::imaging::visibility::is_path_visible(entry.visibility_path())
+}
+
 /// Validate restored sources and prime the shared file metadata cache on the
 /// worker. Workspace activation calls `index_path_if_missing`; a cache hit here
 /// prevents that activation path from issuing metadata queries on the UI thread.
 fn entry_source_available_and_index(entry: &ImageEntry) -> bool {
+    // Restored sessions follow the current visibility rules.
+    if !entry_visible(entry) {
+        return false;
+    }
     match entry {
         ImageEntry::File(path) => {
             #[cfg(debug_assertions)]
@@ -837,6 +894,17 @@ pub(super) fn load_workspace_session(
                     .unwrap_or(0)
                     .min(16);
                 tabs.push(tab);
+            }
+            "MSOURCE" if fields.len() >= 4 => {
+                let tab_id = fields[1].parse::<u64>().ok()?;
+                let recursive = fields[2] == "true";
+                let directory = PathBuf::from(decode_field(fields[3]));
+                if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == tab_id) {
+                    if !tab.masonry_source_directories.contains(&directory) {
+                        tab.masonry_source_directories.push(directory);
+                    }
+                    tab.masonry_source_recursive = recursive;
+                }
             }
             "E" if fields.len() >= 4 => {
                 let tab_id = fields[1].parse::<u64>().ok()?;

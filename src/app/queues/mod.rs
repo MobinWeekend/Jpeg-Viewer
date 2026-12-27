@@ -11,10 +11,11 @@ use crate::imaging::entry::ImageEntry;
 use std::path::PathBuf;
 
 fn entry_path(entry: &ImageEntry) -> Option<&PathBuf> {
-    if let ImageEntry::File(path) = entry {
-        Some(path)
-    } else {
-        None
+    match entry {
+        ImageEntry::File(path) => Some(path),
+        ImageEntry::Zip(item) => Some(&item.archive_path),
+        ImageEntry::S7z(item) => Some(&item.archive_path),
+        ImageEntry::Rar(item) => Some(&item.archive_path),
     }
 }
 
@@ -30,3 +31,37 @@ pub(crate) use thumbnails::{
 };
 
 pub(crate) use storage::read_queue;
+
+#[cfg(test)]
+mod entry_path_tests {
+    use super::entry_path;
+    use crate::imaging::entry::{ArchiveImage, ImageEntry, RarArchiveImage, S7ArchiveImage};
+    use std::path::PathBuf;
+
+    #[test]
+    fn archive_entries_resolve_to_the_container_path_for_queue_and_favorites() {
+        let archive = PathBuf::from("/photos/trip.zip");
+        let entries = [
+            ImageEntry::Zip(ArchiveImage {
+                archive_path: archive.clone(),
+                entry_index: 0,
+                name: "one.jpg".into(),
+                size_bytes: 10,
+            }),
+            ImageEntry::S7z(S7ArchiveImage {
+                archive_path: archive.clone(),
+                name: "two.jpg".into(),
+                size_bytes: 20,
+            }),
+            ImageEntry::Rar(RarArchiveImage {
+                archive_path: archive.clone(),
+                name: "three.jpg".into(),
+                size_bytes: 30,
+            }),
+        ];
+
+        for entry in &entries {
+            assert_eq!(entry_path(entry), Some(&archive));
+        }
+    }
+}
