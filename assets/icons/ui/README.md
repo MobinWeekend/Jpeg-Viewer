@@ -40,3 +40,4 @@ color.
 Favorite state uses separate outlined and filled star or heart SVG variants. The combined heart + star style is no longer offered.
 Main-view and hamburger menu actions use the custom SVG icon assets referenced
 by `src/app/ui/svg_icons.rs`.
+| `return-to-viewer.svg` | Masonry toggle while Masonry is open |

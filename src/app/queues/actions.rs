@@ -101,7 +101,7 @@ fn queue_playback_entries(
 /// Expand a folder using the saved list's per-header visibility settings.
 /// This is intentionally independent of the header's general Show switch:
 /// Stage 26 gives Queue, Favorites and Recent their own visibility choices.
-/// OS-hidden and marker layers remain enforced by the shared engine.
+/// OS-hidden and marker layers apply unless that list is set to show them.
 fn collect_list_folder_images(
     root: &Path,
     kind: crate::imaging::visibility::ListKind,

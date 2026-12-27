@@ -32,6 +32,12 @@ pub struct Config {
     nomedia: bool,
     hide_nomedia_folders: bool,
     exclusions_enabled: bool,
+    /// Whether items hidden by the system rules (not by a header) still load
+    /// when opened directly, or appear in these lists.
+    system_when_opened: bool,
+    system_in_recent: bool,
+    system_in_favorites: bool,
+    system_in_queue: bool,
     headers: Vec<Header>,
     always_show: Vec<PathBuf>,
     shortcut: String,
@@ -58,6 +64,10 @@ impl Default for Config {
             nomedia: false,
             hide_nomedia_folders: false,
             exclusions_enabled: false,
+            system_when_opened: false,
+            system_in_recent: false,
+            system_in_favorites: false,
+            system_in_queue: false,
             headers: Vec::new(),
             always_show: Vec::new(),
             shortcut: String::new(),
@@ -346,7 +356,7 @@ const HEADER_PRIVATE_ID: &str = "header-private";
 /// Every filtering layer starts off, so nothing is hidden until enabled.
 const DEFAULT_CONFIG: &str = r##"{
   "version": 1,
-  "enabled": true,
+  "enabled": false,
   "watch_folders": false,
   "watch_interval_secs": 3,
   "startup_mode": "remember",
@@ -509,9 +519,9 @@ impl Switch {
             Self::DotHidden => "Hide names that start with a dot",
             Self::OsHidden => "Hide items marked Hidden by the operating system",
             Self::WindowsSystem => "Hide Windows system items",
-            Self::HiddenFiles => "Follow .hidden files",
+            Self::HiddenFiles => "Hide .hidden folders",
             Self::Nomedia => "Hide images in folders with a .nomedia file",
-            Self::HideNomediaFolders => "Also hide the .nomedia folders themselves",
+            Self::HideNomediaFolders => "Hide .nomedia folders",
             Self::Exclusions => "Apply the exclusion list",
         }
     }
@@ -1994,30 +2004,53 @@ pub fn save_custom_startup_session(session: &Session) -> Result<(), String> {
     save_session_field("custom_startup_session", session)
 }
 
-/// Every header's name, color and whether it is hiding right now, for Home.
-pub fn home_indicators() -> Vec<(String, String, bool)> {
+/// One Home circle: System first, then each header.
+pub struct HomeIndicator {
+    pub name: String,
+    pub color: String,
+    /// Drawn as a ring instead of a disc.
+    pub hollow: bool,
+    /// Tooltip wording.
+    pub state: &'static str,
+}
+
+pub fn home_indicators() -> Vec<HomeIndicator> {
     let config = config();
+    home_indicators_for(config, base_config())
+}
+
+/// `config` is what applies now; `saved` ignores temporary overrides.
+fn home_indicators_for(config: &Config, saved: &Config) -> Vec<HomeIndicator> {
     let on = config.enabled && config.exclusions_enabled;
-    let system = [
-        Switch::DotHidden,
-        Switch::OsHidden,
-        Switch::WindowsSystem,
-        Switch::HiddenFiles,
-        Switch::Nomedia,
-    ]
-    .into_iter()
-    .any(|switch| switch.applies_here() && switch.get(config));
-    std::iter::once((
-        "System".to_owned(),
-        "#8a8a8a".to_owned(),
-        config.enabled && system,
-    ))
-    .chain(config.headers.iter().map(|h| {
-        (
-            h.name.clone(),
-            h.display_color().to_owned(),
-            on && h.enabled,
-        )
+    let uses_system = |config: &Config| {
+        [
+            Switch::DotHidden,
+            Switch::OsHidden,
+            Switch::WindowsSystem,
+            Switch::HiddenFiles,
+            Switch::Nomedia,
+        ]
+        .into_iter()
+        .any(|switch| switch.applies_here() && switch.get(config))
+    };
+    let state = |hiding: bool| if hiding { "hidden" } else { "shown" };
+    let configured = uses_system(saved);
+    let hiding = config.enabled && uses_system(config);
+    std::iter::once(HomeIndicator {
+        name: "System".to_owned(),
+        color: "#8a8a8a".to_owned(),
+        hollow: hiding || !configured,
+        state: if configured {
+            state(hiding)
+        } else {
+            "nothing set to hide"
+        },
+    })
+    .chain(config.headers.iter().map(|h| HomeIndicator {
+        name: h.name.clone(),
+        color: h.display_color().to_owned(),
+        hollow: on && h.enabled,
+        state: state(on && h.enabled),
     }))
     .collect()
 }
@@ -3227,12 +3260,12 @@ impl Config {
     }
 
     fn has_active_filters_for_list(&self, kind: ListKind) -> bool {
-        self.enabled
+        let system = !kind.shows_system(self)
             && (self.dot_hidden
                 || self.has_active_os_filters()
                 || self.hidden_files
-                || self.nomedia
-                || self.has_active_exclusion_filters_for_list(kind))
+                || self.nomedia);
+        self.enabled && (system || self.has_active_exclusion_filters_for_list(kind))
     }
 }
 
@@ -3352,6 +3385,14 @@ impl ListKind {
         }
     }
 
+    fn shows_system(self, config: &Config) -> bool {
+        match self {
+            Self::Recent => config.system_in_recent,
+            Self::Favorites => config.system_in_favorites,
+            Self::Queue => config.system_in_queue,
+        }
+    }
+
     fn allows(self, header: &Header) -> bool {
         match self {
             Self::Recent => header.in_recent,
@@ -3363,6 +3404,13 @@ impl ListKind {
 
 /// The rules as one list sees them: each header hides unless that list shows it.
 fn list_config(mut config: Config, kind: ListKind) -> Config {
+    if kind.shows_system(&config) {
+        config.dot_hidden = false;
+        config.os_hidden = false;
+        config.windows_system = false;
+        config.hidden_files = false;
+        config.nomedia = false;
+    }
     for header in &mut config.headers {
         header.enabled = !kind.allows(header);
     }
@@ -3379,6 +3427,44 @@ pub fn header_in_list(id: &str, kind: ListKind) -> bool {
 
 pub fn set_header_in_list(id: &str, kind: ListKind, on: bool) -> Result<(), String> {
     save_flag(Some(id), kind.key(), on)
+}
+
+pub fn system_in_list(kind: ListKind) -> bool {
+    config();
+    kind.shows_system(base_config())
+}
+
+pub fn set_system_in_list(kind: ListKind, on: bool) -> Result<(), String> {
+    let key = match kind {
+        ListKind::Recent => "system_in_recent",
+        ListKind::Favorites => "system_in_favorites",
+        ListKind::Queue => "system_in_queue",
+    };
+    save_flag(None, key, on)
+}
+
+pub fn system_when_opened() -> bool {
+    config();
+    base_config().system_when_opened
+}
+
+pub fn set_system_when_opened(on: bool) -> Result<(), String> {
+    save_flag(None, "system_when_opened", on)
+}
+
+/// Whether a hidden file may still load because the user opened it: only when
+/// that is switched on and no header contributes to hiding it.
+pub fn opens_directly(path: &Path) -> bool {
+    config().system_when_opened && only_system_reasons(&path_reasons(path))
+}
+
+/// Empty reasons mean "not established" (for example a damaged config), so they
+/// never allow anything.
+fn only_system_reasons(reasons: &[Reason]) -> bool {
+    !reasons.is_empty()
+        && reasons
+            .iter()
+            .all(|reason| !matches!(reason, Reason::List { .. }))
 }
 
 /// The entries of `paths` that a list may show. Cached briefly because the UI
@@ -3482,6 +3568,52 @@ mod tests {
     }
 
     #[test]
+    fn system_list_switches_lift_only_the_system_rules() {
+        let config = Config {
+            enabled: true,
+            dot_hidden: true,
+            system_in_recent: true,
+            ..Config::default()
+        };
+        let path = Path::new("/photos/.secret.jpg");
+        assert!(!config.has_active_filters_for_list(ListKind::Recent));
+        assert!(config.has_active_filters_for_list(ListKind::Queue));
+        assert!(check_path(
+            &list_config(config.clone(), ListKind::Recent),
+            path
+        ));
+        assert!(!check_path(&list_config(config, ListKind::Queue), path));
+    }
+
+    #[test]
+    fn opening_directly_never_overrides_a_header() {
+        let header = Reason::List {
+            header_id: "a".into(),
+            header: "A".into(),
+            rule: Rule::Folder(PathBuf::from("/photos")),
+        };
+        assert!(only_system_reasons(&[Reason::NoMedia, Reason::HiddenFile]));
+        assert!(!only_system_reasons(&[Reason::NoMedia, header]));
+        assert!(!only_system_reasons(&[]));
+    }
+
+    #[test]
+    fn system_home_circle_is_hollow_when_unused_or_hiding() {
+        let unused = Config {
+            enabled: true,
+            ..Config::default()
+        };
+        let used = Config {
+            dot_hidden: true,
+            ..unused.clone()
+        };
+        assert!(home_indicators_for(&unused, &unused)[0].hollow);
+        assert!(home_indicators_for(&used, &used)[0].hollow);
+        // Temporarily shown: in use, but not hiding right now.
+        assert!(!home_indicators_for(&unused, &used)[0].hollow);
+    }
+
+    #[test]
     fn invalidating_path_cache_also_clears_per_list_results() {
         let path = std::env::temp_dir().join(format!(
             "jpeg-viewer-list-cache-invalidation-{}-{}",
@@ -3511,7 +3643,7 @@ mod tests {
     fn default_config_has_three_headers_and_filters_nothing() {
         let config: Config = serde_json::from_str(DEFAULT_CONFIG).unwrap();
         assert_eq!(config.headers.len(), 3);
-        assert!(config.enabled);
+        assert!(!config.enabled);
         assert!(!config.watch_folders);
         assert_eq!(config.watch_interval_secs, 3);
         assert_eq!(config.startup_mode, StartupMode::Remember);
@@ -4377,6 +4509,7 @@ mod tests {
         assert_eq!(value["extra"], 1);
         let mut config: Config = serde_json::from_slice(&bytes).unwrap();
         // Hiding records a rule; the show settings decide whether it applies.
+        config.enabled = true;
         config.exclusions_enabled = true;
         assert!(!check_path(&config, Path::new("/photos/a.jpg")));
         assert!(check_path(&config, Path::new("/photos/b.jpg")));

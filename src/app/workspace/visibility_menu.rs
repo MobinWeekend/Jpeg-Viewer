@@ -37,7 +37,7 @@ pub(crate) fn render_problem_banner(ui: &mut egui::Ui) {
 /// Small Home status indicator showing the color-coded exclusion headers
 /// currently contributing to visibility filtering.
 pub(crate) fn render_home_indicators(ctx: &egui::Context) {
-    let headers = visibility::home_indicators();
+    let indicators = visibility::home_indicators();
     if !visibility::engine_enabled() || !visibility::home_indicator_enabled() {
         return;
     }
@@ -46,29 +46,24 @@ pub(crate) fn render_home_indicators(ctx: &egui::Context) {
         .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -14.0))
         .interactable(true)
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
-                .inner_margin(egui::Margin::symmetric(10, 7))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for (name, color, hidden) in &headers {
-                            let color =
-                                egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
-                            let (rect, response) = ui
-                                .allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                            if *hidden {
-                                ui.painter().circle_stroke(
-                                    rect.center(),
-                                    4.5,
-                                    egui::Stroke::new(1.5, color),
-                                );
-                            } else {
-                                ui.painter().circle_filled(rect.center(), 5.0, color);
-                            }
-                            let state = if *hidden { "hidden" } else { "shown" };
-                            response.on_hover_text(format!("{name}: {state}"));
-                        }
-                    });
-                });
+            ui.horizontal(|ui| {
+                for indicator in &indicators {
+                    let color =
+                        egui::Color32::from_hex(&indicator.color).unwrap_or(egui::Color32::GRAY);
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                    if indicator.hollow {
+                        ui.painter().circle_stroke(
+                            rect.center(),
+                            4.5,
+                            egui::Stroke::new(1.5, color),
+                        );
+                    } else {
+                        ui.painter().circle_filled(rect.center(), 5.0, color);
+                    }
+                    response.on_hover_text(format!("{}: {}", indicator.name, indicator.state));
+                }
+            });
         });
 }
 

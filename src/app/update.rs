@@ -807,6 +807,8 @@ impl eframe::App for ViewerApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         crate::app::ui::sync_native_window_decorations(&ctx, self.settings_manager.get());
+        // Read before anything draws rounded chrome.
+        crate::ui_theme::platform_backdrop::update_window_tiled();
 
         // A hidden root UI pass exists only to keep deferred child viewport
         // registrations alive. Avoid interpreting any retained input as fresh

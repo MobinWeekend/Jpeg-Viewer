@@ -37,6 +37,11 @@ pub(crate) fn admit(path: &Path) -> bool {
     if visibility::is_path_visible(path) {
         return true;
     }
+    if visibility::opens_directly(path) {
+        // Keeps the file in the list when the viewer is rebuilt around it.
+        gate.allowed_once = Some(path.to_path_buf());
+        return true;
+    }
     gate.blocked = Some(path.to_path_buf());
     false
 }

@@ -186,6 +186,12 @@ pub(crate) fn masonry_toggle_button(
         ui.visuals().text_color()
     };
     let icon_rect = egui::Rect::from_center_size(response.rect.center(), egui::vec2(19.0, 19.0));
-    draw_masonry_icon(ui, icon_rect.intersect(response.rect), icon_color);
+    // While Masonry is active the button leads back, so it shows a return arrow.
+    let icon = if active {
+        SvgIcon::ReturnToViewer
+    } else {
+        SvgIcon::Masonry
+    };
+    paint_svg_icon(ui, icon_rect.intersect(response.rect), icon, icon_color);
     response
 }

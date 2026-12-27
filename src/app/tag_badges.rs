@@ -81,14 +81,35 @@ pub(crate) fn menu_with_title(ui: &mut egui::Ui, title: &str, paths: &[PathBuf])
     menu_in(ui, title, paths, folder);
 }
 
+/// The viewer's image menu, whose other entries carry icons.
+pub(crate) fn menu_with_eye(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
+    let folder = match paths {
+        [path] if path.is_file() && !crate::imaging::helpers::is_supported_archive(path) => {
+            path.parent()
+        }
+        _ => None,
+    };
+    submenu(ui, title, paths, folder, Some(crate::app::ui::SvgIcon::Eye));
+}
+
 pub(crate) fn menu_in(ui: &mut egui::Ui, title: &str, paths: &[PathBuf], folder: Option<&Path>) {
+    submenu(ui, title, paths, folder, None);
+}
+
+fn submenu(
+    ui: &mut egui::Ui,
+    title: &str,
+    paths: &[PathBuf],
+    folder: Option<&Path>,
+    icon: Option<crate::app::ui::SvgIcon>,
+) {
     if !visibility::engine_enabled() {
         return;
     }
     let listed = |path: &Path| visibility::item_tags(path).iter().any(|tag| tag.from_list);
     let folder = folder.map(Path::to_path_buf);
     ui.separator();
-    crate::app::ui::AppMenu::toggle_submenu(ui, "Visibility", |ui| {
+    crate::app::ui::AppMenu::toggle_submenu_icon(ui, icon, "Visibility", |ui| {
         let items = paths.iter().any(|path| listed(path));
         let hidden_folder = folder.as_ref().filter(|f| listed(f));
         let mut unhide = None;

@@ -28,7 +28,7 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     crate::ui_theme::platform_backdrop::set_native_window_fullscreen(fullscreen);
     crate::ui_theme::platform_backdrop::set_native_window_shape(
         crate::ui_theme::native_window_rounding_enabled(app.settings_manager.get(), ctx),
-        maximized || fullscreen,
+        maximized || fullscreen || crate::ui_theme::platform_backdrop::window_is_tiled(),
     );
     let custom_titlebar = !crate::app::ui::uses_native_titlebar(app.settings_manager.get())
         && !fullscreen

@@ -39,6 +39,19 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             engine_enabled,
         ));
     }
+    // The saved flag means "apply the list"; the visible control is phrased positively.
+    let apply_list = visibility::saved_switches()
+        .into_iter()
+        .any(|(switch, on)| switch == visibility::Switch::Exclusions && on);
+    let mut show_all_headers = !apply_list;
+    ui.add_enabled_ui(engine_enabled, |ui| {
+        if crate::ui_theme::switch(ui, &mut show_all_headers, "Show all exclusion headers") {
+            outcome = Some(visibility::set_switch(
+                visibility::Switch::Exclusions,
+                !show_all_headers,
+            ));
+        }
+    });
     ui.separator();
 
     ui.label("Press Save to apply changes made here. No file is deleted or moved.");
@@ -215,24 +228,41 @@ fn render_system_tab(app: &ViewerApp, ui: &mut egui::Ui, outcome: &mut Option<Re
     ui.label(egui::RichText::new("What gets hidden").strong());
 
     for (switch, mut value) in visibility::saved_switches() {
-        if switch == visibility::Switch::Engine {
+        if matches!(
+            switch,
+            visibility::Switch::Engine | visibility::Switch::Exclusions
+        ) {
             continue;
         }
         ui.add_enabled_ui(switch.applies_here(), |ui| {
-            // The saved flag means "apply the list"; the visible control is phrased positively.
-            let show_all = matches!(switch, visibility::Switch::Exclusions);
-            let label = if show_all {
-                "Show all exclusion headers"
-            } else {
-                switch.label()
-            };
-            let mut ticked = value != show_all;
-            if crate::ui_theme::switch(ui, &mut ticked, label) {
-                value = ticked != show_all;
+            if crate::ui_theme::switch(ui, &mut value, switch.label()) {
                 *outcome = Some(visibility::set_switch(switch, value));
             }
         });
     }
+
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new("Still show these hidden items").strong());
+    egui::Grid::new("visibility_system_show_switches")
+        .num_columns(2)
+        .spacing(egui::vec2(24.0, 8.0))
+        .show(ui, |ui| {
+            let mut opened = visibility::system_when_opened();
+            if crate::ui_theme::switch(ui, &mut opened, "Show when directly opened") {
+                *outcome = Some(visibility::set_system_when_opened(opened));
+            }
+            for (index, kind) in visibility::ListKind::ALL.into_iter().enumerate() {
+                let mut on = visibility::system_in_list(kind);
+                if crate::ui_theme::switch(ui, &mut on, kind.label()) {
+                    *outcome = Some(visibility::set_system_in_list(kind, on));
+                }
+                // The first row already holds "directly opened" and one list.
+                if index == 0 {
+                    ui.end_row();
+                }
+            }
+        });
+    ui.weak("Applies to the system options above, not to exclusion headers.");
 
     ui.separator();
     ui.label(egui::RichText::new("Startup behavior").strong());
@@ -319,7 +349,7 @@ fn render_system_tab(app: &ViewerApp, ui: &mut egui::Ui, outcome: &mut Option<Re
     if crate::ui_theme::switch(ui, &mut home, "Show header circles on Home") {
         *outcome = Some(visibility::set_home_indicator(home));
     }
-    ui.weak("A filled circle means shown; a hollow circle means hidden.");
+    ui.weak("A filled circle means shown; a hollow circle means hidden. System is also hollow when none of its options is on.");
 
     ui.separator();
     ui.label(egui::RichText::new("Keyboard shortcut").strong());

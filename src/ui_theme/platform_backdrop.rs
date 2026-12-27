@@ -7,7 +7,6 @@
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use std::sync::atomic::AtomicBool;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use std::sync::atomic::AtomicUsize;
@@ -532,6 +531,24 @@ pub fn is_native_window_arranged() -> bool {
     {
         false
     }
+}
+
+static WINDOW_TILED: AtomicBool = AtomicBool::new(false);
+
+/// Record, once per root frame, whether the window is tiled, snapped or
+/// vertically maximized. Always false on Wayland, where winit does not expose
+/// the tiled state, and on macOS.
+pub fn update_window_tiled() {
+    #[cfg(target_os = "linux")]
+    let tiled = x11_decorations::is_tiled();
+    #[cfg(not(target_os = "linux"))]
+    let tiled = is_native_window_arranged();
+    WINDOW_TILED.store(tiled, Ordering::Relaxed);
+}
+
+/// The state recorded by [`update_window_tiled`].
+pub fn window_is_tiled() -> bool {
+    WINDOW_TILED.load(Ordering::Relaxed)
 }
 
 /// Whether the native system/compositor backdrop was successfully requested and is enabled.

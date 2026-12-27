@@ -105,6 +105,7 @@ svg_icons! {
     SidebarShow          => "sidebar-show",
     SidebarHide          => "sidebar-hide",
     Masonry              => "masonry",
+    ReturnToViewer       => "return-to-viewer",
     Home                 => "home",
     ContextShare         => "context-share",
     ContextLocate        => "context-locate",
@@ -245,7 +246,7 @@ impl SvgIcon {
             Self::Input => Some("input"),
             Self::Image => Some("image"),
             Self::Startup => Some("startup"),
-            Self::AppLogo => None,
+            Self::AppLogo | Self::ReturnToViewer => None,
         }
     }
 }

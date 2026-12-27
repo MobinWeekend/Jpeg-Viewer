@@ -117,17 +117,38 @@ impl AppMenu {
         label: impl Into<egui::WidgetText>,
         add_contents: impl FnOnce(&mut egui::Ui) -> R,
     ) {
+        Self::toggle_submenu_icon(ui, None, label, add_contents);
+    }
+
+    /// `toggle_submenu` with an optional leading icon on its row.
+    pub(crate) fn toggle_submenu_icon<R>(
+        ui: &mut egui::Ui,
+        icon: Option<SvgIcon>,
+        label: impl Into<egui::WidgetText>,
+        add_contents: impl FnOnce(&mut egui::Ui) -> R,
+    ) {
         let ctx = ui.ctx().clone();
         let config =
             menu_config(&ctx).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        let result = egui::containers::menu::SubMenuButton::new(label)
-            .config(config)
-            .ui(ui, |ui| {
-                let pass = ui.ctx().cumulative_pass_nr();
-                ui.ctx()
-                    .data_mut(|data| data.insert_temp(menu_hold_id(), pass));
-                add_contents(ui)
-            });
+        let size = egui::Vec2::splat(menu_metrics(&ctx).icon_size);
+        let image = icon
+            .and_then(|icon| svg_icon_texture(&ctx, icon))
+            .map(|texture| egui::Image::from_texture((texture.id(), size)).fit_to_exact_size(size));
+        let submenu = if let Some(image) = image {
+            egui::containers::menu::SubMenuButton::from_button(
+                egui::Button::image_and_text(image, label)
+                    .image_tint_follows_text_color(true)
+                    .right_text(egui::containers::menu::SubMenuButton::arrow_atom(None)),
+            )
+        } else {
+            egui::containers::menu::SubMenuButton::new(label)
+        };
+        let result = submenu.config(config).ui(ui, |ui| {
+            let pass = ui.ctx().cumulative_pass_nr();
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(menu_hold_id(), pass));
+            add_contents(ui)
+        });
         if let Some(inner) = result.1.as_ref() {
             paint_beveled_menu_border_if_needed(&ctx, &inner.response);
         }
