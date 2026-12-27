@@ -5,7 +5,10 @@ use crate::app::types::ViewerApp;
 use crate::app::ui::{AppMenu, SvgIcon};
 use eframe::egui;
 
-const MENU_MAX_WIDTH: f32 = 150.0;
+const MENU_MAX_WIDTH: f32 = 176.0;
+/// Added to the theme's menu spacing so this menu is less tightly packed.
+const EXTRA_ROW_HEIGHT: f32 = 4.0;
+const EXTRA_ROW_PADDING: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EntryMenuLayout {
@@ -330,8 +333,10 @@ impl ViewerApp {
                 menu.close();
                 return;
             }
-            menu.set_min_width(0.0);
+            menu.set_min_width(MENU_MAX_WIDTH);
             menu.set_max_width(MENU_MAX_WIDTH);
+            menu.spacing_mut().interact_size.y += EXTRA_ROW_HEIGHT;
+            menu.spacing_mut().button_padding.x += EXTRA_ROW_PADDING;
 
             let mut c = EntryContextMenu {
                 app: self,
@@ -348,7 +353,7 @@ impl ViewerApp {
             c.layout = EntryMenuLayout::Horizontal;
             menu.spacing_mut().item_spacing.y = 4.0;
             menu.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().item_spacing.x = 8.0;
                 c.copy_image_file(ui);
                 c.rename(ui);
                 c.share(ui);
