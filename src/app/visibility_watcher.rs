@@ -480,6 +480,13 @@ mod tests {
         path
     }
 
+    /// A directory only looks changed once its modified time moves on. That time
+    /// is coarse (about 16 ms on Windows), so let the clock advance before
+    /// changing a directory that was just read.
+    fn wait_for_new_timestamp() {
+        thread::sleep(Duration::from_millis(100));
+    }
+
     #[test]
     fn normalization_merges_duplicate_roots_and_drops_nested_roots() {
         let root = PathBuf::from("visibility-watch-root");
@@ -530,11 +537,13 @@ mod tests {
         }];
         let mut snapshot = build_snapshot(&roots, &generation, 1);
         let image = root.join("new-image.jpg");
+        wait_for_new_timestamp();
         fs::write(&image, b"image placeholder").unwrap();
         assert_eq!(
             update_snapshot(&roots, &mut snapshot, &generation, 1),
             vec![root.clone()]
         );
+        wait_for_new_timestamp();
         fs::remove_file(image).unwrap();
         assert_eq!(
             update_snapshot(&roots, &mut snapshot, &generation, 1),
@@ -572,6 +581,7 @@ mod tests {
         }];
         let mut snapshot = build_snapshot(&roots, &generation, 1);
         let nested = root.join("new");
+        wait_for_new_timestamp();
         fs::create_dir(&nested).unwrap();
         fs::write(nested.join(".hidden"), "new.jpg\n").unwrap();
         assert_eq!(

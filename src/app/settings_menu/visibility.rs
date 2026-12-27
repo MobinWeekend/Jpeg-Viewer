@@ -349,7 +349,7 @@ fn render_system_tab(app: &ViewerApp, ui: &mut egui::Ui, outcome: &mut Option<Re
     if crate::ui_theme::switch(ui, &mut home, "Show header circles on Home") {
         *outcome = Some(visibility::set_home_indicator(home));
     }
-    ui.weak("A filled circle means shown; a hollow circle means hidden. System is also hollow when none of its options is on.");
+    ui.weak("A filled circle means shown; a hollow circle means hidden.");
 
     ui.separator();
     ui.label(egui::RichText::new("Keyboard shortcut").strong());
