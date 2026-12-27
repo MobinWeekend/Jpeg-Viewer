@@ -1330,10 +1330,8 @@ fn decode_file_thumbnail_fallback(
         .max(1);
 
     if !is_raw
-        && let Some(embedded) = extract_embedded_metadata_thumbnail(&bytes)
-        && let Ok(image) = image::load_from_memory(&embedded)
+        && let Some(image) = extract_embedded_metadata_thumbnail(&bytes)
     {
-        let image = image.to_rgba8();
         let embedded_resolution = image.width().max(image.height());
         offer_thumbnail_candidate(&mut best_candidate, image, "EXIF embedded preview");
 
@@ -1829,7 +1827,9 @@ fn fit_thumbnail_to(
 
 /// Prefer a standard EXIF-embedded JPEG thumbnail before decoding the full source.
 /// This is common in JPEGs and some TIFF-based camera files.
-fn extract_embedded_metadata_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+/// The preview is returned in display orientation: it is usually stored in the
+/// same sensor orientation as the main image, with the tag kept in the parent.
+fn extract_embedded_metadata_thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
     // kamadak-exif exposes the thumbnail IFD's offset and length tags, but does
     // not provide an `Exif::thumbnail()` byte-slice accessor. Locate the TIFF
     // header inside the EXIF APP1 payload, then use those tags to extract bytes.
@@ -1855,7 +1855,19 @@ fn extract_embedded_metadata_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
     let tiff_start = marker_start.checked_add(exif_marker.len())?;
     let start = tiff_start.checked_add(offset)?;
     let end = start.checked_add(length)?;
-    Some(bytes.get(start..end)?.to_vec())
+    let mut image = image::load_from_memory(bytes.get(start..end)?).ok()?;
+
+    // The thumbnail IFD's own tag wins; otherwise inherit the main image's.
+    if let Some(orientation) = exif
+        .get_field(exif::Tag::Orientation, exif::In::THUMBNAIL)
+        .and_then(|field| field.value.get_uint(0))
+        .or_else(|| exif_orientation(&exif))
+        .and_then(|value| u8::try_from(value).ok())
+        .and_then(image::metadata::Orientation::from_exif)
+    {
+        image.apply_orientation(orientation);
+    }
+    Some(image.to_rgba8())
 }
 
 fn decode_checked_sidebar_image(
