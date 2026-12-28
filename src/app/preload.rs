@@ -136,8 +136,15 @@ impl ViewerApp {
     /// Returns true if this entry requires no normal cache work.
     ///
     /// GIFs and explicitly skipped entries are both considered handled.
+    /// The current image is handled too: it is already on screen, and an
+    /// extension-mismatched current image is deliberately never cached, so
+    /// treating it as unhandled would make the scheduler re-decode it in
+    /// the background forever (the result is discarded by `add_to_cache`).
     fn is_preload_handled(&self, idx: usize) -> bool {
-        self.is_gif_index(idx) || self.is_preload_skipped(idx) || self.is_preload_cached(idx)
+        idx == self.current_index
+            || self.is_gif_index(idx)
+            || self.is_preload_skipped(idx)
+            || self.is_preload_cached(idx)
     }
 
     /// Check if the current image is far enough from the preload origin
@@ -388,6 +395,13 @@ impl ViewerApp {
         for idx in desired_ordered {
             if started >= slots {
                 break;
+            }
+
+            // Never preload the image already on screen. In particular an
+            // extension-mismatched current image never enters the cache, so
+            // scheduling it would repeat a full read+decode indefinitely.
+            if idx == self.current_index {
+                continue;
             }
 
             if self.is_gif_index(idx) {
@@ -851,6 +865,11 @@ impl ViewerApp {
                         "Preload: index {} skipped for virtual texturing ({}x{})",
                         idx, width, height
                     );
+                } else if idx == self.current_index {
+                    // `add_to_cache` discards the current index; mark it
+                    // skipped instead of leaving it eligible for another
+                    // preload round.
+                    self.preload_skipped.insert(idx);
                 } else {
                     self.preload_skipped.remove(&idx);
                     self.add_to_cache(ctx, idx, loaded_entry);
