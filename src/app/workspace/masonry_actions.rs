@@ -157,7 +157,7 @@ impl crate::app::types::ViewerApp {
         match action {
             MasonryAction::Open(entry) => self.open_masonry_entry_in_viewer(tab_index, &entry, ctx),
             MasonryAction::OpenNewTab(entry) => self.open_entry_in_image_tab(entry, true, ctx),
-            MasonryAction::Share(entry) => self.share_entry(&entry),
+            MasonryAction::Share(entries) => self.share_entries(&entries),
             MasonryAction::PrintEntries(entries) => self.print_entries(entries, ctx),
             MasonryAction::BatchConvert(entries) => self.open_batch_convert_dialog(entries),
             MasonryAction::ToggleSelection(entry_id) => {
@@ -207,7 +207,9 @@ impl crate::app::types::ViewerApp {
                     self.remove_favorite_path(path);
                 }
             }
-            MasonryAction::Rename(path) => self.begin_rename(&path),
+            MasonryAction::Rename(entries) => self.begin_rename_entries(&entries),
+            MasonryAction::RenameSelected => self.begin_rename_entries(&selected_entries),
+            MasonryAction::ShareSelected => self.share_entries(&selected_entries),
             MasonryAction::Reveal(path) => {
                 if let Err(error) = crate::app::external_open::reveal_in_file_manager(&path) {
                     self.queue_status = Some(format!("Could not locate file: {error}"));

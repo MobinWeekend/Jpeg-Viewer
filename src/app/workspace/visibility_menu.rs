@@ -6,6 +6,9 @@ use eframe::egui;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static WINDOW_OPEN: AtomicBool = AtomicBool::new(false);
+/// Frames left in which to centre the window. The first is egui's sizing pass,
+/// so the position has to be applied again once the size is known.
+static CENTER_FRAMES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 /// Set by the menu, which has no access to the app; handled on the next frame.
 static SETTINGS_REQUESTED: AtomicBool = AtomicBool::new(false);
 static LAST_COMPLETED_TAG_GENERATION: std::sync::atomic::AtomicU64 =
@@ -290,7 +293,8 @@ impl ViewerApp {
             || self.confirm_discard_edits
             || self.rename_dialog.is_some()
             || self.sidebar_number_edit.is_some()
-            || self.workspace.batch_convert_dialog.is_some();
+            || self.workspace.batch_convert_dialog.is_some()
+            || self.workspace.batch_rename_dialog.is_some();
         if modal_dialog_open {
             return;
         }
@@ -300,28 +304,41 @@ impl ViewerApp {
             return;
         }
         if self.visibility_shortcut_pressed(ctx, visibility::Shortcut::QuickControls) {
-            WINDOW_OPEN.fetch_xor(true, Ordering::Relaxed);
+            if !WINDOW_OPEN.fetch_xor(true, Ordering::Relaxed) {
+                CENTER_FRAMES.store(2, Ordering::Relaxed);
+            }
         }
         let mut open = WINDOW_OPEN.load(Ordering::Relaxed);
         if !open {
             return;
         }
         let mut changed = false;
-        egui::Window::new("Visibility")
+        let surface = crate::app::ui::main_window_surface_rect(ctx);
+        let mut window = egui::Window::new("Visibility")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .show(ctx, |ui| {
-                let folders = match self.workspace.active_tab() {
-                    Some(tab) => tab_folders(tab),
-                    None => self
-                        .current_directory
-                        .iter()
-                        .map(|d| (d.clone(), false))
-                        .collect(),
-                };
-                changed = contents(ui, &folders);
-            });
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(surface.center())
+            .constrain_to(surface);
+        let centering = CENTER_FRAMES.load(Ordering::Relaxed);
+        if centering > 0 {
+            // Every opening starts in the middle; it can be dragged afterwards.
+            window = window.current_pos(surface.center());
+            CENTER_FRAMES.store(centering - 1, Ordering::Relaxed);
+            ctx.request_repaint();
+        }
+        window.show(ctx, |ui| {
+            let folders = match self.workspace.active_tab() {
+                Some(tab) => tab_folders(tab),
+                None => self
+                    .current_directory
+                    .iter()
+                    .map(|d| (d.clone(), false))
+                    .collect(),
+            };
+            changed = contents(ui, &folders);
+        });
         WINDOW_OPEN.store(open, Ordering::Relaxed);
         if changed {
             self.apply_visibility_change();
@@ -430,11 +447,15 @@ pub(super) fn show(ui: &mut egui::Ui, tab: &super::WorkspaceTab) -> bool {
         return false;
     }
     let problem = visibility::problem();
-    let label = if problem.is_some() {
+    let text = if problem.is_some() {
         "Visibility ⚠"
     } else {
         "Visibility"
     };
+    let label = (
+        crate::app::ui::icon_atom(crate::app::ui::SvgIcon::Eye),
+        text,
+    );
     let mut changed = false;
     // Stays open while switches are changed; the action buttons close it themselves.
     let config = egui::containers::menu::MenuConfig::new()

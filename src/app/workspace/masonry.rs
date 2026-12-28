@@ -72,11 +72,6 @@ const EXCLUDE_PRESETS: Presets = &[
     ("Square", "-square"),
 ];
 
-fn toolbar_icon(ui: &mut egui::Ui, icon: crate::app::ui::SvgIcon) {
-    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(16.0), egui::Sense::hover());
-    crate::app::ui::paint_svg_icon(ui, rect, icon, ui.visuals().text_color());
-}
-
 fn has_search_term(search: &str, term: &str) -> bool {
     search
         .split_whitespace()
@@ -105,9 +100,8 @@ fn preset_dropdown(
         [only] => (*only).to_owned(),
         many => format!("{title} ({})", many.len()),
     };
-    toolbar_icon(ui, icon);
     egui::ComboBox::from_id_salt(("masonry_preset", tab_id, title))
-        .selected_text(shown)
+        .selected_text((crate::app::ui::icon_atom(icon), shown))
         .show_ui(ui, |menu| {
             let any = if combines { "Nothing" } else { "Any" };
             if menu.selectable_label(chosen.is_empty(), any).clicked() {
@@ -334,6 +328,7 @@ impl crate::app::types::ViewerApp {
         // Only entries intersecting the current Masonry viewport should keep
         // exclusive Masonry thumbnail work alive.
         let mut visible_masonry_sources = HashSet::new();
+        let mut neighbours = super::masonry_prefetch::Neighbours::default();
 
         // The content scroll area is constrained to the actual remaining CentralPanel
         // rect, which already accounts for both docked sidebars. The scrollbar is
@@ -757,6 +752,7 @@ impl crate::app::types::ViewerApp {
                                                 preferred_size,
                                                 folder_label,
                                                 &mut visible_masonry_sources,
+                                                &mut neighbours,
                                                 ctx,
                                                 &mut action,
                                             );
@@ -785,6 +781,14 @@ impl crate::app::types::ViewerApp {
             },
         );
 
+        // Nearby rows are prepared once the visible ones are done. Their jobs
+        // count as wanted, so they are neither cancelled nor thrown away.
+        self.prefetch_masonry_neighbours(
+            neighbours,
+            &masonry_entries,
+            &mut visible_masonry_sources,
+            ctx,
+        );
         self.masonry_visible_sources = visible_masonry_sources.clone();
         crate::app::queues::update_masonry_thumbnail_visibility(&visible_masonry_sources);
         // Restore the collection before drawing the footer or dispatching any
@@ -853,12 +857,26 @@ impl crate::app::types::ViewerApp {
                             !tab.search.trim().is_empty() || !tab.extension_filter.is_empty();
 
                         // Row 1: where we are, the tile size, and how many images are showing.
-                        dock.horizontal(|row| {
+                        // The count and Select toggle move to their own line
+                        // when the window is too narrow to share this one.
+                        let summary_width_id =
+                            egui::Id::unique(("masonry_summary_width", tab.id, selection_mode));
+                        let summary_width = dock
+                            .ctx()
+                            .data(|data| data.get_temp::<f32>(summary_width_id))
+                            .unwrap_or(240.0);
+                        dock.horizontal_wrapped(|row| {
                             row.label(egui::RichText::new(tab.title.clone()).strong());
                             if let Some(directory_name) =
                                 tab.directory.as_ref().and_then(|path| path.file_name())
                             {
-                                row.label(egui::RichText::new(directory_name.to_string_lossy()));
+                                let name = directory_name.to_string_lossy();
+                                // Long folder names are shortened, not allowed to push.
+                                let limit = (row.max_rect().width() * 0.3).max(60.0);
+                                row.scope(|scope| {
+                                    scope.set_max_width(limit);
+                                    scope.add(egui::Label::new(name).truncate());
+                                });
                             }
                             row.add_space(12.0);
                             egui::ComboBox::from_id_salt(("masonry_sort", tab.id))
@@ -881,11 +899,13 @@ impl crate::app::types::ViewerApp {
                                         );
                                     }
                                 });
-                            toolbar_icon(row, crate::app::ui::SvgIcon::Masonry);
                             let was_grid = grid_layout;
                             egui::ComboBox::from_id_salt(("masonry_style", tab.id))
                                 .width(92.0)
-                                .selected_text(if grid_layout { "Grid" } else { "Masonry" })
+                                .selected_text((
+                                    crate::app::ui::icon_atom(crate::app::ui::SvgIcon::Masonry),
+                                    if grid_layout { "Grid" } else { "Masonry" },
+                                ))
                                 .show_ui(row, |menu| {
                                     menu.selectable_value(&mut grid_layout, false, "Masonry");
                                     menu.selectable_value(&mut grid_layout, true, "Grid");
@@ -893,14 +913,25 @@ impl crate::app::types::ViewerApp {
                                 .response
                                 .on_hover_text("Layout style");
                             persist_grid_layout = was_grid != grid_layout;
-                            row.label("Size");
-                            let size_response = row.add(
-                                egui::Slider::new(&mut tile_size, 76.0..=512.0)
-                                    .step_by(4.0)
-                                    .show_value(true),
+                            // Label and slider wrap together.
+                            let size_group = egui::vec2(200.0, row.spacing().interact_size.y);
+                            row.allocate_ui_with_layout(
+                                size_group,
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |group| {
+                                    group.label("Size");
+                                    let size_response = group.add(
+                                        egui::Slider::new(&mut tile_size, 76.0..=512.0)
+                                            .step_by(4.0)
+                                            .show_value(true),
+                                    );
+                                    persist_tile_size = size_response.drag_stopped()
+                                        || (size_response.changed() && !size_response.dragged());
+                                },
                             );
-                            persist_tile_size = size_response.drag_stopped()
-                                || (size_response.changed() && !size_response.dragged());
+                            if row.available_size_before_wrap().x < summary_width + 8.0 {
+                                row.end_row();
+                            }
                             row.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |right| {
@@ -938,6 +969,13 @@ impl crate::app::types::ViewerApp {
                                     if filtering && right.link("Clear filters").clicked() {
                                         tab.search.clear();
                                         tab.extension_filter.clear();
+                                    }
+                                    let used = right.min_rect().width();
+                                    if (used - summary_width).abs() > 0.5 {
+                                        right.ctx().data_mut(|data| {
+                                            data.insert_temp(summary_width_id, used)
+                                        });
+                                        right.ctx().request_repaint();
                                     }
                                 },
                             );
@@ -1033,6 +1071,26 @@ impl crate::app::types::ViewerApp {
                                 }
                                 if actions
                                     .add(
+                                        crate::app::ui::AppButton::new("Rename…")
+                                            .icon(crate::app::ui::SvgIcon::ContextRename)
+                                            .enabled(!tab.selected.is_empty()),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(MasonryAction::RenameSelected);
+                                }
+                                if actions
+                                    .add(
+                                        crate::app::ui::AppButton::new("Share…")
+                                            .icon(crate::app::ui::SvgIcon::ContextShare)
+                                            .enabled(!tab.selected.is_empty()),
+                                    )
+                                    .clicked()
+                                {
+                                    action = Some(MasonryAction::ShareSelected);
+                                }
+                                if actions
+                                    .add(
                                         crate::app::ui::AppButton::new("Delete…")
                                             .icon(crate::app::ui::SvgIcon::ContextDelete)
                                             .enabled(!tab.selected.is_empty()),
@@ -1084,14 +1142,16 @@ impl crate::app::types::ViewerApp {
                                 );
                             }
                             controls.separator();
-                            toolbar_icon(controls, SvgIcon::Image);
                             egui::ComboBox::from_id_salt(("masonry_format", tab.id))
                                 .width(100.0)
-                                .selected_text(if tab.extension_filter.is_empty() {
-                                    "All formats"
-                                } else {
-                                    &tab.extension_filter
-                                })
+                                .selected_text((
+                                    crate::app::ui::icon_atom(SvgIcon::Image),
+                                    if tab.extension_filter.is_empty() {
+                                        "All formats".to_owned()
+                                    } else {
+                                        tab.extension_filter.to_uppercase()
+                                    },
+                                ))
                                 .show_ui(controls, |menu| {
                                     menu.selectable_value(
                                         &mut tab.extension_filter,

@@ -321,6 +321,7 @@ pub(crate) struct WorkspaceManager {
     pub delete_confirmation: Option<(u64, Vec<ImageEntry>, usize)>,
     pending_file_operation: Option<PendingFileOperation>,
     pub(crate) batch_convert_dialog: Option<BatchConvertDialog>,
+    pub(crate) batch_rename_dialog: Option<BatchRenameDialog>,
     pub session_checked: bool,
     pub session_prompt: bool,
     pub pending_session: Option<RestorableSession>,
@@ -369,6 +370,7 @@ impl Default for WorkspaceManager {
             delete_confirmation: None,
             pending_file_operation: None,
             batch_convert_dialog: None,
+            batch_rename_dialog: None,
             session_checked: false,
             session_prompt: false,
             pending_session: None,
@@ -458,7 +460,8 @@ enum ConflictResolution {
 enum MasonryAction {
     Open(ImageEntry),
     OpenNewTab(ImageEntry),
-    Share(ImageEntry),
+    Share(Vec<ImageEntry>),
+    ShareSelected,
     PrintEntries(Vec<ImageEntry>),
     BatchConvert(Vec<ImageEntry>),
     ToggleSelection(String),
@@ -469,7 +472,8 @@ enum MasonryAction {
     AddToQueue(Vec<PathBuf>),
     AddToFavorites(Vec<PathBuf>),
     RemoveFromFavorites(Vec<PathBuf>),
-    Rename(PathBuf),
+    Rename(Vec<ImageEntry>),
+    RenameSelected,
     Reveal(PathBuf),
     OpenWith(PathBuf),
     OpenArchive(PathBuf),
@@ -490,11 +494,14 @@ mod tabs;
 
 // Masonry presentation and actions.
 mod batch_convert;
+mod batch_rename;
 pub(crate) use batch_convert::BatchConvertDialog;
+pub(crate) use batch_rename::{BatchRenameDialog, rename_all};
 mod file_operations;
 pub(crate) mod masonry;
 mod masonry_actions;
 mod masonry_group;
+mod masonry_prefetch;
 mod masonry_search;
 mod relist;
 pub(crate) mod tag_index;

@@ -1142,44 +1142,9 @@ pub fn render_rename_dialog(app: &mut ViewerApp, ctx: &egui::Context) {
                     }
                 }
                 if new_path != path {
-                    match std::fs::rename(&path, &new_path) {
-                        Ok(()) => {
-                            for entry in &mut app.image_entries {
-                                if let ImageEntry::File(p) = entry
-                                    && *p == path
-                                {
-                                    *p = new_path.clone();
-                                }
-                            }
-                            for p in &mut app.queue_paths {
-                                if *p == path {
-                                    *p = new_path.clone();
-                                }
-                            }
-                            for p in &mut app.favorite_paths {
-                                if *p == path {
-                                    *p = new_path.clone();
-                                }
-                            }
-                            app.save_favorites_for_ui();
-                            app.current_image_path = Some(new_path.clone());
-                            app.update_current_image_path();
-                            if let Some(metadata) = &mut app.file_metadata
-                                && metadata.source.as_deref() == Some(&*path.to_string_lossy())
-                            {
-                                metadata.source = Some(new_path.to_string_lossy().into_owned());
-                                metadata.name = new_path
-                                    .file_name()
-                                    .map(|name| name.to_string_lossy().into_owned());
-                            }
-                            app.sidebar_thumbnails.clear();
-                            app.sidebar_thumbnail_attempted.clear();
-                            app.sidebar_thumbnail_failed.clear();
-                            app.image_cache.clear();
-                            app.preloading_indices.clear();
-                            app.cancel_all_preload_tasks();
-                            app.preload_generation = app.preload_generation.wrapping_add(1);
-                            app.preloading_indices.clear();
+                    match crate::app::workspace::rename_all(&[(path.clone(), new_path.clone())]) {
+                        Ok(renames) => {
+                            app.apply_renames(&renames);
                             app.queue_status = Some(format!(
                                 "Renamed file to {}.",
                                 new_path.file_name().unwrap_or_default().to_string_lossy()

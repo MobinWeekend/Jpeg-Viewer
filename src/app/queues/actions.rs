@@ -504,6 +504,11 @@ impl ViewerApp {
         if self.is_home_surface_active() {
             return;
         }
+        let selected = self.masonry_selection();
+        if !selected.is_empty() {
+            self.begin_rename_entries(&selected);
+            return;
+        }
         let path = self
             .image_entries
             .get(self.current_index)

@@ -18,13 +18,35 @@ static NEXT_STAGED_SHARE_ID: AtomicU64 = AtomicU64::new(1);
 
 impl ViewerApp {
     pub(crate) fn share_entry(&mut self, entry: &ImageEntry) {
-        match share_entry(entry) {
-            Ok(()) => self.queue_status = Some("Opened the system share menu.".into()),
-            Err(error) => self.queue_status = Some(format!("Could not share image: {error}")),
-        }
+        self.share_entries(std::slice::from_ref(entry));
+    }
+
+    pub(crate) fn share_entries(&mut self, entries: &[ImageEntry]) {
+        self.queue_status = Some(match share_entries(entries) {
+            Ok((1, 0)) => "Opened the system share menu.".into(),
+            Ok((shared, failed)) => {
+                // Linux has no multi-file share sheet: the portal saves copies.
+                let next = if cfg!(target_os = "linux") && shared > 1 {
+                    format!("Choose a folder to save copies of {shared} images.")
+                } else {
+                    format!("Opened the system share menu with {shared} image(s).")
+                };
+                if failed > 0 {
+                    format!("{next} {failed} could not be prepared.")
+                } else {
+                    next
+                }
+            }
+            Err(error) => format!("Could not share: {error}"),
+        });
     }
 
     pub(crate) fn share_current_image(&mut self) {
+        let selected = self.masonry_selection();
+        if !selected.is_empty() {
+            self.share_entries(&selected);
+            return;
+        }
         if self.is_home_surface_active() {
             self.queue_status = Some("Open an image before sharing it.".into());
             return;
@@ -39,23 +61,40 @@ impl ViewerApp {
     }
 }
 
-fn share_entry(entry: &ImageEntry) -> Result<(), String> {
-    let path = match entry {
-        ImageEntry::File(path) => {
-            if !path.is_file() {
-                return Err(format!("{} is not an available file", path.display()));
+/// Returns how many entries were shared and how many could not be prepared.
+fn share_entries(entries: &[ImageEntry]) -> Result<(usize, usize), String> {
+    let mut paths = Vec::with_capacity(entries.len());
+    let mut first_error = None;
+    for entry in entries {
+        match shareable_path(entry) {
+            Ok(path) => paths.push(path),
+            Err(error) => {
+                first_error.get_or_insert(error);
             }
-            path.clone()
         }
-        ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_) => stage_archive_entry(entry)?,
+    }
+    let title = match (paths.len(), entries) {
+        (0, _) => return Err(first_error.unwrap_or_else(|| "nothing to share".into())),
+        (_, [only]) => format!("Share {}", entry_name(only)),
+        (count, _) => format!("Share {count} images"),
     };
-
-    let title = format!("Share {}", entry_name(entry));
-    robius_share::ShareSheet::new()
-        .set_title(title)
-        .add_file(&path)
+    paths
+        .iter()
+        .fold(
+            robius_share::ShareSheet::new().set_title(title),
+            |sheet, path| sheet.add_file(path),
+        )
         .share()
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok((paths.len(), entries.len() - paths.len()))
+}
+
+fn shareable_path(entry: &ImageEntry) -> Result<PathBuf, String> {
+    match entry {
+        ImageEntry::File(path) if path.is_file() => Ok(path.clone()),
+        ImageEntry::File(path) => Err(format!("{} is not an available file", path.display())),
+        ImageEntry::Zip(_) | ImageEntry::S7z(_) | ImageEntry::Rar(_) => stage_archive_entry(entry),
+    }
 }
 
 fn stage_archive_entry(entry: &ImageEntry) -> Result<PathBuf, String> {

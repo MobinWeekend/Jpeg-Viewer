@@ -876,6 +876,7 @@ impl eframe::App for ViewerApp {
         self.render_delete_confirmation(&ctx);
         self.render_file_conflict_dialog(&ctx);
         self.render_batch_convert_dialog(&ctx);
+        self.render_batch_rename_dialog(&ctx);
         self.render_workspace_session_prompt(&ctx);
         crate::app::ui::render_overlay_ui(self, &ctx);
         self.render_print_window(&ctx);

@@ -155,6 +155,199 @@ impl BatchConvertDialog {
     }
 }
 
+/// Common size limits, as (label, maximum width and height).
+const SIZE_PRESETS: [(&str, Option<(u32, u32)>); 4] = [
+    ("Original", None),
+    ("4K", Some((3840, 2160))),
+    ("1080p", Some((1920, 1080))),
+    ("720p", Some((1280, 720))),
+];
+
+fn batch_settings(ui: &mut egui::Ui, dialog: &mut BatchConvertDialog, choose_folder: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.strong("Images");
+        ui.weak(format!(
+            "{} of {} selected",
+            dialog.included.len(),
+            dialog.entries.len()
+        ));
+        if ui.link("All").clicked() {
+            dialog.included = dialog.entries.iter().map(ImageEntry::get_id).collect();
+        }
+        if ui.link("None").clicked() {
+            dialog.included.clear();
+        }
+    });
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        let row_height = ui.spacing().interact_size.y;
+        egui::ScrollArea::vertical()
+            .id_salt("batch_convert_entries")
+            .max_height(110.0)
+            .auto_shrink([false, true])
+            .show_rows(ui, row_height, dialog.entries.len(), |ui, range| {
+                for entry in &dialog.entries[range] {
+                    let id = entry.get_id();
+                    let mut include = dialog.included.contains(&id);
+                    if ui
+                        .checkbox(&mut include, entry_display_name(entry))
+                        .changed()
+                    {
+                        if include {
+                            dialog.included.insert(id);
+                        } else {
+                            dialog.included.remove(&id);
+                        }
+                    }
+                }
+            });
+    });
+
+    ui.add_space(8.0);
+    ui.strong("Format");
+    ui.horizontal_wrapped(|ui| {
+        for format in EditOutputFormat::ALL {
+            ui.selectable_value(&mut dialog.format, format, format.label());
+        }
+    });
+    if dialog.format == EditOutputFormat::Jpeg {
+        ui.horizontal(|ui| {
+            ui.label("Quality");
+            ui.add(egui::Slider::new(&mut dialog.jpeg_quality, 1..=100).suffix("%"));
+        });
+    }
+    ui.weak(match dialog.format {
+        EditOutputFormat::Jpeg => "Smaller files. Some detail and any transparency are lost.",
+        EditOutputFormat::Png => "Lossless, keeps transparency.",
+        EditOutputFormat::WebP => "Lossless, keeps transparency.",
+        EditOutputFormat::Tiff => "Uses the encoder's default compression.",
+        EditOutputFormat::Bmp => "Uncompressed. Transparency depends on the reader.",
+        EditOutputFormat::Tga => "Uses the encoder's default settings.",
+        EditOutputFormat::Qoi => "Lossless, keeps transparency.",
+    });
+
+    ui.add_space(8.0);
+    ui.strong("Size limit");
+    ui.horizontal_wrapped(|ui| {
+        for (label, preset) in SIZE_PRESETS {
+            let active = match preset {
+                None => !dialog.limit_width && !dialog.limit_height,
+                Some(size) => {
+                    dialog.limit_width
+                        && dialog.limit_height
+                        && (dialog.max_width, dialog.max_height) == size
+                }
+            };
+            if ui.selectable_label(active, label).clicked() {
+                dialog.limit_width = preset.is_some();
+                dialog.limit_height = preset.is_some();
+                if let Some((width, height)) = preset {
+                    dialog.max_width = width;
+                    dialog.max_height = height;
+                }
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (label, enabled, value) in [
+            ("Max width", &mut dialog.limit_width, &mut dialog.max_width),
+            (
+                "Max height",
+                &mut dialog.limit_height,
+                &mut dialog.max_height,
+            ),
+        ] {
+            ui.checkbox(enabled, label);
+            ui.add_enabled(
+                *enabled,
+                egui::DragValue::new(value).range(1..=131_072).suffix(" px"),
+            );
+            ui.add_space(8.0);
+        }
+    });
+    ui.weak("Proportions are kept. Smaller images are not enlarged.");
+
+    ui.add_space(8.0);
+    ui.strong("Save to");
+    ui.radio_value(
+        &mut dialog.destination_mode,
+        DestinationMode::SameDirectory,
+        "Next to each original",
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.radio_value(
+            &mut dialog.destination_mode,
+            DestinationMode::SameDirectorySubfolder,
+            "A subfolder named",
+        );
+        let name =
+            ui.add(egui::TextEdit::singleline(&mut dialog.subfolder_name).desired_width(160.0));
+        if name.has_focus() {
+            dialog.destination_mode = DestinationMode::SameDirectorySubfolder;
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.radio_value(
+            &mut dialog.destination_mode,
+            DestinationMode::CustomFolder,
+            "Another folder",
+        );
+        if crate::app::ui::small_button(ui, "Choose…").clicked() {
+            dialog.destination_mode = DestinationMode::CustomFolder;
+            *choose_folder = true;
+        }
+    });
+    if let Some(folder) = &dialog.destination_folder {
+        ui.add(egui::Label::new(folder.display().to_string()).truncate());
+    }
+    let extension = dialog.format.extension();
+    ui.weak(format!(
+        "“photo” is saved as “photo_to{extension}.{extension}”. Existing files are never \
+         overwritten. Animations use their first frame, and images from archives are \
+         saved beside the archive."
+    ));
+
+    ui.add_space(4.0);
+    ui.collapsing("Performance", |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Images converted at once");
+            ui.add(egui::DragValue::new(&mut dialog.worker_threads).range(1..=MAX_WORKER_THREADS));
+        });
+        ui.weak("More can be faster but uses more memory.");
+    });
+}
+
+fn batch_results(ui: &mut egui::Ui, dialog: &BatchConvertDialog) {
+    if dialog.running {
+        ui.strong(match dialog.active_worker_threads {
+            0 => "Starting…".to_owned(),
+            1 => "Converting one image at a time…".to_owned(),
+            count => format!("Converting {count} images at once…"),
+        });
+    } else {
+        ui.strong(format!(
+            "{} converted, {} failed",
+            dialog.successes, dialog.failures_total
+        ));
+    }
+    for (name, error) in &dialog.failures {
+        ui.colored_label(ui.visuals().error_fg_color, format!("{name}: {error}"));
+    }
+    let hidden = dialog.failures_total.saturating_sub(dialog.failures.len());
+    if hidden > 0 {
+        ui.label(format!("…and {hidden} more failure(s)."));
+    }
+    for warning in dialog.warnings.iter().take(10) {
+        ui.colored_label(ui.visuals().warn_fg_color, warning);
+    }
+    for path in &dialog.outputs {
+        ui.add(egui::Label::new(path.display().to_string()).truncate());
+    }
+    let hidden = dialog.successes.saturating_sub(dialog.outputs.len());
+    if hidden > 0 {
+        ui.label(format!("…and {hidden} more file(s)."));
+    }
+}
+
 impl crate::app::types::ViewerApp {
     pub(super) fn open_batch_convert_dialog(&mut self, entries: Vec<ImageEntry>) {
         if entries.is_empty() {
@@ -175,6 +368,7 @@ impl crate::app::types::ViewerApp {
 
         let escape_pressed = ctx.input(|input| input.key_pressed(egui::Key::Escape))
             && !ctx.egui_wants_keyboard_input();
+        let surface = crate::app::ui::main_window_surface_rect(ctx);
         let mut open = true;
         let mut choose_folder = false;
         let mut start = false;
@@ -182,260 +376,73 @@ impl crate::app::types::ViewerApp {
         egui::Window::new("Batch Convert")
             .id(egui::Id::unique("masonry_batch_convert"))
             .collapsible(false)
-            .resizable(true)
-            .default_width(540.0)
-            .default_height(630.0)
+            .resizable(false)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(surface.center())
             .open(&mut open)
-            .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
-            .max_size(crate::app::ui::main_window_surface_rect(ctx).size())
+            .constrain_to(surface)
             .show(ctx, |ui| {
-                ui.label(format!(
-                    "{} selected image(s). Choose an output format and conversion options.",
-                    dialog.included.len()
-                ));
-                ui.separator();
-                ui.add_enabled_ui(!dialog.running, |ui| {
-                    ui.strong("Images to convert");
-                    egui::ScrollArea::vertical()
-                        .id_salt("batch_convert_entries")
-                        .max_height(170.0)
-                        .show(ui, |ui| {
-                            for entry in &dialog.entries {
-                                let id = entry.get_id();
-                                let mut include = dialog.included.contains(&id);
-                                ui.horizontal(|row| {
-                                    row.checkbox(&mut include, "");
-                                    row.label(entry_display_name(entry));
-                                });
-                                if include {
-                                    dialog.included.insert(id);
-                                } else {
-                                    dialog.included.remove(&id);
-                                }
-                            }
-                        });
-
-                    ui.separator();
-                    ui.strong("Output format");
-                    ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("batch_convert_format")
-                            .selected_text(dialog.format.label())
-                            .show_ui(ui, |ui| {
-                                for format in EditOutputFormat::ALL {
-                                    ui.selectable_value(
-                                        &mut dialog.format,
-                                        format,
-                                        format.label(),
-                                    );
-                                }
-                            });
-                        if dialog.format == EditOutputFormat::Jpeg {
-                            ui.label("Quality");
-                            ui.add(
-                                egui::Slider::new(&mut dialog.jpeg_quality, 1..=100)
-                                    .suffix("%")
-                                    .show_value(true),
-                            );
+                ui.set_width((surface.width() - 40.0).clamp(240.0, 500.0));
+                // Only the body scrolls, so the action buttons stay in reach.
+                egui::ScrollArea::vertical()
+                    .id_salt("batch_convert_body")
+                    .max_height((surface.height() - 150.0).max(80.0))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        if dialog.running || dialog.finished {
+                            batch_results(ui, dialog);
+                        } else {
+                            batch_settings(ui, dialog, &mut choose_folder);
                         }
                     });
-                    let format_note = match dialog.format {
-                        EditOutputFormat::Jpeg => "JPEG uses lossy compression; quality controls the compression level.",
-                        EditOutputFormat::Png => "Lossless PNG output; alpha is preserved.",
-                        EditOutputFormat::WebP => "Lossless WebP output; alpha is preserved.",
-                        EditOutputFormat::Tiff => "TIFF uses the encoder's default compression settings.",
-                        EditOutputFormat::Bmp => "BMP is uncompressed; alpha support depends on the encoder.",
-                        EditOutputFormat::Tga => "TGA uses the encoder's default settings.",
-                        EditOutputFormat::Qoi => "Lossless QOI output; alpha is preserved.",
-                    };
-                    ui.label(egui::RichText::new(format_note).small().weak());
-
-                    ui.separator();
-                    ui.strong("Conversion performance");
-                    ui.horizontal(|ui| {
-                        ui.label("Worker threads");
-                        ui.add(
-                            egui::DragValue::new(&mut dialog.worker_threads)
-                                .range(1..=MAX_WORKER_THREADS)
-                                .suffix(" threads"),
-                        )
-                        .on_hover_text(
-                            "Each worker converts one file at a time. More workers can improve throughput but use more memory.",
-                        );
-                    });
-                    ui.label(
-                        egui::RichText::new(
-                            "Each thread decodes, resizes, and writes a separate image. The number of active workers is capped by the number of selected files.",
-                        )
-                        .small()
-                        .weak(),
-                    );
-
-                    ui.separator();
-                    ui.strong("Maximum dimensions");
-                    ui.label(
-                        "Enabled limits preserve the image aspect ratio and never enlarge smaller images.",
-                    );
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut dialog.limit_width, "Maximum width");
-                        ui.add_enabled(
-                            dialog.limit_width,
-                            egui::DragValue::new(&mut dialog.max_width)
-                                .range(1..=131_072)
-                                .suffix(" px"),
-                        );
-                    });
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut dialog.limit_height, "Maximum height");
-                        ui.add_enabled(
-                            dialog.limit_height,
-                            egui::DragValue::new(&mut dialog.max_height)
-                                .range(1..=131_072)
-                                .suffix(" px"),
-                        );
-                    });
-
-                    ui.separator();
-                    ui.strong("Destination");
-                    ui.radio_value(
-                        &mut dialog.destination_mode,
-                        DestinationMode::SameDirectory,
-                        "Same directory as each source image",
-                    );
-                    ui.radio_value(
-                        &mut dialog.destination_mode,
-                        DestinationMode::CustomFolder,
-                        "Target folder",
-                    );
-                    if dialog.destination_mode == DestinationMode::CustomFolder {
-                        ui.horizontal(|ui| {
-                            if crate::app::ui::button(ui, "Choose folder…").clicked() {
-                                choose_folder = true;
-                            }
-                            ui.label(
-                                dialog
-                                    .destination_folder
-                                    .as_ref()
-                                    .map(|path| path.display().to_string())
-                                    .unwrap_or_else(|| "No folder selected".to_owned()),
-                            );
-                        });
-                    }
-                    ui.radio_value(
-                        &mut dialog.destination_mode,
-                        DestinationMode::SameDirectorySubfolder,
-                        "Same directory in a subfolder",
-                    );
-                    if dialog.destination_mode == DestinationMode::SameDirectorySubfolder {
-                        ui.horizontal(|ui| {
-                            ui.label("Subfolder");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut dialog.subfolder_name)
-                                    .desired_width(180.0),
-                            );
-                        });
-                    }
-                });
-
-                ui.label(
-                    egui::RichText::new(
-                        "Existing files are never overwritten; name conflicts receive a numbered suffix. Archive entries are exported beside their containing archive. Animated images are converted using their first decoded frame.",
-                    )
-                    .small()
-                    .weak(),
-                );
                 ui.separator();
                 if let Some(error) = &dialog.validation_error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 if dialog.running {
-                    let fraction = if dialog.progress == 0 {
-                        0.0
-                    } else {
-                        dialog.progress as f32 / dialog.total.max(1) as f32
-                    };
+                    let fraction = dialog.progress as f32 / dialog.total.max(1) as f32;
                     ui.add(
                         egui::ProgressBar::new(fraction.clamp(0.0, 1.0))
-                            .show_percentage()
-                            .text(format!(
-                                "{} / {}",
-                                dialog.progress,
-                                dialog.total
-                            )),
+                            .text(format!("{} of {}", dialog.progress, dialog.total)),
                     );
-                    if dialog.active_worker_threads > 0 {
-                        let worker_label = if dialog.active_worker_threads == 1 {
-                            "worker"
-                        } else {
-                            "workers"
-                        };
-                        ui.label(format!(
-                            "Converting in the background with {} {worker_label}…",
-                            dialog.active_worker_threads
-                        ));
-                    } else {
-                        ui.label("Starting conversion workers…");
-                    }
+                    ui.weak("Keep this window open until the batch finishes.");
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 } else if dialog.finished {
-                    ui.label(format!(
-                        "Finished: {} converted, {} failed.",
-                        dialog.successes,
-                        dialog.failures_total
-                    ));
-                    egui::ScrollArea::vertical()
-                        .max_height(150.0)
-                        .show(ui, |ui| {
-                            for path in dialog.outputs.iter().take(30) {
-                                ui.label(format!("Saved: {}", path.display()));
-                            }
-                            let additional_outputs =
-                                dialog.successes.saturating_sub(dialog.outputs.len());
-                            if additional_outputs > 0 {
-                                ui.label(format!(
-                                    "…and {additional_outputs} more converted file(s)."
-                                ));
-                            }
-                            for warning in dialog.warnings.iter().take(10) {
-                                ui.colored_label(
-                                    ui.visuals().warn_fg_color,
-                                    format!("Warning: {warning}"),
-                                );
-                            }
-                            if dialog.warnings.len() > 10 {
-                                ui.label(format!(
-                                    "…and {} more warning(s).",
-                                    dialog.warnings.len() - 10
-                                ));
-                            }
-                            for (name, error) in dialog.failures.iter().take(30) {
-                                ui.colored_label(
-                                    ui.visuals().error_fg_color,
-                                    format!("{name}: {error}"),
-                                );
-                            }
-                            let shown_failures = dialog.failures.len().min(30);
-                            let additional_failures =
-                                dialog.failures_total.saturating_sub(shown_failures);
-                            if additional_failures > 0 {
-                                ui.label(format!(
-                                    "…and {additional_failures} more failure(s)."
-                                ));
-                            }
-                        });
-                }
-
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if dialog.running {
-                        ui.label("Please keep this window open until the batch finishes.");
-                    } else if dialog.finished {
+                    ui.horizontal(|ui| {
                         if crate::app::ui::button(ui, "Close").clicked() {
                             close = true;
                         }
+                        if let Some(folder) = dialog.outputs.first().and_then(|p| p.parent())
+                            && crate::app::ui::button(ui, "Open output folder").clicked()
+                            && let Err(error) = open::that(folder)
+                        {
+                            dialog.validation_error =
+                                Some(format!("Could not open the folder: {error}"));
+                        }
+                    });
+                } else {
+                    // Say why Convert is unavailable instead of failing on click.
+                    let blocked = if dialog.included.is_empty() {
+                        Some("Select at least one image.".to_owned())
                     } else {
-                        let valid = !dialog.included.is_empty();
+                        dialog.options().err()
+                    };
+                    if let Some(reason) = &blocked {
+                        ui.weak(reason);
+                    }
+                    ui.horizontal(|ui| {
+                        let count = dialog.included.len();
+                        let label = if count == 1 {
+                            "Convert 1 image".to_owned()
+                        } else {
+                            format!("Convert {count} images")
+                        };
                         if ui
-                            .add(crate::app::ui::AppButton::new("Convert").enabled(valid))
+                            .add(
+                                crate::app::ui::AppButton::new(label)
+                                    .icon(crate::app::ui::SvgIcon::BatchConvert)
+                                    .enabled(blocked.is_none()),
+                            )
                             .clicked()
                         {
                             start = true;
@@ -443,8 +450,8 @@ impl crate::app::types::ViewerApp {
                         if crate::app::ui::button(ui, "Cancel").clicked() {
                             close = true;
                         }
-                    }
-                });
+                    });
+                }
             });
 
         if choose_folder {

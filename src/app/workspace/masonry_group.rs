@@ -1,6 +1,7 @@
 //! Masonry folder groups, entry cards, context menus, and pointer interaction.
 
 use super::helpers::*;
+use super::masonry_prefetch::thumbnail_bytes;
 use super::*;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -18,6 +19,7 @@ impl crate::app::types::ViewerApp {
         preferred_tile_width: f32,
         layout_group_key: &str,
         visible_sources: &mut HashSet<String>,
+        neighbours: &mut super::masonry_prefetch::Neighbours,
         ctx: &egui::Context,
         action: &mut Option<MasonryAction>,
     ) {
@@ -188,6 +190,34 @@ impl crate::app::types::ViewerApp {
         // ordering across columns.
         visible_indices.sort_unstable();
 
+        // Tiles within one screen below and above the viewport.
+        let screen = clip_rect.height();
+        for column in column_indices.iter() {
+            let first = column
+                .partition_point(|index| local_tile_rects[*index].bottom() < viewport_top - screen);
+            let end = column.partition_point(|index| {
+                local_tile_rects[*index].top() <= viewport_bottom + screen
+            });
+            for index in &column[first..end] {
+                let rect = local_tile_rects[*index];
+                let (below, distance) = if rect.top() > viewport_bottom {
+                    (true, rect.top() - viewport_bottom)
+                } else if rect.bottom() < viewport_top {
+                    (false, viewport_top - rect.bottom())
+                } else {
+                    continue;
+                };
+                let entry_index = entry_indices[*index];
+                let id = entries[entry_index].get_id();
+                let dimensions = self.workspace.tabs[tab_index]
+                    .masonry_dimensions
+                    .get(&id)
+                    .copied();
+                let size = tile_thumbnail_size(rect, dimensions, grid_layout, ctx);
+                neighbours.push(below, distance, entry_index, size, dimensions);
+            }
+        }
+
         for index in visible_indices {
             let entry = &entries[entry_indices[index]];
             let local_rect = local_tile_rects[index];
@@ -216,25 +246,8 @@ impl crate::app::types::ViewerApp {
                 .masonry_dimensions
                 .get(&key)
                 .copied();
-            // Never request more pixels than the source actually contains. This
-            // matters for small icons and thumbnails: otherwise Masonry can keep
-            // requesting an impossible high-resolution upgrade.
-            // Cropping to a square needs the short side to cover the tile.
-            let crop_scale =
-                source_dimensions
-                    .filter(|_| grid_layout)
-                    .map_or(1.0, |(width, height)| {
-                        (width.max(height) as f32 / width.min(height).max(1) as f32).min(3.0)
-                    });
             let target_thumbnail_size =
-                ((crate::app::queues::thumbnail_request_size(image_rect, ctx) as f32 * crop_scale)
-                    as u32)
-                    .min(
-                        source_dimensions
-                            .map(|(width, height)| width.max(height))
-                            .unwrap_or(u32::MAX),
-                    )
-                    .max(1);
+                tile_thumbnail_size(image_rect, source_dimensions, grid_layout, ctx);
 
             let best_cached_resolution =
                 self.best_shared_thumbnail_resolution(&thumbnail_source_key);
@@ -271,6 +284,18 @@ impl crate::app::types::ViewerApp {
                 }
                 _ => {}
             }
+            // Neighbouring tiles wait until no visible request is outstanding.
+            if [target_thumbnail_size, target_thumbnail_size.min(128)]
+                .iter()
+                .any(|size| {
+                    self.sidebar_thumbnail_pending.contains(
+                        &crate::app::queues::shared_thumbnail_key(&thumbnail_source_key, *size),
+                    )
+                })
+            {
+                neighbours.visible_pending = true;
+            }
+            neighbours.visible_bytes += thumbnail_bytes(target_thumbnail_size);
 
             // Every state of a tile shares the theme's corner rounding.
             let radius = crate::ui_theme::widget_corner_radius(ui.ctx());
@@ -302,8 +327,8 @@ impl crate::app::types::ViewerApp {
                         egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
                     )
                 };
-                let tall = source_aspect_ratio
-                    <= 1.0 / self.settings_manager.get().tall_image_ratio;
+                let tall =
+                    source_aspect_ratio <= 1.0 / self.settings_manager.get().tall_image_ratio;
                 let preview = match entry {
                     crate::imaging::entry::ImageEntry::File(path) if tall => {
                         crate::app::tall_preview::get(ctx, path)
@@ -541,12 +566,14 @@ impl crate::app::types::ViewerApp {
                         *action = Some(MasonryAction::CopyEntries(cloned()));
                         ui.close();
                     }
-                    // Renaming is one file at a time.
-                    let can_rename = is_file && targets.len() == 1;
-                    if strip(ui, can_rename, SvgIcon::ContextRename, "Rename… (F2)")
-                        && let ImageEntry::File(path) = &entry_for_menu
-                    {
-                        *action = Some(MasonryAction::Rename(path.clone()));
+                    let can_rename = !files.is_empty();
+                    if strip(
+                        ui,
+                        can_rename,
+                        SvgIcon::ContextRename,
+                        &counted("Rename… (F2)"),
+                    ) {
+                        *action = Some(MasonryAction::Rename(cloned()));
                         ui.close();
                     }
                     if strip(ui, is_file, SvgIcon::ContextMove, &counted("Move…")) {
@@ -557,8 +584,8 @@ impl crate::app::types::ViewerApp {
                         *action = Some(MasonryAction::DeleteEntries(cloned()));
                         ui.close();
                     }
-                    if strip(ui, true, SvgIcon::ContextShare, "Share this image…") {
-                        *action = Some(MasonryAction::Share(entry_for_menu.clone()));
+                    if strip(ui, true, SvgIcon::ContextShare, &counted("Share…")) {
+                        *action = Some(MasonryAction::Share(cloned()));
                         ui.close();
                     }
                     if strip(ui, is_file, favorite_icon, &counted(favorite_label)) {
@@ -712,6 +739,25 @@ impl crate::app::types::ViewerApp {
             }
         }
     }
+}
+
+/// The thumbnail size a tile asks for. Never more pixels than the source has:
+/// otherwise small icons keep requesting an impossible upgrade. Cropping to a
+/// square needs the short side to cover the tile.
+fn tile_thumbnail_size(
+    rect: egui::Rect,
+    source_dimensions: Option<(u32, u32)>,
+    grid_layout: bool,
+    ctx: &egui::Context,
+) -> u32 {
+    let crop_scale = source_dimensions
+        .filter(|_| grid_layout)
+        .map_or(1.0, |(width, height)| {
+            (width.max(height) as f32 / width.min(height).max(1) as f32).min(3.0)
+        });
+    ((crate::app::queues::thumbnail_request_size(rect, ctx) as f32 * crop_scale) as u32)
+        .min(source_dimensions.map_or(u32::MAX, |(width, height)| width.max(height)))
+        .max(1)
 }
 
 /// The centered square part of a picture, in texture coordinates.

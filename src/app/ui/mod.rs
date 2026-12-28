@@ -1,4 +1,5 @@
 mod buttons;
+use eframe::egui;
 mod central_panel;
 pub(crate) mod color_picker;
 #[cfg(debug_assertions)]
@@ -46,7 +47,9 @@ pub use overlay::{
     custom_titlebar_height, render_overlay_ui, reserve_custom_titlebar_space, toolbar_frame,
     update_overlay_visibility,
 };
-pub(crate) use svg_icons::{SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon, svg_icon_texture};
+pub(crate) use svg_icons::{
+    SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon, svg_icon_texture,
+};
 pub(crate) use toast::{notify, show_toasts};
 pub(crate) use view_menu::switch_row;
 pub(crate) use visibility_recovery::{
@@ -67,4 +70,11 @@ pub(crate) fn tricks_backdrop_window_rect(
         .unwrap_or_else(|| {
             eframe::egui::Rect::from_min_size(eframe::egui::Pos2::ZERO, fallback.size())
         })
+}
+
+/// A small icon that sits inside a button or drop-down label.
+pub(crate) fn icon_atom<'a>(icon: SvgIcon) -> egui::Atom<'a> {
+    egui::Atom::paint(egui::Vec2::splat(16.0), move |ui, args| {
+        paint_svg_icon(ui, args.rect, icon, ui.visuals().text_color());
+    })
 }

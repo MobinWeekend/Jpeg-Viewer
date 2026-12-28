@@ -610,6 +610,8 @@ pub struct ViewerApp {
     /// Source keys currently intersecting the active Masonry viewport. Completed
     /// Masonry-only results outside this set are discarded instead of cached.
     pub masonry_visible_sources: HashSet<String>,
+    /// Sources requested ahead of scrolling, outside the Masonry viewport.
+    pub masonry_prefetch_sources: HashSet<String>,
     /// Shared source-dimension cache, populated by Masonry and completed
     /// sidebar thumbnail pipelines. The attempted set also remembers failures.
     pub masonry_dimension_attempted: HashSet<String>,
@@ -1012,6 +1014,7 @@ impl ViewerApp {
             sidebar_prefetch_sources: HashSet::new(),
             sidebar_last_scroll_offset: None,
             masonry_visible_sources: HashSet::new(),
+            masonry_prefetch_sources: HashSet::new(),
             masonry_dimension_attempted: HashSet::new(),
             masonry_dimension_pending: HashSet::new(),
             masonry_dimension_results: HashMap::new(),

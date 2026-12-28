@@ -314,12 +314,15 @@ impl crate::app::types::ViewerApp {
         // Do not let Masonry shortcuts operate on the underlying collection while
         // the Batch Convert window is active. In particular, Delete must not
         // trigger a background deletion when the user is working in the dialog.
-        if self.workspace.batch_convert_dialog.is_some() {
+        if self.workspace.batch_convert_dialog.is_some()
+            || self.workspace.batch_rename_dialog.is_some()
+        {
             let command_shortcut = ctx.input(|input| {
                 let command = input.modifiers.ctrl || input.modifiers.command;
                 (command && (input.key_pressed(egui::Key::A) || input.key_pressed(egui::Key::I)))
                     || input.key_pressed(egui::Key::Delete)
                     || input.key_pressed(egui::Key::Escape)
+                    || input.key_pressed(egui::Key::F2)
             });
             if command_shortcut {
                 return true;
@@ -329,6 +332,14 @@ impl crate::app::types::ViewerApp {
         // shortcuts such as Ctrl+A instead of changing the image selection.
         if ctx.egui_wants_keyboard_input() {
             return false;
+        }
+        // F2 renames the selection. Without one it keeps its usual meaning.
+        if ctx.input(|input| input.key_pressed(egui::Key::F2)) && self.rename_dialog.is_none() {
+            let selected = self.masonry_selection();
+            if !selected.is_empty() {
+                self.begin_rename_entries(&selected);
+                return true;
+            }
         }
         let (escape, select_all, invert_selection, delete) = ctx.input(|input| {
             let command = input.modifiers.ctrl || input.modifiers.command;
