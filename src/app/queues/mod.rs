@@ -1,4 +1,7 @@
 //! Queue management split by responsibility.
+mod location;
+mod map;
+pub use map::{close_map_on_escape, render_map_overlay};
 mod actions;
 pub mod sidebar;
 mod storage;

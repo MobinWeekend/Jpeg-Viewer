@@ -842,6 +842,7 @@ impl eframe::App for ViewerApp {
         }
 
         // ========== HARDCODED INPUT HANDLING ==========
+        crate::app::queues::close_map_on_escape(&ctx);
         self.handle_input(&ctx);
         if crate::imaging::visibility::problem().is_none() {
             self.handle_window_resize(&ctx);
@@ -1016,7 +1017,9 @@ fn render_main_window_panels(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui:
     crate::app::queues::render_left_sidebar(app, ui, ctx);
     app.render_editing_ui(ui, ctx);
     app.process_visibility(ctx);
+    let canvas = ui.available_rect_before_wrap();
     app.render_central_panel(ui, ctx);
+    crate::app::queues::render_map_overlay(app, ctx, canvas);
 }
 
 impl Drop for ViewerApp {

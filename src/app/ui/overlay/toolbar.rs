@@ -751,11 +751,14 @@ pub fn render_bottom_right_toolbar(app: &mut ViewerApp, ctx: &egui::Context, rig
         )
     };
 
-    overlay_area(id, anchor, offset, ctx).show(ctx, |ui| {
+    let counter = overlay_area(id, anchor, offset, ctx).show(ctx, |ui| {
         render_toolbar_ui(app, ctx, ui, 0.0, |this, ui, _budget, _row_start| {
             render_image_counter(this, ui);
         });
     });
+    // Lets the Map button keep clear of the counter.
+    let shown = (ctx.cumulative_frame_nr(), counter.response.rect);
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("counter_rect"), shown));
 }
 
 /// Force egui to remeasure an auto-sized toolbar when its layout constraints change.

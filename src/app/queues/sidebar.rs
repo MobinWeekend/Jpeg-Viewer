@@ -519,7 +519,41 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
 
                 // Sorting can change tile order in the header above, so refresh
                 // the presentation list after the sort control has run.
-                let (browse_items, current_grid_index) = browse_sidebar_items(app);
+                let (mut browse_items, mut current_grid_index) = browse_sidebar_items(app);
+
+                // Offered when at least one photo in the list has GPS.
+                let mut located = 0;
+                for item in &browse_items {
+                    if super::location::has_location(&item.entry, ctx) == Some(true) {
+                        located += 1;
+                    }
+                }
+                if located > 0 {
+                    let id = egui::Id::unique("browse_location_only");
+                    let mut only = ctx.data_mut(|data| data.get_temp::<bool>(id).unwrap_or(false));
+                    let label = format!("      With location ({located})");
+                    let response = ui
+                        .add(egui::Button::new(label).selected(only))
+                        .on_hover_text("Show only photos that have GPS data");
+                    let at = response.rect.left_center() + egui::vec2(13.0, 0.0);
+                    super::map::paint_map_icon(ui.painter(), at, ui.visuals().text_color());
+                    if response.clicked() {
+                        only = !only;
+                    }
+                    ctx.data_mut(|data| data.insert_temp(id, only));
+                    if only {
+                        let current = browse_items
+                            .get(current_grid_index)
+                            .map(|item| item.entry.get_id());
+                        browse_items.retain(|item| {
+                            super::location::has_location(&item.entry, ctx) == Some(true)
+                        });
+                        current_grid_index = browse_items
+                            .iter()
+                            .position(|item| Some(item.entry.get_id()) == current)
+                            .unwrap_or(usize::MAX);
+                    }
+                }
                 let active_workspace_tab_id = app.workspace.active_tab().map(|tab| tab.id);
                 let entries = browse_items
                     .iter()
