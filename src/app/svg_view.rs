@@ -71,6 +71,17 @@ fn padded_span(start: u32, end: u32, full: u32, max_side: u32, margin: u32) -> (
     (start, end)
 }
 
+/// True if `group` directly or indirectly (through plain groups) holds a shape
+/// with no width or height, such as a straight horizontal or vertical line.
+/// `resvg::render_node` silently draws nothing for those, so their parent has
+/// to be drawn as a whole.
+fn has_flat_path(group: &usvg::Group) -> bool {
+    group.children().iter().any(|node| match node {
+        usvg::Node::Group(child) => !child.should_isolate() && has_flat_path(child),
+        _ => node.abs_layer_bounding_box().is_none(),
+    })
+}
+
 /// Draw `group`, skipping everything outside `visible` (document units).
 /// `resvg::render` processes every shape even when it is far off screen, which
 /// dominates the cost of a zoomed-in view of a complex document.
@@ -81,7 +92,12 @@ fn draw_visible(
     pixmap: &mut tiny_skia::PixmapMut,
 ) {
     for node in group.children() {
-        let Some(bounds) = node.abs_layer_bounding_box() else {
+        // A path's layer box leaves out its stroke, so cull by the stroked box.
+        let bounds = match node {
+            usvg::Node::Group(child) => child.abs_layer_bounding_box().map(|r| r.to_rect()),
+            _ => node.abs_stroke_bounding_box(),
+        };
+        let Some(bounds) = bounds else {
             continue;
         };
         if bounds.right() < visible.left()
@@ -94,17 +110,19 @@ fn draw_visible(
         match node {
             // A group without opacity, clip, mask, blend, or filter only
             // positions its children, so they can be culled one by one.
-            usvg::Node::Group(child) if !child.should_isolate() => {
+            usvg::Node::Group(child) if !child.should_isolate() && !has_flat_path(child) => {
                 let transform = transform.pre_concat(child.transform());
                 draw_visible(child, visible, transform, pixmap);
             }
             // `render_node` moves the node to the origin; undo that.
             _ => {
-                resvg::render_node(
-                    node,
-                    transform.pre_translate(bounds.x(), bounds.y()),
-                    pixmap,
-                );
+                if let Some(origin) = node.abs_layer_bounding_box() {
+                    resvg::render_node(
+                        node,
+                        transform.pre_translate(origin.x(), origin.y()),
+                        pixmap,
+                    );
+                }
             }
         }
     }
@@ -130,7 +148,12 @@ fn render_band(
         (left as f32 + width as f32 + 1.0) / scale.0,
         (top as f32 + height as f32 + 1.0) / scale.1,
     )?;
-    draw_visible(tree.root(), visible, transform, &mut pixmap);
+    if has_flat_path(tree.root()) {
+        // The root can't be passed to `render_node`; draw the whole document.
+        resvg::render(tree, transform, &mut pixmap);
+    } else {
+        draw_visible(tree.root(), visible, transform, &mut pixmap);
+    }
     Some(())
 }
 
@@ -393,6 +416,22 @@ mod tests {
                 })
                 .count();
             assert!(different < 200, "{bands} bands: {different} pixels differ");
+        }
+    }
+
+    #[test]
+    fn straight_lines_and_wide_strokes_are_not_culled() {
+        let tree = parse(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <line x1="20" x2="20" y1="10" y2="90" stroke="#f00" stroke-width="8"/>
+            <g><path d="M50 60C50 40 60 30 80 30" fill="none" stroke="#f00" stroke-width="20"
+                stroke-linecap="round"/></g>
+        </svg>"##,
+        );
+        // A vertical line, then a region that only the outer half of a stroke reaches.
+        for region in [[18, 40, 22, 44], [78, 22, 82, 26]] {
+            let image = render_region(&tree, [100, 100], region, 1).expect("region should render");
+            assert_eq!(image.pixels()[5], egui::Color32::RED, "{region:?}");
         }
     }
 
