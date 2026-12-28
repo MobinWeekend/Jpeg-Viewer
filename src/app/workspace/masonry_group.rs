@@ -302,6 +302,19 @@ impl crate::app::types::ViewerApp {
             painter.rect_filled(tile_rect, radius, ui.visuals().faint_bg_color);
             if let Some(texture) = texture {
                 let preview_size = texture.resolution_vec2();
+                // A preview can be cached without its source dimensions having
+                // reached this tab. Lay the tile out from the preview rather
+                // than leaving it square; real dimensions still replace this.
+                let tab = &mut self.workspace.tabs[tab_index];
+                if !tab.masonry_aspect_ratios.contains_key(&key)
+                    && preview_size.x > 0.0
+                    && preview_size.y > 0.0
+                {
+                    tab.masonry_aspect_ratios
+                        .insert(key.clone(), preview_size.x / preview_size.y);
+                    tab.invalidate_masonry_geometry();
+                    ctx.request_repaint();
+                }
                 // The source image remains authoritative for Masonry's layout.
                 // The shared thumbnail pipeline also normalizes preview pixels
                 // to this ratio so the same cached texture looks correct in
@@ -456,6 +469,7 @@ impl crate::app::types::ViewerApp {
             // The current image can therefore show its eye, its multi-select
             // marker, and the normal hover outline at the same time.
             crate::app::tag_badges::paint_dots(ui, image_rect, entry.visibility_path());
+            self.paint_tile_indicators(ui, image_rect, entry);
             if response.hovered() {
                 let visuals = ui.visuals().clone();
                 let hover = visuals.widgets.hovered;
@@ -737,6 +751,45 @@ impl crate::app::types::ViewerApp {
                     *action = Some(MasonryAction::Open((*entry).clone()));
                 }
             }
+        }
+    }
+}
+
+impl crate::app::types::ViewerApp {
+    /// Favorite and location marks in a tile's bottom-left corner.
+    fn paint_tile_indicators(&self, ui: &egui::Ui, image_rect: egui::Rect, entry: &ImageEntry) {
+        let favorite = match entry {
+            ImageEntry::File(path) => self
+                .favorite_paths
+                .iter()
+                .any(|item| crate::app::queues::paths_equal(item, path)),
+            // Archive members cannot be added to favorites.
+            _ => false,
+        };
+        let located = crate::app::queues::coordinates(entry, ui.ctx())
+            .flatten()
+            .is_some();
+        let painter = ui.painter().with_clip_rect(image_rect.intersect(ui.clip_rect()));
+        let mut center = image_rect.left_bottom() + egui::vec2(16.0, -16.0);
+        let mut badge = || {
+            painter.circle_filled(center, 12.0, egui::Color32::from_black_alpha(170));
+            let at = center;
+            center.x += 28.0;
+            at
+        };
+        if favorite {
+            let icon = crate::app::ui::favorite_svg_icon(
+                &self.settings_manager.get().favorite_icon_style,
+                true,
+            );
+            let rect = egui::Rect::from_center_size(badge(), egui::Vec2::splat(16.0));
+            let tint = egui::Color32::from_rgb(255, 205, 70);
+            crate::app::ui::paint_svg_icon(ui, rect, icon, tint);
+        }
+        if located {
+            // The pin's tail hangs below its centre.
+            let at = badge() - egui::vec2(0.0, 1.0);
+            crate::app::queues::paint_location_pin(&painter, at);
         }
     }
 }

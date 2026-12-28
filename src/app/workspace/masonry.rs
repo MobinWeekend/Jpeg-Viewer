@@ -242,6 +242,7 @@ impl crate::app::types::ViewerApp {
         let mut action: Option<MasonryAction> = None;
         let mut reload_folder = false;
         let mut visibility_changed = false;
+        let mut open_map = false;
         let mut selected_sort_method = self.sort_method;
         let previous_tile_size = self.workspace.tabs[tab_index]
             .masonry_tile_size
@@ -794,6 +795,9 @@ impl crate::app::types::ViewerApp {
         // Restore the collection before drawing the footer or dispatching any
         // deferred actions; those controls operate on the tab's owned entries.
         self.workspace.tabs[tab_index].entries = masonry_entries;
+        // Read with the collection back in its tab.
+        let map_location =
+            self.masonry_map_location(tab_index, &self.workspace.tabs[tab_index].entries, ctx);
 
         // Collect only after the current viewport has been recomputed and the
         // tab's entries restored. This prevents just-finished off-screen work
@@ -1169,6 +1173,16 @@ impl crate::app::types::ViewerApp {
                             if super::visibility_menu::show(controls, tab) {
                                 visibility_changed = true;
                             }
+                            if map_location.is_some()
+                                && controls
+                                    .add(
+                                        crate::app::ui::AppButton::new("Open Map")
+                                            .icon(crate::app::ui::SvgIcon::ContextLocate),
+                                    )
+                                    .clicked()
+                            {
+                                open_map = true;
+                            }
                             if tab.folder_masonry {
                                 controls.checkbox(&mut tab.recursive, "Subfolders");
                                 if crate::app::ui::small_button(controls, "↻")
@@ -1199,6 +1213,11 @@ impl crate::app::types::ViewerApp {
                 }
             },
         );
+
+        if open_map && let Some(here) = map_location {
+            let tab_id = self.workspace.tabs[tab_index].id;
+            crate::app::queues::open_masonry_map(ctx, tab_id, here);
+        }
 
         if persist_grid_layout {
             let _ = self
@@ -1542,5 +1561,57 @@ mod extension_filter_tests {
     #[test]
     fn extension_options_are_empty_for_an_empty_collection() {
         assert!(collect_masonry_extensions(&[]).is_empty());
+    }
+}
+
+impl crate::app::types::ViewerApp {
+    /// The tab's photos that the map may show.
+    pub(crate) fn masonry_mappable_entries(&self, tab_index: usize) -> Vec<ImageEntry> {
+        let Some(tab) = self.workspace.tabs.get(tab_index) else {
+            return Vec::new();
+        };
+        let focus = tab.masonry_focus_entry_id.as_deref();
+        tab.entries
+            .iter()
+            .filter(|entry| super::helpers::masonry_entry_visible(entry, focus))
+            .cloned()
+            .collect()
+    }
+
+    /// Coordinates of the first photo with GPS data, if any. Files are read off
+    /// the UI thread, and the collection is rescanned at most twice a second.
+    fn masonry_map_location(
+        &self,
+        tab_index: usize,
+        entries: &[ImageEntry],
+        ctx: &egui::Context,
+    ) -> Option<(f64, f64)> {
+        type Scan = (f64, usize, Option<(f64, f64)>);
+        let tab = self.workspace.tabs.get(tab_index)?;
+        let id = egui::Id::unique(("masonry_map_location", tab.id));
+        let now = ctx.input(|input| input.time);
+        if let Some((at, count, found)) = ctx.data_mut(|data| data.get_temp::<Scan>(id))
+            && count == entries.len()
+            && now - at < 0.5
+        {
+            return found;
+        }
+        let focus = tab.masonry_focus_entry_id.as_deref();
+        let mut pending = false;
+        let found = entries
+            .iter()
+            .filter(|entry| super::helpers::masonry_entry_visible(entry, focus))
+            .find_map(|entry| match crate::app::queues::coordinates(entry, ctx) {
+                Some(found) => found,
+                None => {
+                    pending = true;
+                    None
+                }
+            });
+        if pending && found.is_none() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(600));
+        }
+        ctx.data_mut(|data| data.insert_temp::<Scan>(id, (now, entries.len(), found)));
+        found
     }
 }

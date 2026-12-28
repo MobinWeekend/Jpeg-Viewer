@@ -28,12 +28,42 @@ enum Mode { Closed, Mini, Full }
 
 /// `center` is in Web Mercator units, 0..1 on both axes.
 #[derive(Clone)]
-struct View { mode: Mode, zoom: u8, center: (f64, f64), at: Coords, query: String, search: String, shown: f32, goal: Option<(f64, f64)>, theme: u8, menu: bool }
+struct View { mode: Mode, zoom: u8, center: (f64, f64), at: Coords, query: String, search: String, shown: f32, goal: Option<(f64, f64)>, menu: bool }
 
 fn project((lat, lon): Coords) -> (f64, f64) {
     let lat = lat.clamp(-85.05, 85.05).to_radians();
     let y = (1.0 - (lat.tan() + 1.0 / lat.cos()).ln() / std::f64::consts::PI) / 2.0;
     ((lon + 180.0) / 360.0, y)
+}
+
+/// The saved theme choice, shared by the mini map and every full map.
+fn theme(ctx: &egui::Context, dir: &Path) -> u8 {
+    let id = egui::Id::unique("map_theme");
+    if let Some(theme) = ctx.data_mut(|d| d.get_temp::<u8>(id)) {
+        return theme;
+    }
+    // Kept beside the settings file, outside the prunable cache.
+    let saved = std::fs::read_to_string(dir.with_file_name("map-theme.txt"))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .filter(|&theme: &u8| usize::from(theme) < THEMES.len())
+        .unwrap_or(0);
+    ctx.data_mut(|d| d.insert_temp(id, saved));
+    saved
+}
+
+fn set_theme(ctx: &egui::Context, dir: &Path, choice: u8) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("map_theme"), choice));
+    // A failed save only means the choice lasts for this session.
+    let _ = std::fs::write(dir.with_file_name("map-theme.txt"), choice.to_string());
+}
+
+fn dark_map(theme: u8, program_is_dark: bool) -> bool {
+    match theme {
+        1 => false,
+        2 => true,
+        _ => program_is_dark,
+    }
 }
 
 /// Starts `load` on a thread unless it is cached or enough jobs are running.
@@ -361,7 +391,10 @@ pub fn close_map_on_escape(ctx: &egui::Context) {
     if shown.is_none_or(|seen| frame.saturating_sub(seen) > 1) {
         return;
     }
-    let id = egui::Id::unique("photo_map");
+    let shown_id = ctx.data_mut(|d| d.get_temp::<egui::Id>(egui::Id::unique("full_map_id")));
+    let Some(id) = shown_id else {
+        return;
+    };
     let Some(mut view) = ctx.data_mut(|d| d.get_temp::<View>(id)) else {
         return;
     };
@@ -377,6 +410,10 @@ pub fn close_map_on_escape(ctx: &egui::Context) {
 
 pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect) {
     use crate::app::workspace::WorkspaceTabKind as Kind;
+    if app.workspace.active_kind() == Kind::Masonry {
+        render_masonry_map(app, ctx, canvas);
+        return;
+    }
     if !matches!(app.workspace.active_kind(), Kind::Viewer | Kind::Image) {
         return;
     }
@@ -390,16 +427,9 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
         return;
     };
     let id = egui::Id::unique("photo_map");
-    // Kept beside the settings file, outside the prunable cache.
-    let theme_file = dir.with_file_name("map-theme.txt");
     let start = || View {
         mode: Mode::Closed, zoom: 14, center: project(here), at: here,
         query: String::new(), search: String::new(), shown: 14.0, goal: None, menu: false,
-        theme: std::fs::read_to_string(&theme_file)
-            .ok()
-            .and_then(|text| text.trim().parse().ok())
-            .filter(|&theme: &u8| usize::from(theme) < THEMES.len())
-            .unwrap_or(0),
     };
     let mut view = ctx.data_mut(|d| d.get_temp::<View>(id)).unwrap_or_else(start);
     if view.at != here {
@@ -418,6 +448,7 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
         let open = 1.0 - (1.0 - full).powi(3);
         let shown = ctx.cumulative_frame_nr();
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("full_map_frame"), shown));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("full_map_id"), id));
         // Morph between the mini map's picture and the whole canvas.
         let from = ctx
             .data_mut(|d| d.get_temp::<Rect>(egui::Id::unique("mini_rect")))
@@ -431,7 +462,11 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
             .order(egui::Order::Tooltip)
             .constrain(false)
             .fixed_pos(surface.min)
-            .show(ctx, |ui| picked = full_map(app, ui, surface.size(), &mut view, here, &dir, open));
+            .show(ctx, |ui| {
+                let current = Some(app.current_index);
+                let size = surface.size();
+                picked = full_map(&app.image_entries, current, ui, size, &mut view, here, &dir, open);
+            });
         if view.mode != Mode::Full {
             picked = None;
         }
@@ -489,6 +524,78 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
     ctx.data_mut(|d| d.insert_temp(id, view));
 }
 
+/// The red location pin, centred slightly above `tip`.
+pub(crate) fn paint_location_pin(painter: &egui::Painter, center: Pos2) {
+    paint_icon(painter, center, Icon::Pin, Color32::from_rgb(232, 62, 62));
+}
+
+fn masonry_map_id() -> egui::Id {
+    egui::Id::unique("masonry_map")
+}
+
+/// Which Masonry tab has its map open.
+fn masonry_map_tab() -> egui::Id {
+    egui::Id::unique("masonry_map_tab")
+}
+
+pub(crate) fn masonry_map_open(app: &ViewerApp, ctx: &egui::Context) -> bool {
+    let tab = app.workspace.active_tab().map(|tab| tab.id);
+    ctx.data_mut(|d| d.get_temp::<u64>(masonry_map_tab())).is_some_and(|open| Some(open) == tab)
+        && ctx
+            .data_mut(|d| d.get_temp::<View>(masonry_map_id()))
+            .is_some_and(|view| view.mode == Mode::Full)
+}
+
+/// Opens the full map over Masonry, centred on `here`.
+pub(crate) fn open_masonry_map(ctx: &egui::Context, tab_id: u64, here: Coords) {
+    let view = View {
+        mode: Mode::Full, zoom: 12, center: project(here), at: here,
+        query: String::new(), search: String::new(), shown: 12.0, goal: None, menu: false,
+    };
+    ctx.data_mut(|d| {
+        d.insert_temp(masonry_map_id(), view);
+        d.insert_temp(masonry_map_tab(), tab_id);
+    });
+    ctx.request_repaint();
+}
+
+fn render_masonry_map(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect) {
+    if !masonry_map_open(app, ctx) {
+        return;
+    }
+    let id = masonry_map_id();
+    let Some(mut view) = ctx.data_mut(|d| d.get_temp::<View>(id)) else {
+        return;
+    };
+    let Some(dir) = app.settings_manager.path().parent().map(|p| p.join("cache")) else {
+        return;
+    };
+    let tab_index = app.workspace.active_index;
+    // Photos hidden by the visibility settings stay off the map too.
+    let entries = app.masonry_mappable_entries(tab_index);
+    let here = view.at;
+    let shown = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::unique("full_map_frame"), shown);
+        d.insert_temp(egui::Id::unique("full_map_id"), id);
+    });
+    let mut picked = None;
+    egui::Area::new(id.with("surface"))
+        .order(egui::Order::Tooltip)
+        .movable(false)
+        .fade_in(false)
+        .constrain(false)
+        .fixed_pos(canvas.min)
+        .show(ctx, |ui| {
+            picked = full_map(&entries, None, ui, canvas.size(), &mut view, here, &dir, 1.0);
+        });
+    if let Some(entry) = picked.and_then(|index| entries.get(index)) {
+        view.mode = Mode::Closed;
+        app.open_masonry_entry_in_viewer(tab_index, entry, ctx);
+    }
+    ctx.data_mut(|d| d.insert_temp(id, view));
+}
+
 fn zoom_by(view: &mut View, step: i8) {
     view.zoom = view.zoom.saturating_add_signed(step).clamp(1, 19);
 }
@@ -514,7 +621,8 @@ fn mini_map(ui: &mut egui::Ui, canvas: Rect, view: &mut View, here: Coords, dir:
         );
         let (rect, _) = ui.allocate_exact_size(vec2(width, 165.0), egui::Sense::hover());
         ui.data_mut(|d| d.insert_temp(egui::Id::unique("mini_rect"), rect));
-        for pin in draw_map(ui, rect, view, &[here], dir, ui.visuals().dark_mode) {
+        let dark = dark_map(theme(ui.ctx(), dir), ui.visuals().dark_mode);
+        for pin in draw_map(ui, rect, view, &[here], dir, dark) {
             let painter = ui.painter().with_clip_rect(rect);
             paint_icon(&painter, pin - vec2(0.0, 9.0), Icon::Pin, red);
         }
@@ -533,7 +641,8 @@ fn mini_map(ui: &mut egui::Ui, canvas: Rect, view: &mut View, here: Coords, dir:
 }
 
 fn full_map(
-    app: &ViewerApp,
+    entries: &[ImageEntry],
+    current_index: Option<usize>,
     ui: &mut egui::Ui,
     size: egui::Vec2,
     view: &mut View,
@@ -541,8 +650,7 @@ fn full_map(
     dir: &Path,
     open: f32,
 ) -> Option<usize> {
-    let photos: Vec<(usize, ImageEntry, Coords)> = app
-        .image_entries
+    let photos: Vec<(usize, ImageEntry, Coords)> = entries
         .iter()
         .enumerate()
         .filter_map(|(index, entry)| {
@@ -551,11 +659,9 @@ fn full_map(
         .collect();
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let pins: Vec<Coords> = photos.iter().map(|photo| photo.2).collect();
-    let positions = draw_map(ui, rect, view, &pins, dir, match view.theme {
-        1 => false,
-        2 => true,
-        _ => ui.visuals().dark_mode,
-    });
+    let chosen = theme(ui.ctx(), dir);
+    let dark = dark_map(chosen, ui.visuals().dark_mode);
+    let positions = draw_map(ui, rect, view, &pins, dir, dark);
     let painter = ui.painter().with_clip_rect(rect);
     let orange = Color32::from_rgb(226, 150, 115);
     let mut tooltip = None;
@@ -606,7 +712,7 @@ fn full_map(
     for (number, slot) in slots {
         let (index, photo, at) = &photos[number];
         let pin = positions[number];
-        let current = *index == app.current_index;
+        let current = Some(*index) == current_index;
         let id = ui.scope_id().with(("pin", *index));
         // Offsets are animated relative to the pin, so panning stays direct
         // while a change of layout glides.
@@ -743,21 +849,26 @@ fn full_map(
         zoom_by(view, 1);
     }
     let entry = |row: f32| {
-        Rect::from_min_size(rect.right_top() + vec2(-292.0, 52.0 + row * 36.0), vec2(190.0, 34.0))
+        Rect::from_min_size(rect.right_top() + vec2(-308.0, 52.0 + row * 36.0), vec2(206.0, 34.0))
     };
-    let label = format!("Theme: {}  ⏷", THEMES[usize::from(view.theme)]);
+    let label = format!("Theme: {}", THEMES[usize::from(chosen)]);
     if button(ui, entry(0.0), Icon::Map, &label) {
         view.menu = !view.menu;
     }
+    // A painted drop-down arrow.
+    let tip = entry(0.0).right_center() - vec2(14.0, -3.0);
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![tip + vec2(-4.0, -5.0), tip + vec2(4.0, -5.0), tip],
+        ui.visuals().text_color(),
+        egui::Stroke::NONE,
+    ));
     if view.menu {
         for (choice, name) in (0u8..).zip(THEMES) {
-            let mark = if choice == view.theme { "• " } else { "   " };
+            let mark = if choice == chosen { "• " } else { "   " };
             let text = format!("{mark}{name}");
             if button(ui, entry(f32::from(choice) + 1.0), Icon::Map, &text) {
-                view.theme = choice;
                 view.menu = false;
-                // A failed save only means the choice lasts for this session.
-                let _ = std::fs::write(dir.with_file_name("map-theme.txt"), choice.to_string());
+                set_theme(ui.ctx(), dir, choice);
             }
         }
     }

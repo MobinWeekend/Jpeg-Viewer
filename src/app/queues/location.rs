@@ -94,9 +94,9 @@ pub(super) fn has_location(entry: &ImageEntry, ctx: &egui::Context) -> Option<bo
 }
 
 /// Latitude and longitude in decimal degrees.
-pub(super) type Coords = (f64, f64);
+pub(crate) type Coords = (f64, f64);
 
-pub(super) fn coordinates(entry: &ImageEntry, ctx: &egui::Context) -> Option<Option<Coords>> {
+pub(crate) fn coordinates(entry: &ImageEntry, ctx: &egui::Context) -> Option<Option<Coords>> {
     let Ok(mut cache) = CACHE.lock() else {
         return None;
     };

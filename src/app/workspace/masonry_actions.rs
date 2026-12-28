@@ -4,7 +4,7 @@ use super::helpers::*;
 use super::*;
 
 impl crate::app::types::ViewerApp {
-    pub(super) fn open_masonry_entry_in_viewer(
+    pub(crate) fn open_masonry_entry_in_viewer(
         &mut self,
         masonry_tab_index: usize,
         entry: &ImageEntry,
