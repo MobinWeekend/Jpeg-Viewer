@@ -4,6 +4,7 @@ use crate::app::queues::{
     SIDEBAR_CURRENT_PRIORITY, SIDEBAR_HOVER_PRIORITY, SIDEBAR_VISIBLE_PRIORITY,
 };
 use crate::app::types::ViewerApp;
+use crate::imaging::entry::ImageEntry;
 use crate::ui_theme::scaled_text_size;
 use eframe::egui;
 use std::path::Path;
@@ -21,10 +22,125 @@ fn render_visibility_context_menu(ui: &mut egui::Ui, path: &Path) {
 }
 
 impl ViewerApp {
+    fn archive_card_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        entry: &ImageEntry,
+        name: &str,
+        browse_index: Option<usize>,
+        browse_tab_id: Option<u64>,
+        ctx: &egui::Context,
+    ) {
+        use crate::app::ui::AppMenu;
+        if AppMenu::item(ui, "Open image").clicked() {
+            if let Some(tab_id) = browse_tab_id {
+                self.request_activate_workspace_tab(tab_id, ctx);
+            } else if let Some(index) = browse_index {
+                self.open_primary_viewer_at_index(ctx, index);
+            }
+            ui.close();
+        }
+        if AppMenu::item(ui, "Open in New Tab").clicked() {
+            self.open_entry_in_image_tab(entry.clone(), true, ctx);
+            ui.close();
+        }
+        if AppMenu::item(ui, "Share…").clicked() {
+            self.share_entry(entry);
+            ui.close();
+        }
+        if AppMenu::item(ui, "Copy entry name").clicked() {
+            self.queue_status = Some(
+                match arboard::Clipboard::new()
+                    .and_then(|mut clipboard| clipboard.set_text(name.to_owned()))
+                {
+                    Ok(()) => "Copied archive entry name.".into(),
+                    Err(error) => format!("Could not copy name: {error}"),
+                },
+            );
+            ui.close();
+        }
+        let archive = entry.visibility_path();
+        if AppMenu::item(ui, "Open containing archive").clicked() {
+            if let Err(error) = open::that(archive) {
+                self.queue_status = Some(format!("Could not open archive: {error}"));
+            }
+            ui.close();
+        }
+        crate::app::tag_badges::menu_with_title(
+            ui,
+            "Hide this archive under",
+            &[archive.to_path_buf()],
+        );
+    }
+
     pub fn render_thumbnail_card(
         &mut self,
         ui: &mut egui::Ui,
         path: &Path,
+        key: &str,
+        label: &str,
+        selected: bool,
+        thumbnail_width: f32,
+        entry_size: f32,
+        context_index: Option<usize>,
+        context_mode: u8,
+        browse_tab_id: Option<u64>,
+        ctx: &egui::Context,
+    ) -> bool {
+        self.render_card(
+            ui,
+            path,
+            None,
+            key,
+            label,
+            selected,
+            thumbnail_width,
+            entry_size,
+            context_index,
+            context_mode,
+            browse_tab_id,
+            ctx,
+        )
+    }
+
+    /// The Browse card for an image inside an archive. It shares the file
+    /// card's frame, badge and sizing; only the preview source and menu differ.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_archive_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        entry: &ImageEntry,
+        label: &str,
+        selected: bool,
+        thumbnail_width: f32,
+        entry_size: f32,
+        context_index: Option<usize>,
+        browse_tab_id: Option<u64>,
+        ctx: &egui::Context,
+    ) -> bool {
+        self.render_card(
+            ui,
+            entry.visibility_path(),
+            Some(entry),
+            &entry.get_id(),
+            label,
+            selected,
+            thumbnail_width,
+            entry_size,
+            context_index,
+            0,
+            browse_tab_id,
+            ctx,
+        )
+    }
+
+    /// `member` is set for archive members, and `path` is then the archive.
+    #[allow(clippy::too_many_arguments)]
+    fn render_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        path: &Path,
+        member: Option<&ImageEntry>,
         key: &str,
         label: &str,
         selected: bool,
@@ -84,7 +200,8 @@ impl ViewerApp {
         // has the same resolution regardless of its rendered size.
         let target_thumbnail_size = crate::app::queues::thumbnail_request_size(image_rect, ctx);
         let cached_thumbnail = self.get_shared_thumbnail(key, target_thumbnail_size);
-        let is_archive = crate::imaging::helpers::is_supported_archive(path);
+        // An archive shows its own icon; an image inside one shows a preview.
+        let is_archive = member.is_none() && crate::imaging::helpers::is_supported_archive(path);
         let needs_thumbnail_upgrade = !path.is_dir()
             && !is_archive
             && !self.has_shared_thumbnail_at_least(key, target_thumbnail_size);
@@ -121,7 +238,8 @@ impl ViewerApp {
         let image_visible = ui.is_rect_visible(image_rect);
         if image_visible && !path.is_dir() && !is_archive {
             self.sidebar_visible_sources.insert(key.to_owned());
-            if needs_thumbnail_upgrade {
+            // The archive request checks the cached resolution itself.
+            if needs_thumbnail_upgrade || member.is_some() {
                 let current_image = selected
                     || self
                         .current_image_path
@@ -134,13 +252,22 @@ impl ViewerApp {
                 } else {
                     SIDEBAR_VISIBLE_PRIORITY
                 };
-                self.request_visible_sidebar_thumbnail(
-                    path.to_path_buf(),
-                    key.to_string(),
-                    target_thumbnail_size,
-                    priority,
-                    ctx,
-                );
+                match member {
+                    Some(entry) => self.request_visible_sidebar_archive_thumbnail(
+                        entry.clone(),
+                        key.to_string(),
+                        target_thumbnail_size,
+                        priority,
+                        ctx,
+                    ),
+                    None => self.request_visible_sidebar_thumbnail(
+                        path.to_path_buf(),
+                        key.to_string(),
+                        target_thumbnail_size,
+                        priority,
+                        ctx,
+                    ),
+                }
             }
         }
 
@@ -287,11 +414,14 @@ impl ViewerApp {
             );
         }
 
-        let response = response.on_hover_text(format!(
-            "{}\nClick to select; drag to reorder or into Compare",
-            path.display()
-        ));
-        if response.drag_started() && path.is_file() {
+        let response = response.on_hover_text(match member {
+            Some(_) => format!("{label}\n{}", path.display()),
+            None => format!(
+                "{}\nClick to select; drag to reorder or into Compare",
+                path.display()
+            ),
+        });
+        if response.drag_started() && member.is_none() && path.is_file() {
             // The path is the lightweight drag payload; Compare resolves it to
             // an ImageEntry only when a pane accepts the drop.
             ctx.data_mut(|data| {
@@ -302,7 +432,11 @@ impl ViewerApp {
             });
         }
 
-        if context_mode == 1 || context_mode == 2 {
+        if let Some(entry) = member {
+            crate::app::ui::AppMenu::context_menu(&response, |ui| {
+                self.archive_card_menu(ui, entry, label, context_index, browse_tab_id, ctx);
+            });
+        } else if context_mode == 1 || context_mode == 2 {
             crate::app::ui::AppMenu::context_menu(&response, |ui| {
                 if path.is_dir() {
                     if crate::app::ui::AppMenu::item(ui, "Show folder contents in Browse").clicked()
@@ -456,7 +590,11 @@ impl ViewerApp {
         // Image-tab entries outside the currently browsed folder are presented
         // as ordinary Browse tiles at the end of the same grid. They have no
         // primary Viewer index, but still need the ordinary single-entry menu.
-        if context_mode == 0 && context_index.is_none() && browse_tab_id.is_some() {
+        if member.is_none()
+            && context_mode == 0
+            && context_index.is_none()
+            && browse_tab_id.is_some()
+        {
             crate::app::ui::AppMenu::context_menu(&response, |ui| {
                 if crate::app::ui::AppMenu::item(ui, "Open image").clicked() {
                     if let Some(tab_id) = browse_tab_id {

@@ -349,10 +349,21 @@ impl ViewerApp {
     }
 
     fn info_location(&mut self, ui: &mut egui::Ui, metadata: &FileMetadata) {
+        let link_color = crate::ui_theme::main_accent_color(ui.ctx());
+        if let Some(coordinates) = exif_value(metadata, "GPS") {
+            heading(ui, "Location");
+            body(ui, &coordinates);
+            if let Some(url) = map_url(&coordinates) {
+                ui.hyperlink_to(
+                    text(ui, "Open in OpenStreetMap", BODY_SIZE).color(link_color),
+                    url,
+                );
+            }
+            ui.add_space(SECTION_GAP);
+        }
         let Some(source) = &metadata.source else {
             return;
         };
-        let link_color = crate::ui_theme::main_accent_color(ui.ctx());
         let link = ui
             .add(
                 egui::Label::new(text(ui, source, BODY_SIZE).color(link_color))
@@ -504,17 +515,18 @@ fn bits_per_pixel(metadata: &FileMetadata) -> Option<u32> {
 fn info_device(ui: &mut egui::Ui, metadata: &FileMetadata) {
     let camera: Vec<String> = [
         exif_value(metadata, "Model"),
-        exif_value(metadata, "Focal Length"),
+        exif_value(metadata, "Focal Length").map(unbroken),
         exif_value(metadata, "Aperture").map(|value| value.replacen("f/", "ƒ/", 1)),
     ]
     .into_iter()
     .flatten()
     .collect();
     let exposure: Vec<String> = [
-        exif_value(metadata, "Shutter Speed").map(seconds),
-        exif_value(metadata, "ISO").map(|value| format!("ISO {value}")),
-        exif_value(metadata, "Exposure Bias")
-            .map(|value| format!("EXP {}", value.trim_end_matches(" EV"))),
+        exif_value(metadata, "Shutter Speed")
+            .map(seconds)
+            .map(unbroken),
+        exif_value(metadata, "ISO").map(|value| unbroken(format!("ISO {value}"))),
+        exif_value(metadata, "Exposure Bias").map(|value| unbroken(exposure_bias(&value))),
     ]
     .into_iter()
     .flatten()
@@ -537,6 +549,34 @@ fn info_device(ui: &mut egui::Ui, metadata: &FileMetadata) {
         body(ui, &flash);
     }
     ui.add_space(SECTION_GAP);
+}
+
+/// Keeps a value and its unit on one line.
+fn unbroken(value: String) -> String {
+    value.replace(' ', "\u{a0}")
+}
+
+/// Cameras store fractions such as -1.2055841336861823 EV.
+fn exposure_bias(value: &str) -> String {
+    let value = value.trim_end_matches(" EV");
+    match value.parse::<f64>() {
+        Ok(number) => {
+            let rounded = format!("{number:.2}");
+            let trimmed = rounded.trim_end_matches('0').trim_end_matches('.');
+            format!("EXP {}", if trimmed == "-0" { "0" } else { trimmed })
+        }
+        Err(_) => format!("EXP {value}"),
+    }
+}
+
+/// A map link for "latitude, longitude". Nothing is sent until it is clicked.
+fn map_url(coordinates: &str) -> Option<String> {
+    let (latitude, longitude) = coordinates.split_once(',')?;
+    let latitude: f64 = latitude.trim().parse().ok()?;
+    let longitude: f64 = longitude.trim().parse().ok()?;
+    Some(format!(
+        "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=16/{latitude}/{longitude}"
+    ))
 }
 
 fn seconds(value: String) -> String {
@@ -899,5 +939,25 @@ mod tests {
     #[test]
     fn quoted_exif_text_is_cleaned() {
         assert_eq!(unquote("\"Canon EOS 5D Mark II\""), "Canon EOS 5D Mark II");
+    }
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::{exposure_bias, map_url};
+
+    #[test]
+    fn exposure_bias_is_rounded() {
+        assert_eq!(exposure_bias("-1.2055841336861823 EV"), "EXP -1.21");
+        assert_eq!(exposure_bias("0 EV"), "EXP 0");
+        assert_eq!(exposure_bias("-0.001"), "EXP 0");
+    }
+
+    #[test]
+    fn coordinates_become_a_map_link() {
+        // exif_value rejoins the parts with ", ", so the pair arrives intact.
+        let url = map_url("57.366750, -17.093400").unwrap();
+        assert!(url.contains("mlat=57.36675&mlon=-17.0934"));
+        assert!(map_url("unknown").is_none());
     }
 }
