@@ -871,8 +871,17 @@ impl ViewerApp {
                     // preload round.
                     self.preload_skipped.insert(idx);
                 } else {
-                    self.preload_skipped.remove(&idx);
                     self.add_to_cache(ctx, idx, loaded_entry);
+                    if self.is_index_cached(idx) {
+                        self.preload_skipped.remove(&idx);
+                    } else {
+                        // `add_to_cache` rejected the result (animated
+                        // image, virtual-texture size, ...). Without
+                        // marking it skipped the scheduler would treat
+                        // this neighbour as unhandled forever and repeat
+                        // the full read+decode indefinitely.
+                        self.preload_skipped.insert(idx);
+                    }
                 }
             }
             Err(err) if err == "Preload cancelled" => {
