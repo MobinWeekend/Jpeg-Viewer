@@ -92,6 +92,16 @@ pub(crate) fn menu_with_eye(ui: &mut egui::Ui, title: &str, paths: &[PathBuf]) {
     submenu(ui, title, paths, folder, Some(crate::app::ui::SvgIcon::Eye));
 }
 
+/// [`menu_in`] with the eye icon on the submenu row.
+pub(crate) fn menu_in_with_eye(
+    ui: &mut egui::Ui,
+    title: &str,
+    paths: &[PathBuf],
+    folder: Option<&Path>,
+) {
+    submenu(ui, title, paths, folder, Some(crate::app::ui::SvgIcon::Eye));
+}
+
 pub(crate) fn menu_in(ui: &mut egui::Ui, title: &str, paths: &[PathBuf], folder: Option<&Path>) {
     submenu(ui, title, paths, folder, None);
 }

@@ -185,15 +185,28 @@ impl crate::app::types::ViewerApp {
                     self.workspace.delete_confirmation = Some((tab_id, files, archive_count));
                 }
             }
-            MasonryAction::AddToQueue(path) => {
-                let added = self.add_queue_path(path);
-                self.queue_status = Some(if added {
-                    "Added image to Queue.".into()
-                } else {
-                    "Image is already in Queue.".into()
-                });
+            MasonryAction::AddToQueue(paths) => {
+                let total = paths.len();
+                let mut added = 0;
+                for path in paths {
+                    added += usize::from(self.add_queue_path(path));
+                }
+                self.queue_status = Some(format!("Added {added} of {total} to Queue."));
             }
-            MasonryAction::AddToFavorites(path) => self.add_favorite_path(path),
+            MasonryAction::AddToFavorites(paths) => {
+                let total = paths.len();
+                for path in paths {
+                    self.add_favorite_path(path);
+                }
+                if total > 1 {
+                    self.queue_status = Some(format!("{total} images are in Favorites."));
+                }
+            }
+            MasonryAction::RemoveFromFavorites(paths) => {
+                for path in &paths {
+                    self.remove_favorite_path(path);
+                }
+            }
             MasonryAction::Rename(path) => self.begin_rename(&path),
             MasonryAction::Reveal(path) => {
                 if let Err(error) = crate::app::external_open::reveal_in_file_manager(&path) {

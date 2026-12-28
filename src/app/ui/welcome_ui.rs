@@ -163,6 +163,8 @@ impl ViewerApp {
             .ceil()
             .max(1.0)
             .min(u32::MAX as f32) as u32;
+        // Round up to 128 px steps so resizing doesn't create a file per size.
+        let target_thumbnail_size = target_thumbnail_size.div_ceil(128).saturating_mul(128);
         let mut action: Option<WelcomeAction> = None;
 
         // The Home layout contains a wide hero and six-column card grids.

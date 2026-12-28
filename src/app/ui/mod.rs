@@ -14,7 +14,7 @@ mod masonry_icon;
 mod menus;
 mod metainfo;
 mod navigation_ui;
-mod overlay;
+pub(crate) mod overlay;
 mod svg_icons;
 pub(crate) mod theme_assets;
 mod toast;
@@ -46,7 +46,7 @@ pub use overlay::{
     custom_titlebar_height, render_overlay_ui, reserve_custom_titlebar_space, toolbar_frame,
     update_overlay_visibility,
 };
-pub(crate) use svg_icons::{SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon};
+pub(crate) use svg_icons::{SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon, svg_icon_texture};
 pub(crate) use toast::{notify, show_toasts};
 pub(crate) use view_menu::switch_row;
 pub(crate) use visibility_recovery::{

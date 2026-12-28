@@ -48,6 +48,17 @@ pub fn update_overlay_visibility(app: &mut ViewerApp, ctx: &egui::Context) {
         return;
     }
 
+    // Never hide controls from under the pointer. Toolbars, menus and floating
+    // buttons live in layers above the background picture and panels.
+    let over_controls = ctx
+        .input(|input| input.pointer.hover_pos())
+        .and_then(|pointer| ctx.layer_id_at(pointer))
+        .is_some_and(|layer| layer.order != egui::Order::Background);
+    if over_controls {
+        set_visible(app, ctx, true);
+        return;
+    }
+
     let elapsed = app.last_interaction_time.elapsed();
     let hide_delay = Duration::from_millis(settings.navigation_ui_auto_hide_ms.clamp(500, 5000));
 

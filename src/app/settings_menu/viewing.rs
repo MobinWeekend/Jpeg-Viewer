@@ -79,8 +79,24 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     );
     ui.separator();
     crate::app::settings_menu::settings_search_anchor(ui, "viewing_zoom_sensitivity", |ui| {
-        render_zoom_step(app, ui);
+        crate::app::settings_menu::section(
+            ui,
+            "viewing_zoom_sensitivity",
+            crate::app::ui::SvgIcon::Input,
+            "Zoom sensitivity",
+            true,
+            |ui| render_zoom_step(app, ui),
+        );
     });
+    ui.separator();
+    crate::app::settings_menu::section(
+        ui,
+        "viewing_image_navigation",
+        crate::app::ui::SvgIcon::NavigationNext,
+        "Image navigation",
+        true,
+        |ui| render_image_navigation(app, ui),
+    );
     ui.separator();
     crate::app::settings_menu::section(
         ui,
@@ -350,11 +366,6 @@ fn render_image_fit_mode(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Con
 }
 
 fn render_zoom_step(app: &mut ViewerApp, ui: &mut egui::Ui) {
-    crate::app::settings_menu::subsection_heading(
-        ui,
-        crate::app::ui::SvgIcon::Input,
-        "Zoom sensitivity",
-    );
     let mut step_mouse_right_button = app
         .settings_manager
         .get()
@@ -420,6 +431,48 @@ fn render_zoom_step(app: &mut ViewerApp, ui: &mut egui::Ui) {
     ui.label(
         egui::RichText::new(
             "Used by keyboard zoom, mouse-wheel zoom, and right-button drag sensitivity.",
+        )
+        .small()
+        .weak(),
+    );
+
+}
+
+fn render_image_navigation(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::NavigationPrevious,
+        "Side buttons",
+    );
+    let mut side_buttons = app.settings_manager.get().show_side_navigation_buttons;
+    if crate::ui_theme::switch(ui, &mut side_buttons, "Previous / next side buttons") {
+        let _ = app
+            .settings_manager
+            .update(|value| value.show_side_navigation_buttons = side_buttons);
+    }
+
+    ui.add_space(6.0);
+    crate::app::settings_menu::subsection_heading(
+        ui,
+        crate::app::ui::SvgIcon::FillWidth,
+        "Tall images",
+    );
+    let mut tall_ratio = app.settings_manager.get().tall_image_ratio;
+    let tall_label = format!("Tall image · Height at least {tall_ratio:.1}× the width");
+    crate::ui_theme::labeled_slider(ui, tall_label, |ui| {
+        ui.add(crate::ui_theme::BorderedSlider::new(
+            egui::Slider::new(&mut tall_ratio, 1.5..=10.0).step_by(0.1),
+        ))
+    });
+    if (tall_ratio - app.settings_manager.get().tall_image_ratio).abs() > f32::EPSILON {
+        let _ = app
+            .settings_manager
+            .update(|settings| settings.tall_image_ratio = tall_ratio);
+    }
+    ui.label(
+        egui::RichText::new(
+            "Tall images get scrolling controls and a top preview in Masonry. \
+             Very wide images use the same ratio.",
         )
         .small()
         .weak(),

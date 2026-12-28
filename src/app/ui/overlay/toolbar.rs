@@ -107,7 +107,7 @@ pub(super) fn toolbar_frame_mode(ctx: &egui::Context, compact: bool) -> egui::Fr
 /// Apply the optional toolbar foreground to text and interactive controls inside
 /// the toolbar's local child UI. This keeps the theme override scoped to toolbar
 /// contents instead of changing the application's global widget palette.
-fn apply_toolbar_foreground(ui: &mut egui::Ui, ctx: &egui::Context) {
+pub(crate) fn apply_toolbar_foreground(ui: &mut egui::Ui, ctx: &egui::Context) {
     let tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
     let preferred = tokens.as_ref().and_then(|tokens| tokens.toolbar_foreground);
     let background = tokens

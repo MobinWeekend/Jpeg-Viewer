@@ -103,6 +103,14 @@ impl SettingsManager {
             settings.zoom_step_mouse_wheel.clamp(1.05, 2.0).to_string(),
         );
         section.set(
+            "show_side_navigation_buttons",
+            settings.show_side_navigation_buttons.to_string(),
+        );
+        section.set(
+            "tall_image_ratio",
+            settings.tall_image_ratio.clamp(1.5, 10.0).to_string(),
+        );
+        section.set(
             "zoom_step_keyboard",
             settings.zoom_step_keyboard.clamp(1.05, 2.0).to_string(),
         );

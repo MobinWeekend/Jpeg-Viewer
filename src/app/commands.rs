@@ -216,6 +216,8 @@ impl ViewerApp {
         target_pan: egui::Vec2,
     ) {
         let target_zoom = target_zoom.max(0.000001);
+        // Very long images keep the reading position across Fit, 1:1 and fill.
+        let target_pan = self.keep_reading_position(target_zoom, target_pan);
         if (self.zoom - target_zoom).abs() <= 0.0001
             && (self.pan - target_pan).length_sq() <= 0.0001
         {

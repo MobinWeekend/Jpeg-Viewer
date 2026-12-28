@@ -6,7 +6,8 @@ mod title_bar;
 mod toolbar;
 mod visibility;
 
-pub use toolbar::toolbar_frame; // used by hamburger_ui
+pub use toolbar::toolbar_frame;
+pub(crate) use toolbar::apply_toolbar_foreground; // used by hamburger_ui
 pub use visibility::update_overlay_visibility; // used by hardcoded_input
 // render_overlay_ui is defined below and is already public.
 
@@ -141,6 +142,9 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     let toolbar_left = central_left + MENU_OFFSET;
     let toolbar_width = (central_width - MENU_OFFSET * 2.0).max(0.0);
     let hide_image_navigation = app.active_workspace_hides_image_navigation();
+    if !hide_image_navigation {
+        crate::app::edge_button::show_image_navigation(app, ctx);
+    }
 
     if hide_image_navigation {
         // Masonry, Compare and Home own the central view and do not show

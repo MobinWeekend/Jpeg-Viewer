@@ -73,6 +73,7 @@ pub fn handle_mouse(
     mouse_over: bool,
     over_ui: bool,
     b_ctrl_invert: bool,
+    wheel_scrolls: bool,
 ) -> Vec<ViewerCommand> {
     let mut commands = Vec::new();
 
@@ -97,7 +98,17 @@ pub fn handle_mouse(
         // carries its own modifier snapshot so Ctrl+wheel remains navigation
         // when Invert scroll zoom is enabled.
         if !over_ui {
-            commands.extend(scroll_commands_from_events(&input.events, b_ctrl_invert));
+            commands.extend(
+                scroll_commands_from_events(&input.events, b_ctrl_invert)
+                    .into_iter()
+                    .filter(|command| {
+                        !wheel_scrolls
+                            || !matches!(
+                                command,
+                                ViewerCommand::NextImage | ViewerCommand::PreviousImage
+                            )
+                    }),
+            );
         }
     });
 

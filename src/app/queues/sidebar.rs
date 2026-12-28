@@ -444,6 +444,8 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
 
             ui.separator();
 
+            app.handle_panel_middle_click(ui, ctx);
+
             // Keep every tab's content area tied to the panel width. This is
             // intentionally independent of the active tab's widget contents.
             let tab_content_width = ui.available_width().max(0.0);

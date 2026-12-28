@@ -229,6 +229,7 @@ impl crate::app::types::ViewerApp {
         // shortest-column layout. Defer completed thumbnail uploads until after
         // this frame has recalculated which cards are actually visible.
         self.collect_masonry_dimensions();
+        self.handle_panel_middle_click(ui, ctx);
         let Some(tab_index) = self
             .workspace
             .tabs

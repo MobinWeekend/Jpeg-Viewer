@@ -16,8 +16,8 @@ use std::time::UNIX_EPOCH;
 const MAGIC: &[u8; 8] = b"JVHTHMB1";
 const HEADER_LEN: usize = 28;
 const MAX_THUMBNAIL_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_CACHE_BYTES: u64 = 64 * 1024 * 1024;
-const MAX_CACHE_ENTRIES: usize = 512;
+const MAX_CACHE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_CACHE_ENTRIES: usize = 256;
 
 type HomeWorkerTask = Box<dyn FnOnce() + Send + 'static>;
 static HOME_WORKERS: OnceLock<mpsc::Sender<HomeWorkerTask>> = OnceLock::new();
@@ -118,6 +118,9 @@ pub(crate) fn cache_path(
     );
     let hash = stable_hash(identity.as_bytes());
     let directory = settings_path.parent()?.join("cache");
+    // Trim an oversized cache from earlier runs, even if nothing new is written.
+    static STARTUP_PRUNE: std::sync::Once = std::sync::Once::new();
+    STARTUP_PRUNE.call_once(|| prune_cache_directory(&directory));
     Some(directory.join(format!(
         "home-thumb-{hash:016x}-{}.rgba",
         requested_size.max(1)
@@ -146,6 +149,11 @@ pub(crate) fn load(path: &Path) -> Option<CachedHomeThumbnail> {
         || bytes.len() as u64 != HEADER_LEN as u64 + pixel_bytes
     {
         return None;
+    }
+
+    // Mark as recently used so pruning removes unused entries first.
+    if let Ok(file) = fs::File::options().write(true).open(path) {
+        let _ = file.set_modified(std::time::SystemTime::now());
     }
 
     Some(CachedHomeThumbnail {

@@ -361,6 +361,12 @@ impl ViewerApp {
         AppMenu::separator(ui);
         section_label(ui, "Interface");
         ui.spacing_mut().item_spacing.y = 10.0;
+        let mut side_buttons = settings.show_side_navigation_buttons;
+        if switch_row(ui, &mut side_buttons, "Previous / next side buttons") {
+            let _ = self
+                .settings_manager
+                .update(|value| value.show_side_navigation_buttons = side_buttons);
+        }
         let mut metadata = crate::ui_theme::navigation_metadata_enabled(&settings, ctx);
         if switch_row(ui, &mut metadata, "Image info button") {
             let _ = self.settings_manager.update(|value| {

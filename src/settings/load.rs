@@ -160,6 +160,17 @@ impl SettingsManager {
                     {
                         settings.zoom_step_mouse_wheel = step_mouse_wheel;
                     }
+                    if let Some(value) = section.get("show_side_navigation_buttons")
+                        && let Ok(show) = value.parse::<bool>()
+                    {
+                        settings.show_side_navigation_buttons = show;
+                    }
+                    if let Some(value) = section.get("tall_image_ratio")
+                        && let Ok(ratio) = value.parse::<f32>()
+                        && (1.5..=10.0).contains(&ratio)
+                    {
+                        settings.tall_image_ratio = ratio;
+                    }
                     if let Some(value) = section.get("zoom_step_keyboard")
                         && let Ok(step_keyboard) = value.parse::<f32>()
                         && step_keyboard.is_finite()
