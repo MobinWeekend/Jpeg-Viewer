@@ -1,6 +1,6 @@
 //! egui visual-style construction and palette application.
 
-use super::backdrop::os_background_blur_enabled;
+use super::backdrop::{mark_style_backdrop, os_background_blur_enabled};
 use super::colors::{
     MAIN_ACCENT_COLOR_ID, accessible_accent, darken_surface_for_text, set_widget_foreground,
     tint_with_white, with_alpha,
@@ -14,6 +14,7 @@ pub fn apply_polished_style_with_options(
     ui_scale: f32,
     text_scale: f32,
 ) {
+    mark_style_backdrop(ctx);
     ctx.set_zoom_factor(ui_scale.clamp(0.75, 1.50));
     ctx.data_mut(|data| {
         data.insert_temp(

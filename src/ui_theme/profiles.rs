@@ -126,24 +126,16 @@ pub fn set_look_profile(ctx: &egui::Context, preference: &str) {
             super::external::builtin_theme_feature_preferences(profile),
         );
     }
-    // Keep platform integration separate from theme rendering. The platform
-    // detector reads the compositor's own setting once here; frame-time code only
-    // consumes the resulting generic capability flag.
-    let desktop_allows_frosted =
-        super::platform::detect_platform_frosted_windows(ctx.global_style().visuals.dark_mode)
-            .unwrap_or(true);
     ctx.data_mut(|data| {
         data.insert_temp(
             egui::Id::unique("jpeg_viewer_look_profile"),
             profile.to_string(),
         );
-        data.insert_temp(
-            egui::Id::unique("jpeg_viewer_desktop_allows_frosted"),
-            desktop_allows_frosted,
-        );
     });
-    let effective_blur = super::backdrop::os_background_blur_enabled(ctx);
-    crate::ui_theme::platform_backdrop::set_enabled(effective_blur);
+    // Keep platform integration separate from theme rendering: rendering only
+    // consumes the generic capability flags that this reads.
+    super::backdrop::update_desktop_frosted_settings(ctx);
+    super::backdrop::sync_os_background_blur(ctx);
 }
 
 #[cfg(test)]

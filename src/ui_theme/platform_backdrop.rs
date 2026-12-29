@@ -427,8 +427,8 @@ pub fn native_maximize_button_pressed() -> bool {
     }
 }
 
-/// Apply or remove the native effect. Failure is deliberately non-fatal: the UI
-/// keeps its translucent fallback when the OS/compositor does not support blur.
+/// Apply or remove the native effect. Failure is deliberately non-fatal: the
+/// result is recorded in `is_active`, and surfaces stay opaque while it is false.
 pub fn set_enabled(enabled: bool) {
     #[cfg(target_os = "windows")]
     {
@@ -454,6 +454,23 @@ pub fn set_enabled(enabled: bool) {
 
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     let _ = enabled;
+}
+
+/// Re-check an effect that should be on: retry a failed request and notice the
+/// system or compositor switching blur off or back on. Call only while wanted.
+pub fn refresh() {
+    #[cfg(target_os = "linux")]
+    set_enabled(true);
+
+    #[cfg(target_os = "windows")]
+    if is_active() != windows_backdrop::transparency_effects_enabled() {
+        set_enabled(true);
+    }
+
+    #[cfg(target_os = "macos")]
+    if !is_active() {
+        set_enabled(true);
+    }
 }
 
 /// Release any native backdrop resources while the native window/display is still alive.
@@ -867,8 +884,48 @@ mod windows_backdrop {
         unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) >= 0 }
     }
 
+    /// The user's Settings > Personalization > Colors > Transparency effects.
+    /// A missing value means the Windows default, which is on.
+    pub(super) fn transparency_effects_enabled() -> bool {
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn RegGetValueW(
+                key: *mut c_void,
+                sub_key: *const u16,
+                value: *const u16,
+                flags: u32,
+                value_type: *mut u32,
+                data: *mut c_void,
+                data_size: *mut u32,
+            ) -> i32;
+        }
+        const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+        const RRF_RT_REG_DWORD: u32 = 0x10;
+        let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let sub_key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        let name = wide("EnableTransparency");
+        let mut data = 1_u32;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: both strings are NUL-terminated and `data` holds `size` bytes.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER as *mut c_void,
+                sub_key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&mut data as *mut u32).cast(),
+                &mut size,
+            )
+        };
+        status != 0 || data != 0
+    }
+
     pub(super) fn set_enabled(enabled: bool) -> bool {
         BACKDROP_REQUESTED.store(enabled, Ordering::Relaxed);
+        // With "Transparency effects" off, DWM accepts the request but draws no
+        // material, so report the effect as unavailable.
+        let enabled = enabled && transparency_effects_enabled();
         let hwnd = MAIN_HWND.load(Ordering::Relaxed) as *mut c_void;
         if hwnd.is_null() {
             return false;

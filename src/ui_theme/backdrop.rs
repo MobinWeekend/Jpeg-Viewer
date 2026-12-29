@@ -11,7 +11,10 @@ const OS_BACKGROUND_BLUR_FULLSCREEN_DISABLE_ID: &str =
     "jpeg_viewer_os_background_blur_fullscreen_disable";
 const OS_BACKGROUND_BLUR_TILED_DISABLE_ID: &str = "jpeg_viewer_os_background_blur_tiled_disable";
 const OS_BACKGROUND_BLUR_APPLIED_ID: &str = "jpeg_viewer_os_background_blur_applied";
-const OS_BACKGROUND_BLUR_LAST_EFFECTIVE_ID: &str = "jpeg_viewer_os_background_blur_last_effective";
+const OS_BACKGROUND_BLUR_STYLED_ID: &str = "jpeg_viewer_os_background_blur_styled";
+const OS_BACKGROUND_BLUR_CHECKED_ID: &str = "jpeg_viewer_os_background_blur_checked";
+/// Seconds between checks for desktop or compositor changes.
+const OS_BACKGROUND_BLUR_CHECK_INTERVAL: f64 = 1.0;
 const MAIN_VIEW_OPACITY_ID: &str = "jpeg_viewer_main_view_opacity";
 const MAIN_VIEW_OPACITY_CONFIGURED_ID: &str = "jpeg_viewer_main_view_opacity_configured";
 const TITLE_BAR_COLOR_MODE_ID: &str = "jpeg_viewer_title_bar_color_mode";
@@ -281,10 +284,16 @@ fn native_window_is_arranged(ctx: &egui::Context) -> bool {
     crate::ui_theme::platform_backdrop::is_native_window_arranged()
 }
 
-/// Whether glass is currently effective for drawing UI surfaces. This returns false
-/// when the preference is off, the active theme or desktop does not permit the
-/// effect, or the configured fullscreen/native-arrangement suppression is active.
+/// Whether surfaces may be drawn see-through: glass is wanted and the native
+/// effect is really running. Otherwise every glass surface must be opaque.
 pub fn os_background_blur_enabled(ctx: &egui::Context) -> bool {
+    os_background_blur_requested(ctx) && super::platform_backdrop::is_active()
+}
+
+/// Whether the native effect should be asked for. This returns false when the
+/// preference is off, the active theme or desktop does not permit the effect,
+/// or the configured fullscreen/native-arrangement suppression is active.
+fn os_background_blur_requested(ctx: &egui::Context) -> bool {
     let requested = os_background_blur_preference(ctx);
     if !requested || !super::platform_backdrop::surface_can_be_translucent() {
         return false;
@@ -302,7 +311,25 @@ pub fn os_background_blur_enabled(ctx: &egui::Context) -> bool {
         return false;
     }
 
-    let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+    let (fullscreen, maximized) = ctx.input(|input| {
+        let viewport = input.viewport();
+        (
+            viewport.fullscreen.unwrap_or(false),
+            viewport.maximized.unwrap_or(false),
+        )
+    });
+    // Some desktops frost floating windows but not maximized ones.
+    let desktop_allows_maximized = ctx
+        .data(|data| {
+            data.get_temp::<bool>(egui::Id::unique(
+                "jpeg_viewer_desktop_allows_frosted_maximized",
+            ))
+        })
+        .unwrap_or(true);
+    if (maximized || fullscreen) && !desktop_allows_maximized {
+        return false;
+    }
+
     let suppressed_in_fullscreen =
         fullscreen && disable_os_background_blur_in_fullscreen_preference(ctx);
     let suppressed_when_tiled = !fullscreen
@@ -312,32 +339,67 @@ pub fn os_background_blur_enabled(ctx: &egui::Context) -> bool {
     !suppressed_in_fullscreen && !suppressed_when_tiled
 }
 
-/// Synchronize the native backdrop with the effective UI preference. Returns true if
-/// the effective style changed, so the caller can rebuild opacity-sensitive widget visuals.
-pub fn sync_os_background_blur(ctx: &egui::Context) -> bool {
+/// Read the desktop's own frosted-window settings into the context.
+pub(super) fn update_desktop_frosted_settings(ctx: &egui::Context) {
+    let dark = ctx.global_style().visuals.dark_mode;
+    let windows = super::platform::detect_platform_frosted_windows(dark).unwrap_or(true);
+    let maximized = super::platform::detect_platform_frosted_maximized(dark).unwrap_or(true);
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            egui::Id::unique("jpeg_viewer_desktop_allows_frosted"),
+            windows,
+        );
+        data.insert_temp(
+            egui::Id::unique("jpeg_viewer_desktop_allows_frosted_maximized"),
+            maximized,
+        );
+    });
+}
+
+/// Record which backdrop state the current widget style was built for.
+pub(super) fn mark_style_backdrop(ctx: &egui::Context) {
     let effective = os_background_blur_enabled(ctx);
-    let previous_effective = ctx
-        .data(|data| data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_LAST_EFFECTIVE_ID)));
-    let changed = previous_effective != Some(effective);
-    if changed {
-        ctx.data_mut(|data| {
-            data.insert_temp(
-                egui::Id::unique(OS_BACKGROUND_BLUR_LAST_EFFECTIVE_ID),
-                effective,
-            );
-        });
+    ctx.data_mut(|data| {
+        data.insert_temp(egui::Id::unique(OS_BACKGROUND_BLUR_STYLED_ID), effective);
+    });
+}
+
+/// Synchronize the native backdrop with the effective UI preference. Returns true if
+/// the widget style no longer matches, so the caller can rebuild opacity-sensitive visuals.
+pub fn sync_os_background_blur(ctx: &egui::Context) -> bool {
+    let now = ctx.input(|input| input.time);
+    let checked_id = egui::Id::unique(OS_BACKGROUND_BLUR_CHECKED_ID);
+    let check_due = ctx
+        .data(|data| data.get_temp::<f64>(checked_id))
+        .is_none_or(|last| now - last >= OS_BACKGROUND_BLUR_CHECK_INTERVAL);
+    if check_due {
+        ctx.data_mut(|data| data.insert_temp(checked_id, now));
+        update_desktop_frosted_settings(ctx);
     }
 
-    let previous_native_request =
-        ctx.data(|data| data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_APPLIED_ID)));
-    if previous_native_request != Some(effective) {
+    let requested = os_background_blur_requested(ctx);
+    let applied_id = egui::Id::unique(OS_BACKGROUND_BLUR_APPLIED_ID);
+    let was_active = super::platform_backdrop::is_active();
+    if ctx.data(|data| data.get_temp::<bool>(applied_id)) != Some(requested) {
         // The native module safely handles unsupported versions and desktops.
-        crate::ui_theme::platform_backdrop::set_enabled(effective);
-        ctx.data_mut(|data| {
-            data.insert_temp(egui::Id::unique(OS_BACKGROUND_BLUR_APPLIED_ID), effective);
-        });
+        super::platform_backdrop::set_enabled(requested);
+        ctx.data_mut(|data| data.insert_temp(applied_id, requested));
+        ctx.request_repaint();
+    } else if requested && check_due {
+        super::platform_backdrop::refresh();
     }
-    changed
+    if was_active != super::platform_backdrop::is_active() {
+        ctx.request_repaint();
+    }
+    // Wake an idle window so that changes made in system settings are noticed.
+    if os_background_blur_preference(ctx) {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+            OS_BACKGROUND_BLUR_CHECK_INTERVAL,
+        ));
+    }
+
+    ctx.data(|data| data.get_temp::<bool>(egui::Id::unique(OS_BACKGROUND_BLUR_STYLED_ID)))
+        != Some(os_background_blur_enabled(ctx))
 }
 
 /// Paint a theme-declared bevel while respecting a rounded custom-frame control.

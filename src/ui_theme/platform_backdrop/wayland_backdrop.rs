@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use wayland_client::backend::{Backend, ObjectId};
 use wayland_client::protocol::{wl_callback, wl_compositor, wl_region, wl_registry, wl_surface};
-use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_protocols::ext::background_effect::v1::client::{
     ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1,
     ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
@@ -25,18 +25,31 @@ static BACKDROP: OnceLock<Mutex<Option<WaylandBackdrop>>> = OnceLock::new();
 
 #[derive(Default)]
 struct WaylandState {
-    globals: Vec<(u32, String, u32)>,
+    globals: Vec<(u32, String)>,
     blur_supported: bool,
 }
 
-enum BackdropEffect {
-    Standard(ExtBackgroundEffectSurfaceV1),
-    /// KWin's legacy protocol was used by Plasma before 6.7.
-    Kde {
-        effect: OrgKdeKwinBlur,
-        manager: OrgKdeKwinBlurManager,
-        surface: wl_surface::WlSurface,
-    },
+impl WaylandState {
+    fn global(&self, wanted: &str) -> Option<u32> {
+        self.globals
+            .iter()
+            .find(|(_, interface)| interface == wanted)
+            .map(|(name, _)| *name)
+    }
+}
+
+/// KWin's legacy protocol, used by Plasma before 6.7.
+struct KdeBlur {
+    name: u32,
+    manager: OrgKdeKwinBlurManager,
+    effect: OrgKdeKwinBlur,
+}
+
+impl KdeBlur {
+    fn release(self, surface: &wl_surface::WlSurface) {
+        self.manager.unset(surface);
+        self.effect.release();
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,9 +64,16 @@ struct BlurRegionRect {
 
 struct WaylandBackdrop {
     connection: Connection,
-    // Keep the foreign surface proxy alive for the lifetime of the backdrop.
-    _surface: wl_surface::WlSurface,
-    effect: BackdropEffect,
+    // Kept for the lifetime of the backdrop so that later capability and global
+    // changes (compositor effect switched off or on) are still delivered.
+    queue: EventQueue<WaylandState>,
+    state: WaylandState,
+    registry: wl_registry::WlRegistry,
+    surface: wl_surface::WlSurface,
+    /// Standard manager and the registry name it was bound from.
+    manager: Option<(u32, ExtBackgroundEffectManagerV1)>,
+    standard: Option<ExtBackgroundEffectSurfaceV1>,
+    kde: Option<KdeBlur>,
     region: wl_region::WlRegion,
     blur_enabled: bool,
     blur_region: Option<BlurRegionRect>,
@@ -75,106 +95,112 @@ impl WaylandBackdrop {
         let mut state = WaylandState::default();
         queue.roundtrip(&mut state).ok()?;
 
-        let compositor_name = state
-            .globals
-            .iter()
-            .find(|(_, interface, _)| interface == "wl_compositor")
-            .map(|(name, _, _)| *name)?;
-
-        // Bind the standard protocol first. Plasma 6.7+ implements this protocol,
-        // as does COSMIC; prefer it whenever the compositor advertises blur.
-        let standard_manager_name = state
-            .globals
-            .iter()
-            .find(|(_, interface, _)| interface == "ext_background_effect_manager_v1")
-            .map(|(name, _, _)| *name);
-        let kde_manager_name = state
-            .globals
-            .iter()
-            .find(|(_, interface, _)| interface == "org_kde_kwin_blur_manager")
-            .map(|(name, _, _)| *name);
-
         let compositor = registry.bind::<wl_compositor::WlCompositor, _, _>(
-            compositor_name,
+            state.global("wl_compositor")?,
             1,
             &queue_handle,
             (),
         );
-
-        // wayland-client 0.31 uses the argument order:
-        // (global_name, version, queue_handle, user_data).
-        let standard_effect = if let Some(manager_name) = standard_manager_name {
-            let manager = registry.bind::<ExtBackgroundEffectManagerV1, _, _>(
-                manager_name,
-                1,
-                &queue_handle,
-                (),
-            );
-            queue.roundtrip(&mut state).ok()?;
-            let supported = state.blur_supported;
-            if supported {
-                // SAFETY: eframe supplied this live wl_surface from the same display.
-                let surface_id = unsafe {
-                    ObjectId::from_ptr(wl_surface::WlSurface::interface(), surface_ptr.cast())
-                        .ok()?
-                };
-                let surface = wl_surface::WlSurface::from_id(&connection, surface_id).ok()?;
-                let effect = manager.get_background_effect(&surface, &queue_handle, ());
-                manager.destroy();
-                Some((surface, BackdropEffect::Standard(effect)))
-            } else {
-                manager.destroy();
-                None
-            }
-        } else {
-            None
+        // SAFETY: eframe supplied this live wl_surface from the same display.
+        let surface_id = unsafe {
+            ObjectId::from_ptr(wl_surface::WlSurface::interface(), surface_ptr.cast()).ok()?
         };
-
-        let (surface, effect) = if let Some(result) = standard_effect {
-            result
-        } else {
-            // Plasma versions before 6.7 expose KWin's older private blur protocol.
-            // Keep this as a fallback only: Plasma 6.7 removed it in favour of
-            // ext-background-effect-v1.
-            let manager_name = kde_manager_name?;
-            let manager =
-                registry.bind::<OrgKdeKwinBlurManager, _, _>(manager_name, 1, &queue_handle, ());
-            // SAFETY: eframe supplied this live wl_surface from the same display.
-            let surface_id = unsafe {
-                ObjectId::from_ptr(wl_surface::WlSurface::interface(), surface_ptr.cast()).ok()?
-            };
-            let surface = wl_surface::WlSurface::from_id(&connection, surface_id).ok()?;
-            let effect = manager.create(&surface, &queue_handle, ());
-            (
-                surface.clone(),
-                BackdropEffect::Kde {
-                    effect,
-                    manager,
-                    surface,
-                },
-            )
-        };
-
+        let surface = wl_surface::WlSurface::from_id(&connection, surface_id).ok()?;
         let region = compositor.create_region(&queue_handle, ());
-        // Start with blur disabled. The UI supplies the rounded parent-frame
-        // bounds after its first layout pass; never blur the transparent margins.
-        match &effect {
-            BackdropEffect::Standard(effect) => effect.set_blur_region(None),
-            BackdropEffect::Kde { effect, .. } => {
-                effect.set_region(None);
-                effect.commit();
-            }
-        }
-        connection.flush().ok()?;
 
-        Some(Self {
+        let mut backdrop = Self {
             connection,
-            _surface: surface,
-            effect,
+            queue,
+            state,
+            registry,
+            surface,
+            manager: None,
+            standard: None,
+            kde: None,
             region,
             blur_enabled: false,
             blur_region: None,
-        })
+        };
+        backdrop.sync_protocols();
+        // Receive the standard manager's initial capabilities before deciding.
+        backdrop.queue.roundtrip(&mut backdrop.state).ok()?;
+        backdrop.sync_protocols();
+        Some(backdrop)
+    }
+
+    /// Bring the protocol objects in line with what the compositor offers now.
+    /// The standard protocol is preferred; KWin's legacy one is the fallback
+    /// for Plasma releases before 6.7.
+    fn sync_protocols(&mut self) {
+        let queue_handle = self.queue.handle();
+
+        let standard_global = self.state.global("ext_background_effect_manager_v1");
+        if self.manager.as_ref().map(|(name, _)| *name) != standard_global {
+            if let Some(effect) = self.standard.take() {
+                effect.destroy();
+            }
+            if let Some((_, manager)) = self.manager.take() {
+                manager.destroy();
+            }
+            self.state.blur_supported = false;
+            self.manager = standard_global.map(|name| {
+                let manager = self.registry.bind::<ExtBackgroundEffectManagerV1, _, _>(
+                    name,
+                    1,
+                    &queue_handle,
+                    (),
+                );
+                (name, manager)
+            });
+        }
+        if self.standard.is_none()
+            && self.state.blur_supported
+            && let Some((_, manager)) = &self.manager
+        {
+            self.standard = Some(manager.get_background_effect(&self.surface, &queue_handle, ()));
+        }
+
+        let kde_global = if self.standard_usable() {
+            None
+        } else {
+            self.state.global("org_kde_kwin_blur_manager")
+        };
+        if self.kde.as_ref().map(|kde| kde.name) != kde_global {
+            if let Some(kde) = self.kde.take() {
+                kde.release(&self.surface);
+            }
+            self.kde = kde_global.map(|name| {
+                let manager =
+                    self.registry
+                        .bind::<OrgKdeKwinBlurManager, _, _>(name, 1, &queue_handle, ());
+                let effect = manager.create(&self.surface, &queue_handle, ());
+                KdeBlur {
+                    name,
+                    manager,
+                    effect,
+                }
+            });
+        }
+    }
+
+    fn standard_usable(&self) -> bool {
+        self.standard.is_some() && self.state.blur_supported
+    }
+
+    fn available(&self) -> bool {
+        self.standard_usable() || self.kde.is_some()
+    }
+
+    /// Process compositor announcements already read from the shared socket.
+    fn poll(&mut self) {
+        let before = (self.standard_usable(), self.kde.is_some());
+        if self.queue.dispatch_pending(&mut self.state).is_err() {
+            return;
+        }
+        self.sync_protocols();
+        if before != (self.standard_usable(), self.kde.is_some()) {
+            let _ = self.apply_blur_region();
+        }
     }
 
     fn set_blur(&mut self, enabled: bool) -> Option<()> {
@@ -197,6 +223,7 @@ impl WaylandBackdrop {
         // Clear the previous shape before adding the current parent-frame shape.
         // All coordinates are clamped to this positive surface-local range.
         self.region.subtract(0, 0, 32_767, 32_767);
+        // Without a region nothing is blurred, so the transparent margins never are.
         let active_region = if self.blur_enabled {
             self.blur_region
         } else {
@@ -206,14 +233,12 @@ impl WaylandBackdrop {
             add_rounded_rect_region(&self.region, region);
         }
 
-        match &self.effect {
-            BackdropEffect::Standard(effect) => {
-                effect.set_blur_region(active_region.map(|_| &self.region));
-            }
-            BackdropEffect::Kde { effect, .. } => {
-                effect.set_region(active_region.map(|_| &self.region));
-                effect.commit();
-            }
+        if let Some(effect) = &self.standard {
+            effect.set_blur_region(active_region.map(|_| &self.region));
+        }
+        if let Some(kde) = &self.kde {
+            kde.effect.set_region(active_region.map(|_| &self.region));
+            kde.effect.commit();
         }
         // Let winit's next buffer commit apply the pending blur-region change.
         self.connection.flush().ok()?;
@@ -247,9 +272,10 @@ pub fn set_enabled(enabled: bool) -> bool {
             let surface = SURFACE_PTR.load(Ordering::Relaxed) as *mut c_void;
             *backdrop = WaylandBackdrop::new(display, surface);
         }
-        backdrop
-            .as_mut()
-            .is_some_and(|backdrop| backdrop.set_blur(true).is_some())
+        backdrop.as_mut().is_some_and(|backdrop| {
+            backdrop.poll();
+            backdrop.set_blur(true).is_some() && backdrop.available()
+        })
     } else {
         if let Some(backdrop) = backdrop.as_mut() {
             let _ = backdrop.set_blur(false);
@@ -378,13 +404,14 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandState {
         _connection: &Connection,
         _queue_handle: &QueueHandle<Self>,
     ) {
-        if let wl_registry::Event::Global {
-            name,
-            interface,
-            version,
-        } = event
-        {
-            state.globals.push((name, interface, version));
+        match event {
+            wl_registry::Event::Global {
+                name, interface, ..
+            } => state.globals.push((name, interface)),
+            wl_registry::Event::GlobalRemove { name } => {
+                state.globals.retain(|(global, _)| *global != name);
+            }
+            _ => {}
         }
     }
 }
@@ -481,16 +508,14 @@ impl Dispatch<OrgKdeKwinBlur, ()> for WaylandState {
 
 impl Drop for WaylandBackdrop {
     fn drop(&mut self) {
-        match &self.effect {
-            BackdropEffect::Standard(effect) => effect.destroy(),
-            BackdropEffect::Kde {
-                effect,
-                manager,
-                surface,
-            } => {
-                manager.unset(surface);
-                effect.release();
-            }
+        if let Some(effect) = self.standard.take() {
+            effect.destroy();
+        }
+        if let Some((_, manager)) = self.manager.take() {
+            manager.destroy();
+        }
+        if let Some(kde) = self.kde.take() {
+            kde.release(&self.surface);
         }
         self.region.destroy();
         let _ = self.connection.flush();

@@ -371,6 +371,31 @@ pub(super) fn detect_platform_frosted_windows(dark: bool) -> Option<bool> {
     let value = cosmic_theme_config_value_for_mode(dark, "frosted_windows", &["v2", "v1"])
         .or_else(|| cosmic_theme_config_value_for_mode(dark, "frosted", &["v2"]))
         .or_else(|| cosmic_theme_config_value_for_mode(dark, "is_frosted", &["v1"]))?;
+    parse_cosmic_bool(&value)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn detect_platform_frosted_windows(_dark: bool) -> Option<bool> {
+    None
+}
+
+/// Whether COSMIC also frosts maximized and fullscreen windows.
+#[cfg(target_os = "linux")]
+pub(super) fn detect_platform_frosted_maximized(dark: bool) -> Option<bool> {
+    if detect_desktop_look() != "cosmic" {
+        return None;
+    }
+    let value = cosmic_theme_config_value_for_mode(dark, "frosted_maximized_apps", &["v2"])?;
+    parse_cosmic_bool(&value)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn detect_platform_frosted_maximized(_dark: bool) -> Option<bool> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn parse_cosmic_bool(value: &str) -> Option<bool> {
     match value
         .trim()
         .trim_matches(|ch| ch == '"' || ch == '\'')
@@ -381,11 +406,6 @@ pub(super) fn detect_platform_frosted_windows(dark: bool) -> Option<bool> {
         "false" | "some(false)" => Some(false),
         _ => None,
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn detect_platform_frosted_windows(_dark: bool) -> Option<bool> {
-    None
 }
 
 /// COSMIC's theme values are serialized configuration files, not an ABI. Parse the
