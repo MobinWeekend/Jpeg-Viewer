@@ -367,6 +367,13 @@ impl ViewerApp {
                 .settings_manager
                 .update(|value| value.show_side_navigation_buttons = side_buttons);
         }
+        let mut slideshow_navigation = settings.show_slideshow_navigation_buttons;
+        if switch_row(ui, &mut slideshow_navigation, "Previous / next beside slideshow") {
+            let _ = self.settings_manager.update(|value| {
+                value.show_slideshow_navigation_buttons = slideshow_navigation;
+            });
+            ctx.request_repaint();
+        }
         let mut metadata = crate::ui_theme::navigation_metadata_enabled(&settings, ctx);
         if switch_row(ui, &mut metadata, "Image info button") {
             let _ = self.settings_manager.update(|value| {

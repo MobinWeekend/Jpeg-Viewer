@@ -17,7 +17,7 @@ pub(super) fn default_bindings() -> HashMap<ViewerCommand, Vec<KeyBinding>> {
     HashMap::from([
         (Settings, vec![plain(F5)]),
         (HelpWindow, vec![plain(F1)]),
-        (NextImage, vec![plain(ArrowRight), plain(D)]),
+        (NextImage, vec![plain(ArrowRight), plain(D), plain(Space)]),
         (PreviousImage, vec![plain(ArrowLeft), plain(A)]),
         (ZoomIn, vec![plain(Plus)]),
         (ZoomOut, vec![plain(Minus)]),
@@ -37,10 +37,10 @@ pub(super) fn default_bindings() -> HashMap<ViewerCommand, Vec<KeyBinding>> {
         (OpenFolder, vec![ctrl_shift(O)]),
         (OpenFolderTree, vec![ctrl_alt_shift(O)]),
         (ToggleFullscreen, vec![plain(F11), plain(Enter), plain(F)]),
-        (ToggleGifPlay, vec![plain(Space)]),
+        (ToggleGifPlay, vec![plain(P)]),
         (GifSpeedHalf, vec![plain(OpenBracket)]),
         (GifSpeedUp, vec![plain(CloseBracket)]),
-        (GifSpeedReset, vec![plain(P)]),
+        (GifSpeedReset, vec![plain(O)]),
         (ToggleSlideshow, vec![plain(L)]),
         (SlideshowSpeedUp, vec![plain(Period)]),
         (SlideshowSpeedDown, vec![plain(Comma)]),
@@ -85,4 +85,32 @@ pub fn handle_keyboard(ctx: &egui::Context, bindings: &InputBindings) -> Vec<Vie
         }
     });
     commands
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::default_bindings;
+    use crate::input::shortcuts::ViewerCommand;
+    use eframe::egui::Key;
+
+    #[test]
+    fn navigation_and_gif_shortcuts_use_the_requested_keys() {
+        let bindings = default_bindings();
+        let key_for = |command| {
+            bindings
+                .get(&command)
+                .and_then(|keys| keys.first())
+                .map(|binding| binding.key)
+        };
+
+        assert!(bindings[&ViewerCommand::NextImage]
+            .iter()
+            .any(|binding| binding.key == Key::Space));
+        assert_eq!(key_for(ViewerCommand::ToggleGifPlay), Some(Key::P));
+        assert_eq!(key_for(ViewerCommand::GifSpeedReset), Some(Key::O));
+        assert!(!bindings[&ViewerCommand::GifSpeedReset]
+            .iter()
+            .any(|binding| binding.key == Key::P));
+    }
 }

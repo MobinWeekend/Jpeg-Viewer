@@ -140,6 +140,95 @@ fn toggle_search_term(search: &mut String, term: &str) {
     *search = terms.join(" ");
 }
 
+fn tag_filter_key_is_selected(filters: &[String], key: &str) -> bool {
+    filters.iter().any(|filter| filter == key)
+}
+
+fn toggle_tag_filter(filters: &mut Vec<String>, key: String) {
+    if let Some(index) = filters.iter().position(|filter| *filter == key) {
+        filters.remove(index);
+    } else {
+        filters.push(key);
+    }
+}
+
+/// Multi-select built-in and exclusion-header tags. Selected tags use AND semantics.
+fn masonry_tag_filter_button(
+    ui: &mut egui::Ui,
+    filters: &mut Vec<String>,
+    headers: &[(String, String, String, bool)],
+) -> bool {
+    let selected_count = filters.len();
+    let label = if selected_count == 0 {
+        "Tags".to_owned()
+    } else {
+        format!("Tags ({selected_count})")
+    };
+    let button = ui.add(
+        crate::app::ui::AppButton::new(label)
+            .icon(crate::app::ui::SvgIcon::Inspect)
+            .selected(selected_count > 0),
+    );
+    let mut changed = false;
+    egui::Popup::menu(&button).show(|menu| {
+        menu.set_min_width(230.0);
+        menu.label(
+            egui::RichText::new("Match all selected tags")
+                .small()
+                .weak(),
+        );
+        if !filters.is_empty() && menu.button("Clear selected tags").clicked() {
+            filters.clear();
+            changed = true;
+        }
+        menu.separator();
+        for (key, label) in [
+            ("favorite", "Favorites"),
+            ("map-data", "Map data available"),
+        ] {
+            let selected = tag_filter_key_is_selected(filters, key);
+            if menu.selectable_label(selected, label).clicked() {
+                toggle_tag_filter(filters, key.to_owned());
+                changed = true;
+            }
+        }
+        menu.separator();
+        menu.label(egui::RichText::new("Tags").strong());
+        let system_selected = tag_filter_key_is_selected(filters, "system");
+        menu.horizontal(|row| {
+            let (dot, _) = row.allocate_exact_size(
+                egui::vec2(12.0, 16.0),
+                egui::Sense::hover(),
+            );
+            row.painter().circle_filled(dot.center(), 4.5, egui::Color32::from_rgb(138, 138, 138));
+            if row.selectable_label(system_selected, "System").clicked() {
+                toggle_tag_filter(filters, "system".to_owned());
+                changed = true;
+            }
+        });
+        for (id, name, color, _) in headers {
+            let key = format!("header:{id}");
+            let selected = tag_filter_key_is_selected(filters, &key);
+            menu.horizontal(|row| {
+                let color = egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
+                let (dot, _) = row.allocate_exact_size(
+                    egui::vec2(12.0, 16.0),
+                    egui::Sense::hover(),
+                );
+                row.painter().circle_filled(dot.center(), 4.5, color);
+                if row.selectable_label(selected, name).clicked() {
+                    toggle_tag_filter(filters, key.clone());
+                    changed = true;
+                }
+            });
+        }
+        if headers.is_empty() {
+            menu.label(egui::RichText::new("No custom tags are defined.").weak());
+        }
+    });
+    changed
+}
+
 fn masonry_search_box(ui: &mut egui::Ui, tab_id: u64, search: &mut String, width: f32) {
     let id = egui::Id::unique(("masonry_search", tab_id));
     if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
@@ -381,6 +470,7 @@ impl crate::app::types::ViewerApp {
                                     mut selected,
                                     search,
                                     extension_filter,
+                                    masonry_tag_filters,
                                     folder_masonry,
                                     recursive,
                                     directory,
@@ -392,6 +482,7 @@ impl crate::app::types::ViewerApp {
                                         tab.selected.clone(),
                                         tab.search.to_lowercase(),
                                         tab.extension_filter.to_lowercase(),
+                                        tab.masonry_tag_filters.clone(),
                                         tab.folder_masonry,
                                         tab.recursive,
                                         tab.directory.clone(),
@@ -451,6 +542,19 @@ impl crate::app::types::ViewerApp {
                                     directory.hash(&mut hasher);
                                     headers_enabled.hash(&mut hasher);
                                     metadata_tag_filter_active.hash(&mut hasher);
+                                    masonry_tag_filters.hash(&mut hasher);
+                                    if masonry_tag_filters
+                                        .iter()
+                                        .any(|filter| filter == "favorite")
+                                    {
+                                        self.favorite_paths.hash(&mut hasher);
+                                    }
+                                    if masonry_tag_filters
+                                        .iter()
+                                        .any(|filter| filter == "map-data")
+                                    {
+                                        crate::app::queues::location_generation().hash(&mut hasher);
+                                    }
                                     visibility_revision.hash(&mut hasher);
                                     entries.len().hash(&mut hasher);
                                     masonry_dimensions_ready_count.hash(&mut hasher);
@@ -482,6 +586,7 @@ impl crate::app::types::ViewerApp {
                                     }
                                     let filtered_indices = if query.is_empty()
                                         && extension_filter.is_empty()
+                                        && masonry_tag_filters.is_empty()
                                         && !visibility_filter_active
                                     {
                                         (0..masonry_dimensions_ready_count.min(entries.len()))
@@ -509,7 +614,13 @@ impl crate::app::types::ViewerApp {
                                                 (visible
                                                     && (extension_filter.is_empty()
                                                         || ext == extension_filter)
-                                                    && query.matches(entry, dimensions))
+                                                    && query.matches(entry, dimensions)
+                                                    && super::masonry_search::matches_tag_filters(
+                                                        entry,
+                                                        &masonry_tag_filters,
+                                                        &self.favorite_paths,
+                                                        ctx,
+                                                    ))
                                                 .then_some(index)
                                             })
                                             .collect::<Vec<_>>()
@@ -857,8 +968,9 @@ impl crate::app::types::ViewerApp {
                                 cache.groups.iter().map(|(_, indices)| indices.len()).sum()
                             });
                         let tab = &mut self.workspace.tabs[tab_index];
-                        let filtering =
-                            !tab.search.trim().is_empty() || !tab.extension_filter.is_empty();
+                        let filtering = !tab.search.trim().is_empty()
+                            || !tab.extension_filter.is_empty()
+                            || !tab.masonry_tag_filters.is_empty();
 
                         // Row 1: where we are, the tile size, and how many images are showing.
                         // The count and Select toggle move to their own line
@@ -973,6 +1085,8 @@ impl crate::app::types::ViewerApp {
                                     if filtering && right.link("Clear filters").clicked() {
                                         tab.search.clear();
                                         tab.extension_filter.clear();
+                                        tab.masonry_tag_filters.clear();
+                                        tab.invalidate_masonry_layout();
                                     }
                                     let used = right.min_rect().width();
                                     if (used - summary_width).abs() > 0.5 {
@@ -994,13 +1108,13 @@ impl crate::app::types::ViewerApp {
                                     .on_hover_text("Select all filtered images (Ctrl+A)")
                                     .clicked()
                                 {
-                                    select_all_filtered_masonry_entries(tab);
+                                    select_all_filtered_masonry_entries(tab, &self.favorite_paths, ctx);
                                 }
                                 if crate::app::ui::button(actions, "Invert selection")
                                     .on_hover_text("Invert selection of filtered images (Ctrl+I)")
                                     .clicked()
                                 {
-                                    invert_filtered_masonry_selection(tab);
+                                    invert_filtered_masonry_selection(tab, &self.favorite_paths, ctx);
                                 }
                                 if actions
                                     .add(
@@ -1129,6 +1243,25 @@ impl crate::app::types::ViewerApp {
                         // Wraps rather than scrolling sideways.
                         dock.horizontal_wrapped(|controls| {
                             use crate::app::ui::SvgIcon;
+                            let headers = crate::imaging::visibility::saved_headers();
+                            let valid_header_ids = headers
+                                .iter()
+                                .map(|(id, ..)| format!("header:{id}"))
+                                .collect::<HashSet<_>>();
+                            let old_filter_count = tab.masonry_tag_filters.len();
+                            tab.masonry_tag_filters.retain(|filter| {
+                                matches!(filter.as_str(), "favorite" | "map-data" | "system")
+                                    || valid_header_ids.contains(filter)
+                            });
+                            let stale_filters_removed =
+                                old_filter_count != tab.masonry_tag_filters.len();
+                            if masonry_tag_filter_button(
+                                controls,
+                                &mut tab.masonry_tag_filters,
+                                &headers,
+                            ) || stale_filters_removed {
+                                tab.invalidate_masonry_layout();
+                            }
                             for (icon, title, options) in [
                                 (SvgIcon::Crop, "Shape", SHAPE_PRESETS),
                                 (SvgIcon::Inspect, "Resolution", RESOLUTION_PRESETS),
@@ -1177,7 +1310,7 @@ impl crate::app::types::ViewerApp {
                                 && controls
                                     .add(
                                         crate::app::ui::AppButton::new("Open Map")
-                                            .icon(crate::app::ui::SvgIcon::ContextLocate),
+                                            .icon(crate::app::ui::SvgIcon::Map),
                                     )
                                     .clicked()
                             {

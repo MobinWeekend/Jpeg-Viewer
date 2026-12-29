@@ -1163,9 +1163,16 @@ impl crate::app::types::ViewerApp {
                                 // When the tab strip hosts the menu, keep it before the
                                 // first tab rather than overlaying or following the tabs.
                                 if show_tab_strip_hamburger {
+                                    self.sidebar_drawer_ui(ctx, row);
+                                    row.add_space(2.0);
                                     self.render_hamburger_ui(row);
                                     row.add_space(2.0);
                                 }
+                                let sidebar_width = if show_tab_strip_hamburger {
+                                    crate::app::constants::BTN_GSIZE * 1.5 + 6.0
+                                } else {
+                                    0.0
+                                };
                                 let hamburger_width = if show_tab_strip_hamburger {
                                     theme_tokens
                                         .as_ref()
@@ -1195,8 +1202,11 @@ impl crate::app::types::ViewerApp {
                                         self.activate_masonry_from_navigation_button();
                                     }
                                 }
-                                let tab_viewport_width =
-                                    (body_width - hamburger_width - masonry_toggle_width).max(0.0);
+                                let tab_viewport_width = (body_width
+                                    - sidebar_width
+                                    - hamburger_width
+                                    - masonry_toggle_width)
+                                    .max(0.0);
                                 row.allocate_ui_with_layout(
                                     egui::vec2(tab_viewport_width, 32.0),
                                     egui::Layout::left_to_right(egui::Align::Center),
@@ -1204,7 +1214,7 @@ impl crate::app::types::ViewerApp {
                                         scroll_host.set_min_width(tab_viewport_width);
                                         scroll_host.set_max_width(tab_viewport_width);
                                         egui::ScrollArea::horizontal()
-                                            .id_salt("workspace_firefox_tab_strip")
+                                            .id_salt("workspace_tab_strip")
                                             .auto_shrink([false, true])
                                             .max_width(tab_viewport_width)
                                             .max_height(32.0)

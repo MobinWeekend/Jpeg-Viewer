@@ -7,6 +7,8 @@
 ## Unreleased
 
 ### Improved
+- Space now advances to the next image; P toggles GIF playback and O resets GIF speed to 1×. The Help window and Quick Start shortcut reference use the updated bindings.
+- Fullscreen places the sidebar control immediately before the hamburger menu, and the main-view Map button recalculates its measured size after theme/font metric changes.
 - Slide transitions now offer Horizontal and Vertical axes. The entry side follows navigation: Next enters from the right/bottom and Previous enters from the left/top, including wrapped next/previous navigation.
 - Cyberpunk glitch intensity now scales row displacement, chromatic ghost fragments, scanline accents, and glitch animation speed so the slider has a clear visual effect.
 - Dissolve to blocks now uses 1–16px blocks, with the largest-block slider limited to 4–16px. Dithering circles grow from 1px dots to slightly beyond each holding cell so the final reveal has no gaps.
@@ -16,6 +18,9 @@
 - Removed unused Dial-up reveal preference re-exports from the `ui_theme` module.
 
 ### Added
+- Added Masonry multi-select tag filters for Favorites, map data availability, System tags, and configured exclusion headers. Selected tags use AND matching and are saved with workspace tabs.
+- Added independent Viewing → Navigation UI elements switches for the side Previous/Next buttons and the Previous/Next buttons beside Slideshow, plus a slideshow options menu for the latter. The slideshow button remains visible when those adjacent buttons are hidden.
+- Added double-click zoom-in to the full-size map and a shared map icon/button treatment in Masonry and the main view.
 - Added a dedicated Settings → Navigation transitions category with independent transition selectors for manual main-view navigation and automatic slideshow playback.
 - Added Fade, Slide, the jittered Windows 98 Dial-up reveal, Cyberpunk glitch, Dissolve to blocks, Dithering gradient fade, Book page flip, and Glass shatter effects, plus Instant and Random choices.
 - Added effect-specific controls for 50–2000ms transition duration, slide direction, dial-up strip density, glitch intensity, 4–16px largest dissolve blocks, and dither cell size/gradient direction. Main-view and slideshow parameters are saved independently, including separate Slide and Dithering directions.
@@ -27,6 +32,7 @@
 - Large virtual-texture images use an immediate transition fallback because their tile renderer does not expose a single outgoing texture for the shared compositor.
 
 ### Fixed
+- Fixed the Masonry Open Map control height and the main-view Map button becoming compressed after a theme change.
 - Fixed main-view context menus disappearing after a second right-click: the repositioning click is ignored by popup dismissal, while ordinary clicks and Escape retain their existing close behavior.
 - Fixed the Masonry format dropdown showing globally supported extensions that are absent from the current collection. It now lists only unique extensions found in the current Masonry entries, with the result cached until that collection changes.
 - Fixed saving modified settings into legacy schema-v1 user themes: the save workflow now upgrades the theme to schema v2 before writing numeric corner-radius values, preventing `light.geometry.corner_radii` validation failures. Added a regression test for the legacy-theme overwrite path.

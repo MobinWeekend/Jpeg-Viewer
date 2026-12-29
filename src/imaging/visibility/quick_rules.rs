@@ -14,6 +14,8 @@ use std::time::Instant;
 pub struct ItemTag {
     pub name: String,
     pub color: String,
+    /// Stable exclusion-header identity, when this tag came from a header.
+    pub header_id: Option<String>,
     /// From the exclusion list, so "Unhide" can lift it.
     pub from_list: bool,
 }
@@ -70,16 +72,20 @@ pub fn item_tags(path: &Path) -> Arc<Vec<ItemTag>> {
                 ItemTag {
                     name: header,
                     color,
+                    header_id: Some(header_id),
                     from_list: true,
                 }
             }
             _ => ItemTag {
                 name: "System".into(),
                 color: "#8a8a8a".into(),
+                header_id: None,
                 from_list: false,
             },
         };
-        if !tags.iter().any(|seen| seen.name == tag.name) {
+        if !tags.iter().any(|seen| {
+            seen.name == tag.name && seen.header_id == tag.header_id
+        }) {
             tags.push(tag);
         }
     }

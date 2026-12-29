@@ -184,13 +184,20 @@ pub fn render_top_toolbar(
                 |this, ui, budget, row_start| {
                     let native_window_titlebar =
                         crate::app::ui::uses_native_titlebar(this.settings_manager.get());
-                    if !this.workspace_tab_strip_hosts_hamburger(ctx)
-                        && (!crate::app::ui::uses_desktop_menu_bar(ctx) || native_window_titlebar)
-                    {
-                        this.render_hamburger_ui(ui);
-                    }
                     let fullscreen =
                         ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+                    let hamburger_is_in_tab_strip =
+                        this.workspace_tab_strip_hosts_hamburger(ctx);
+                    let show_hamburger = !hamburger_is_in_tab_strip
+                        && (fullscreen
+                            || !crate::app::ui::uses_desktop_menu_bar(ctx)
+                            || native_window_titlebar);
+                    if fullscreen && show_hamburger {
+                        this.sidebar_drawer_ui(ctx, ui);
+                    }
+                    if show_hamburger {
+                        this.render_hamburger_ui(ui);
+                    }
                     let masonry_is_in_fullscreen_strip =
                         fullscreen && this.workspace_tab_strip_visible(ctx);
                     if !crate::app::ui::uses_desktop_menu_bar(ctx)
@@ -324,9 +331,7 @@ pub fn render_bottom_toolbar(
                         });
                     } else {
                         ui.horizontal_centered(|ui| {
-                            this.navigation_previous_ui(ctx, ui);
-                            this.slideshow_ui(ctx, ui);
-                            this.navigation_next_ui(ctx, ui);
+                            this.navigation_slideshow_controls_ui(ctx, ui, 0.0);
                         });
                     }
                 });
@@ -519,7 +524,11 @@ fn render_full_width_primary_row(
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     let native_window_titlebar = crate::app::ui::uses_native_titlebar(app.settings_manager.get());
     let hamburger_is_in_tab_strip = app.workspace_tab_strip_hosts_hamburger(ctx);
-    if native_window_titlebar || (fullscreen && !hamburger_is_in_tab_strip) {
+    let show_hamburger = !hamburger_is_in_tab_strip && (native_window_titlebar || fullscreen);
+    if fullscreen && show_hamburger {
+        app.sidebar_drawer_ui(ctx, ui);
+    }
+    if show_hamburger {
         app.render_hamburger_ui(ui);
         separator(ui, 1.0);
     }
@@ -546,9 +555,7 @@ fn render_full_width_primary_row(
     // Classic controls are aligned left within the central viewport, never over
     // the docked sidebars. Narrow viewports use only the essential navigation trio.
     if !app.image_entries.is_empty() {
-        app.navigation_previous_ui(ctx, ui);
-        app.slideshow_ui(ctx, ui);
-        app.navigation_next_ui(ctx, ui);
+        app.navigation_slideshow_controls_ui(ctx, ui, 0.0);
         if !ultra_compact {
             separator(ui, 1.0);
             app.zoom_out_ui(ctx, ui);
@@ -630,6 +637,9 @@ fn render_positioned_primary_row(
             crate::app::ui::uses_native_titlebar(app.settings_manager.get())
                 || (!has_desktop_menu_bar && (!ultra_compact || !has_images))
         };
+        if fullscreen && has_hamburger {
+            app.sidebar_drawer_ui(ctx, ui);
+        }
         if has_hamburger {
             app.render_hamburger_ui(ui);
         }
@@ -659,9 +669,7 @@ fn render_positioned_primary_row(
             // The primary navigation trio remains available even when sidebars
             // leave a narrow central view. Optional controls are progressively
             // omitted rather than forcing the overlay outside the main viewport.
-            app.navigation_previous_ui(ctx, ui);
-            app.slideshow_ui(ctx, ui);
-            app.navigation_next_ui(ctx, ui);
+            app.navigation_slideshow_controls_ui(ctx, ui, 0.0);
 
             let narrow_view = width_budget < 280.0;
             if !ultra_compact && !narrow_view {

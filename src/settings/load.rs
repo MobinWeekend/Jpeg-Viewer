@@ -165,6 +165,11 @@ impl SettingsManager {
                     {
                         settings.show_side_navigation_buttons = show;
                     }
+                    if let Some(value) = section.get("show_slideshow_navigation_buttons")
+                        && let Ok(show) = value.parse::<bool>()
+                    {
+                        settings.show_slideshow_navigation_buttons = show;
+                    }
                     if let Some(value) = section.get("tall_image_ratio")
                         && let Ok(ratio) = value.parse::<f32>()
                         && (1.5..=10.0).contains(&ratio)

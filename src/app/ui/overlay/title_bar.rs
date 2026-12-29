@@ -324,11 +324,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             && !app.active_workspace_hides_image_navigation()
                         {
                             ui.add_space(nav_gap * 2.0);
-                            app.navigation_previous_ui(ctx, ui);
-                            ui.add_space(nav_gap);
-                            app.slideshow_ui(ctx, ui);
-                            ui.add_space(nav_gap);
-                            app.navigation_next_ui(ctx, ui);
+                            app.navigation_slideshow_controls_ui(ctx, ui, nav_gap);
                             ui.add_space(nav_gap * 2.0);
                             // Match the floating toolbar's compact rules: retain the
                             // essential navigation trio and drop zoom controls first.

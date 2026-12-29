@@ -107,6 +107,8 @@ pub(super) fn masonry_entry_visible(entry: &ImageEntry, focus_entry_id: Option<&
 /// cards currently intersecting the scroll viewport.
 fn filtered_masonry_entry_ids_with(
     tab: &WorkspaceTab,
+    favorite_paths: &[PathBuf],
+    ctx: &egui::Context,
     path_is_visible: impl Fn(&Path) -> bool,
 ) -> HashSet<String> {
     let query = super::masonry_search::MasonryQuery::parse(&tab.search);
@@ -123,26 +125,44 @@ fn filtered_masonry_entry_ids_with(
             (extension_filter.is_empty() || extension == extension_filter)
                 && masonry_entry_visible_with(entry, focus_entry_id, |path| path_is_visible(path))
                 && query.matches(entry, tab.masonry_dimensions.get(&entry.get_id()).copied())
+                && super::masonry_search::matches_tag_filters(
+                    entry,
+                    &tab.masonry_tag_filters,
+                    favorite_paths,
+                    ctx,
+                )
         })
         .map(ImageEntry::get_id)
         .collect()
 }
 
-pub(super) fn filtered_masonry_entry_ids(tab: &WorkspaceTab) -> HashSet<String> {
+pub(super) fn filtered_masonry_entry_ids(
+    tab: &WorkspaceTab,
+    favorite_paths: &[PathBuf],
+    ctx: &egui::Context,
+) -> HashSet<String> {
     let apply_visibility = !tab.folder_masonry && crate::imaging::visibility::has_active_filters();
-    filtered_masonry_entry_ids_with(tab, |path| {
+    filtered_masonry_entry_ids_with(tab, favorite_paths, ctx, |path| {
         !apply_visibility || crate::imaging::visibility::is_path_visible(path)
     })
 }
 
-pub(super) fn select_all_filtered_masonry_entries(tab: &mut WorkspaceTab) {
-    let visible_ids = filtered_masonry_entry_ids(tab);
+pub(super) fn select_all_filtered_masonry_entries(
+    tab: &mut WorkspaceTab,
+    favorite_paths: &[PathBuf],
+    ctx: &egui::Context,
+) {
+    let visible_ids = filtered_masonry_entry_ids(tab, favorite_paths, ctx);
     tab.selection_mode = true;
     tab.selected.extend(visible_ids);
 }
 
-pub(super) fn invert_filtered_masonry_selection(tab: &mut WorkspaceTab) {
-    let visible_ids = filtered_masonry_entry_ids(tab);
+pub(super) fn invert_filtered_masonry_selection(
+    tab: &mut WorkspaceTab,
+    favorite_paths: &[PathBuf],
+    ctx: &egui::Context,
+) {
+    let visible_ids = filtered_masonry_entry_ids(tab, favorite_paths, ctx);
     tab.selection_mode = true;
     for entry_id in visible_ids {
         if !tab.selected.remove(&entry_id) {
@@ -417,6 +437,7 @@ mod welcome_recent_tests {
 #[cfg(test)]
 mod masonry_selection_tests {
     use super::{invert_filtered_masonry_selection, select_all_filtered_masonry_entries};
+    use eframe::egui;
     use crate::app::workspace::{WorkspaceTab, WorkspaceTabKind};
     use crate::imaging::entry::ImageEntry;
     use std::path::{Path, PathBuf};
@@ -441,7 +462,8 @@ mod masonry_selection_tests {
         let bird_id = ImageEntry::File("/images/bird.jpg".into()).get_id();
         tab.masonry_focus_entry_id = Some(dog_id.clone());
 
-        let ids = super::filtered_masonry_entry_ids_with(&tab, |path| {
+        let ctx = egui::Context::default();
+        let ids = super::filtered_masonry_entry_ids_with(&tab, &[], &ctx, |path| {
             path.file_name().and_then(|name| name.to_str()) != Some("bird.jpg")
                 && path.file_name().and_then(|name| name.to_str()) != Some("dog.png")
         });
@@ -503,7 +525,7 @@ mod masonry_selection_tests {
         let previously_selected = ImageEntry::File("/outside/previous.png".into()).get_id();
         tab.selected.insert(previously_selected.clone());
 
-        select_all_filtered_masonry_entries(&mut tab);
+        select_all_filtered_masonry_entries(&mut tab, &[], &egui::Context::default());
 
         assert!(tab.selection_mode);
         assert!(
@@ -524,7 +546,7 @@ mod masonry_selection_tests {
         tab.selected.insert(dog_id.clone());
         tab.selected.insert(outside_id.clone());
 
-        invert_filtered_masonry_selection(&mut tab);
+        invert_filtered_masonry_selection(&mut tab, &[], &egui::Context::default());
 
         assert!(tab.selection_mode);
         assert!(!tab.selected.contains(&dog_id));

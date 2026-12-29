@@ -724,6 +724,7 @@ impl ViewerApp {
             &[
                 ("◀ / ▶", "Previous / Next image"),
                 ("A / D", "Previous / Next image"),
+                ("Space", "Next image"),
                 ("Home", "Jump to first image"),
                 ("End", "Jump to last image"),
                 ("Ctrl+◀ / Ctrl+▶", "Jump to first / last image"),
@@ -768,7 +769,7 @@ impl ViewerApp {
                     "Ctrl+Shift+Left / Right",
                     "Alternative tab-reordering shortcuts",
                 ),
-                ("Drag tab", "Reorder workspace tabs, as in Firefox"),
+                ("Drag tab", "Reorder workspace tabs"),
                 ("+", "Choose an image for a separate workspace tab"),
             ],
         );
@@ -777,10 +778,10 @@ impl ViewerApp {
             "GIF controls",
             "help_gif",
             &[
-                ("Space", "Play / Pause GIF animation"),
+                ("P", "Play / Pause GIF animation"),
                 ("[", "Slow down GIF (0.5x speed)"),
                 ("]", "Speed up GIF (2x speed)"),
-                ("P", "Reset GIF speed to 1x"),
+                ("O", "Reset GIF speed to 1x"),
             ],
         );
         group(
@@ -909,6 +910,7 @@ impl ViewerApp {
                 &[
                     "Press Ctrl+F to search. Small typos are fine.",
                     "Search tags and details, for example camera:canon, rating>=4, size>2mb or landscape.",
+                    "Use the Tags filter for Favorites, map data, System tags, and exclusion headers; every selected tag must match.",
                     "Put - before a term to exclude it. The ? beside the search box lists everything.",
                 ][..],
             ),

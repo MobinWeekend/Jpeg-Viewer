@@ -229,6 +229,27 @@ fn render_navigation_options(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui:
             ui.separator();
             ui.label(egui::RichText::new("Navigation UI elements").strong());
             let settings = app.settings_manager.get().clone();
+            let mut show_side_buttons = settings.show_side_navigation_buttons;
+            if crate::ui_theme::switch(
+                ui,
+                &mut show_side_buttons,
+                "Previous / next side buttons",
+            ) {
+                let _ = app.settings_manager.update(|settings| {
+                    settings.show_side_navigation_buttons = show_side_buttons;
+                });
+            }
+            let mut show_slideshow_navigation = settings.show_slideshow_navigation_buttons;
+            if crate::ui_theme::switch(
+                ui,
+                &mut show_slideshow_navigation,
+                "Previous / next beside slideshow",
+            ) {
+                let _ = app.settings_manager.update(|settings| {
+                    settings.show_slideshow_navigation_buttons = show_slideshow_navigation;
+                });
+                ctx.request_repaint();
+            }
             let mut show_metadata = crate::ui_theme::navigation_metadata_enabled(&settings, ctx);
             ui.horizontal(|ui| {
                 if crate::ui_theme::switch(ui, &mut show_metadata, "Show image metadata") {
@@ -439,19 +460,6 @@ fn render_zoom_step(app: &mut ViewerApp, ui: &mut egui::Ui) {
 }
 
 fn render_image_navigation(app: &mut ViewerApp, ui: &mut egui::Ui) {
-    crate::app::settings_menu::subsection_heading(
-        ui,
-        crate::app::ui::SvgIcon::NavigationPrevious,
-        "Side buttons",
-    );
-    let mut side_buttons = app.settings_manager.get().show_side_navigation_buttons;
-    if crate::ui_theme::switch(ui, &mut side_buttons, "Previous / next side buttons") {
-        let _ = app
-            .settings_manager
-            .update(|value| value.show_side_navigation_buttons = side_buttons);
-    }
-
-    ui.add_space(6.0);
     crate::app::settings_menu::subsection_heading(
         ui,
         crate::app::ui::SvgIcon::FillWidth,

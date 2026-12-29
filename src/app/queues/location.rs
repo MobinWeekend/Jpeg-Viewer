@@ -2,6 +2,7 @@
 use crate::imaging::entry::ImageEntry;
 use eframe::egui;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -17,25 +18,49 @@ struct Known {
 }
 
 static CACHE: LazyLock<Mutex<HashMap<String, Known>>> = LazyLock::new(Default::default);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
 
 static WORKER: LazyLock<Sender<(ImageEntry, egui::Context)>> = LazyLock::new(|| {
     let (sender, receiver) = channel::<(ImageEntry, egui::Context)>();
     std::thread::spawn(move || {
-        for (entry, ctx) in receiver {
-            let (key, path) = (entry.get_id(), entry.visibility_path());
-            let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-            let previous = CACHE.lock().ok().and_then(|c| c.get(&key).copied());
-            let (located, changed) = match previous {
-                Some(Known { located: Some(old), modified: at, .. }) if at == modified => {
-                    (old, false)
+        loop {
+            let Ok(first) = receiver.recv() else { break };
+            let mut batch = vec![first];
+            // Coalesce a burst of requests (such as enabling the Masonry GPS
+            // filter for a large folder) so one result batch causes one relayout.
+            while batch.len() < 256 {
+                match receiver.recv_timeout(Duration::from_millis(12)) {
+                    Ok(next) => batch.push(next),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
-                _ => (read_gps(&entry), true),
-            };
-            if let Ok(mut cache) = CACHE.lock() {
-                let known = Known { located: Some(located), modified, checked: Instant::now() };
-                cache.insert(key, known);
             }
-            if changed {
+
+            let mut repaint_context = None;
+            for (entry, ctx) in batch {
+                let (key, path) = (entry.get_id(), entry.visibility_path());
+                let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+                let previous = CACHE.lock().ok().and_then(|c| c.get(&key).copied());
+                let (located, changed) = match previous {
+                    Some(Known { located: Some(old), modified: at, .. }) if at == modified => {
+                        (old, false)
+                    }
+                    _ => (read_gps(&entry), true),
+                };
+                if let Ok(mut cache) = CACHE.lock() {
+                    let known = Known { located: Some(located), modified, checked: Instant::now() };
+                    cache.insert(key, known);
+                }
+                if changed {
+                    repaint_context = Some(ctx);
+                }
+            }
+            if let Some(ctx) = repaint_context {
+                GENERATION.fetch_add(1, Ordering::Relaxed);
                 ctx.request_repaint();
             }
         }

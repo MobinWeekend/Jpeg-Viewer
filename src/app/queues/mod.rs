@@ -2,7 +2,7 @@
 mod location;
 mod map;
 pub use map::{close_map_on_escape, render_map_overlay};
-pub(crate) use location::coordinates;
+pub(crate) use location::{coordinates, generation as location_generation};
 pub(crate) use map::{masonry_map_open, open_masonry_map, paint_location_pin};
 mod actions;
 pub mod sidebar;

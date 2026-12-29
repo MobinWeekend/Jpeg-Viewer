@@ -3,7 +3,8 @@
 //! Every space-separated term must match; a leading `-` excludes matches.
 use super::helpers::entry_display_name;
 use crate::imaging::entry::ImageEntry;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use eframe::egui;
 
 /// Shown by the search help button.
 pub(super) const SEARCH_HELP: &str = "Search by name or folder; small typos are fine.\n\
@@ -16,6 +17,7 @@ Embedded tags: camera:canon, lens:50mm, rating:5, rating>=4,
 keyword:beach, iso>800, aperture<2.8, shutter<1/100, year:2019,
 author:name, or any EXIF name. Plain words also search them.
 Combine terms with spaces. Put - before a term to exclude it.\n\
+Tags: choose multiple in the Tags menu (Favorites, Map data available, System, and exclusion headers). All selected tags must match.\n\
 Ctrl+F focuses the search box.";
 
 #[derive(Clone, Copy)]
@@ -138,6 +140,36 @@ impl MasonryQuery {
             .iter()
             .all(|(negate, term)| term_matches(term, &subject, *negate) != *negate)
     }
+}
+
+
+/// Apply the extra built-in and exclusion-header tags selected in Masonry.
+/// Multiple selections use AND semantics: every selected tag must match.
+pub(super) fn matches_tag_filters(
+    entry: &ImageEntry,
+    selected: &[String],
+    favorites: &[PathBuf],
+    ctx: &egui::Context,
+) -> bool {
+    selected.iter().all(|filter| match filter.as_str() {
+        "favorite" => favorites.iter().any(|path| path == entry.visibility_path()),
+        "map-data" => match crate::app::queues::coordinates(entry, ctx) {
+            // Keep pending entries visible until their background metadata read completes.
+            None => true,
+            Some(found) => found.is_some(),
+        },
+        "system" => crate::imaging::visibility::item_tags(entry.visibility_path())
+            .iter()
+            .any(|tag| tag.header_id.is_none() && !tag.from_list),
+        header_filter => {
+            let Some(header_id) = header_filter.strip_prefix("header:") else {
+                return false;
+            };
+            crate::imaging::visibility::item_tags(entry.visibility_path())
+                .iter()
+                .any(|tag| tag.header_id.as_deref() == Some(header_id))
+        }
+    })
 }
 
 fn canonical_type(extension: &str) -> String {
@@ -372,6 +404,7 @@ fn fuzzy_match(name: &str, word: &str) -> bool {
 mod tests {
     use super::MasonryQuery;
     use crate::imaging::entry::ImageEntry;
+    use eframe::egui;
 
     fn matches(query: &str) -> bool {
         let entry = ImageEntry::File("/pictures/wallpapers/wallhaven-602636.jpg".into());
@@ -396,6 +429,31 @@ mod tests {
         ] {
             assert!(matches(query), "{query}");
         }
+    }
+
+    #[test]
+    fn masonry_tag_filters_match_favorites_and_combine_with_and() {
+        let entry = ImageEntry::File("/pictures/wallpapers/wallhaven-602636.jpg".into());
+        let favorites = vec!["/pictures/wallpapers/wallhaven-602636.jpg".into()];
+        let ctx = egui::Context::default();
+        assert!(super::matches_tag_filters(
+            &entry,
+            &["favorite".to_owned()],
+            &favorites,
+            &ctx,
+        ));
+        assert!(!super::matches_tag_filters(
+            &entry,
+            &["favorite".to_owned(), "header:missing".to_owned()],
+            &favorites,
+            &ctx,
+        ));
+        assert!(!super::matches_tag_filters(
+            &entry,
+            &["favorite".to_owned()],
+            &[],
+            &ctx,
+        ));
     }
 
     #[test]

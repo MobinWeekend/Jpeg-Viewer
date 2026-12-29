@@ -43,8 +43,8 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
         app.hamburger_menu_open = false;
     }
     // The edge drawer is a fallback for layouts where the custom title bar does
-    // not already host the sidebar toggle; native-titlebar and fullscreen modes
-    // continue to use the overlay handle.
+    // not host the sidebar toggle. Fullscreen places it beside the hamburger when
+    // that menu is available, retaining the edge handle only on menu-less surfaces.
     let placement = crate::ui_theme::resolve_main_ui_placement(
         &app.settings_manager.get().main_ui_placement_preference,
         ctx,
@@ -85,16 +85,19 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
 
     // The titlebar owns the sidebar toggle both when navigation is integrated
     // there and when a theme places its desktop menu in that same row (COSMIC,
-    // GNOME, and similar layouts). Keep the edge drawer only for native-titlebar
-    // windows or fullscreen, where the custom titlebar is absent.
+    // GNOME, and similar layouts). Fullscreen toolbar/tab-strip rows own it when
+    // they also show the hamburger; otherwise keep the edge handle as a fallback.
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     let titlebar_hosts_sidebar = !native_window_titlebar
         && !fullscreen
         && (custom_titlebar || crate::app::ui::desktop_menu_bar_in_custom_titlebar(app, ctx));
+    let fullscreen_has_navigation_menu = app.workspace_tab_strip_hosts_hamburger(ctx)
+        || !app.active_workspace_hides_image_navigation();
     if should_render_sidebar_drawer_button(
         native_window_titlebar,
         fullscreen,
         titlebar_hosts_sidebar,
+        fullscreen_has_navigation_menu,
     ) {
         render_sidebar_drawer_button(app, ctx);
     }
@@ -325,8 +328,13 @@ fn should_render_sidebar_drawer_button(
     native_window_titlebar: bool,
     fullscreen: bool,
     custom_titlebar_has_sidebar: bool,
+    fullscreen_has_navigation_menu: bool,
 ) -> bool {
-    native_window_titlebar || fullscreen || !custom_titlebar_has_sidebar
+    if fullscreen {
+        !fullscreen_has_navigation_menu
+    } else {
+        native_window_titlebar || !custom_titlebar_has_sidebar
+    }
 }
 
 /// Navigation actions for non-image surfaces. Keep the hamburger and Masonry
@@ -555,18 +563,25 @@ mod sidebar_drawer_visibility_tests {
 
     #[test]
     fn custom_titlebar_owns_the_drawer_in_windowed_mode() {
-        assert!(!should_render_sidebar_drawer_button(false, false, true));
+        assert!(!should_render_sidebar_drawer_button(false, false, true, false));
     }
 
     #[test]
-    fn fullscreen_keeps_the_drawer_when_custom_titlebar_is_absent() {
-        assert!(should_render_sidebar_drawer_button(false, true, false));
-        assert!(should_render_sidebar_drawer_button(false, true, true));
+    fn fullscreen_moves_the_drawer_before_the_hamburger() {
+        assert!(!should_render_sidebar_drawer_button(false, true, false, true));
+        assert!(!should_render_sidebar_drawer_button(false, true, true, true));
+        assert!(!should_render_sidebar_drawer_button(true, true, false, true));
+    }
+
+    #[test]
+    fn fullscreen_keeps_the_edge_handle_when_no_menu_is_available() {
+        assert!(should_render_sidebar_drawer_button(false, true, false, false));
+        assert!(should_render_sidebar_drawer_button(false, true, true, false));
     }
 
     #[test]
     fn native_titlebar_and_unhosted_custom_titlebar_keep_the_drawer() {
-        assert!(should_render_sidebar_drawer_button(true, false, false));
-        assert!(should_render_sidebar_drawer_button(false, false, false));
+        assert!(should_render_sidebar_drawer_button(true, false, false, false));
+        assert!(should_render_sidebar_drawer_button(false, false, false, false));
     }
 }

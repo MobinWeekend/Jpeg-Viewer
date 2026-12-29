@@ -378,11 +378,19 @@ impl crate::app::types::ViewerApp {
             }
         }
         if select_all {
-            select_all_filtered_masonry_entries(&mut self.workspace.tabs[index]);
+            select_all_filtered_masonry_entries(
+                &mut self.workspace.tabs[index],
+                &self.favorite_paths,
+                ctx,
+            );
             return true;
         }
         if invert_selection {
-            invert_filtered_masonry_selection(&mut self.workspace.tabs[index]);
+            invert_filtered_masonry_selection(
+                &mut self.workspace.tabs[index],
+                &self.favorite_paths,
+                ctx,
+            );
             return true;
         }
         if delete {

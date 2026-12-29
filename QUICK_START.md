@@ -51,7 +51,7 @@ Choose **Print…** to continue through the system print interface, or **Save as
 
 ## Batch convert images
 
-Batch conversion is available from the **Masonry** image context menu. Open Masonry, enter selection mode with **Select** (or Ctrl-click a tile), then select the images. **Select all** selects every image matching the current search and extension filters; **Invert selection** toggles the selection of only those filtered images. The buttons show **Ctrl+A** and **Ctrl+I** in their hover tooltips. These shortcuts are paused while a text field has keyboard focus.
+Batch conversion is available from the **Masonry** image context menu. Open Masonry, enter selection mode with **Select** (or Ctrl-click a tile), then select the images. **Select all** selects every image matching the current search, extension, and tag filters; **Invert selection** toggles the selection of only those filtered images. The buttons show **Ctrl+A** and **Ctrl+I** in their hover tooltips. These shortcuts are paused while a text field has keyboard focus.
 
 Right-click a selected tile and choose **Batch Convert…** to convert the selection. If the clicked tile is not selected, the dialog contains only that tile. The dialog lets you include or exclude individual files before starting.
 
@@ -66,7 +66,7 @@ Generated filenames include the source name and output extension, for example `p
 
 | Action | Control |
 |---|---|
-| Previous / next image | **A / D**, **Left / Right**, or scroll wheel |
+| Previous / next image | **Space** (next only), **A / D**, **Left / Right**, or scroll wheel |
 | First / last image | **Home / End**; **Ctrl+Left / Ctrl+Right** |
 | Zoom in / out | **+ / -** or **Ctrl+Scroll** |
 | Fit to window / 100% | **S**, **Down**, or **0** / **W** or **Up** |
@@ -94,6 +94,7 @@ Open **Settings → Viewing** for image-view layout controls:
 - **Size limits:** choose the monitor's available size or define custom minimum and maximum width and height. Custom values are in logical points.
 - **Preserve image aspect ratio:** keep the image's proportions when its size is constrained.
 - **Keep window centered:** center the window after an image-driven resize.
+- **Navigation UI elements:** independently show or hide **Previous / next side buttons** and **Previous / next beside slideshow**. The slideshow button remains visible. In fullscreen, the sidebar control sits immediately before the hamburger menu when that menu is available.
 
 To run the same fit once without enabling automatic fitting, use **View → Wrap Window Around Image** or press **Ctrl+Alt+W**. The command also only resizes a window that is neither maximized nor fullscreen.
 
@@ -110,6 +111,8 @@ Open the sidebar and choose **Browse**, **Queue**, **Favorites**, or **Info**.
 ## Masonry and Compare
 
 - Open **Masonry** from the custom-titlebar icon, the native-titlebar desktop menu, or the workspace controls to browse the current collection. It automatically scrolls to and highlights the image that was being viewed. Folder Masonry collections update when an image is moved into or out of a loaded folder, and deleted images are removed from the grid.
+- Use the **Tags** filter to combine **Favorites**, **Map data available** (embedded GPS coordinates), **System** tags, and any configured exclusion-header tags. Multiple selections use AND matching: an image must match every selected tag. These filters combine with the text search and extension filter; **Clear filters** clears all of them.
+- In the full-size map, double-click to zoom in. The compact map preview does not use this gesture.
 - Open **View → Compare** from the desktop menu bar or **Compare** from the hamburger menu. The current image fills the first pane when one is loaded; otherwise both panes start empty. Drop image files into the Compare area or choose **Add Images…** to select several files at once. Empty panes offer the same picker, and additional selected images create more panes.
 - Use **Columns** or **Rows** to change the layout. **Sync pan** and **Sync zoom** control linked movement, while the two anchors in each pane can align matching points across images.
 
@@ -158,7 +161,10 @@ Other useful settings:
 
 ## GIFs and slideshows
 
-- **Space:** play/pause a GIF; **[** slows it to 0.5×, **]** speeds it up to 2×, **P** resets to 1×.
+- **Space:** go to the next image.
+- **P:** play/pause a GIF; **O:** reset GIF playback speed to 1×.
+- **[ / ]:** slow down / speed up GIF playback.
+- The slideshow options button beside the slideshow control opens a menu with **Show Previous / next**. Turning it off hides only the Previous and Next buttons; the slideshow button remains visible.
 - **L:** toggle slideshow. Use **Settings → Navigation transitions** to configure separate manual-navigation and slideshow effects and their duration; Slideshow settings control interval, looping, motion effects, and motion strength.
 - **, / .:** decrease/increase slideshow speed.
 - **Prevent system sleep:** enabled by default during slideshow playback. Slideshow playback is not restored automatically after restarting the app.

@@ -1087,3 +1087,22 @@ fn legacy_native_padding_is_migrated_to_jpeg_viewer_theme_id() {
     );
     let _ = fs::remove_file(path);
 }
+
+
+#[test]
+fn slideshow_navigation_visibility_preference_round_trips() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("jpeg-viewer-slideshow-nav-{unique}.ini"));
+    let mut settings = AppSettings::default();
+    settings.show_slideshow_navigation_buttons = false;
+    SettingsManager::save_to_file(&path, &settings).unwrap();
+
+    let mut error = None;
+    let loaded = SettingsManager::load_from_file(&path, &mut error);
+    assert!(error.is_none());
+    assert!(!loaded.show_slideshow_navigation_buttons);
+    let _ = fs::remove_file(path);
+}

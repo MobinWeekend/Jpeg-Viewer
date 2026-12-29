@@ -70,6 +70,8 @@ pub(crate) struct WorkspaceTab {
     pub selection_mode: bool,
     pub selected: HashSet<String>,
     pub search: String,
+    /// Stable built-in or exclusion-header identifiers selected in the Masonry tag filter.
+    pub masonry_tag_filters: Vec<String>,
     pub extension_filter: String,
     /// A right-click highlight is visual context only; it is not part of the
     /// multi-selection set and does not activate selection mode.
@@ -212,6 +214,7 @@ impl WorkspaceTab {
             selection_mode: false,
             selected: HashSet::new(),
             search: String::new(),
+            masonry_tag_filters: Vec::new(),
             extension_filter: String::new(),
             context_highlight: None,
             masonry_focus_entry_id: None,

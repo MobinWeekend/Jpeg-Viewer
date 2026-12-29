@@ -21,12 +21,13 @@ The principle is simple: **better hardware should improve the experience, not de
 ## Features
 
 - **Formats & archives:** JPEG, PNG, GIF, WebP, TIFF, AVIF, HEIC, JPEG XL, SVG, HDR/EXR, camera RAW, ZIP, 7z, and RAR.
-- **Browsing & navigation:** Keyboard, mouse, and trackpad controls; zoom, pan, fullscreen, compact mode, recent files, and pinned shortcuts.
-- **Collections & queues:** Browse, Favorites, Info, and Queue sidebars; searchable Masonry grids, sorting, filtering, grouping, multi-selection, and saved viewing lists.
+- **Browsing & navigation:** Keyboard, mouse, and trackpad controls; zoom, pan, fullscreen, compact mode, configurable previous/next controls, recent files, and pinned shortcuts.
+- **Collections & queues:** Browse, Favorites, Info, and Queue sidebars; searchable Masonry grids with multi-select tag filters (Favorites, GPS map data, System tags, and exclusion headers), sorting, grouping, multi-selection, and saved viewing lists.
 - **Tabs & comparison:** Browser-style image, Masonry, and Compare tabs; synchronized zoom and pan, flexible layouts, image alignment, and floating image windows.
 - **Image editing:** Crop, resize, rotate, flip, color adjustments, undo/redo, and export.
 - **Printing & PDF:** Multi-photo page layouts, Best Fit, Masonry and Nesting, physical image sizing, margins and gaps, auto-rotation, halftone screening, live preview, and multipage PDF export.
 - **Masonry batch conversion:** Convert selected images to PNG, JPEG, WebP, TIFF, BMP, TGA, or QOI with optional aspect-ratio-preserving size limits, configurable worker threads, and flexible output destinations.
+- **Map browsing:** Open image locations on the map; double-click the full-size map to zoom in.
 - **Slideshows & playback:** Configurable intervals, playback speed, transitions, pan/zoom motion, and looping.
 - **Appearance & window management:** Light/dark themes, desktop-inspired looks, accent colors, transparency, UI scaling, automatic window sizing, and drag gestures.
 - **Performance:** Glow/OpenGL rendering by default, optional experimental WGPU, progressive mipmap uploads, virtual texturing, background decoding, preloading, configurable caching, and frame limiting.

@@ -183,6 +183,33 @@ impl ViewerApp {
         }
     }
 
+    /// Render the Previous / Slideshow / Next group with one shared visibility setting.
+    /// `gap` is used by the integrated title bar; floating toolbars pass zero.
+    pub fn navigation_slideshow_controls_ui(
+        &mut self,
+        ctx: &egui::Context,
+        ui: &mut egui::Ui,
+        gap: f32,
+    ) {
+        let show_navigation = self
+            .settings_manager
+            .get()
+            .show_slideshow_navigation_buttons;
+        if show_navigation {
+            self.navigation_previous_ui(ctx, ui);
+            if gap > 0.0 {
+                ui.add_space(gap);
+            }
+        }
+        self.slideshow_ui(ctx, ui);
+        if show_navigation {
+            if gap > 0.0 {
+                ui.add_space(gap);
+            }
+            self.navigation_next_ui(ctx, ui);
+        }
+    }
+
     /// Slideshow options row, rendered beside the navigation bar while playback is active.
     /// The second row uses the same switches and persisted controls as Settings > Slideshow.
     pub fn slideshow_speed_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {

@@ -536,7 +536,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                         .add(egui::Button::new(label).selected(only))
                         .on_hover_text("Show only photos that have GPS data");
                     let at = response.rect.left_center() + egui::vec2(13.0, 0.0);
-                    super::map::paint_map_icon(ui.painter(), at, ui.visuals().text_color());
+                    super::map::paint_map_icon(ui, at, ui.visuals().text_color());
                     if response.clicked() {
                         only = !only;
                     }

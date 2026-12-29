@@ -217,8 +217,13 @@ fn darken(image: image::DynamicImage) -> image::DynamicImage {
 #[derive(Clone, Copy)]
 enum Icon { Pin, Map, Plus, Minus, External, Close }
 
-pub(super) fn paint_map_icon(painter: &egui::Painter, center: Pos2, color: Color32) {
-    paint_icon(painter, center, Icon::Map, color);
+pub(super) fn paint_map_icon(ui: &egui::Ui, center: Pos2, color: Color32) {
+    crate::app::ui::paint_svg_icon(
+        ui,
+        Rect::from_center_size(center, vec2(16.0, 16.0)),
+        crate::app::ui::SvgIcon::Map,
+        color,
+    );
 }
 
 fn paint_icon(painter: &egui::Painter, c: Pos2, icon: Icon, color: Color32) {
@@ -302,8 +307,19 @@ fn thumbnail(entry: &ImageEntry) -> Option<image::DynamicImage> {
 }
 
 /// Draws the map and applies drag and wheel zoom. Returns each pin's position.
-fn draw_map(ui: &mut egui::Ui, rect: Rect, view: &mut View, pins: &[Coords], dir: &Path, dark: bool) -> Vec<Pos2> {
+fn draw_map(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    view: &mut View,
+    pins: &[Coords],
+    dir: &Path,
+    dark: bool,
+    zoom_on_double_click: bool,
+) -> Vec<Pos2> {
     let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+    if zoom_on_double_click && response.double_clicked() {
+        zoom_by(view, 1);
+    }
     if response.hovered() {
         let wheel = ui.input(|input| input.smooth_scroll_delta.y);
         let id = response.id.with("wheel");
@@ -442,6 +458,23 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
     let area = |id: egui::Id| {
         egui::Area::new(id).order(egui::Order::Foreground).movable(false).fade_in(false)
     };
+    // The map button is auto-sized inside an Area. Re-run the Area sizing pass
+    // when a theme changes its font metrics so its previous width is not reused.
+    let theme_identity = crate::ui_theme::active_theme_paint_tokens(ctx)
+        .map(|tokens| format!("{}:{:?}", tokens.theme_id, tokens.mode))
+        .unwrap_or_else(|| "default".to_owned());
+    let sizing_signature = format!(
+        "{theme_identity}:{:.3}:{:?}:{:?}",
+        ctx.pixels_per_point(),
+        ctx.global_style().text_styles.get(&egui::TextStyle::Button),
+        ctx.global_style().spacing.button_padding,
+    );
+    let sizing_signature_id = id.with("map_button_theme_signature");
+    let map_button_sizing_changed = ctx.data(|data| {
+        data.get_temp::<String>(sizing_signature_id)
+            .is_some_and(|previous| previous != sizing_signature)
+    });
+    ctx.data_mut(|data| data.insert_temp(sizing_signature_id, sizing_signature));
     let mut picked = None;
     let full = ctx.animate_bool_with_time(id.with("full"), view.mode == Mode::Full, 0.3);
     if full > 0.0 {
@@ -485,13 +518,16 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
         let mut lift = 0.0;
         if app.overlay_visible {
             let shown = area(id.with("button"))
+                .sizing_pass(map_button_sizing_changed)
                 .pivot(egui::Align2::RIGHT_BOTTOM)
                 .fixed_pos(corner)
                 .show(ctx, |ui| {
                     crate::app::ui::toolbar_frame(ctx).show(ui, |ui| {
-                        let response = ui.add(egui::Button::new("      Map").frame(false));
-                        let at = response.rect.left_center() + vec2(13.0, 0.0);
-                        paint_map_icon(ui.painter(), at, ui.visuals().text_color());
+                        let response = ui.add(
+                            crate::app::ui::AppButton::new("Map")
+                                .icon(crate::app::ui::SvgIcon::Map)
+                                .frame(false),
+                        );
                         if response.clicked() {
                             view.mode =
                                 if view.mode == Mode::Closed { Mode::Mini } else { Mode::Closed };
@@ -622,7 +658,7 @@ fn mini_map(ui: &mut egui::Ui, canvas: Rect, view: &mut View, here: Coords, dir:
         let (rect, _) = ui.allocate_exact_size(vec2(width, 165.0), egui::Sense::hover());
         ui.data_mut(|d| d.insert_temp(egui::Id::unique("mini_rect"), rect));
         let dark = dark_map(theme(ui.ctx(), dir), ui.visuals().dark_mode);
-        for pin in draw_map(ui, rect, view, &[here], dir, dark) {
+        for pin in draw_map(ui, rect, view, &[here], dir, dark, false) {
             let painter = ui.painter().with_clip_rect(rect);
             paint_icon(&painter, pin - vec2(0.0, 9.0), Icon::Pin, red);
         }
@@ -661,7 +697,7 @@ fn full_map(
     let pins: Vec<Coords> = photos.iter().map(|photo| photo.2).collect();
     let chosen = theme(ui.ctx(), dir);
     let dark = dark_map(chosen, ui.visuals().dark_mode);
-    let positions = draw_map(ui, rect, view, &pins, dir, dark);
+    let positions = draw_map(ui, rect, view, &pins, dir, dark, true);
     let painter = ui.painter().with_clip_rect(rect);
     let orange = Color32::from_rgb(226, 150, 115);
     let mut tooltip = None;

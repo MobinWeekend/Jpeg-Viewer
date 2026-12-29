@@ -1,4 +1,4 @@
-//! Firefox-style Home surface.
+//! Home surface for recent files and workspace shortcuts.
 use crate::app::constants::{
     BTN_HOME_SHORTCUT_HEIGHT_MULTIPLIER, BTN_HOME_SHORTCUT_WIDTH_MULTIPLIER,
 };
