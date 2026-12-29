@@ -1,25 +1,20 @@
 fn main() {
     // Re-run when UI assets or displayed toolchain/dependency versions change.
-    println!("cargo:rerun-if-changed=assets/icons");
     println!("cargo:rerun-if-changed=rust-toolchain.toml");
     println!("cargo:rerun-if-changed=Cargo.lock");
-    println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
     emit_project_versions();
 
-    #[cfg(target_os = "windows")]
-    build_windows();
-
-    #[cfg(target_os = "linux")]
-    build_linux();
-
-    #[cfg(target_os = "macos")]
-    build_macos();
+    // A build script runs on the build machine, so `cfg!(target_os)` would give
+    // that machine's OS. Cargo passes the target's OS in this variable.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        build_windows();
+    }
 }
 
-#[cfg(target_os = "windows")]
 fn build_windows() {
     let mut res = winresource::WindowsResource::new();
 
+    println!("cargo:rerun-if-changed=assets/icons/icon.ico");
     res.set_icon("assets/icons/icon.ico");
     // Document icons for the installer's file associations: resource IDs 101 and
     // up, in this order. The application icon above keeps the lowest ID.
@@ -48,18 +43,6 @@ fn build_windows() {
     res.set("ProductVersion", &version);
 
     res.compile().expect("Failed to compile Windows resources");
-}
-
-#[cfg(target_os = "linux")]
-fn build_linux() {
-    // Linux icons are installed separately by the packaging system.
-    println!("cargo:rerun-if-changed=assets/icons/icon.png");
-}
-
-#[cfg(target_os = "macos")]
-fn build_macos() {
-    println!("cargo:rerun-if-changed=packaging/macos/Info.plist");
-    println!("cargo:rerun-if-changed=packaging/macos/jpeg_viewer.icns");
 }
 
 fn emit_project_versions() {
@@ -101,10 +84,10 @@ fn locked_package_version<'a>(lockfile: &'a str, crate_name: &str) -> Option<&'a
             continue;
         }
 
-        if current_package == Some(crate_name) {
-            if let Some(version) = line.strip_prefix("version = ") {
-                return Some(version.trim_matches('"'));
-            }
+        if current_package == Some(crate_name)
+            && let Some(version) = line.strip_prefix("version = ")
+        {
+            return Some(version.trim_matches('"'));
         }
     }
 
