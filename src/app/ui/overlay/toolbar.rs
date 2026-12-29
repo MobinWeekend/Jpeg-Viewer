@@ -187,8 +187,8 @@ pub fn render_top_toolbar(
                     let hamburger_is_in_tab_strip = this.workspace_tab_strip_hosts_hamburger(ctx);
                     let show_hamburger =
                         !hamburger_is_in_tab_strip && !crate::app::ui::uses_desktop_menu_bar(ctx);
-                    if fullscreen && show_hamburger {
-                        this.sidebar_drawer_ui(ctx, ui);
+                    if super::toolbar_needs_sidebar_toggle(this, ctx) {
+                        super::render_header_sidebar_toggle(this, ui);
                     }
                     if show_hamburger {
                         this.render_hamburger_ui(ui);
@@ -263,7 +263,6 @@ pub fn render_bottom_toolbar(
     if custom_titlebar_navigation
         && !crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
         && !app.is_gif
-        && !app.slideshow_enabled
     {
         return;
     }
@@ -304,11 +303,6 @@ pub fn render_bottom_toolbar(
             content_width,
             |this, ui, budget, _row_start| {
                 ui.vertical(|ui| {
-                    if this.slideshow_enabled {
-                        render_slideshow_options_row(this, ctx, ui);
-                        ui.separator();
-                    }
-
                     if custom_titlebar_navigation {
                         ui.horizontal_centered(|ui| {
                             // Measure from the beginning of THIS row.
@@ -452,27 +446,11 @@ pub fn render_positioned_toolbar(
                                 );
                             },
                         );
-                        if app.slideshow_enabled && !app.image_entries.is_empty() {
-                            ui.separator();
-                            render_slideshow_options_row(app, ctx, ui);
-                        }
                     });
                 } else {
                     // A plain vertical layout lets each row keep its natural width;
                     // the Area's center anchor positions the resulting content block.
                     ui.vertical(|ui| {
-                        if app.slideshow_enabled
-                            && crate::ui_theme::active_theme_paint_tokens(ctx).is_some_and(
-                                |tokens| {
-                                    tokens.toolbar_slideshow_position
-                                    == crate::ui_theme::ThemeToolbarSlideshowPosition::BeforePrimary
-                                },
-                            )
-                            && !app.image_entries.is_empty()
-                        {
-                            render_slideshow_options_row_intrinsic(app, ctx, ui);
-                            ui.separator();
-                        }
                         render_positioned_primary_row(
                             app,
                             ctx,
@@ -483,18 +461,6 @@ pub fn render_positioned_toolbar(
                             placement,
                             content_width,
                         );
-                        if app.slideshow_enabled
-                            && crate::ui_theme::active_theme_paint_tokens(ctx).is_none_or(
-                                |tokens| {
-                                    tokens.toolbar_slideshow_position
-                                    == crate::ui_theme::ThemeToolbarSlideshowPosition::AfterPrimary
-                                },
-                            )
-                            && !app.image_entries.is_empty()
-                        {
-                            ui.separator();
-                            render_slideshow_options_row_intrinsic(app, ctx, ui);
-                        }
                     });
                 }
             });
@@ -523,8 +489,8 @@ fn render_full_width_primary_row(
     let show_hamburger = !hamburger_is_in_tab_strip
         && (native_window_titlebar || fullscreen)
         && !crate::app::ui::uses_desktop_menu_bar(ctx);
-    if fullscreen && show_hamburger {
-        app.sidebar_drawer_ui(ctx, ui);
+    if super::toolbar_needs_sidebar_toggle(app, ctx) {
+        super::render_header_sidebar_toggle(app, ui);
     }
     if show_hamburger {
         app.render_hamburger_ui(ui);
@@ -580,39 +546,6 @@ fn render_full_width_primary_row(
     }
 }
 
-fn render_slideshow_options_row_intrinsic(
-    app: &mut ViewerApp,
-    ctx: &egui::Context,
-    ui: &mut egui::Ui,
-) {
-    // Slideshow settings contain several controls. Let them wrap instead of
-    // extending beyond the centered toolbar or being clipped at narrower widths.
-    slideshow_options_frame(ui, |row| app.slideshow_speed_ui(ctx, row));
-}
-
-fn render_slideshow_options_row(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui) {
-    // The original JPEG Viewer layout has a narrower, floating toolbar than the
-    // theme-positioned layouts. Wrap controls directly in the available region so
-    // the content determines the height instead of reserving a zero-height row.
-    slideshow_options_frame(ui, |row| app.slideshow_speed_ui(ctx, row));
-}
-
-fn slideshow_options_frame(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
-    let visuals = ui.visuals().clone();
-    egui::Frame::new()
-        .fill(visuals.faint_bg_color)
-        .stroke(egui::Stroke::new(
-            0.8,
-            visuals.widgets.noninteractive.bg_stroke.color,
-        ))
-        .corner_radius(crate::ui_theme::toolbar_corner_radius(ui.ctx()))
-        .inner_margin(egui::Margin::symmetric(8, 6))
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.horizontal_wrapped(content);
-        });
-}
-
 fn render_positioned_primary_row(
     app: &mut ViewerApp,
     ctx: &egui::Context,
@@ -624,6 +557,8 @@ fn render_positioned_primary_row(
     width_budget: f32,
 ) {
     ui.horizontal_centered(|ui| {
+        // One gap between every control; uneven separators are not used here.
+        ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { 8.0 };
         let row_start = ui.next_widget_position().x;
         let has_images = !app.image_entries.is_empty();
         let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
@@ -638,8 +573,8 @@ fn render_positioned_primary_row(
                     || !ultra_compact
                     || !has_images)
         };
-        if fullscreen && has_hamburger {
-            app.sidebar_drawer_ui(ctx, ui);
+        if super::toolbar_needs_sidebar_toggle(app, ctx) {
+            super::render_header_sidebar_toggle(app, ui);
         }
         if has_hamburger {
             app.render_hamburger_ui(ui);
@@ -663,10 +598,6 @@ fn render_positioned_primary_row(
         }
 
         if has_images {
-            if has_hamburger || has_images {
-                separator(ui, if compact { 8.0 } else { 1.0 });
-            }
-
             // The primary navigation trio remains available even when sidebars
             // leave a narrow central view. Optional controls are progressively
             // omitted rather than forcing the overlay outside the main viewport.
@@ -674,7 +605,6 @@ fn render_positioned_primary_row(
 
             let narrow_view = width_budget < 280.0;
             if !ultra_compact && !narrow_view {
-                separator(ui, if compact { 8.0 } else { 1.0 });
                 app.zoom_out_ui(ctx, ui);
                 app.zoom_text(ctx, ui);
                 app.zoom_in_ui(ctx, ui);
@@ -682,14 +612,12 @@ fn render_positioned_primary_row(
             }
 
             if app.is_gif && !auto_compact_for_toolbar(compact, ultra_compact) && !narrow_view {
-                separator(ui, if compact { 8.0 } else { 1.0 });
                 app.gif_controls_ui(ui);
             }
 
             if width_budget >= 340.0
                 && crate::ui_theme::navigation_metadata_enabled(app.settings_manager.get(), ctx)
             {
-                separator(ui, 1.0);
                 let consumed = (ui.next_widget_position().x - row_start).max(0.0);
                 app.file_metadata_button_with_width(ui, (width_budget - consumed).max(0.0));
             }

@@ -30,7 +30,7 @@ pub fn update_overlay_visibility(app: &mut ViewerApp, ctx: &egui::Context) {
     }
 
     let settings = app.settings_manager.get().clone();
-    if !crate::ui_theme::navigation_auto_hide_enabled(&settings, ctx) {
+    if !app.navigation_auto_hides(ctx) {
         set_visible(app, ctx, true);
         ctx.set_cursor_icon(egui::CursorIcon::Default);
         return;

@@ -320,6 +320,8 @@ pub struct ThemePaintTokens {
     /// Active variant's generic button style. Classic buttons keep their regular
     /// themed surfaces; other styles use the transparent accent-only chrome treatment.
     pub button_style: ThemeButtonStyle,
+    // Part of the theme file format; no painter reads it at present.
+    #[allow(dead_code)]
     pub widget_border_style: ThemeBorderStyle,
     pub button_border_style: ThemeBorderStyle,
     pub bevel: Option<ThemeBevelPalette>,

@@ -9,6 +9,11 @@
 ### COSMIC and GNOME themes
 - Image info button, image counter and the previous/next buttons beside slideshow are off by default; previous/next side buttons are on. Explicit user choices still win.
 - Previous / next side buttons are slimmer, sit closer to the edges and no longer jump while the window is resized. Fitted images leave room for them.
+- Side buttons sit 8 px from the edges, and the floating toolbar has a gap below the title or menu bar and even spacing.
+- Wrapping the window around the image measures the real window chrome for any theme, respects UI scale and the OS frame, and keeps a 72 px monitor edge padding by default.
+- One sidebar toggle, placed before the menu button; the sidebar header button and edge handle are gone.
+- The Masonry Tags filter is a drop-down like its neighbours.
+- Slideshow: the options row is replaced by a pop-up next to Pause (time per photo in seconds, loop, order, motion). Controls fade during playback unless auto-hide is set to Off.
 - Fitted images only leave room for navigation that stays on screen. When it auto-hides (user or theme setting, and in fullscreen) no room is reserved.
 - A fullscreen toggle follows the zoom controls while the desktop menu bar is enabled.
 

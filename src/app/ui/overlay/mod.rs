@@ -11,6 +11,7 @@ pub use toolbar::toolbar_frame;
 pub use visibility::update_overlay_visibility; // used by hardcoded_input
 // render_overlay_ui is defined below and is already public.
 
+use crate::app::constants::BTN_GSIZE;
 use crate::app::types::ViewerApp;
 use eframe::egui;
 
@@ -83,30 +84,6 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
         return;
     }
 
-    // The titlebar owns the sidebar toggle both when navigation is integrated
-    // there and when a theme places its desktop menu in that same row (COSMIC,
-    // GNOME, and similar layouts). Fullscreen toolbar/tab-strip rows own it when
-    // they also show the hamburger; otherwise keep the edge handle as a fallback.
-    let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-    let titlebar_hosts_sidebar = !native_window_titlebar
-        && !fullscreen
-        && (custom_titlebar || crate::app::ui::desktop_menu_bar_in_custom_titlebar(app, ctx));
-    let fullscreen_has_navigation_menu = app.workspace_tab_strip_hosts_hamburger(ctx)
-        || !app.active_workspace_hides_image_navigation();
-    // Masonry and Compare put these controls in their own header row.
-    // A desktop menu bar, or the title bar holding it, has the sidebar button.
-    if !desktop_menu_bar
-        && !has_workspace_header(app)
-        && should_render_sidebar_drawer_button(
-            native_window_titlebar,
-            fullscreen,
-            titlebar_hosts_sidebar,
-            fullscreen_has_navigation_menu,
-        )
-    {
-        render_sidebar_drawer_button(app, ctx);
-    }
-
     let is_fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     let menu_offset_y = if placement == "full_width_top" {
         let base = if is_fullscreen && app.workspace_tab_strip_visible(ctx) {
@@ -167,7 +144,6 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
                 egui::pos2(central_left + MENU_OFFSET, menu_offset_y),
             );
         } else if !custom_titlebar
-            && !is_fullscreen
             && !desktop_menu_bar
             && !app.workspace_tab_strip_hosts_hamburger(ctx)
         {
@@ -360,21 +336,23 @@ fn render_main_surface_navigation_controls(
     let unframed_custom_titlebar =
         !crate::app::ui::uses_native_titlebar(app.settings_manager.get());
 
+    let sidebar = toolbar_needs_sidebar_toggle(app, ctx);
     egui::Area::new(egui::Id::unique("main_surface_navigation_controls"))
         .order(egui::Order::Foreground)
         .fixed_pos(position)
         .constrain_to(crate::app::ui::main_window_surface_rect(ctx))
         .show(ctx, |ui| {
             if unframed_custom_titlebar {
-                render_main_surface_navigation_row(app, ui);
+                render_main_surface_navigation_row(app, ui, sidebar);
             } else {
-                toolbar::toolbar_frame_mode(ctx, true)
-                    .show(ui, |ui| render_main_surface_navigation_row(app, ui));
+                toolbar::toolbar_frame_mode(ctx, true).show(ui, |ui| {
+                    render_main_surface_navigation_row(app, ui, sidebar)
+                });
             }
         });
 }
 
-fn render_main_surface_navigation_row(app: &mut ViewerApp, ui: &mut egui::Ui) {
+fn render_main_surface_navigation_row(app: &mut ViewerApp, ui: &mut egui::Ui, sidebar: bool) {
     let base_foreground = ui.visuals().text_color();
     let accent = crate::ui_theme::main_accent_color(ui.ctx());
     let hover_mix = crate::ui_theme::active_theme_paint_tokens(ui.ctx())
@@ -382,11 +360,15 @@ fn render_main_surface_navigation_row(app: &mut ViewerApp, ui: &mut egui::Ui) {
         .unwrap_or(0.38);
     crate::ui_theme::apply_accent_foreground_hover(ui, base_foreground, accent, hover_mix);
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if sidebar {
+            render_header_sidebar_toggle(app, ui);
+        }
         app.render_hamburger_ui(ui);
         if app.masonry_toggle_available() {
             let active =
                 app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Masonry;
-            let toggle = crate::app::ui::masonry_toggle_button(ui, active, true, 30.0)
+            let toggle = crate::app::ui::masonry_toggle_button(ui, active, true, BTN_GSIZE)
                 .on_hover_text(if active {
                     "Return to Viewer"
                 } else {
@@ -453,16 +435,12 @@ pub fn render_masonry_header(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui:
         })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                toolbar::toolbar_frame_mode(ctx, true).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if sidebar {
-                            render_header_sidebar_toggle(app, ui);
-                        }
-                        if navigation {
-                            render_main_surface_navigation_row(app, ui);
-                        }
-                    });
-                });
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if navigation {
+                    render_main_surface_navigation_row(app, ui, sidebar);
+                } else {
+                    render_header_sidebar_toggle(app, ui);
+                }
             });
         });
 }
@@ -482,20 +460,24 @@ pub fn render_compare_header_controls(app: &mut ViewerApp, ui: &mut egui::Ui, ct
     }
 }
 
+/// Whether an in-view toolbar has to offer the sidebar toggle, because no menu
+/// bar, title bar or tab strip already does.
+fn toolbar_needs_sidebar_toggle(app: &ViewerApp, ctx: &egui::Context) -> bool {
+    let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+    let titlebar_has_sidebar = !fullscreen
+        && !crate::app::ui::uses_native_titlebar(app.settings_manager.get())
+        && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx);
+    !crate::app::ui::uses_desktop_menu_bar(ctx)
+        && !titlebar_has_sidebar
+        && !app.workspace_tab_strip_hosts_hamburger(ctx)
+}
+
+/// The sidebar toggle, shaped like the menu button it precedes.
 fn render_header_sidebar_toggle(app: &mut ViewerApp, ui: &mut egui::Ui) {
     let open = app.settings_manager.get().show_file_sidebar;
-    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(30.0), egui::Sense::click());
-    if response.hovered() || open {
-        let visuals = &ui.visuals().widgets;
-        let fill = if response.hovered() {
-            visuals.hovered.weak_bg_fill
-        } else {
-            visuals.inactive.weak_bg_fill
-        };
-        let radius = crate::ui_theme::square_corner_radius(ui.ctx());
-        ui.painter().rect_filled(rect, radius, fill);
-    }
-    crate::app::ui::helpers::paint_sidebar_drawer_icon(ui, rect, !open);
+    let response = ui.add(egui::Button::new("").min_size(egui::vec2(BTN_GSIZE * 1.4, BTN_GSIZE)));
+    let icon = egui::Rect::from_center_size(response.rect.center(), egui::Vec2::splat(BTN_GSIZE));
+    crate::app::ui::helpers::paint_sidebar_drawer_icon(ui, icon, !open);
     let response = response.on_hover_text(if open {
         "Hide sidebar (F3)"
     } else {
@@ -507,87 +489,6 @@ fn render_header_sidebar_toggle(app: &mut ViewerApp, ui: &mut egui::Ui) {
         });
         ui.ctx().request_repaint();
     }
-}
-
-fn render_sidebar_drawer_button(app: &mut ViewerApp, ctx: &egui::Context) {
-    const DRAWER_WIDTH: f32 = 26.0;
-    const DRAWER_HEIGHT: f32 = 48.0;
-
-    let sidebar_open = app.settings_manager.get().show_file_sidebar;
-    let surface_rect = crate::app::ui::main_window_surface_rect(ctx);
-    let viewport_size = surface_rect.size();
-    // Closed: flush with the main surface edge. Open: flush with the inner/right edge of
-    // the left sidebar so the same affordance closes the drawer.
-    let x = if sidebar_open {
-        (app.sidebar_actual_width - DRAWER_WIDTH).max(0.0)
-    } else {
-        0.0
-    };
-    let y = (viewport_size.y * 0.25 - DRAWER_HEIGHT * 0.5).max(0.0);
-
-    egui::Area::new(egui::Id::unique("sidebar_drawer_handle"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(surface_rect.min + egui::vec2(x, y))
-        .constrain_to(surface_rect)
-        .show(ctx, |ui| {
-            let (rect, response) = ui.allocate_exact_size(
-                egui::vec2(DRAWER_WIDTH, DRAWER_HEIGHT),
-                egui::Sense::click(),
-            );
-            let visuals = ui.visuals().clone();
-            let tokens = crate::ui_theme::active_theme_paint_tokens(ctx);
-            let fill = tokens
-                .as_ref()
-                .map(|tokens| match tokens.sidebar_background {
-                    crate::ui_theme::external::ThemeSidebarBackground::Panel => {
-                        tokens.palette_panel
-                    }
-                    crate::ui_theme::external::ThemeSidebarBackground::MainView => {
-                        let settings = app.settings_manager.get();
-                        crate::ui_theme::main_view_surface_color(
-                            ctx,
-                            &settings.main_view_background,
-                            settings.main_view_background_opacity,
-                        )
-                    }
-                })
-                .unwrap_or(visuals.panel_fill);
-            let radius = crate::ui_theme::square_corner_radius(ui.ctx());
-            ui.painter().rect_filled(rect, radius, fill);
-            let border_style = tokens
-                .as_ref()
-                .map(|tokens| tokens.widget_border_style)
-                .unwrap_or(crate::ui_theme::ThemeBorderStyle::Solid);
-            match border_style {
-                crate::ui_theme::ThemeBorderStyle::None => {}
-                crate::ui_theme::ThemeBorderStyle::Beveled
-                    if tokens.as_ref().is_some_and(|tokens| tokens.bevel.is_some()) =>
-                {
-                    crate::ui_theme::paint_theme_bevel(ui, rect, sidebar_open);
-                }
-                crate::ui_theme::ThemeBorderStyle::Beveled
-                | crate::ui_theme::ThemeBorderStyle::Solid => {
-                    ui.painter().rect_stroke(
-                        rect,
-                        radius,
-                        egui::Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-            }
-            crate::app::ui::helpers::paint_sidebar_drawer_icon(ui, rect, !sidebar_open);
-            let response = response.on_hover_text(if sidebar_open {
-                "Hide sidebar (F3)"
-            } else {
-                "Show sidebar (F3)"
-            });
-            if response.clicked() {
-                let _ = app.settings_manager.update(|settings| {
-                    settings.show_file_sidebar = !sidebar_open;
-                });
-                ctx.request_repaint();
-            }
-        });
 }
 
 fn render_hamburger_menu(app: &mut ViewerApp, ctx: &egui::Context, placement: &str) {
@@ -636,11 +537,11 @@ fn get_menu_offset_y(app: &ViewerApp, ctx: &egui::Context) -> f32 {
         let base = if crate::app::ui::uses_desktop_menu_bar(ctx) {
             // Use the sum of the actually rendered top rows; inline menu/titlebar
             // mode is counted only once by desktop_menu_bar_height().
-            crate::app::ui::desktop_menu_bar_height(ctx) + 2.0
+            crate::app::ui::desktop_menu_bar_height(ctx) + MENU_OFFSET
         } else if crate::app::ui::uses_native_titlebar(&app.settings_manager.settings) {
             MENU_OFFSET
         } else {
-            crate::app::ui::custom_titlebar_height(ctx) + (MENU_OFFSET / 2.0)
+            crate::app::ui::custom_titlebar_height(ctx) + MENU_OFFSET
         };
         base + (if app.workspace_tab_strip_visible(ctx) {
             44.0

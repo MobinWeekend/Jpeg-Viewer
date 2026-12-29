@@ -10,7 +10,7 @@ pub use adapter::{
     ThemeCaptionButtonStyle, ThemeContextMenuBorderStyle, ThemeContextMenuStyle, ThemeCornerRadii,
     ThemeCornerRadiusOverrides, ThemeDensity, ThemeFitWindowPadding, ThemeMenuBarStyle,
     ThemeMenuMetrics, ThemeSidebarBackground, ThemeSliderStyle, ThemeSwitchStyle, ThemeTabStyle,
-    ThemeTitlebarStyle, ThemeToolbarShadowStyle, ThemeToolbarSlideshowPosition, ThemeToolbarStyle,
+    ThemeTitlebarStyle, ThemeToolbarShadowStyle,  ThemeToolbarStyle,
     active_resolved_theme, active_theme_paint_tokens, apply_resolved_theme,
     ensure_theme_text_contrast, merge_theme_font_assets,
 };

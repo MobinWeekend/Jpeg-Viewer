@@ -10,9 +10,9 @@ use eframe::egui;
 /// Gap between a button and the edge of the view.
 pub(crate) const EDGE_GAP: f32 = 6.0;
 pub(crate) const THICKNESS: f32 = 32.0;
-/// The previous/next image buttons are slimmer and hug the view edges.
+/// The previous/next image buttons are slimmer and sit near the view edges.
 pub(crate) const SIDE_THICKNESS: f32 = 22.0;
-pub(crate) const SIDE_GAP: f32 = 2.0;
+pub(crate) const SIDE_GAP: f32 = 8.0;
 /// Width a fitted image leaves free on each side for those buttons: the gap,
 /// the button with its border, and a little breathing room.
 pub(crate) const SIDE_RESERVE: f32 = SIDE_GAP + SIDE_THICKNESS + 8.0;

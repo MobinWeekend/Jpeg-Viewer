@@ -399,14 +399,16 @@ impl ViewerApp {
             let image_viewport_rect =
                 fitted_image_viewport_rect(available_rect, ctx, &settings, self.zoom);
             let reserve = self.navigation_overlay_reserve(ctx);
-            // Refit a fitted image when controls appear or go away, such as once
-            // folder indexing finds more images to navigate to.
-            let reserve_id = egui::Id::unique("main_view_overlay_reserve");
-            let previous_reserve = ctx.data(|data| data.get_temp::<[f32; 4]>(reserve_id));
-            if previous_reserve.is_some_and(|previous| previous != reserve) && !self.b_zoom_used {
+            // Refit a fitted image when its room changes without a window resize:
+            // the sidebar opening, or controls appearing once folder indexing
+            // finds more images to navigate to.
+            let room_id = egui::Id::unique("main_view_fit_room");
+            let room = (available_rect.size(), reserve);
+            let previous = ctx.data(|data| data.get_temp::<(egui::Vec2, [f32; 4])>(room_id));
+            if previous.is_some_and(|previous| previous != room) && !self.b_zoom_used {
                 self.b_fit_to_window = true;
             }
-            ctx.data_mut(|data| data.insert_temp(reserve_id, reserve));
+            ctx.data_mut(|data| data.insert_temp(room_id, room));
             let image_fit_rect = overlay_clear_rect(available_rect, image_viewport_rect, reserve);
             ctx.data_mut(|data| data.insert_temp(image_fit_rect_id(), image_fit_rect));
             // Theme padding and user adjustments must not extend the image
@@ -572,6 +574,15 @@ impl ViewerApp {
                         self.calculate_fit_zoom(texture_size, image_viewport_rect, image_fit_rect);
                     }
                     self.b_fit_to_window = false;
+                    // Padding differs between 1:1 and scaled images, so fit once more
+                    // when the new zoom picks a different rectangle.
+                    if self.view_transform_animation.is_none()
+                        && fitted_image_viewport_rect(available_rect, ctx, &settings, self.zoom)
+                            != image_viewport_rect
+                    {
+                        self.b_fit_to_window = true;
+                        ctx.request_repaint();
+                    }
                 }
                 if self.view_transform_animation.is_none() {
                     self.clamp_pan_to_viewport(image_viewport_rect, texture_size);
@@ -702,6 +713,15 @@ impl ViewerApp {
                     self.calculate_fit_zoom(texture_size, image_viewport_rect, image_fit_rect);
                 }
                 self.b_fit_to_window = false;
+                // Padding differs between 1:1 and scaled images, so fit once more
+                // when the new zoom picks a different rectangle.
+                if self.view_transform_animation.is_none()
+                    && fitted_image_viewport_rect(available_rect, ctx, &settings, self.zoom)
+                        != image_viewport_rect
+                {
+                    self.b_fit_to_window = true;
+                    ctx.request_repaint();
+                }
             }
             let crop_selection_owns_view = self.show_edit_menu
                 && self.crop_tool_active

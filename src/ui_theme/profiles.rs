@@ -59,6 +59,24 @@ pub fn resolve_main_ui_placement(preference: &str, ctx: &egui::Context) -> &'sta
     }
 }
 
+/// Whether the user, or failing that the theme, explicitly keeps navigation on
+/// screen. "Automatic" is not a request to keep it.
+pub fn navigation_kept_on_screen(
+    settings: &crate::settings::AppSettings,
+    ctx: &egui::Context,
+) -> bool {
+    match settings.navigation_ui_auto_hide_preference.as_str() {
+        "off" => true,
+        "on" => false,
+        _ => {
+            super::preferences::active_theme_feature_preferences(ctx)
+                .navigation_auto_hide
+                .as_deref()
+                == Some("off")
+        }
+    }
+}
+
 /// Resolve the three-state auto-hide preference. In Automatic mode, auto-hide is
 /// disabled for non-native toolbar placements so controls remain available in
 /// their theme-selected header/footer position.

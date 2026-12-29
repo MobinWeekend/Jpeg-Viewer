@@ -11,7 +11,7 @@ pub(crate) mod external;
 pub(crate) use external::{
     ThemeBorderStyle, ThemeCaptionButtonStyle, ThemeCornerRadiusOverrides, ThemeFitWindowPadding,
     ThemeMenuBarStyle, ThemeTabStyle, ThemeTitlebarStyle, ThemeToolbarShadowStyle,
-    ThemeToolbarSlideshowPosition, active_theme_icon_texture, active_theme_paint_tokens,
+    active_theme_icon_texture, active_theme_paint_tokens,
     active_theme_preview_texture, apply_resolved_theme, ensure_theme_text_contrast,
     merge_theme_font_assets, paint_theme_surface_texture,
 };
@@ -138,7 +138,7 @@ pub use preferences::{
     workspace_tabs_in_titlebar_enabled,
 };
 pub use profiles::{
-    current_look_profile, effective_theme_preference, navigation_auto_hide_enabled,
+    current_look_profile, effective_theme_preference, navigation_auto_hide_enabled, navigation_kept_on_screen,
     resolve_look_profile, resolve_main_ui_placement, set_look_profile,
 };
 pub use style::apply_polished_style_with_options;

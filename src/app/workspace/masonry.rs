@@ -164,64 +164,70 @@ fn masonry_tag_filter_button(
     } else {
         format!("Tags ({selected_count})")
     };
-    let button = ui.add(
-        crate::app::ui::AppButton::new(label)
-            .icon(crate::app::ui::SvgIcon::Inspect)
-            .selected(selected_count > 0),
-    );
     let mut changed = false;
-    egui::Popup::menu(&button).show(|menu| {
-        menu.set_min_width(230.0);
-        menu.label(
-            egui::RichText::new("Match all selected tags")
-                .small()
-                .weak(),
-        );
-        if !filters.is_empty() && menu.button("Clear selected tags").clicked() {
-            filters.clear();
-            changed = true;
-        }
-        menu.separator();
-        for (key, label) in [
-            ("favorite", "Favorites"),
-            ("map-data", "Map data available"),
-        ] {
-            let selected = tag_filter_key_is_selected(filters, key);
-            if menu.selectable_label(selected, label).clicked() {
-                toggle_tag_filter(filters, key.to_owned());
+    egui::ComboBox::from_id_salt("masonry_tags")
+        .selected_text((
+            crate::app::ui::icon_atom(crate::app::ui::SvgIcon::Inspect),
+            label,
+        ))
+        // Several tags can be picked in one visit.
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |menu| {
+            menu.set_min_width(230.0);
+            menu.label(
+                egui::RichText::new("Match all selected tags")
+                    .small()
+                    .weak(),
+            );
+            if !filters.is_empty() && menu.button("Clear selected tags").clicked() {
+                filters.clear();
                 changed = true;
             }
-        }
-        menu.separator();
-        menu.label(egui::RichText::new("Tags").strong());
-        let system_selected = tag_filter_key_is_selected(filters, "system");
-        menu.horizontal(|row| {
-            let (dot, _) = row.allocate_exact_size(egui::vec2(12.0, 16.0), egui::Sense::hover());
-            row.painter()
-                .circle_filled(dot.center(), 4.5, egui::Color32::from_rgb(138, 138, 138));
-            if row.selectable_label(system_selected, "System").clicked() {
-                toggle_tag_filter(filters, "system".to_owned());
-                changed = true;
+            menu.separator();
+            for (key, label) in [
+                ("favorite", "Favorites"),
+                ("map-data", "Map data available"),
+            ] {
+                let selected = tag_filter_key_is_selected(filters, key);
+                if menu.selectable_label(selected, label).clicked() {
+                    toggle_tag_filter(filters, key.to_owned());
+                    changed = true;
+                }
             }
-        });
-        for (id, name, color, _) in headers {
-            let key = format!("header:{id}");
-            let selected = tag_filter_key_is_selected(filters, &key);
+            menu.separator();
+            menu.label(egui::RichText::new("Tags").strong());
+            let system_selected = tag_filter_key_is_selected(filters, "system");
             menu.horizontal(|row| {
-                let color = egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
                 let (dot, _) =
                     row.allocate_exact_size(egui::vec2(12.0, 16.0), egui::Sense::hover());
-                row.painter().circle_filled(dot.center(), 4.5, color);
-                if row.selectable_label(selected, name).clicked() {
-                    toggle_tag_filter(filters, key.clone());
+                row.painter().circle_filled(
+                    dot.center(),
+                    4.5,
+                    egui::Color32::from_rgb(138, 138, 138),
+                );
+                if row.selectable_label(system_selected, "System").clicked() {
+                    toggle_tag_filter(filters, "system".to_owned());
                     changed = true;
                 }
             });
-        }
-        if headers.is_empty() {
-            menu.label(egui::RichText::new("No custom tags are defined.").weak());
-        }
-    });
+            for (id, name, color, _) in headers {
+                let key = format!("header:{id}");
+                let selected = tag_filter_key_is_selected(filters, &key);
+                menu.horizontal(|row| {
+                    let color = egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
+                    let (dot, _) =
+                        row.allocate_exact_size(egui::vec2(12.0, 16.0), egui::Sense::hover());
+                    row.painter().circle_filled(dot.center(), 4.5, color);
+                    if row.selectable_label(selected, name).clicked() {
+                        toggle_tag_filter(filters, key.clone());
+                        changed = true;
+                    }
+                });
+            }
+            if headers.is_empty() {
+                menu.label(egui::RichText::new("No custom tags are defined.").weak());
+            }
+        });
     changed
 }
 

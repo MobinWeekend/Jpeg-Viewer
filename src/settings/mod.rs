@@ -463,7 +463,7 @@ impl Default for AppSettings {
             image_fit_mode: "big_only".to_string(),
             fit_window_to_image: false,
             fit_window_limit: "monitor".to_string(),
-            fit_window_monitor_offset: 64.0,
+            fit_window_monitor_offset: 72.0,
             fit_window_min_width: 512.0,
             fit_window_max_width: 1600.0,
             fit_window_min_height: 512.0,

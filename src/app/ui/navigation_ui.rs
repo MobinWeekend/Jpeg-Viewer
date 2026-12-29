@@ -200,6 +200,9 @@ impl ViewerApp {
             }
         }
         self.slideshow_ui(ctx, ui);
+        if self.slideshow_enabled {
+            self.slideshow_options_button_ui(ctx, ui);
+        }
         if show_navigation {
             if gap > 0.0 {
                 ui.add_space(gap);
@@ -208,23 +211,38 @@ impl ViewerApp {
         }
     }
 
-    /// Slideshow options row, rendered beside the navigation bar while playback is active.
-    /// The second row uses the same switches and persisted controls as Settings > Slideshow.
-    pub fn slideshow_speed_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+    /// Button beside Pause that opens the playback settings, so that they do
+    /// not take room over the picture until asked for.
+    fn slideshow_options_button_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let button = ui
+            .add_themed_button(egui::Button::new("").min_size(self.btn_size_small()))
+            .on_hover_text("Slideshow options");
+        paint_navigation_icon(ui, &button, SvgIcon::Settings);
+        egui::Popup::menu(&button)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|menu| self.slideshow_options_ui(ctx, menu));
+    }
+
+    /// Playback settings. Choices are listed in place rather than in drop-downs,
+    /// which would close the pop-up that holds them.
+    fn slideshow_options_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         use crate::imaging::sort::SortMethod;
 
-        let interval_ms = self.slideshow_interval.as_millis().max(500) as u64;
-        let mut photos_per_min = ((60_000.0 / interval_ms as f64).round() as i32).clamp(1, 120);
+        ui.set_width(260.0);
+        ui.label(egui::RichText::new("Slideshow").strong());
 
-        ui.label(egui::RichText::new("Photos/min").size(scaled_text_size(ui.ctx(), 12.0)));
-        let speed_edit = ui.add_sized(
-            egui::vec2(58.0, ui.spacing().interact_size.y),
-            egui::DragValue::new(&mut photos_per_min)
-                .range(1..=120)
-                .speed(1),
-        );
-        if speed_edit.changed() {
-            let interval_ms = (60_000_u64 / photos_per_min.clamp(1, 120) as u64).clamp(500, 60_000);
+        ui.add_space(4.0);
+        let mut seconds = self.slideshow_interval.as_millis().max(500) as f32 / 1000.0;
+        ui.label(format!("Time per photo: {seconds:.1} s"));
+        let time = egui::Slider::new(&mut seconds, 0.5..=60.0)
+            .logarithmic(true)
+            .show_value(false);
+        if ui
+            .add(crate::ui_theme::BorderedSlider::new(time))
+            .on_hover_text("Also adjustable with , and .")
+            .changed()
+        {
+            let interval_ms = ((seconds * 1000.0).round() as u64).clamp(500, 60_000);
             self.slideshow_interval = std::time::Duration::from_millis(interval_ms);
             self.slideshow_last_advance = std::time::Instant::now();
             let _ = self.settings_manager.update(|settings| {
@@ -232,27 +250,6 @@ impl ViewerApp {
             });
         }
 
-        let slower_button = ui
-            .add_themed_button(
-                egui::Button::new(egui::RichText::new("−").size(scaled_text_size(ui.ctx(), 16.0)))
-                    .min_size(self.btn_size_medium()),
-            )
-            .on_hover_text("Fewer photos per minute");
-        if slower_button.clicked() {
-            self.handle_command(ctx, ViewerCommand::SlideshowSpeedDown);
-        }
-
-        let faster_button = ui
-            .add_themed_button(
-                egui::Button::new(egui::RichText::new("+").size(scaled_text_size(ui.ctx(), 16.0)))
-                    .min_size(self.btn_size_medium()),
-            )
-            .on_hover_text("More photos per minute");
-        if faster_button.clicked() {
-            self.handle_command(ctx, ViewerCommand::SlideshowSpeedUp);
-        }
-
-        ui.separator();
         let mut loop_enabled = self.slideshow_loop;
         if crate::ui_theme::switch(ui, &mut loop_enabled, "Loop") {
             self.slideshow_loop = loop_enabled;
@@ -262,31 +259,20 @@ impl ViewerApp {
         }
 
         ui.separator();
+        ui.label("Order");
         let mut selected_sort = self.sort_method;
-        let sort_label = match selected_sort {
-            SortMethod::Natural => "Natural",
-            SortMethod::DateNewest => "Newest",
-            SortMethod::DateOldest => "Oldest",
-            SortMethod::SizeLargest => "Largest first",
-            SortMethod::SizeSmallest => "Smallest first",
-            SortMethod::Shuffle => "Shuffle",
-        };
-        ui.label("Sort:");
-        egui::ComboBox::from_id_salt("slideshow_sort_method")
-            .selected_text(sort_label)
-            .width(112.0)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut selected_sort, SortMethod::Natural, "Natural");
-                ui.selectable_value(&mut selected_sort, SortMethod::DateNewest, "Newest");
-                ui.selectable_value(&mut selected_sort, SortMethod::DateOldest, "Oldest");
-                ui.selectable_value(&mut selected_sort, SortMethod::SizeLargest, "Largest first");
-                ui.selectable_value(
-                    &mut selected_sort,
-                    SortMethod::SizeSmallest,
-                    "Smallest first",
-                );
-                ui.selectable_value(&mut selected_sort, SortMethod::Shuffle, "Shuffle");
-            });
+        ui.horizontal_wrapped(|ui| {
+            for (method, label) in [
+                (SortMethod::Natural, "Name"),
+                (SortMethod::DateNewest, "Newest"),
+                (SortMethod::DateOldest, "Oldest"),
+                (SortMethod::SizeLargest, "Largest"),
+                (SortMethod::SizeSmallest, "Smallest"),
+                (SortMethod::Shuffle, "Shuffle"),
+            ] {
+                ui.selectable_value(&mut selected_sort, method, label);
+            }
+        });
         if selected_sort != self.sort_method {
             self.sort_method = selected_sort;
             // The selected sort controls the actual collection order, including when
@@ -325,28 +311,21 @@ impl ViewerApp {
         }
 
         ui.separator();
+        ui.label("Motion");
         let mut motion = self.slideshow_motion.clone();
-        ui.label("Motion:");
-        egui::ComboBox::from_id_salt("slideshow_toolbar_motion")
-            .selected_text(match motion.as_str() {
-                "none" => "Off",
-                "pan-horizontal" => "Pan wide",
-                "pan-vertical" => "Pan tall",
-                "zoom-in" => "Zoom in",
-                "zoom-out" => "Zoom out",
-                "random" => "Random",
-                _ => "Smart",
-            })
-            .width(82.0)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut motion, "none".to_owned(), "Off");
-                ui.selectable_value(&mut motion, "smart".to_owned(), "Smart");
-                ui.selectable_value(&mut motion, "pan-horizontal".to_owned(), "Pan wide images");
-                ui.selectable_value(&mut motion, "pan-vertical".to_owned(), "Pan tall images");
-                ui.selectable_value(&mut motion, "zoom-in".to_owned(), "Zoom in");
-                ui.selectable_value(&mut motion, "zoom-out".to_owned(), "Zoom out");
-                ui.selectable_value(&mut motion, "random".to_owned(), "Random");
-            });
+        ui.horizontal_wrapped(|ui| {
+            for (value, label) in [
+                ("none", "Off"),
+                ("smart", "Smart"),
+                ("pan-horizontal", "Pan wide"),
+                ("pan-vertical", "Pan tall"),
+                ("zoom-in", "Zoom in"),
+                ("zoom-out", "Zoom out"),
+                ("random", "Random"),
+            ] {
+                ui.selectable_value(&mut motion, value.to_owned(), label);
+            }
+        });
         if motion != self.slideshow_motion {
             self.slideshow_motion = motion.clone();
             let _ = self
@@ -354,20 +333,20 @@ impl ViewerApp {
                 .update(|settings| settings.slideshow_motion = motion);
         }
 
-        ui.separator();
-        ui.label("Strength:");
-        let mut strength = self.slideshow_motion_strength;
-        let strength_slider = egui::Slider::new(&mut strength, 5.0..=40.0)
-            .suffix("%")
-            .show_value(true);
-        if ui
-            .add(crate::ui_theme::BorderedSlider::new(strength_slider))
-            .changed()
-        {
-            self.slideshow_motion_strength = strength;
-            let _ = self
-                .settings_manager
-                .update(|settings| settings.slideshow_motion_strength = strength);
+        if self.slideshow_motion != "none" {
+            ui.add_space(4.0);
+            let mut strength = self.slideshow_motion_strength;
+            ui.label(format!("Motion strength: {strength:.0}%"));
+            let slider = egui::Slider::new(&mut strength, 5.0..=40.0).show_value(false);
+            if ui
+                .add(crate::ui_theme::BorderedSlider::new(slider))
+                .changed()
+            {
+                self.slideshow_motion_strength = strength;
+                let _ = self
+                    .settings_manager
+                    .update(|settings| settings.slideshow_motion_strength = strength);
+            }
         }
     }
 
@@ -569,15 +548,6 @@ impl ViewerApp {
     }
 
     /// Medium button size (slower/faster, zoom text)
-    fn btn_size_medium(&self) -> egui::Vec2 {
-        if self.compactui {
-            egui::vec2(BTN_GSIZE * 1.2, BTN_GSIZE)
-        } else {
-            egui::vec2(BTN_GSIZE * 1.3, BTN_GSIZE)
-        }
-    }
-
-    /// Small toolbar button size (used for +/−, 1:1, fit, pin, etc.)
     fn btn_size_small(&self) -> egui::Vec2 {
         if self.compactui {
             egui::vec2(BTN_GSIZE * 1.0, BTN_GSIZE)

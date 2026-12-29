@@ -96,7 +96,7 @@ impl ViewerApp {
     /// `None` means no overlay timeout currently needs a scheduled repaint.
     fn overlay_hide_repaint_after(&self, ctx: &egui::Context) -> Option<Duration> {
         let settings = self.settings_manager.get();
-        if !crate::ui_theme::navigation_auto_hide_enabled(settings, ctx)
+        if !self.navigation_auto_hides(ctx)
             || !self.overlay_visible
             || self.hamburger_menu_open
             || egui::Popup::is_any_open(ctx)

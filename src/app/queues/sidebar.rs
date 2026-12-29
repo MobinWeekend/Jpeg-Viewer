@@ -287,32 +287,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
             ui.set_min_width(0.0);
             ui.set_max_width(sidebar_content_width);
 
-            ui.horizontal_wrapped(|ui| {
-                // With the custom title bar enabled, the sidebar drawer control
-                // already lives in the title bar. Keep this in-sidebar duplicate
-                // only when Windows/native decorations own the title bar.
-                // A desktop menu bar has its own sidebar button.
-                if crate::app::ui::uses_native_titlebar(&sidebar_settings)
-                    && !crate::app::ui::uses_desktop_menu_bar(ctx)
-                {
-                    let hide_sidebar = ui.add(
-                        egui::Button::new("")
-                            .frame(false)
-                            .min_size(egui::vec2(30.0, 28.0)),
-                    );
-                    crate::app::ui::helpers::paint_sidebar_drawer_icon(
-                        ui,
-                        hide_sidebar.rect,
-                        false,
-                    );
-                    if hide_sidebar.on_hover_text("Hide sidebar").clicked() {
-                        let _ = app.settings_manager.update(|settings| {
-                            settings.show_file_sidebar = false;
-                        });
-                    }
-                }
-                ui.heading("JPEG Viewer");
-            });
+            ui.heading("JPEG Viewer");
 
             ui.separator();
 
