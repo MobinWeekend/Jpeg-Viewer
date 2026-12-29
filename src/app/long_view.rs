@@ -46,7 +46,9 @@ impl crate::app::types::ViewerApp {
         view: egui::Rect,
         hovered: bool,
     ) -> bool {
-        if texture.max_elem() < texture.min_elem().max(1.0) * self.settings_manager.get().tall_image_ratio {
+        if texture.max_elem()
+            < texture.min_elem().max(1.0) * self.settings_manager.get().tall_image_ratio
+        {
             return false;
         }
         let axis = usize::from(texture.y >= texture.x); // 0 = x, 1 = y
@@ -98,11 +100,12 @@ impl crate::app::types::ViewerApp {
             let wheel_id = egui::Id::unique("long_view_last_wheel");
             let (now, wheel) = ctx.input(|input| {
                 let wheel = input.events.iter().find_map(|event| match event {
-                    egui::Event::MouseWheel { unit, delta, modifiers, .. }
-                        if !modifiers.ctrl && delta.y != 0.0 =>
-                    {
-                        Some((*unit, delta.y))
-                    }
+                    egui::Event::MouseWheel {
+                        unit,
+                        delta,
+                        modifiers,
+                        ..
+                    } if !modifiers.ctrl && delta.y != 0.0 => Some((*unit, delta.y)),
                     _ => None,
                 });
                 (input.time, wheel)
@@ -126,7 +129,12 @@ impl crate::app::types::ViewerApp {
             if hovered || on_bar {
                 ctx.input(|input| {
                     for event in &input.events {
-                        if let egui::Event::MouseWheel { unit, delta, modifiers, .. } = event
+                        if let egui::Event::MouseWheel {
+                            unit,
+                            delta,
+                            modifiers,
+                            ..
+                        } = event
                             && modifiers.ctrl == self.b_ctrl_invert
                         {
                             let step = match unit {
@@ -226,19 +234,15 @@ impl crate::app::types::ViewerApp {
                                     let at = pointer[axis] - rect.min[axis] - thumb * 0.5;
                                     jump = Some(((at / travel).clamp(0.0, 1.0), false));
                                 }
-                                let progress =
-                                    ((limit - offset) / (2.0 * limit)).clamp(0.0, 1.0);
+                                let progress = ((limit - offset) / (2.0 * limit)).clamp(0.0, 1.0);
                                 let active = bar.hovered() || bar.dragged();
                                 let width = if active { 10.0 } else { 6.0 };
                                 let cross = 1 - axis;
                                 let mut line = rect;
                                 line.min[cross] = rect.center()[cross] - 2.0;
                                 line.max[cross] = rect.center()[cross] + 2.0;
-                                ui.painter().rect_filled(
-                                    line,
-                                    2.0,
-                                    ink.gamma_multiply(0.25),
-                                );
+                                ui.painter()
+                                    .rect_filled(line, 2.0, ink.gamma_multiply(0.25));
                                 let mut handle = rect;
                                 handle.min[axis] += travel * progress;
                                 handle.max[axis] = handle.min[axis] + thumb;
@@ -291,7 +295,17 @@ impl crate::app::types::ViewerApp {
                 } else {
                     (SvgIcon::ScrollUp, "Scroll back")
                 };
-                if edge_button::show(ctx, id, ends[index], position, !vertical, icon, turn, hint) {
+                if edge_button::show(
+                    ctx,
+                    id,
+                    ends[index],
+                    position,
+                    !vertical,
+                    edge_button::THICKNESS,
+                    icon,
+                    turn,
+                    hint,
+                ) {
                     let page = view.size()[axis] * PAGE;
                     moved += if forward { -page } else { page };
                 }

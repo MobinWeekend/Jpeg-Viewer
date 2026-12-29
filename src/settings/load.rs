@@ -165,11 +165,33 @@ impl SettingsManager {
                     {
                         settings.show_side_navigation_buttons = show;
                     }
+                    // Without a marker, only a value that differs from the
+                    // application default is known to be the user's choice.
+                    settings.show_side_navigation_buttons_preference_configured = section
+                        .get("show_side_navigation_buttons_preference_configured")
+                        .map_or_else(
+                            || {
+                                settings.show_side_navigation_buttons
+                                    != AppSettings::default().show_side_navigation_buttons
+                            },
+                            Self::parse_bool,
+                        );
                     if let Some(value) = section.get("show_slideshow_navigation_buttons")
                         && let Ok(show) = value.parse::<bool>()
                     {
                         settings.show_slideshow_navigation_buttons = show;
                     }
+                    // Without a marker, only a value that differs from the
+                    // application default is known to be the user's choice.
+                    settings.show_slideshow_navigation_buttons_preference_configured = section
+                        .get("show_slideshow_navigation_buttons_preference_configured")
+                        .map_or_else(
+                            || {
+                                settings.show_slideshow_navigation_buttons
+                                    != AppSettings::default().show_slideshow_navigation_buttons
+                            },
+                            Self::parse_bool,
+                        );
                     if let Some(value) = section.get("tall_image_ratio")
                         && let Ok(ratio) = value.parse::<f32>()
                         && (1.5..=10.0).contains(&ratio)

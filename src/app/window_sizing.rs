@@ -96,8 +96,10 @@ impl ViewerApp {
         } else {
             effective_padding
         };
-        let horizontal_padding = padding[1] + padding[3];
-        let vertical_padding = padding[0] + padding[2];
+        let [reserve_top, reserve_right, reserve_bottom, reserve_left] =
+            self.navigation_overlay_reserve(ctx);
+        let horizontal_padding = padding[1].max(reserve_right) + padding[3].max(reserve_left);
+        let vertical_padding = padding[0].max(reserve_top) + padding[2].max(reserve_bottom);
         let top_chrome = (if !crate::app::ui::uses_native_titlebar(&settings) {
             crate::app::ui::custom_titlebar_height(ctx)
         } else {
@@ -219,6 +221,43 @@ impl ViewerApp {
     }
 
     /// Resolve the active theme's default viewport padding with user adjustments.
+    /// Room (top, right, bottom, left) of the main view that floating
+    /// navigation covers. Navigation that auto-hides reserves nothing. This
+    /// follows the auto-hide setting, not whether the controls are showing right
+    /// now, so the image does not resize each time they come and go.
+    pub(crate) fn navigation_overlay_reserve(&self, ctx: &egui::Context) -> [f32; 4] {
+        /// Gap to the window edge, one button row and a little breathing room.
+        const EDGE_AND_ROW: f32 = 48.0;
+        let settings = self.settings_manager.get();
+        if self.active_workspace_hides_image_navigation()
+            || crate::ui_theme::navigation_auto_hide_enabled(settings, ctx)
+        {
+            return [0.0; 4];
+        }
+        let side = if self.image_entries.len() >= 2
+            && crate::ui_theme::side_navigation_buttons_enabled(settings, ctx)
+        {
+            crate::app::edge_button::SIDE_RESERVE
+        } else {
+            0.0
+        };
+        let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+        let in_titlebar = !fullscreen
+            && !crate::app::ui::uses_native_titlebar(settings)
+            && crate::ui_theme::custom_titlebar_navigation_enabled(settings, ctx);
+        let padding_y = crate::ui_theme::active_theme_paint_tokens(ctx)
+            .map_or(6.0, |tokens| tokens.toolbar_padding_y);
+        let height = EDGE_AND_ROW + padding_y * 2.0;
+        let placement =
+            crate::ui_theme::resolve_main_ui_placement(&settings.main_ui_placement_preference, ctx);
+        let (top, bottom) = match placement {
+            "floating_top" if !in_titlebar => (height, 0.0),
+            "floating_bottom" if !in_titlebar => (0.0, height),
+            _ => (0.0, 0.0),
+        };
+        [top, side, bottom, side]
+    }
+
     pub fn effective_view_padding(&self, ctx: &egui::Context) -> [f32; 4] {
         let settings = self.settings_manager.get();
         let (theme_id, theme_default, _) =

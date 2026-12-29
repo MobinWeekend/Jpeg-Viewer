@@ -107,7 +107,11 @@ impl ViewerApp {
         viewport: egui::Rect,
         pointer: Option<egui::Pos2>,
     ) {
-        let (fit_zoom, fit_pan, _) = self.fitted_view_transform(texture_size, viewport.size());
+        let fit_area = ctx
+            .data(|data| data.get_temp(crate::app::ui::central_panel::image_fit_rect_id()))
+            .unwrap_or(viewport);
+        let (fit_zoom, fit_pan, _) =
+            self.fitted_view_transform_in(texture_size, viewport, fit_area);
         let fitted = (self.zoom - fit_zoom).abs() <= fit_zoom * 0.005
             && ((self.pan - fit_pan) * self.zoom).length() <= 2.0;
         // An image that fits exactly at 100% has nothing to switch to.

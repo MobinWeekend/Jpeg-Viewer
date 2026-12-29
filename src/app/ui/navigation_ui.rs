@@ -191,10 +191,8 @@ impl ViewerApp {
         ui: &mut egui::Ui,
         gap: f32,
     ) {
-        let show_navigation = self
-            .settings_manager
-            .get()
-            .show_slideshow_navigation_buttons;
+        let show_navigation =
+            crate::ui_theme::slideshow_navigation_buttons_enabled(self.settings_manager.get(), ctx);
         if show_navigation {
             self.navigation_previous_ui(ctx, ui);
             if gap > 0.0 {
@@ -421,6 +419,29 @@ impl ViewerApp {
         paint_zoom_sign_icon(ui, &response, true);
         if response.clicked() {
             self.handle_command(ctx, ViewerCommand::ZoomIn);
+        }
+    }
+
+    /// Fullscreen toggle that follows the zoom controls, for themes that ask
+    /// for it while the desktop menu bar is turned on.
+    pub fn fullscreen_button_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let wanted = crate::ui_theme::active_theme_feature_preferences(ctx)
+            .navigation_ui_show_fullscreen_button
+            == Some(true);
+        if !wanted || !crate::app::ui::desktop_menu_bar_enabled(ctx) {
+            return;
+        }
+        let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+        let response = ui
+            .add_themed_button(egui::Button::new("").min_size(self.btn_size_small()))
+            .on_hover_text(if fullscreen {
+                "Exit fullscreen"
+            } else {
+                "Fullscreen"
+            });
+        paint_navigation_icon(ui, &response, SvgIcon::Fullscreen);
+        if response.clicked() {
+            self.handle_command(ctx, ViewerCommand::ToggleFullscreen);
         }
     }
 

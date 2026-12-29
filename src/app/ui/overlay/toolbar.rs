@@ -182,16 +182,11 @@ pub fn render_top_toolbar(
                 ui,
                 content_width,
                 |this, ui, budget, row_start| {
-                    let native_window_titlebar =
-                        crate::app::ui::uses_native_titlebar(this.settings_manager.get());
                     let fullscreen =
                         ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
-                    let hamburger_is_in_tab_strip =
-                        this.workspace_tab_strip_hosts_hamburger(ctx);
-                    let show_hamburger = !hamburger_is_in_tab_strip
-                        && (fullscreen
-                            || !crate::app::ui::uses_desktop_menu_bar(ctx)
-                            || native_window_titlebar);
+                    let hamburger_is_in_tab_strip = this.workspace_tab_strip_hosts_hamburger(ctx);
+                    let show_hamburger =
+                        !hamburger_is_in_tab_strip && !crate::app::ui::uses_desktop_menu_bar(ctx);
                     if fullscreen && show_hamburger {
                         this.sidebar_drawer_ui(ctx, ui);
                     }
@@ -222,6 +217,7 @@ pub fn render_top_toolbar(
                         this.zoom_out_ui(ctx, ui);
                         this.zoom_text(ctx, ui);
                         this.zoom_in_ui(ctx, ui);
+                        this.fullscreen_button_ui(ctx, ui);
                     }
                     if this.is_gif && max_width >= 300.0 {
                         separator(ui, space);
@@ -524,7 +520,9 @@ fn render_full_width_primary_row(
     let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
     let native_window_titlebar = crate::app::ui::uses_native_titlebar(app.settings_manager.get());
     let hamburger_is_in_tab_strip = app.workspace_tab_strip_hosts_hamburger(ctx);
-    let show_hamburger = !hamburger_is_in_tab_strip && (native_window_titlebar || fullscreen);
+    let show_hamburger = !hamburger_is_in_tab_strip
+        && (native_window_titlebar || fullscreen)
+        && !crate::app::ui::uses_desktop_menu_bar(ctx);
     if fullscreen && show_hamburger {
         app.sidebar_drawer_ui(ctx, ui);
     }
@@ -561,6 +559,7 @@ fn render_full_width_primary_row(
             app.zoom_out_ui(ctx, ui);
             app.zoom_text(ctx, ui);
             app.zoom_in_ui(ctx, ui);
+            app.fullscreen_button_ui(ctx, ui);
             if app.is_gif {
                 separator(ui, 1.0);
                 app.gif_controls_ui(ui);
@@ -634,8 +633,10 @@ fn render_positioned_primary_row(
             // If the sole Viewer hides the row, keep the menu reachable here.
             !app.workspace_tab_strip_visible(ctx)
         } else {
-            crate::app::ui::uses_native_titlebar(app.settings_manager.get())
-                || (!has_desktop_menu_bar && (!ultra_compact || !has_images))
+            !has_desktop_menu_bar
+                && (crate::app::ui::uses_native_titlebar(app.settings_manager.get())
+                    || !ultra_compact
+                    || !has_images)
         };
         if fullscreen && has_hamburger {
             app.sidebar_drawer_ui(ctx, ui);
@@ -677,6 +678,7 @@ fn render_positioned_primary_row(
                 app.zoom_out_ui(ctx, ui);
                 app.zoom_text(ctx, ui);
                 app.zoom_in_ui(ctx, ui);
+                app.fullscreen_button_ui(ctx, ui);
             }
 
             if app.is_gif && !auto_compact_for_toolbar(compact, ultra_compact) && !narrow_view {

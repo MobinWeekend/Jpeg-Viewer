@@ -107,8 +107,20 @@ impl SettingsManager {
             settings.show_side_navigation_buttons.to_string(),
         );
         section.set(
+            "show_side_navigation_buttons_preference_configured",
+            settings
+                .show_side_navigation_buttons_preference_configured
+                .to_string(),
+        );
+        section.set(
             "show_slideshow_navigation_buttons",
             settings.show_slideshow_navigation_buttons.to_string(),
+        );
+        section.set(
+            "show_slideshow_navigation_buttons_preference_configured",
+            settings
+                .show_slideshow_navigation_buttons_preference_configured
+                .to_string(),
         );
         section.set(
             "tall_image_ratio",

@@ -229,27 +229,52 @@ fn render_navigation_options(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui:
             ui.separator();
             ui.label(egui::RichText::new("Navigation UI elements").strong());
             let settings = app.settings_manager.get().clone();
-            let mut show_side_buttons = settings.show_side_navigation_buttons;
-            if crate::ui_theme::switch(
-                ui,
-                &mut show_side_buttons,
-                "Previous / next side buttons",
-            ) {
-                let _ = app.settings_manager.update(|settings| {
-                    settings.show_side_navigation_buttons = show_side_buttons;
-                });
-            }
-            let mut show_slideshow_navigation = settings.show_slideshow_navigation_buttons;
-            if crate::ui_theme::switch(
-                ui,
-                &mut show_slideshow_navigation,
-                "Previous / next beside slideshow",
-            ) {
-                let _ = app.settings_manager.update(|settings| {
-                    settings.show_slideshow_navigation_buttons = show_slideshow_navigation;
-                });
-                ctx.request_repaint();
-            }
+            let mut show_side_buttons =
+                crate::ui_theme::side_navigation_buttons_enabled(&settings, ctx);
+            ui.horizontal(|ui| {
+                if crate::ui_theme::switch(
+                    ui,
+                    &mut show_side_buttons,
+                    "Previous / next side buttons",
+                ) {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.show_side_navigation_buttons = show_side_buttons;
+                        settings.show_side_navigation_buttons_preference_configured = true;
+                    });
+                    ctx.request_repaint();
+                }
+                if settings.show_side_navigation_buttons_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.show_side_navigation_buttons_preference_configured = false;
+                    });
+                    ctx.request_repaint();
+                }
+            });
+            let mut show_slideshow_navigation =
+                crate::ui_theme::slideshow_navigation_buttons_enabled(&settings, ctx);
+            ui.horizontal(|ui| {
+                if crate::ui_theme::switch(
+                    ui,
+                    &mut show_slideshow_navigation,
+                    "Previous / next beside slideshow",
+                ) {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.show_slideshow_navigation_buttons = show_slideshow_navigation;
+                        settings.show_slideshow_navigation_buttons_preference_configured = true;
+                    });
+                    ctx.request_repaint();
+                }
+                if settings.show_slideshow_navigation_buttons_preference_configured
+                    && crate::app::ui::small_button(ui, "Use theme default").clicked()
+                {
+                    let _ = app.settings_manager.update(|settings| {
+                        settings.show_slideshow_navigation_buttons_preference_configured = false;
+                    });
+                    ctx.request_repaint();
+                }
+            });
             let mut show_metadata = crate::ui_theme::navigation_metadata_enabled(&settings, ctx);
             ui.horizontal(|ui| {
                 if crate::ui_theme::switch(ui, &mut show_metadata, "Show image metadata") {
@@ -456,7 +481,6 @@ fn render_zoom_step(app: &mut ViewerApp, ui: &mut egui::Ui) {
         .small()
         .weak(),
     );
-
 }
 
 fn render_image_navigation(app: &mut ViewerApp, ui: &mut egui::Ui) {

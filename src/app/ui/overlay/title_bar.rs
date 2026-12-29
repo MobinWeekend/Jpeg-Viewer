@@ -339,6 +339,7 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                                 app.zoom_out_ui(ctx, ui);
                                 app.zoom_text(ctx, ui);
                                 app.zoom_in_ui(ctx, ui);
+                                app.fullscreen_button_ui(ctx, ui);
                             }
                         }
 

@@ -152,6 +152,26 @@ pub fn navigation_image_counter_enabled(settings: &AppSettings, ctx: &egui::Cont
     resolve_navigation_image_counter(settings, ctx).value
 }
 
+pub fn side_navigation_buttons_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
+    resolve_theme_bool(
+        settings.show_side_navigation_buttons_preference_configured,
+        settings.show_side_navigation_buttons,
+        active_theme_feature_preferences(ctx).show_side_navigation_buttons,
+        AppSettings::default().show_side_navigation_buttons,
+    )
+    .value
+}
+
+pub fn slideshow_navigation_buttons_enabled(settings: &AppSettings, ctx: &egui::Context) -> bool {
+    resolve_theme_bool(
+        settings.show_slideshow_navigation_buttons_preference_configured,
+        settings.show_slideshow_navigation_buttons,
+        active_theme_feature_preferences(ctx).show_slideshow_navigation_buttons,
+        AppSettings::default().show_slideshow_navigation_buttons,
+    )
+    .value
+}
+
 pub fn resolve_workspace_tabs_in_titlebar(
     settings: &AppSettings,
     ctx: &egui::Context,

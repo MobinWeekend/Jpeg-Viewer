@@ -1,6 +1,6 @@
 mod buttons;
 use eframe::egui;
-mod central_panel;
+pub(crate) mod central_panel;
 pub(crate) mod color_picker;
 #[cfg(debug_assertions)]
 pub(crate) mod debug_window;
@@ -37,8 +37,8 @@ pub(crate) use window_frame::{
 pub(crate) use crate::app::settings_menu::{render_settings_viewport, toggle_settings_menu};
 pub(crate) use buttons::{AppButton, button, small_button, small_icon_button};
 pub use desktop_menu_bar::{
-    bump_help_window_generation, desktop_menu_bar_generation_for_help, desktop_menu_bar_height,
-    desktop_menu_bar_in_custom_titlebar, render_desktop_menu_bar,
+    bump_help_window_generation, desktop_menu_bar_enabled, desktop_menu_bar_generation_for_help,
+    desktop_menu_bar_height, desktop_menu_bar_in_custom_titlebar, render_desktop_menu_bar,
     render_desktop_menu_bar_in_titlebar, set_desktop_menu_bar_preference, uses_desktop_menu_bar,
 };
 pub(crate) use masonry_icon::{draw_home_icon, masonry_button, masonry_toggle_button};

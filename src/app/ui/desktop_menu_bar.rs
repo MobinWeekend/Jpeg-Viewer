@@ -30,6 +30,12 @@ pub fn uses_desktop_menu_bar(ctx: &egui::Context) -> bool {
     if ctx.input(|input| input.viewport().fullscreen.unwrap_or(false)) {
         return false;
     }
+    desktop_menu_bar_enabled(ctx)
+}
+
+/// Whether the user or theme turned the menu bar on, even while fullscreen
+/// temporarily hides it.
+pub fn desktop_menu_bar_enabled(ctx: &egui::Context) -> bool {
     let preference = ctx.data(|data| {
         data.get_temp::<String>(egui::Id::unique(MENU_BAR_PREF_ID))
             .unwrap_or_else(|| "auto".to_owned())

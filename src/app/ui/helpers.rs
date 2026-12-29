@@ -38,8 +38,28 @@ impl ViewerApp {
     }
 
     /// Calculate and immediately apply the fit zoom for automatic load/navigation.
-    pub fn calculate_fit_zoom(&mut self, texture_size: egui::Vec2, available: egui::Vec2) -> bool {
-        let (zoom, pan, fully_fitted) = self.fitted_view_transform(texture_size, available);
+    /// Fit inside `fit_area`, expressed as a transform of `viewport`, whose
+    /// centre is what `pan` is measured from. Only the fitted position moves;
+    /// a zoomed image can still use the whole viewport.
+    pub fn fitted_view_transform_in(
+        &self,
+        texture_size: egui::Vec2,
+        viewport: egui::Rect,
+        fit_area: egui::Rect,
+    ) -> (f32, egui::Vec2, bool) {
+        let (zoom, pan, fully_fitted) = self.fitted_view_transform(texture_size, fit_area.size());
+        let shift = (fit_area.center() - viewport.center()) / zoom.max(0.001);
+        (zoom, pan + shift, fully_fitted)
+    }
+
+    pub fn calculate_fit_zoom(
+        &mut self,
+        texture_size: egui::Vec2,
+        viewport: egui::Rect,
+        fit_area: egui::Rect,
+    ) -> bool {
+        let (zoom, pan, fully_fitted) =
+            self.fitted_view_transform_in(texture_size, viewport, fit_area);
         self.zoom = zoom;
         self.pan = pan;
         fully_fitted

@@ -6,6 +6,16 @@
 
 ## Unreleased
 
+### COSMIC and GNOME themes
+- Image info button, image counter and the previous/next buttons beside slideshow are off by default; previous/next side buttons are on. Explicit user choices still win.
+- Previous / next side buttons are slimmer, sit closer to the edges and no longer jump while the window is resized. Fitted images leave room for them.
+- Fitted images only leave room for navigation that stays on screen. When it auto-hides (user or theme setting, and in fullscreen) no room is reserved.
+- A fullscreen toggle follows the zoom controls while the desktop menu bar is enabled.
+
+### Fixed
+- The hamburger menu no longer appears alongside the desktop menu bar when the window uses the OS/desktop frame.
+- Fitted images stay clear of the floating navigation toolbar.
+
 ### Improved
 - Space now advances to the next image; P toggles GIF playback and O resets GIF speed to 1×. The Help window and Quick Start shortcut reference use the updated bindings.
 - Fullscreen places the sidebar control immediately before the hamburger menu, and the main-view Map button recalculates its measured size after theme/font metric changes.

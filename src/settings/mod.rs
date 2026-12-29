@@ -56,8 +56,10 @@ pub struct AppSettings {
     pub tall_image_ratio: f32,
     /// Previous/next buttons at the left and right of the view.
     pub show_side_navigation_buttons: bool,
+    pub show_side_navigation_buttons_preference_configured: bool,
     /// Whether Previous/Next controls appear beside the slideshow control.
     pub show_slideshow_navigation_buttons: bool,
+    pub show_slideshow_navigation_buttons_preference_configured: bool,
     pub window_pos: Option<[f32; 2]>,
     pub window_size: Option<[f32; 2]>,
     /// Preferred display identifier, "primary" for the primary display, or "current"
@@ -313,7 +315,9 @@ impl Default for AppSettings {
             zoom_step_keyboard: 1.2,
             tall_image_ratio: 2.5,
             show_side_navigation_buttons: true,
+            show_side_navigation_buttons_preference_configured: false,
             show_slideshow_navigation_buttons: true,
+            show_slideshow_navigation_buttons_preference_configured: false,
             window_pos: None,
             window_size: None,
             window_default_monitor: "current".to_string(),

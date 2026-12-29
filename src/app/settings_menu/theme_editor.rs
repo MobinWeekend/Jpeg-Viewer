@@ -1310,6 +1310,16 @@ fn theme_settings_are_modified(
     };
 
     bool_modified(
+        settings.show_side_navigation_buttons_preference_configured,
+        settings.show_side_navigation_buttons,
+        preferences.show_side_navigation_buttons,
+        defaults.show_side_navigation_buttons,
+    ) || bool_modified(
+        settings.show_slideshow_navigation_buttons_preference_configured,
+        settings.show_slideshow_navigation_buttons,
+        preferences.show_slideshow_navigation_buttons,
+        defaults.show_slideshow_navigation_buttons,
+    ) || bool_modified(
         settings.navigation_ui_show_metadata_preference_configured,
         settings.navigation_ui_show_metadata,
         preferences.navigation_ui_show_metadata,
@@ -1666,6 +1676,8 @@ fn save_modified_settings_as_new_theme(
 
 fn clear_saved_theme_overrides(app: &mut ViewerApp, ctx: &egui::Context) {
     let _ = app.settings_manager.update(|settings| {
+        settings.show_side_navigation_buttons_preference_configured = false;
+        settings.show_slideshow_navigation_buttons_preference_configured = false;
         settings.navigation_ui_show_metadata_preference_configured = false;
         settings.navigation_ui_show_image_counter_preference_configured = false;
         settings.os_background_blur_preference_configured = false;
@@ -1724,6 +1736,16 @@ fn build_theme_source_with_settings(
         };
     }
 
+    add_preference!(
+        settings.show_side_navigation_buttons_preference_configured,
+        "show_side_navigation_buttons",
+        settings.show_side_navigation_buttons
+    );
+    add_preference!(
+        settings.show_slideshow_navigation_buttons_preference_configured,
+        "show_slideshow_navigation_buttons",
+        settings.show_slideshow_navigation_buttons
+    );
     add_preference!(
         settings.navigation_ui_show_metadata_preference_configured,
         "navigation_ui_show_metadata",

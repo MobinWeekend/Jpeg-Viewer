@@ -19,6 +19,9 @@ pub struct ThemeFeaturePreferences {
     pub os_background_blur: Option<bool>,
     pub navigation_ui_show_metadata: Option<bool>,
     pub navigation_ui_show_image_counter: Option<bool>,
+    pub show_side_navigation_buttons: Option<bool>,
+    pub show_slideshow_navigation_buttons: Option<bool>,
+    pub navigation_ui_show_fullscreen_button: Option<bool>,
     pub main_view_background_opacity: Option<f32>,
     pub workspace_tabs_in_titlebar: Option<bool>,
     pub center_custom_window_title: Option<bool>,
@@ -58,6 +61,9 @@ impl ThemeDefinition {
             os_background_blur: boolean("os_background_blur"),
             navigation_ui_show_metadata: boolean("navigation_ui_show_metadata"),
             navigation_ui_show_image_counter: boolean("navigation_ui_show_image_counter"),
+            show_side_navigation_buttons: boolean("show_side_navigation_buttons"),
+            show_slideshow_navigation_buttons: boolean("show_slideshow_navigation_buttons"),
+            navigation_ui_show_fullscreen_button: boolean("navigation_ui_show_fullscreen_button"),
             main_view_background_opacity: declared("main_view_background_opacity")
                 .then(|| {
                     self.preferences
@@ -162,6 +168,18 @@ mod tests {
         assert_eq!(cosmic.desktop_menu_bar.as_deref(), Some("on"));
         assert_eq!(gnome.main_ui_placement.as_deref(), Some("floating_top"));
         assert_eq!(win98.main_ui_placement.as_deref(), Some("full_width_top"));
+    }
+
+    #[test]
+    fn desktop_themes_request_their_navigation_layout() {
+        for profile in ["cosmic", "gnome"] {
+            let theme = builtin_theme_feature_preferences(profile);
+            assert_eq!(theme.navigation_ui_show_metadata, Some(false));
+            assert_eq!(theme.navigation_ui_show_image_counter, Some(false));
+            assert_eq!(theme.show_slideshow_navigation_buttons, Some(false));
+            assert_eq!(theme.show_side_navigation_buttons, Some(true));
+            assert_eq!(theme.navigation_ui_show_fullscreen_button, Some(true));
+        }
     }
 
     #[test]

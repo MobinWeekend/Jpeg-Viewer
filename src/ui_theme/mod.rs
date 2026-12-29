@@ -133,7 +133,8 @@ pub use preferences::{
     custom_titlebar_navigation_enabled, main_view_background_opacity,
     native_window_rounding_enabled, navigation_image_counter_enabled, navigation_metadata_enabled,
     resolve_choice_preference, resolve_custom_titlebar_navigation, set_switch_style_preference,
-    set_theme_feature_preferences, switch_style_override, title_bar_color_mode,
+    set_theme_feature_preferences, side_navigation_buttons_enabled,
+    slideshow_navigation_buttons_enabled, switch_style_override, title_bar_color_mode,
     workspace_tabs_in_titlebar_enabled,
 };
 pub use profiles::{
