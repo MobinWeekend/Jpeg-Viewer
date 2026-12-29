@@ -44,8 +44,8 @@ pub use desktop_menu_bar::{
 pub(crate) use masonry_icon::{draw_home_icon, masonry_button, masonry_toggle_button};
 pub(crate) use menus::AppMenu;
 pub use overlay::{
-    custom_titlebar_height, render_overlay_ui, reserve_custom_titlebar_space, toolbar_frame,
-    update_overlay_visibility,
+    custom_titlebar_height, render_compare_header_controls, render_masonry_header,
+    render_overlay_ui, reserve_custom_titlebar_space, toolbar_frame, update_overlay_visibility,
 };
 pub(crate) use svg_icons::{
     SvgIcon, favorite_svg_icon, paint_application_icon, paint_svg_icon, svg_icon_texture,

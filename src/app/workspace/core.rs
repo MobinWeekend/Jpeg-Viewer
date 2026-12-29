@@ -445,6 +445,11 @@ impl crate::app::types::ViewerApp {
             WorkspaceTabKind::Masonry => self.toggle_masonry_workspace(),
             WorkspaceTabKind::Viewer => self.open_local_masonry(),
             WorkspaceTabKind::Image => self.toggle_masonry_workspace(),
+            WorkspaceTabKind::Compare => {
+                if let Some(id) = self.workspace.active_tab().map(|tab| tab.id) {
+                    self.return_to_masonry_from_compare(id);
+                }
+            }
             _ => {}
         }
     }

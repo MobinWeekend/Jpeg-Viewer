@@ -196,11 +196,9 @@ fn masonry_tag_filter_button(
         menu.label(egui::RichText::new("Tags").strong());
         let system_selected = tag_filter_key_is_selected(filters, "system");
         menu.horizontal(|row| {
-            let (dot, _) = row.allocate_exact_size(
-                egui::vec2(12.0, 16.0),
-                egui::Sense::hover(),
-            );
-            row.painter().circle_filled(dot.center(), 4.5, egui::Color32::from_rgb(138, 138, 138));
+            let (dot, _) = row.allocate_exact_size(egui::vec2(12.0, 16.0), egui::Sense::hover());
+            row.painter()
+                .circle_filled(dot.center(), 4.5, egui::Color32::from_rgb(138, 138, 138));
             if row.selectable_label(system_selected, "System").clicked() {
                 toggle_tag_filter(filters, "system".to_owned());
                 changed = true;
@@ -211,10 +209,8 @@ fn masonry_tag_filter_button(
             let selected = tag_filter_key_is_selected(filters, &key);
             menu.horizontal(|row| {
                 let color = egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
-                let (dot, _) = row.allocate_exact_size(
-                    egui::vec2(12.0, 16.0),
-                    egui::Sense::hover(),
-                );
+                let (dot, _) =
+                    row.allocate_exact_size(egui::vec2(12.0, 16.0), egui::Sense::hover());
                 row.painter().circle_filled(dot.center(), 4.5, color);
                 if row.selectable_label(selected, name).clicked() {
                     toggle_tag_filter(filters, key.clone());
@@ -291,6 +287,7 @@ impl crate::app::types::ViewerApp {
             }
             WorkspaceTabKind::Image => false,
             WorkspaceTabKind::Masonry => {
+                crate::app::ui::render_masonry_header(self, ui, ctx);
                 self.render_masonry_workspace(ui, ctx);
                 true
             }
@@ -1108,13 +1105,21 @@ impl crate::app::types::ViewerApp {
                                     .on_hover_text("Select all filtered images (Ctrl+A)")
                                     .clicked()
                                 {
-                                    select_all_filtered_masonry_entries(tab, &self.favorite_paths, ctx);
+                                    select_all_filtered_masonry_entries(
+                                        tab,
+                                        &self.favorite_paths,
+                                        ctx,
+                                    );
                                 }
                                 if crate::app::ui::button(actions, "Invert selection")
                                     .on_hover_text("Invert selection of filtered images (Ctrl+I)")
                                     .clicked()
                                 {
-                                    invert_filtered_masonry_selection(tab, &self.favorite_paths, ctx);
+                                    invert_filtered_masonry_selection(
+                                        tab,
+                                        &self.favorite_paths,
+                                        ctx,
+                                    );
                                 }
                                 if actions
                                     .add(
@@ -1259,7 +1264,8 @@ impl crate::app::types::ViewerApp {
                                 controls,
                                 &mut tab.masonry_tag_filters,
                                 &headers,
-                            ) || stale_filters_removed {
+                            ) || stale_filters_removed
+                            {
                                 tab.invalidate_masonry_layout();
                             }
                             for (icon, title, options) in [

@@ -306,21 +306,26 @@ impl crate::app::types::ViewerApp {
         let mut filter_changed = false;
         self.ensure_favorites_loaded();
         {
-            let tab = &mut self.workspace.tabs[tab_index];
-            let can_align = tab
-                .anchors
-                .iter()
-                .zip(tab.anchors_second.iter())
-                .filter(|(first, second)| first.is_some() && second.is_some())
-                .count()
-                >= 2;
-            let has_anchors = tab.anchors.iter().any(Option::is_some)
-                || tab.anchors_second.iter().any(Option::is_some);
             egui::Frame::new()
                 .inner_margin(egui::Margin::symmetric(6, 2))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        if crate::app::ui::masonry_button(ui, "Masonry", true, 92.0, false, true)
+                        crate::app::ui::render_compare_header_controls(self, ui, ctx);
+                        let tab = &mut self.workspace.tabs[tab_index];
+                        let can_align = tab
+                            .anchors
+                            .iter()
+                            .zip(tab.anchors_second.iter())
+                            .filter(|(first, second)| first.is_some() && second.is_some())
+                            .count()
+                            >= 2;
+                        let has_anchors = tab.anchors.iter().any(Option::is_some)
+                            || tab.anchors_second.iter().any(Option::is_some);
+                        // The desktop menu bar already has the Masonry icon.
+                        if !crate::app::ui::uses_desktop_menu_bar(ctx)
+                            && crate::app::ui::masonry_button(
+                                ui, "Masonry", true, 92.0, false, true,
+                            )
                             .on_hover_text(
                                 "Open the Masonry browser while keeping this comparison available",
                             )

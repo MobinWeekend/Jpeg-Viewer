@@ -382,7 +382,8 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
                 .max(22.0);
             let max_frame_inset = (total_width.max(0.0) * 0.5).floor().min(i8::MAX as f32);
             let frame_horizontal_inset = if native_titlebar {
-                0
+                // Keeps the leading icon off the window edge.
+                6
             } else {
                 horizontal_padding.round().clamp(0.0, max_frame_inset) as i8
             };
@@ -418,7 +419,11 @@ pub fn render_desktop_menu_bar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egu
                     row.spacing_mut().button_padding.x = button_padding_x;
                     row.spacing_mut().button_padding.y = 0.0;
                     row.spacing_mut().interact_size.y = row_height;
+                    let row_style = row.style().clone();
                     render_menus(app, ctx, row, compact_labels);
+                    // Workspace tabs follow the menus, with their own visuals.
+                    row.set_style(row_style);
+                    app.render_workspace_tabs_inline(row, ctx);
 
                     // In standalone mode the indicator is part of the menu row;
                     // inline-titlebar mode skips this panel and places it in the view.
@@ -520,7 +525,39 @@ fn loading_status_text(app: &ViewerApp) -> String {
     }
 }
 
+fn render_leading_icons(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui) {
+    let size = ui.spacing().interact_size.y;
+    ui.scope(|group| {
+        group.spacing_mut().item_spacing.x = 2.0;
+        group.spacing_mut().button_padding.x = 0.0;
+        app.sidebar_drawer_ui(ctx, group);
+        let active =
+            app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Masonry;
+        let comparing =
+            app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Compare;
+        let enabled = comparing || app.masonry_toggle_available();
+        if crate::app::ui::masonry_toggle_button(group, active, enabled, size)
+            .on_hover_text(if active {
+                "Return to Viewer"
+            } else if comparing {
+                "Open Masonry"
+            } else {
+                "Open current entries in Masonry"
+            })
+            .clicked()
+        {
+            app.activate_masonry_from_navigation_button();
+        }
+    });
+}
+
 fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, compact_labels: bool) {
+    // In its own row the bar leads with the sidebar and Masonry icons. An
+    // inline bar finds them already beside it in the title bar.
+    if !desktop_menu_bar_in_custom_titlebar(app, ctx) {
+        render_leading_icons(app, ctx, ui);
+    }
+
     // Keep the popup's normal fills and hover feedback, but remove widget
     // outlines from every command inside the dropdowns. The top-level triggers
     // use a separate fully-transparent style below.
@@ -563,29 +600,6 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
     trigger_style.visuals.widgets.active.fg_stroke = bar_text;
     trigger_style.visuals.widgets.open.fg_stroke = bar_text;
     *ui.style_mut() = trigger_style;
-
-    // Frameless windows put Masonry in the custom title bar as an icon-only
-    // action. Native-titlebar windows have no such row, so retain the menu item
-    // there rather than removing the only desktop-menu entry point.
-    if crate::app::ui::uses_native_titlebar(app.settings_manager.get()) {
-        let masonry_active =
-            app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Masonry;
-        let masonry_enabled = app.masonry_toggle_available();
-        let masonry_toggle = crate::app::ui::AppMenu::item_enabled_selected(
-            ui,
-            masonry_enabled,
-            masonry_active,
-            "Masonry",
-        )
-        .on_hover_text(if masonry_active {
-            "Return to Viewer"
-        } else {
-            "Open current entries in Masonry"
-        });
-        if masonry_toggle.clicked() {
-            app.activate_masonry_from_navigation_button();
-        }
-    }
 
     // Keep the conventional File/Edit/View structure, with Compare under View.
     crate::app::ui::AppMenu::menu_button(ui, "File", |ui| {

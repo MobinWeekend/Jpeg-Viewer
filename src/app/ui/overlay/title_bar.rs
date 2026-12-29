@@ -254,7 +254,10 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         // navigation is integrated or the desktop menu is inline.
                         // This keeps the drawer button beside Masonry instead of
                         // duplicating it as a floating edge handle in the main view.
-                        let titlebar_hosts_sidebar = integrate_navigation || inline_desktop_menu;
+                        // A menu bar in its own row takes the sidebar and Masonry icons.
+                        let menu_row_has_icons = has_desktop_menu && !inline_desktop_menu;
+                        let titlebar_hosts_sidebar =
+                            !menu_row_has_icons && (integrate_navigation || inline_desktop_menu);
                         let nav_gap = if ultra_compact {
                             2.0
                         } else if compact {
@@ -272,8 +275,12 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         // before File/Edit/View in inline desktop-menu mode.
                         let masonry_active = app.workspace.active_kind()
                             == crate::app::workspace::WorkspaceTabKind::Masonry;
-                        let masonry_enabled = app.masonry_toggle_available();
-                        let show_masonry_toggle = has_desktop_menu || masonry_enabled;
+                        let masonry_enabled = app.masonry_toggle_available()
+                            || (has_desktop_menu
+                                && app.workspace.active_kind()
+                                    == crate::app::workspace::WorkspaceTabKind::Compare);
+                        let show_masonry_toggle =
+                            !menu_row_has_icons && (has_desktop_menu || masonry_enabled);
                         if (integrate_navigation && !has_desktop_menu) || show_masonry_toggle {
                             ui.add_space(nav_gap / 2.0);
                             ui.horizontal_centered(|group| {
@@ -342,7 +349,9 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                         *ui.visuals_mut() = default_row_visuals;
                         // Workspace tabs occupy the same horizontal row as the title,
                         // between navigation controls and the draggable title region.
-                        let _inline_tabs_width = app.render_workspace_tabs_inline(ui, ctx);
+                        if !menu_row_has_icons {
+                            app.render_workspace_tabs_inline(ui, ctx);
+                        }
 
                         let actions_end = ui.next_widget_position().x;
                         let caption_start = ui.max_rect().right() - controls_width;

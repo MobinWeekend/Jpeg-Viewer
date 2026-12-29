@@ -13,6 +13,18 @@ pub fn update_overlay_visibility(app: &mut ViewerApp, ctx: &egui::Context) {
            return;
        }
     */
+    // Masonry and Compare are working surfaces rather than immersive views:
+    // their controls stay up in fullscreen and regardless of auto-hide.
+    use crate::app::workspace::WorkspaceTabKind;
+    if matches!(
+        app.workspace.active_kind(),
+        WorkspaceTabKind::Masonry | WorkspaceTabKind::Compare
+    ) {
+        set_visible(app, ctx, true);
+        ctx.set_cursor_icon(egui::CursorIcon::Default);
+        return;
+    }
+
     if app.image_entries.is_empty() {
         return;
     }

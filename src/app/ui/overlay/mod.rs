@@ -6,8 +6,8 @@ mod title_bar;
 mod toolbar;
 mod visibility;
 
-pub use toolbar::toolbar_frame;
 pub(crate) use toolbar::apply_toolbar_foreground; // used by hamburger_ui
+pub use toolbar::toolbar_frame;
 pub use visibility::update_overlay_visibility; // used by hardcoded_input
 // render_overlay_ui is defined below and is already public.
 
@@ -93,12 +93,17 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
         && (custom_titlebar || crate::app::ui::desktop_menu_bar_in_custom_titlebar(app, ctx));
     let fullscreen_has_navigation_menu = app.workspace_tab_strip_hosts_hamburger(ctx)
         || !app.active_workspace_hides_image_navigation();
-    if should_render_sidebar_drawer_button(
-        native_window_titlebar,
-        fullscreen,
-        titlebar_hosts_sidebar,
-        fullscreen_has_navigation_menu,
-    ) {
+    // Masonry and Compare put these controls in their own header row.
+    // A desktop menu bar, or the title bar holding it, has the sidebar button.
+    if !desktop_menu_bar
+        && !has_workspace_header(app)
+        && should_render_sidebar_drawer_button(
+            native_window_titlebar,
+            fullscreen,
+            titlebar_hosts_sidebar,
+            fullscreen_has_navigation_menu,
+        )
+    {
         render_sidebar_drawer_button(app, ctx);
     }
 
@@ -150,9 +155,9 @@ pub fn render_overlay_ui(app: &mut ViewerApp, ctx: &egui::Context) {
     }
 
     if hide_image_navigation {
-        // Masonry, Compare and Home own the central view and do not show
-        // image-navigation overlays. Native-titlebar navigation is rendered separately.
-        if crate::app::ui::uses_native_titlebar(app.settings_manager.get())
+        if has_workspace_header(app) {
+            // Drawn by render_workspace_header, inside the layout.
+        } else if crate::app::ui::uses_native_titlebar(app.settings_manager.get())
             && !is_fullscreen
             && !desktop_menu_bar
         {
@@ -394,6 +399,116 @@ fn render_main_surface_navigation_row(app: &mut ViewerApp, ui: &mut egui::Ui) {
     });
 }
 
+/// Masonry and Compare fill the central view with things to click, so their
+/// controls take a row of their own instead of floating over that content.
+fn has_workspace_header(app: &ViewerApp) -> bool {
+    use crate::app::workspace::WorkspaceTabKind;
+    matches!(
+        app.workspace.active_kind(),
+        WorkspaceTabKind::Masonry | WorkspaceTabKind::Compare
+    )
+}
+
+/// Menu and sidebar controls of Masonry and Compare. They are part of the
+/// layout, so they never cover content and neither fullscreen nor navigation
+/// auto-hide removes them. Returns which of the two still need a place: those
+/// hosted by the title bar, menu bar or tab strip are left out.
+fn workspace_controls_needed(app: &ViewerApp, ctx: &egui::Context) -> (bool, bool) {
+    let fullscreen = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+    let native = crate::app::ui::uses_native_titlebar(app.settings_manager.get());
+    let desktop_menu_bar = crate::app::ui::uses_desktop_menu_bar(ctx);
+    let custom_titlebar = !native
+        && !fullscreen
+        && crate::ui_theme::custom_titlebar_navigation_enabled(app.settings_manager.get(), ctx);
+    let strip_has_menu = app.workspace_tab_strip_hosts_hamburger(ctx);
+    let titlebar_has_sidebar = !native
+        && !fullscreen
+        && (custom_titlebar || crate::app::ui::desktop_menu_bar_in_custom_titlebar(app, ctx));
+
+    let navigation = !desktop_menu_bar && !custom_titlebar && !strip_has_menu;
+    let sidebar = !desktop_menu_bar
+        && should_render_sidebar_drawer_button(
+            native,
+            fullscreen,
+            titlebar_has_sidebar,
+            strip_has_menu,
+        );
+    (navigation, sidebar)
+}
+
+/// Masonry's header row, above the grid.
+pub fn render_masonry_header(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    let (navigation, sidebar) = workspace_controls_needed(app, ctx);
+    if !navigation && !sidebar {
+        return;
+    }
+
+    egui::Frame::new()
+        // Lines the group up with the tiles under it.
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: 6,
+            bottom: 4,
+        })
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                toolbar::toolbar_frame_mode(ctx, true).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if sidebar {
+                            render_header_sidebar_toggle(app, ui);
+                        }
+                        if navigation {
+                            render_main_surface_navigation_row(app, ui);
+                        }
+                    });
+                });
+            });
+        });
+}
+
+/// Compare already has a toolbar, so its controls lead that row. Its own
+/// Masonry button makes the Masonry toggle unnecessary.
+pub fn render_compare_header_controls(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    let (navigation, sidebar) = workspace_controls_needed(app, ctx);
+    if sidebar {
+        render_header_sidebar_toggle(app, ui);
+    }
+    if navigation {
+        app.render_hamburger_ui(ui);
+    }
+    if navigation || sidebar {
+        ui.separator();
+    }
+}
+
+fn render_header_sidebar_toggle(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    let open = app.settings_manager.get().show_file_sidebar;
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(30.0), egui::Sense::click());
+    if response.hovered() || open {
+        let visuals = &ui.visuals().widgets;
+        let fill = if response.hovered() {
+            visuals.hovered.weak_bg_fill
+        } else {
+            visuals.inactive.weak_bg_fill
+        };
+        let radius = crate::ui_theme::square_corner_radius(ui.ctx());
+        ui.painter().rect_filled(rect, radius, fill);
+    }
+    crate::app::ui::helpers::paint_sidebar_drawer_icon(ui, rect, !open);
+    let response = response.on_hover_text(if open {
+        "Hide sidebar (F3)"
+    } else {
+        "Show sidebar (F3)"
+    });
+    if response.clicked() {
+        let _ = app.settings_manager.update(|settings| {
+            settings.show_file_sidebar = !open;
+        });
+        ui.ctx().request_repaint();
+    }
+}
+
 fn render_sidebar_drawer_button(app: &mut ViewerApp, ctx: &egui::Context) {
     const DRAWER_WIDTH: f32 = 26.0;
     const DRAWER_HEIGHT: f32 = 48.0;
@@ -563,25 +678,41 @@ mod sidebar_drawer_visibility_tests {
 
     #[test]
     fn custom_titlebar_owns_the_drawer_in_windowed_mode() {
-        assert!(!should_render_sidebar_drawer_button(false, false, true, false));
+        assert!(!should_render_sidebar_drawer_button(
+            false, false, true, false
+        ));
     }
 
     #[test]
     fn fullscreen_moves_the_drawer_before_the_hamburger() {
-        assert!(!should_render_sidebar_drawer_button(false, true, false, true));
-        assert!(!should_render_sidebar_drawer_button(false, true, true, true));
-        assert!(!should_render_sidebar_drawer_button(true, true, false, true));
+        assert!(!should_render_sidebar_drawer_button(
+            false, true, false, true
+        ));
+        assert!(!should_render_sidebar_drawer_button(
+            false, true, true, true
+        ));
+        assert!(!should_render_sidebar_drawer_button(
+            true, true, false, true
+        ));
     }
 
     #[test]
     fn fullscreen_keeps_the_edge_handle_when_no_menu_is_available() {
-        assert!(should_render_sidebar_drawer_button(false, true, false, false));
-        assert!(should_render_sidebar_drawer_button(false, true, true, false));
+        assert!(should_render_sidebar_drawer_button(
+            false, true, false, false
+        ));
+        assert!(should_render_sidebar_drawer_button(
+            false, true, true, false
+        ));
     }
 
     #[test]
     fn native_titlebar_and_unhosted_custom_titlebar_keep_the_drawer() {
-        assert!(should_render_sidebar_drawer_button(true, false, false, false));
-        assert!(should_render_sidebar_drawer_button(false, false, false, false));
+        assert!(should_render_sidebar_drawer_button(
+            true, false, false, false
+        ));
+        assert!(should_render_sidebar_drawer_button(
+            false, false, false, false
+        ));
     }
 }
