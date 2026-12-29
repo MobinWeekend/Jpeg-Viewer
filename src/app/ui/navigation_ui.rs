@@ -93,6 +93,145 @@ fn paint_zoom_sign_icon(ui: &egui::Ui, response: &egui::Response, zoom_in: bool)
     paint_svg_icon(ui, icon_rect, icon, color);
 }
 
+/// Delay before hovering opens a balloon, so that just passing over does not.
+const BALLOON_OPEN_DELAY: f64 = 0.15;
+/// Time the pointer may be outside before the balloon closes.
+const BALLOON_CLOSE_DELAY: f64 = 0.3;
+const BALLOON_TAIL: f32 = 8.0;
+
+#[derive(Clone, Copy, Default)]
+struct BalloonState {
+    hover_since: Option<f64>,
+    outside_since: Option<f64>,
+    was_open: bool,
+    /// Closed with Esc or a click while still hovered: stay closed until the
+    /// pointer leaves the button.
+    dismissed: bool,
+}
+
+/// A pop-up with a pointer towards `button`, opened by hovering or clicking it
+/// and closed when the pointer leaves both.
+///
+/// It is registered as an egui pop-up, so auto-hiding toolbars stay visible
+/// while it is open.
+fn hover_balloon(button: &egui::Response, content: impl FnOnce(&mut egui::Ui)) {
+    let ctx = button.ctx.clone();
+    let popup = egui::Popup::menu(button);
+    let id = popup.get_id();
+    let state_id = id.with("balloon_state");
+    let mut state: BalloonState = ctx.data(|data| data.get_temp(state_id)).unwrap_or_default();
+    let now = ctx.input(|input| input.time);
+    let is_open = egui::Popup::is_id_open(&ctx, id);
+    let hovered = button.hovered();
+
+    if !hovered {
+        state.dismissed = false;
+        state.hover_since = None;
+    } else if state.was_open && !is_open {
+        state.dismissed = true;
+    }
+
+    let mut open = button.clicked();
+    // Hovering never takes over from another open menu.
+    if hovered && !is_open && !state.dismissed && !egui::Popup::is_any_open(&ctx) {
+        let waited = now - *state.hover_since.get_or_insert(now);
+        if waited >= BALLOON_OPEN_DELAY {
+            open = true;
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                BALLOON_OPEN_DELAY - waited,
+            ));
+        }
+    }
+    if open {
+        state.dismissed = false;
+        state.outside_since = None;
+    }
+
+    let shown = popup
+        .open_memory(open.then_some(egui::SetOpenCommand::Bool(true)))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .gap(BALLOON_TAIL)
+        .show(|ui| {
+            content(ui);
+        });
+
+    if let Some(shown) = shown {
+        let balloon = shown.response.rect;
+        paint_balloon_tail(&ctx, shown.response.layer_id, balloon, button.rect);
+
+        // The strip between button and balloon counts as inside, so that the
+        // pointer can travel across the gap.
+        let bridge = egui::Rect::from_two_pos(
+            egui::pos2(button.rect.left(), button.rect.center().y),
+            egui::pos2(button.rect.right(), balloon.center().y),
+        );
+        let (pointer, held) =
+            ctx.input(|input| (input.pointer.hover_pos(), input.pointer.any_down()));
+        let inside = pointer.is_some_and(|pos| {
+            balloon.expand(4.0).contains(pos)
+                || button.rect.expand(4.0).contains(pos)
+                || bridge.contains(pos)
+        });
+        // A held button means a slider is being dragged; keep the balloon.
+        if inside || held {
+            state.outside_since = None;
+        } else {
+            let outside = now - *state.outside_since.get_or_insert(now);
+            if outside >= BALLOON_CLOSE_DELAY {
+                egui::Popup::close_id(&ctx, id);
+                state.outside_since = None;
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                    BALLOON_CLOSE_DELAY - outside,
+                ));
+            }
+        }
+    }
+
+    state.was_open = egui::Popup::is_id_open(&ctx, id);
+    // Esc closes the balloon while it is being drawn.
+    if hovered && (is_open || open) && !state.was_open {
+        state.dismissed = true;
+    }
+    ctx.data_mut(|data| data.insert_temp(state_id, state));
+}
+
+/// The small triangle joining a balloon to its button, above or below it.
+fn paint_balloon_tail(
+    ctx: &egui::Context,
+    layer: egui::LayerId,
+    balloon: egui::Rect,
+    button: egui::Rect,
+) {
+    let (edge, direction) = if balloon.top() >= button.bottom() {
+        (balloon.top(), -1.0)
+    } else if balloon.bottom() <= button.top() {
+        (balloon.bottom(), 1.0)
+    } else {
+        return;
+    };
+    let style = ctx.global_style();
+    let inset = BALLOON_TAIL * 2.0;
+    let x = button.center().x.clamp(
+        balloon.left() + inset,
+        (balloon.right() - inset).max(balloon.left() + inset),
+    );
+    // The base overlaps the border by a point to hide the line under the tail.
+    let left = egui::pos2(x - BALLOON_TAIL, edge - direction);
+    let right = egui::pos2(x + BALLOON_TAIL, edge - direction);
+    let tip = egui::pos2(x, edge + direction * (BALLOON_TAIL - 1.0));
+    let painter = ctx.layer_painter(layer);
+    painter.add(egui::Shape::convex_polygon(
+        vec![left, right, tip],
+        style.visuals.window_fill,
+        egui::Stroke::NONE,
+    ));
+    painter.line_segment([left, tip], style.visuals.window_stroke);
+    painter.line_segment([tip, right], style.visuals.window_stroke);
+}
+
 impl ViewerApp {
     // Render all navigation-related controls.
     // Individual sections can also be called separately when needed.
@@ -160,17 +299,12 @@ impl ViewerApp {
 
     // SLIDESHOW
 
-    /// Slideshow start/stop button and controls.
+    /// Slideshow start/stop button. Hovering or clicking it also opens a
+    /// balloon with the playback settings.
     pub fn slideshow_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let slideshow_tooltip = if self.slideshow_enabled {
-            "Stop Slideshow"
-        } else {
-            "Start Slideshow"
-        };
-
-        let button = ui
-            .add_themed_button(egui::Button::new("").min_size(egui::vec2(BTN_GSIZE, BTN_GSIZE)))
-            .on_hover_text(slideshow_tooltip);
+        // No tooltip: the balloon takes its place and carries the title.
+        let button =
+            ui.add_themed_button(egui::Button::new("").min_size(egui::vec2(BTN_GSIZE, BTN_GSIZE)));
 
         if self.slideshow_enabled {
             paint_navigation_icon(ui, &button, SvgIcon::SlideshowPause);
@@ -181,6 +315,8 @@ impl ViewerApp {
         if button.clicked() {
             self.handle_command(ctx, ViewerCommand::ToggleSlideshow);
         }
+
+        hover_balloon(&button, |balloon| self.slideshow_options_ui(ctx, balloon));
     }
 
     /// Render the Previous / Slideshow / Next group with one shared visibility setting.
@@ -200,9 +336,6 @@ impl ViewerApp {
             }
         }
         self.slideshow_ui(ctx, ui);
-        if self.slideshow_enabled {
-            self.slideshow_options_button_ui(ctx, ui);
-        }
         if show_navigation {
             if gap > 0.0 {
                 ui.add_space(gap);
@@ -211,25 +344,14 @@ impl ViewerApp {
         }
     }
 
-    /// Button beside Pause that opens the playback settings, so that they do
-    /// not take room over the picture until asked for.
-    fn slideshow_options_button_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let button = ui
-            .add_themed_button(egui::Button::new("").min_size(self.btn_size_small()))
-            .on_hover_text("Slideshow options");
-        paint_navigation_icon(ui, &button, SvgIcon::Settings);
-        egui::Popup::menu(&button)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show(|menu| self.slideshow_options_ui(ctx, menu));
-    }
-
     /// Playback settings. Choices are listed in place rather than in drop-downs,
-    /// which would close the pop-up that holds them.
+    /// which would replace the balloon that holds them.
     fn slideshow_options_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         use crate::imaging::sort::SortMethod;
 
         ui.set_width(260.0);
         ui.label(egui::RichText::new("Slideshow").strong());
+        ui.label(egui::RichText::new("Click the button or press L to start / stop").weak());
 
         ui.add_space(4.0);
         let mut seconds = self.slideshow_interval.as_millis().max(500) as f32 / 1000.0;
@@ -554,5 +676,87 @@ impl ViewerApp {
         } else {
             egui::vec2(BTN_GSIZE * 1.1, BTN_GSIZE)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draw one frame at `time` and report whether the balloon is open.
+    fn frame(ctx: &egui::Context, time: f64, events: Vec<egui::Event>) -> bool {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let button = ui.put(
+                egui::Rect::from_min_size(egui::pos2(300.0, 100.0), egui::vec2(30.0, 30.0)),
+                egui::Button::new("s"),
+            );
+            hover_balloon(&button, |balloon| {
+                balloon.set_width(200.0);
+                balloon.label("settings");
+            });
+        });
+        output.textures_delta.clear();
+        egui::Popup::is_any_open(ctx)
+    }
+
+    fn move_to(x: f32, y: f32) -> Vec<egui::Event> {
+        vec![egui::Event::PointerMoved(egui::pos2(x, y))]
+    }
+
+    fn click(x: f32, y: f32, pressed: bool) -> Vec<egui::Event> {
+        vec![egui::Event::PointerButton {
+            pos: egui::pos2(x, y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }]
+    }
+
+    #[test]
+    fn balloon_opens_on_hover_and_closes_after_leaving() {
+        let ctx = egui::Context::default();
+        frame(&ctx, 0.0, vec![]);
+        assert!(!frame(&ctx, 0.1, move_to(315.0, 115.0)));
+        frame(&ctx, 0.2, vec![]);
+        assert!(frame(&ctx, 0.4, vec![]));
+        // Across the gap and into the balloon.
+        assert!(frame(&ctx, 0.5, move_to(315.0, 134.0)));
+        assert!(frame(&ctx, 1.5, move_to(320.0, 150.0)));
+        assert!(frame(&ctx, 2.5, vec![]));
+        frame(&ctx, 3.0, move_to(700.0, 500.0));
+        frame(&ctx, 3.5, vec![]);
+        assert!(!frame(&ctx, 3.6, vec![]));
+    }
+
+    #[test]
+    fn balloon_opens_on_click_and_escape_keeps_it_closed() {
+        let ctx = egui::Context::default();
+        frame(&ctx, 0.0, vec![]);
+        frame(&ctx, 0.01, move_to(315.0, 115.0));
+        frame(&ctx, 0.02, click(315.0, 115.0, true));
+        assert!(frame(&ctx, 0.03, click(315.0, 115.0, false)));
+        assert!(frame(&ctx, 0.5, vec![]));
+        frame(
+            &ctx,
+            0.6,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+        );
+        assert!(!frame(&ctx, 1.0, vec![]));
+        assert!(!frame(&ctx, 2.0, vec![]));
     }
 }
