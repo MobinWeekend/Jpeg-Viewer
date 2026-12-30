@@ -74,7 +74,7 @@ struct WaylandBackdrop {
     manager: Option<(u32, ExtBackgroundEffectManagerV1)>,
     standard: Option<ExtBackgroundEffectSurfaceV1>,
     kde: Option<KdeBlur>,
-    region: wl_region::WlRegion,
+    compositor: wl_compositor::WlCompositor,
     blur_enabled: bool,
     blur_region: Option<BlurRegionRect>,
 }
@@ -106,7 +106,6 @@ impl WaylandBackdrop {
             ObjectId::from_ptr(wl_surface::WlSurface::interface(), surface_ptr.cast()).ok()?
         };
         let surface = wl_surface::WlSurface::from_id(&connection, surface_id).ok()?;
-        let region = compositor.create_region(&queue_handle, ());
 
         let mut backdrop = Self {
             connection,
@@ -117,7 +116,7 @@ impl WaylandBackdrop {
             manager: None,
             standard: None,
             kde: None,
-            region,
+            compositor,
             blur_enabled: false,
             blur_region: None,
         };
@@ -220,25 +219,32 @@ impl WaylandBackdrop {
     }
 
     fn apply_blur_region(&self) -> Option<()> {
-        // Clear the previous shape before adding the current parent-frame shape.
-        // All coordinates are clamped to this positive surface-local range.
-        self.region.subtract(0, 0, 32_767, 32_767);
         // Without a region nothing is blurred, so the transparent margins never are.
         let active_region = if self.blur_enabled {
             self.blur_region
         } else {
             None
         };
-        if let Some(region) = active_region {
-            add_rounded_rect_region(&self.region, region);
-        }
+        // A new region each time, built from additions only. COSMIC applies all
+        // subtractions after all additions, whatever order they were sent in, so
+        // clearing a reused region by subtracting would leave nothing to blur.
+        // All coordinates are already clamped to a positive surface-local range.
+        let region = active_region.map(|bounds| {
+            let region = self.compositor.create_region(&self.queue.handle(), ());
+            add_rounded_rect_region(&region, bounds);
+            region
+        });
 
         if let Some(effect) = &self.standard {
-            effect.set_blur_region(active_region.map(|_| &self.region));
+            effect.set_blur_region(region.as_ref());
         }
         if let Some(kde) = &self.kde {
-            kde.effect.set_region(active_region.map(|_| &self.region));
+            kde.effect.set_region(region.as_ref());
             kde.effect.commit();
+        }
+        // Both protocols copy the region when it is set.
+        if let Some(region) = region {
+            region.destroy();
         }
         // Let winit's next buffer commit apply the pending blur-region change.
         self.connection.flush().ok()?;
@@ -517,7 +523,6 @@ impl Drop for WaylandBackdrop {
         if let Some(kde) = self.kde.take() {
             kde.release(&self.surface);
         }
-        self.region.destroy();
         let _ = self.connection.flush();
     }
 }
