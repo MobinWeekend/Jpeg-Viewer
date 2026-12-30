@@ -48,6 +48,8 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
             }
         });
         ui.add_space(6.0);
+        render_location(app, ui);
+        ui.add_space(6.0);
 
         if let Some(err) = app.settings_manager.last_error() {
             ui.horizontal_wrapped(|ui| {
@@ -59,4 +61,49 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
             ui.label(egui::RichText::new("✓ Settings loaded successfully").weak());
         }
     });
+}
+
+/// Moves settings and data between the user folder and the program folder.
+fn render_location(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    let portable = crate::settings::location::is_portable();
+    let result_id = egui::Id::unique("data_move_result");
+    let confirm_id = egui::Id::unique("data_move_confirm");
+    ui.label(egui::RichText::new("Data location").strong());
+    ui.label(if portable {
+        "Settings and data are kept beside the program (portable)."
+    } else {
+        "Settings and data are kept in your user folder."
+    });
+    let mut confirm = ui.data(|d| d.get_temp::<bool>(confirm_id).unwrap_or(false));
+    if !confirm {
+        let label = if portable {
+            "Move to my user folder…"
+        } else {
+            "Move beside the program…"
+        };
+        confirm = ui.add(crate::app::ui::AppButton::new(label)).clicked();
+    } else {
+        ui.weak(if portable {
+            "Your current user folder is backed up first. The portable folder is renamed, not deleted."
+        } else {
+            "Settings, queues, caches and themes are copied. The originals stay as a backup."
+        });
+        ui.horizontal(|ui| {
+            if ui.add(crate::app::ui::AppButton::new("Move")).clicked() {
+                let message = match app.settings_manager.move_data(!portable) {
+                    Ok(()) => "Done. Restart JPEG Viewer to finish.".to_owned(),
+                    Err(error) => error,
+                };
+                ui.data_mut(|d| d.insert_temp(result_id, message));
+                confirm = false;
+            }
+            if ui.add(crate::app::ui::AppButton::new("Cancel")).clicked() {
+                confirm = false;
+            }
+        });
+    }
+    ui.data_mut(|d| d.insert_temp(confirm_id, confirm));
+    if let Some(message) = ui.data(|d| d.get_temp::<String>(result_id)) {
+        ui.label(message);
+    }
 }

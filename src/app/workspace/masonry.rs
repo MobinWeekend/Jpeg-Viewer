@@ -184,51 +184,54 @@ fn masonry_tag_filter_button(
                 changed = true;
             }
             menu.separator();
-            for (key, label) in [
-                ("favorite", "Favorites"),
-                ("map-data", "Map data available"),
+            use crate::app::ui::SvgIcon;
+            for (key, label, icon) in [
+                ("favorite", "Favorites", SvgIcon::FavoriteHeartOutline),
+                ("map-data", "Map data available", SvgIcon::Map),
             ] {
                 let selected = tag_filter_key_is_selected(filters, key);
-                if menu.selectable_label(selected, label).clicked() {
+                let row = tag_row(menu, selected, label);
+                let ink = menu.visuals().text_color();
+                let at = egui::Rect::from_center_size(tag_mark(&row), egui::vec2(14.0, 14.0));
+                crate::app::ui::paint_svg_icon(menu, at, icon, ink);
+                if row.clicked() {
                     toggle_tag_filter(filters, key.to_owned());
                     changed = true;
                 }
             }
             menu.separator();
             menu.label(egui::RichText::new("Tags").strong());
-            let system_selected = tag_filter_key_is_selected(filters, "system");
-            menu.horizontal(|row| {
-                let (dot, _) =
-                    row.allocate_exact_size(egui::vec2(12.0, 16.0), egui::Sense::hover());
-                row.painter().circle_filled(
-                    dot.center(),
-                    4.5,
-                    egui::Color32::from_rgb(138, 138, 138),
-                );
-                if row.selectable_label(system_selected, "System").clicked() {
-                    toggle_tag_filter(filters, "system".to_owned());
+            let system = ("system".to_owned(), "System", egui::Color32::GRAY);
+            let custom = headers.iter().map(|(id, name, color, _)| {
+                let color = egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
+                (format!("header:{id}"), name.as_str(), color)
+            });
+            for (key, name, color) in std::iter::once(system).chain(custom) {
+                let row = tag_row(menu, tag_filter_key_is_selected(filters, &key), name);
+                menu.painter().circle_filled(tag_mark(&row), 4.5, color);
+                if row.clicked() {
+                    toggle_tag_filter(filters, key);
                     changed = true;
                 }
-            });
-            for (id, name, color, _) in headers {
-                let key = format!("header:{id}");
-                let selected = tag_filter_key_is_selected(filters, &key);
-                menu.horizontal(|row| {
-                    let color = egui::Color32::from_hex(color).unwrap_or(egui::Color32::GRAY);
-                    let (dot, _) =
-                        row.allocate_exact_size(egui::vec2(12.0, 16.0), egui::Sense::hover());
-                    row.painter().circle_filled(dot.center(), 4.5, color);
-                    if row.selectable_label(selected, name).clicked() {
-                        toggle_tag_filter(filters, key.clone());
-                        changed = true;
-                    }
-                });
             }
             if headers.is_empty() {
                 menu.label(egui::RichText::new("No custom tags are defined.").weak());
             }
         });
     changed
+}
+
+/// A full-width menu row that highlights like other drop-down entries,
+/// with room on the left for an icon or colour dot.
+fn tag_row(menu: &mut egui::Ui, selected: bool, label: &str) -> egui::Response {
+    let button = egui::Button::selectable(selected, format!("       {label}"))
+        .right_text("")
+        .min_size(egui::vec2(menu.available_width(), 0.0));
+    menu.add(button)
+}
+
+fn tag_mark(row: &egui::Response) -> egui::Pos2 {
+    row.rect.left_center() + egui::vec2(13.0, 0.0)
 }
 
 fn masonry_search_box(ui: &mut egui::Ui, tab_id: u64, search: &mut String, width: f32) {
@@ -299,6 +302,10 @@ impl crate::app::types::ViewerApp {
             }
             WorkspaceTabKind::Compare => {
                 self.render_compare_workspace(ui, ctx);
+                true
+            }
+            WorkspaceTabKind::Map => {
+                crate::app::queues::render_map_tab(self, ui, ctx);
                 true
             }
             WorkspaceTabKind::Welcome => {
@@ -1360,8 +1367,8 @@ impl crate::app::types::ViewerApp {
         );
 
         if open_map && let Some(here) = map_location {
-            let tab_id = self.workspace.tabs[tab_index].id;
-            crate::app::queues::open_masonry_map(ctx, tab_id, here);
+            let entries = self.masonry_mappable_entries(tab_index);
+            self.open_map_tab(ctx, entries, here);
         }
 
         if persist_grid_layout {

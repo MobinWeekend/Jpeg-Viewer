@@ -16,14 +16,14 @@ fn render_tab_popout_badge(
     let response = ui.interact(rect, id, egui::Sense::click());
     let visuals = ui.visuals();
     let accent = if is_open {
-        egui::Color32::from_rgb(67, 190, 130)
+        visuals.selection.stroke.color
     } else {
         visuals.weak_text_color()
     };
     let fill = if response.hovered() {
         visuals.widgets.hovered.bg_fill
     } else if is_open {
-        egui::Color32::from_rgba_unmultiplied(67, 190, 130, 24)
+        visuals.selection.bg_fill.gamma_multiply(0.35)
     } else {
         visuals.widgets.inactive.bg_fill
     };
@@ -369,7 +369,7 @@ impl crate::app::types::ViewerApp {
                 }
                 self.should_stop_caching = false;
             }
-            WorkspaceTabKind::Masonry | WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome => {
+            WorkspaceTabKind::Masonry | WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome | WorkspaceTabKind::Map => {
                 self.stop_preloading_for_workspace();
             }
         }
@@ -602,6 +602,37 @@ impl crate::app::types::ViewerApp {
         added
     }
 
+    /// Opens the full map in its own tab, reusing the tab if one exists.
+    pub(crate) fn open_map_tab(
+        &mut self,
+        ctx: &egui::Context,
+        entries: Vec<ImageEntry>,
+        here: (f64, f64),
+    ) {
+        let source = self
+            .workspace
+            .active_tab()
+            .filter(|tab| tab.kind != WorkspaceTabKind::Map)
+            .map(|tab| tab.id);
+        self.snapshot_active_viewer_tab();
+        let found = self
+            .workspace
+            .tabs
+            .iter()
+            .position(|tab| tab.kind == WorkspaceTabKind::Map);
+        let index = found.unwrap_or_else(|| {
+            let id = self.workspace.allocate_id();
+            let tab = WorkspaceTab::new(id, "Map".into(), WorkspaceTabKind::Map);
+            self.workspace.tabs.push(tab);
+            self.workspace.tabs.len() - 1
+        });
+        self.workspace.tabs[index].entries = entries;
+        self.workspace.active_index = index;
+        self.workspace.home_page_visible = false;
+        self.stop_preloading_for_workspace();
+        crate::app::queues::reset_map_view(ctx, source, here);
+    }
+
     pub(crate) fn close_workspace_tab(&mut self, id: u64) {
         self.snapshot_active_viewer_tab();
         let Some(index) = self.workspace.tabs.iter().position(|tab| tab.id == id) else {
@@ -766,13 +797,7 @@ impl crate::app::types::ViewerApp {
         let desired_tabs_width = tabs
             .iter()
             .map(|(_, title, kind, _)| {
-                let icon = match kind {
-                    WorkspaceTabKind::Viewer => "▣",
-                    WorkspaceTabKind::Image => "▧",
-                    WorkspaceTabKind::Masonry => "",
-                    WorkspaceTabKind::Compare => "⇄",
-                    WorkspaceTabKind::Welcome => "⌂",
-                };
+                let icon = kind.glyph("▣");
                 let short_title = if title.chars().count() > 16 {
                     format!("{}…", title.chars().take(15).collect::<String>())
                 } else {
@@ -840,13 +865,7 @@ impl crate::app::types::ViewerApp {
                                     let can_close =
                                         !(*kind == WorkspaceTabKind::Viewer && *id == 1);
                                     let has_popout_indicator = *kind == WorkspaceTabKind::Image;
-                                    let icon = match kind {
-                                        WorkspaceTabKind::Viewer => "▣",
-                                        WorkspaceTabKind::Image => "▧",
-                                        WorkspaceTabKind::Masonry => "▦",
-                                        WorkspaceTabKind::Compare => "⇄",
-                                        WorkspaceTabKind::Welcome => "⌂",
-                                    };
+                                    let icon = if *kind == WorkspaceTabKind::Masonry { "▦" } else { kind.glyph("▣") };
                                     let short_title = if title.chars().count() > 16 {
                                         format!("{}…", title.chars().take(15).collect::<String>())
                                     } else {
@@ -1247,13 +1266,7 @@ impl crate::app::types::ViewerApp {
                                                     for (id, title, kind, active, has_popout) in
                                                         &descriptors
                                                     {
-                                                        let icon = match kind {
-                                                            WorkspaceTabKind::Viewer => "▣",
-                                                            WorkspaceTabKind::Image => "▧",
-                                                            WorkspaceTabKind::Masonry => "",
-                                                            WorkspaceTabKind::Compare => "⇄",
-                                                            WorkspaceTabKind::Welcome => "✦",
-                                                        };
+                                                        let icon = kind.glyph("▣");
                                                         let display_title =
                                                             if title.chars().count() > 20 {
                                                                 format!(

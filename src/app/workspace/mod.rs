@@ -26,6 +26,26 @@ pub(crate) enum WorkspaceTabKind {
     Masonry,
     Compare,
     Welcome,
+    Map,
+}
+
+impl WorkspaceTabKind {
+    /// Masonry, Compare and Map fill the central view and have no image navigation.
+    pub(crate) fn is_collection_surface(self) -> bool {
+        matches!(self, Self::Masonry | Self::Compare | Self::Map)
+    }
+
+    /// Glyph shown before the tab title. Masonry paints its own icon.
+    pub(crate) fn glyph(self, viewer: &'static str) -> &'static str {
+        match self {
+            Self::Viewer => viewer,
+            Self::Image => "▧",
+            Self::Masonry => "",
+            Self::Compare => "⇄",
+            Self::Welcome => "⌂",
+            Self::Map => "⌖",
+        }
+    }
 }
 
 pub(crate) struct MasonryGroupLayoutCache {

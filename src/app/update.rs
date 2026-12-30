@@ -27,6 +27,12 @@ impl eframe::App for ViewerApp {
         // Theme reload performs file IO only after a native notification. The
         // visibility watcher polls open-view directory signatures on its worker.
         self.poll_theme_auto_reload(ctx);
+        if self.settings_manager.get().ui_accent_color == "desktop"
+            && crate::ui_theme::poll_desktop_accent(ctx)
+        {
+            let settings = self.settings_manager.get().clone();
+            self.apply_external_theme_from_settings(ctx, &settings);
+        }
         self.poll_visibility_auto_reload(ctx);
 
         // Check for a stable GitHub release at most once every seven days. The
@@ -842,7 +848,7 @@ impl eframe::App for ViewerApp {
         }
 
         // ========== HARDCODED INPUT HANDLING ==========
-        crate::app::queues::close_map_on_escape(&ctx);
+        crate::app::queues::close_map_on_escape(self, &ctx);
         self.handle_input(&ctx);
         if crate::imaging::visibility::problem().is_none() {
             self.handle_window_resize(&ctx);

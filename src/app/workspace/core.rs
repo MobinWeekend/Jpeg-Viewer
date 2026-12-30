@@ -311,10 +311,6 @@ impl crate::app::types::ViewerApp {
         if self.workspace.active_kind() != WorkspaceTabKind::Masonry {
             return false;
         }
-        // The open map covers the grid, so keys must not act on it.
-        if crate::app::queues::masonry_map_open(self, ctx) {
-            return true;
-        }
         // Do not let Masonry shortcuts operate on the underlying collection while
         // the Batch Convert window is active. In particular, Delete must not
         // trigger a background deletion when the user is working in the dialog.
@@ -445,6 +441,7 @@ impl crate::app::types::ViewerApp {
             WorkspaceTabKind::Masonry => self.toggle_masonry_workspace(),
             WorkspaceTabKind::Viewer => self.open_local_masonry(),
             WorkspaceTabKind::Image => self.toggle_masonry_workspace(),
+            WorkspaceTabKind::Map => self.toggle_masonry_workspace(),
             WorkspaceTabKind::Compare => {
                 if let Some(id) = self.workspace.active_tab().map(|tab| tab.id) {
                     self.return_to_masonry_from_compare(id);

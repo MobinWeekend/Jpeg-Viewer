@@ -476,7 +476,8 @@ pub(crate) fn render_main_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &eg
                 "Custom"
             } else {
                 match accent.as_str() {
-                    "auto" => "From theme or desktop",
+                    "auto" => "From theme",
+                    "desktop" => "From desktop",
                     "win98blue" => "Classic Windows 98 blue",
                     "blue" => "Blue",
                     "purple" => "Purple",
@@ -490,7 +491,8 @@ pub(crate) fn render_main_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &eg
             })
             .width((ui.available_width() - 8.0).max(80.0))
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut accent, "auto".to_string(), "From theme or desktop");
+                ui.selectable_value(&mut accent, "auto".to_string(), "From theme");
+                ui.selectable_value(&mut accent, "desktop".to_string(), "From desktop");
                 ui.selectable_value(
                     &mut accent,
                     "win98blue".to_string(),

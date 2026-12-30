@@ -61,11 +61,30 @@ pub(crate) fn apply_fit_window_padding(
     }
 }
 
+fn render_list_end(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    let settings = app.settings_manager.get();
+    let (mut repeat, mut sound) = (settings.browse_repeat, settings.list_end_sound);
+    let before = (repeat, sound);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("At the end of the Browse list");
+        ui.selectable_value(&mut repeat, true, "Repeat the list");
+        ui.selectable_value(&mut repeat, false, "Do nothing");
+    });
+    ui.checkbox(&mut sound, "Play a notice sound when navigating past either end");
+    if (repeat, sound) != before {
+        let _ = app.settings_manager.update(|settings| {
+            settings.browse_repeat = repeat;
+            settings.list_end_sound = sound;
+        });
+    }
+}
+
 pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(4.0);
     render_main_view_background(app, ui);
     ui.separator();
     render_navigation_options(app, ui, ctx);
+    render_list_end(app, ui);
     ui.separator();
     render_image_fit_mode(app, ui, ctx);
     ui.separator();

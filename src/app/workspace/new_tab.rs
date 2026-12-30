@@ -437,9 +437,6 @@ impl crate::app::types::ViewerApp {
     }
 
     pub(crate) fn active_workspace_hides_image_navigation(&self) -> bool {
-        matches!(
-            self.workspace.active_kind(),
-            WorkspaceTabKind::Masonry | WorkspaceTabKind::Compare
-        ) || self.is_home_surface_active()
+        self.workspace.active_kind().is_collection_surface() || self.is_home_surface_active()
     }
 }

@@ -5,7 +5,6 @@ use super::colors::{
     MAIN_ACCENT_COLOR_ID, accessible_accent, darken_surface_for_text, set_widget_foreground,
     tint_with_white, with_alpha,
 };
-use super::platform::{detect_cosmic_accent, detect_gnome_accent};
 use eframe::egui;
 
 pub fn apply_polished_style_with_options(
@@ -45,21 +44,15 @@ pub fn apply_polished_style_with_options(
     let dark = style.visuals.dark_mode;
     let visuals = &mut style.visuals;
 
-    // Automatic accent is queried from available desktop integration APIs,
-    // independently of the selected theme ID. A missing desktop accent uses the
-    // neutral application fallback; bundled themes supply their own palette when
-    // the external theme adapter is active.
-    let use_desktop_accent = accent_name == "auto";
-    let automatic_accent = detect_gnome_accent().unwrap_or("teal");
-    let accent_name = if use_desktop_accent {
-        automatic_accent
+    // "desktop" follows the OS. "auto" leaves the accent to the theme, and
+    // falls back to teal here, where no theme palette is active.
+    let desktop = (accent_name == "desktop")
+        .then(|| super::desktop_accent::desktop_accent(dark))
+        .flatten();
+    let accent_name = if matches!(accent_name, "auto" | "desktop") {
+        "teal"
     } else {
         accent_name
-    };
-    let cosmic_accent = if use_desktop_accent {
-        detect_cosmic_accent(dark)
-    } else {
-        None
     };
 
     let custom = accent_name.strip_prefix("custom:#").and_then(|hex| {
@@ -115,7 +108,7 @@ pub fn apply_polished_style_with_options(
         ),
     };
     let accent = custom
-        .or(cosmic_accent)
+        .or(desktop)
         .unwrap_or(if dark { dark_accent } else { light_accent });
     ctx.data_mut(|data| {
         data.insert_temp(egui::Id::unique(MAIN_ACCENT_COLOR_ID), accent);

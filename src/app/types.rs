@@ -1117,7 +1117,8 @@ impl ViewerApp {
         match self.workspace.active_kind() {
             super::workspace::WorkspaceTabKind::Masonry
             | super::workspace::WorkspaceTabKind::Compare
-            | super::workspace::WorkspaceTabKind::Welcome => {
+            | super::workspace::WorkspaceTabKind::Welcome
+            | super::workspace::WorkspaceTabKind::Map => {
                 let workspace_name = self.workspace.active_tab_title().unwrap_or("Workspace");
                 return format!("{workspace_name} — JPEG Viewer");
             }

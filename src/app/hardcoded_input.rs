@@ -493,6 +493,12 @@ impl ViewerApp {
                 }
             }
 
+            let map_active =
+                self.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Map;
+            if map_active {
+                crate::app::queues::map_input(self, ctx);
+            }
+
             // Standard keyboard shortcuts
             let compare_active = self
                 .workspace
@@ -511,11 +517,16 @@ impl ViewerApp {
                 {
                     continue;
                 }
+                if map_active && crate::app::queues::map_command(self, ctx, &command) {
+                    continue;
+                }
                 self.handle_command(ctx, command);
             }
 
             // Delete key handling
-            self.handle_delete_key(ctx);
+            if !map_active {
+                self.handle_delete_key(ctx);
+            }
         }
 
         // Drag & drop

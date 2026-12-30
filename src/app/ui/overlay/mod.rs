@@ -384,11 +384,7 @@ fn render_main_surface_navigation_row(app: &mut ViewerApp, ui: &mut egui::Ui, si
 /// Masonry and Compare fill the central view with things to click, so their
 /// controls take a row of their own instead of floating over that content.
 fn has_workspace_header(app: &ViewerApp) -> bool {
-    use crate::app::workspace::WorkspaceTabKind;
-    matches!(
-        app.workspace.active_kind(),
-        WorkspaceTabKind::Masonry | WorkspaceTabKind::Compare
-    )
+    app.workspace.active_kind().is_collection_surface()
 }
 
 /// Menu and sidebar controls of Masonry and Compare. They are part of the

@@ -52,6 +52,7 @@ impl ThemeSearchRoots {
     pub fn for_current_installation() -> Self {
         let mut roots = Vec::new();
 
+        roots.extend(crate::settings::location::portable_themes());
         if let Some(data_dir) = dirs::data_local_dir() {
             roots.push(data_dir.join("JPEG Viewer").join("themes"));
         }

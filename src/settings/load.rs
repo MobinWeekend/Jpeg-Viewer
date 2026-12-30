@@ -558,6 +558,12 @@ impl SettingsManager {
                     {
                         settings.settings_sidebar_width = width;
                     }
+                    if let Some(value) = section.get("browse_repeat") {
+                        settings.browse_repeat = Self::parse_bool(value);
+                    }
+                    if let Some(value) = section.get("list_end_sound") {
+                        settings.list_end_sound = Self::parse_bool(value);
+                    }
                     if let Some(value) = section.get("compact_mode") {
                         settings.compact_mode = Self::parse_bool(value);
                     }
@@ -768,6 +774,7 @@ impl SettingsManager {
                     if let Some(value) = section.get("ui_accent_color")
                         && ([
                             "auto",
+                            "desktop",
                             "teal",
                             "blue",
                             "purple",

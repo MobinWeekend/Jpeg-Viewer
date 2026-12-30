@@ -13,7 +13,7 @@ pub(super) fn config_file() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    dirs::config_dir().map(|dir| dir.join("Jpeg Viewer").join("visibility.json"))
+    Some(crate::settings::location::data_dir().join("visibility.json"))
 }
 
 pub(super) fn backup_file(path: &Path) -> PathBuf {

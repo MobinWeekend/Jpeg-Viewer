@@ -665,6 +665,8 @@ impl SettingsManager {
             "settings_sidebar_width",
             settings.settings_sidebar_width.to_string(),
         );
+        section.set("browse_repeat", settings.browse_repeat.to_string());
+        section.set("list_end_sound", settings.list_end_sound.to_string());
         section.set(
             "compact_mode",
             if settings.compact_mode {

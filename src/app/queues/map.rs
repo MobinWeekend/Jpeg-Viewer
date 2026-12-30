@@ -1,5 +1,6 @@
 //! Mini map and full map for geotagged photos. Tiles come from OpenStreetMap
 //! through the system `curl`, only once the map is open, and are kept on disk.
+use crate::input::shortcuts::ViewerCommand;
 use super::location::{Coords, coordinates, date_taken};
 use crate::app::types::ViewerApp;
 use crate::imaging::entry::ImageEntry;
@@ -28,7 +29,8 @@ enum Mode { Closed, Mini, Full }
 
 /// `center` is in Web Mercator units, 0..1 on both axes.
 #[derive(Clone)]
-struct View { mode: Mode, zoom: u8, center: (f64, f64), at: Coords, query: String, search: String, shown: f32, goal: Option<(f64, f64)>, menu: bool }
+struct View {
+    angle: f32, mode: Mode, zoom: u8, center: (f64, f64), at: Coords, query: String, search: String, shown: f32, goal: Option<(f64, f64)>, menu: bool }
 
 fn project((lat, lon): Coords) -> (f64, f64) {
     let lat = lat.clamp(-85.05, 85.05).to_radians();
@@ -255,6 +257,8 @@ fn paint_icon(painter: &egui::Painter, c: Pos2, icon: Icon, color: Color32) {
 }
 
 /// The dark rounded button of the mock-ups; `text` may be empty.
+const PIN_RED: Color32 = Color32::from_rgb(232, 62, 62);
+
 fn button(ui: &mut egui::Ui, rect: Rect, icon: Icon, text: &str) -> bool {
     let id = ui.scope_id().with((icon as u8, text));
     let response = ui.interact(rect, id, egui::Sense::click());
@@ -264,7 +268,8 @@ fn button(ui: &mut egui::Ui, rect: Rect, icon: Icon, text: &str) -> bool {
     } else {
         visuals.panel_fill.gamma_multiply(0.92)
     };
-    ui.painter().rect_filled(rect, 6.0, fill);
+    let radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+    ui.painter().rect_filled(rect, radius, fill);
     let ink = visuals.text_color();
     let x = if text.is_empty() { rect.center().x } else { rect.left() + 15.0 };
     paint_icon(ui.painter(), Pos2::new(x, rect.center().y), icon, ink);
@@ -320,7 +325,20 @@ fn draw_map(
     if zoom_on_double_click && response.double_clicked() {
         zoom_by(view, 1);
     }
+    // Right-drag or Shift+wheel rotates; Ctrl+wheel and pinch zoom.
+    if response.dragged_by(egui::PointerButton::Secondary) {
+        view.angle += response.drag_delta().x * 0.008;
+    }
     if response.hovered() {
+        let (turn, pinch) = ui.input(|i| (i.smooth_scroll_delta.x, i.zoom_delta()));
+        view.angle += turn * 0.004;
+        let id = response.id.with("pinch");
+        let total = ui.data_mut(|d| d.get_temp::<f32>(id).unwrap_or(1.0)) * pinch;
+        let step = if total > 1.25 { 1 } else if total < 0.8 { -1 } else { 0 };
+        if step != 0 {
+            zoom_by(view, step);
+        }
+        ui.data_mut(|d| d.insert_temp(id, if step == 0 { total } else { 1.0 }));
         let wheel = ui.input(|input| input.smooth_scroll_delta.y);
         let id = response.id.with("wheel");
         let total = ui.data_mut(|d| d.get_temp::<f32>(id).unwrap_or(0.0)) + wheel;
@@ -331,7 +349,13 @@ fn draw_map(
     }
     let ease = 1.0 - (-ui.input(|i| i.stable_dt).min(0.05) * 14.0).exp();
     view.shown += (f32::from(view.zoom) - view.shown) * ease;
-    let drag = response.drag_delta();
+    let drag = if response.dragged_by(egui::PointerButton::Primary) {
+        response.drag_delta()
+    } else {
+        egui::Vec2::ZERO
+    };
+    let turn = egui::emath::Rot2::from_angle(view.angle);
+    let drag = turn.inverse() * drag;
     if drag != egui::Vec2::ZERO {
         view.goal = None;
     }
@@ -355,12 +379,15 @@ fn draw_map(
     view.center.0 = (view.center.0 - f64::from(drag.x) / world).clamp(0.0, 1.0);
     view.center.1 = (view.center.1 - f64::from(drag.y) / world).clamp(0.0, 1.0);
     let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, 0.0, Color32::from_gray(45));
-    let left = view.center.0 * world - f64::from(rect.width()) / 2.0;
-    let top = view.center.1 * world - f64::from(rect.height()) / 2.0;
+    painter.rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
+    // A rotated map needs tiles out to the corners' radius.
+    let reach = if view.angle == 0.0 { rect.size() } else { egui::Vec2::splat(rect.size().length()) };
+    let left = view.center.0 * world - f64::from(reach.x) / 2.0;
+    let top = view.center.1 * world - f64::from(reach.y) / 2.0;
+    let origin = rect.center() - reach / 2.0;
     let uv = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
-    for x in (left / tile_side).floor() as i64..=((left + f64::from(rect.width())) / tile_side) as i64 {
-        for y in (top / tile_side).floor() as i64..=((top + f64::from(rect.height())) / tile_side) as i64 {
+    for x in (left / tile_side).floor() as i64..=((left + f64::from(reach.x)) / tile_side) as i64 {
+        for y in (top / tile_side).floor() as i64..=((top + f64::from(reach.y)) / tile_side) as i64 {
             if x < 0 || y < 0 || x >= count || y >= count {
                 continue;
             }
@@ -377,10 +404,13 @@ fn draw_map(
                     (y as f64 * tile_side - top) as f32,
                 );
                 let place = Rect::from_min_size(
-                    rect.min + offset,
+                    origin + offset,
                     egui::Vec2::splat(tile_side as f32 + 0.5),
                 );
-                painter.image(tile.id(), place, uv, Color32::WHITE);
+                let mut mesh = egui::Mesh::with_texture(tile.id());
+                mesh.add_rect_with_uv(place, uv, Color32::WHITE);
+                mesh.rotate(turn, rect.center());
+                painter.add(egui::Shape::mesh(mesh));
             }
         }
     }
@@ -394,43 +424,273 @@ fn draw_map(
     pins.iter()
         .map(|&pin| {
             let (x, y) = project(pin);
-            rect.min + vec2((x * world - left) as f32, (y * world - top) as f32)
+            let offset = vec2(((x - view.center.0) * world) as f32, ((y - view.center.1) * world) as f32);
+            rect.center() + turn * offset
         })
         .collect()
 }
 
-/// Closes the full map on Escape. Runs before the app's own key handling and
+/// Escape closes the Map tab. Runs before the app's own key handling and
 /// consumes the key, so Escape does not also leave fullscreen or the window.
-pub fn close_map_on_escape(ctx: &egui::Context) {
-    let frame = ctx.cumulative_frame_nr();
-    let shown = ctx.data_mut(|d| d.get_temp::<u64>(egui::Id::unique("full_map_frame")));
-    if shown.is_none_or(|seen| frame.saturating_sub(seen) > 1) {
-        return;
-    }
-    let shown_id = ctx.data_mut(|d| d.get_temp::<egui::Id>(egui::Id::unique("full_map_id")));
-    let Some(id) = shown_id else {
-        return;
-    };
-    let Some(mut view) = ctx.data_mut(|d| d.get_temp::<View>(id)) else {
-        return;
-    };
-    if view.mode == Mode::Full
+pub fn close_map_on_escape(app: &mut ViewerApp, ctx: &egui::Context) {
+    if app.workspace.active_kind() == crate::app::workspace::WorkspaceTabKind::Map
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {
-        view.mode = Mode::Mini;
-        view.goal = Some(project(view.at));
-        ctx.data_mut(|d| d.insert_temp(id, view));
-        ctx.request_repaint();
+        close_map_tab(app, ctx);
     }
+}
+
+fn close_map_tab(app: &mut ViewerApp, ctx: &egui::Context) {
+    let Some(map) = app.workspace.active_tab().map(|tab| tab.id) else {
+        return;
+    };
+    if let Some(source) = ctx.data_mut(|d| d.get_temp::<u64>(map_source_id())) {
+        app.activate_workspace_tab(source);
+    }
+    app.close_workspace_tab(map);
+    ctx.request_repaint();
+}
+
+fn map_view_id() -> egui::Id {
+    egui::Id::unique("map_tab_view")
+}
+
+/// The tab the Map tab was opened from.
+fn map_source_id() -> egui::Id {
+    egui::Id::unique("map_tab_source")
+}
+
+fn new_view(mode: Mode, zoom: u8, here: Coords) -> View {
+    View {
+        angle: 0.0, mode, zoom, center: project(here), at: here, shown: f32::from(zoom),
+        query: String::new(), search: String::new(), goal: None, menu: false,
+    }
+}
+
+/// Records where the Map tab was opened from. The mini map's view carries over
+/// so the tab continues exactly where the opening animation ended.
+pub(crate) fn reset_map_view(ctx: &egui::Context, source: Option<u64>, here: Coords) {
+    ctx.data_mut(|d| {
+        if let Some(source) = source {
+            d.insert_temp(map_source_id(), source);
+        }
+        let mut view = d
+            .get_temp::<View>(egui::Id::unique("photo_map"))
+            .filter(|view| view.at == here)
+            .unwrap_or_else(|| new_view(Mode::Full, 12, here));
+        view.mode = Mode::Full;
+        d.insert_temp(map_view_id(), view);
+        d.remove::<usize>(selected_id());
+    });
+    ctx.request_repaint();
+}
+
+/// The photo picked with the keyboard, when it differs from the viewer's.
+fn selected_id() -> egui::Id {
+    egui::Id::unique("map_tab_selected")
+}
+
+fn current_in(app: &ViewerApp, entries: &[ImageEntry]) -> Option<usize> {
+    let id = app.image_entries.get(app.current_index)?.get_id();
+    entries.iter().position(|entry| entry.get_id() == id)
+}
+
+/// Shows `entry` in the main viewer, from the Browse queue when it is there.
+fn show_in_viewer(app: &mut ViewerApp, entry: ImageEntry, ctx: &egui::Context) {
+    app.activate_primary_viewer_tab();
+    let id = entry.get_id();
+    match app.image_entries.iter().position(|other| other.get_id() == id) {
+        Some(index) => app.open_primary_viewer_at_index(ctx, index),
+        None => app.open_entry_in_image_tab(entry, true, ctx),
+    }
+}
+
+/// The viewer's keys and mouse buttons, applied to the Map tab.
+/// Returns true for commands the map handles or that do not apply to it.
+pub(crate) fn map_command(app: &mut ViewerApp, ctx: &egui::Context, command: &ViewerCommand) -> bool {
+    use ViewerCommand as C;
+    let step = match command {
+        C::NextImage => 1,
+        C::PreviousImage => -1,
+        C::JumpToFirst => isize::MIN,
+        C::JumpToLast => isize::MAX,
+        C::ZoomIn | C::ZoomOut | C::ResetZoom | C::MakeFit => 0,
+        C::ToggleFullscreen | C::ShowFileSidebar | C::Settings | C::HelpWindow
+        | C::OpenFile | C::OpenFolder | C::OpenFolderTree | C::ToggleCompact => return false,
+        _ => return true,
+    };
+    let Some(entries) = app.workspace.active_tab().map(|tab| tab.entries.clone()) else {
+        return true;
+    };
+    let Some(mut view) = ctx.data_mut(|d| d.get_temp::<View>(map_view_id())) else {
+        return true;
+    };
+    let located: Vec<(usize, Coords)> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, entry)| Some((i, coordinates(entry, ctx)??)))
+        .collect();
+    match command {
+        C::ZoomIn => zoom_by(&mut view, 1),
+        C::ZoomOut => zoom_by(&mut view, -1),
+        C::ResetZoom | C::MakeFit => fit(&mut view, &located, ctx),
+        _ if !located.is_empty() => {
+            let chosen = ctx
+                .data(|d| d.get_temp::<usize>(selected_id()))
+                .or_else(|| current_in(app, &entries));
+            let at = located.iter().position(|p| Some(p.0) == chosen).unwrap_or(0);
+            let next = (at as isize).saturating_add(step).clamp(0, located.len() as isize - 1);
+            let (index, coords) = located[next as usize];
+            view.goal = Some(project(coords));
+            ctx.data_mut(|d| d.insert_temp(selected_id(), index));
+        }
+        _ => {}
+    }
+    ctx.data_mut(|d| d.insert_temp(map_view_id(), view));
+    ctx.request_repaint();
+    true
+}
+
+/// Centres all photos and zooms out until they fit.
+fn fit(view: &mut View, located: &[(usize, Coords)], ctx: &egui::Context) {
+    let points: Vec<(f64, f64)> = located.iter().map(|p| project(p.1)).collect();
+    let Some(&first) = points.first() else { return };
+    let (min, max) = points.iter().fold((first, first), |(a, b), p| {
+        ((a.0.min(p.0), a.1.min(p.1)), (b.0.max(p.0), b.1.max(p.1)))
+    });
+    let span = (max.0 - min.0).max(max.1 - min.1).max(1e-6);
+    let side = f64::from(ctx.content_rect().size().min_elem()) * 0.6;
+    view.zoom = (side / (256.0 * span)).log2().floor().clamp(1.0, 16.0) as u8;
+    view.goal = Some(((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0));
+}
+
+/// Map-only keys, plus the mouse side and middle buttons.
+pub(crate) fn map_input(app: &mut ViewerApp, ctx: &egui::Context) {
+    use egui::{Key, Modifiers, PointerButton};
+    let (back, forward, middle, enter, left, right, north) = ctx.input_mut(|i| {
+        (
+            i.pointer.button_pressed(PointerButton::Extra1),
+            i.pointer.button_pressed(PointerButton::Extra2),
+            i.pointer.button_pressed(PointerButton::Middle),
+            i.consume_key(Modifiers::NONE, Key::Enter),
+            i.consume_key(Modifiers::NONE, Key::OpenBracket),
+            i.consume_key(Modifiers::NONE, Key::CloseBracket),
+            i.consume_key(Modifiers::NONE, Key::N),
+        )
+    });
+    for (pressed, command) in [
+        (back, ViewerCommand::PreviousImage),
+        (forward, ViewerCommand::NextImage),
+        (middle, ViewerCommand::MakeFit),
+    ] {
+        if pressed {
+            map_command(app, ctx, &command);
+        }
+    }
+    if let Some(mut view) = ctx.data_mut(|d| d.get_temp::<View>(map_view_id())) {
+        if north {
+            view.angle = 0.0;
+        }
+        view.angle += (f32::from(u8::from(right)) - f32::from(u8::from(left)))
+            * std::f32::consts::FRAC_PI_8;
+        ctx.data_mut(|d| d.insert_temp(map_view_id(), view));
+    }
+    if enter
+        && let Some(index) = ctx.data(|d| d.get_temp::<usize>(selected_id()))
+        && let Some(entry) = app.workspace.active_tab().and_then(|tab| tab.entries.get(index))
+    {
+        show_in_viewer(app, entry.clone(), ctx);
+    }
+}
+
+pub(crate) fn render_map_tab(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    let Some(dir) = app.settings_manager.path().parent().map(|p| p.join("cache")) else {
+        return;
+    };
+    let Some(entries) = app.workspace.active_tab().map(|tab| tab.entries.clone()) else {
+        return;
+    };
+    let id = map_view_id();
+    // A restored session has no view yet: start at the first located photo.
+    let stored = ctx.data_mut(|d| d.get_temp::<View>(id));
+    let start = || {
+        let here = entries.iter().find_map(|entry| coordinates(entry, ctx).flatten())?;
+        Some(new_view(Mode::Full, 12, here))
+    };
+    let Some(mut view) = stored.or_else(start) else {
+        ui.centered_and_justified(|ui| ui.label("Looking for photo locations…"));
+        return;
+    };
+    view.mode = Mode::Full;
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("map_tab_seen"), frame));
+    let current = ctx
+        .data(|d| d.get_temp::<usize>(selected_id()))
+        .or_else(|| current_in(app, &entries));
+    let (here, size) = (view.at, ui.available_size());
+    let picked = full_map(&entries, current, ui, size, &mut view, here, &dir, 1.0);
+    let closed = view.mode != Mode::Full;
+    ctx.data_mut(|d| d.insert_temp(id, view));
+    if let Some(entry) = picked.and_then(|index| entries.get(index)) {
+        show_in_viewer(app, entry.clone(), ctx);
+    } else if closed {
+        close_map_tab(app, ctx);
+    }
+}
+
+/// Great-circle distance in metres.
+fn distance(a: Coords, b: Coords) -> f64 {
+    let (lat_a, lat_b) = (a.0.to_radians(), b.0.to_radians());
+    let half = |x: f64| (x / 2.0).sin().powi(2);
+    let h = half(lat_b - lat_a) + lat_a.cos() * lat_b.cos() * half((b.1 - a.1).to_radians());
+    12_742_000.0 * h.sqrt().min(1.0).asin()
+}
+
+fn length(metres: f64) -> String {
+    if metres < 1000.0 {
+        format!("{metres:.0} m")
+    } else if metres < 10_000.0 {
+        format!("{:.1} km", metres / 1000.0)
+    } else {
+        format!("{:.0} km", metres / 1000.0)
+    }
+}
+
+/// A round distance and its on-screen length, bottom left.
+fn scale_bar(ui: &egui::Ui, rect: Rect, view: &View) {
+    let lat = (std::f64::consts::PI * (1.0 - 2.0 * view.center.1)).sinh().atan();
+    let per_point = 40_075_016.7 * lat.cos() / (256.0 * f64::from(view.shown).exp2());
+    let most = per_point * 140.0;
+    let base = 10f64.powf(most.log10().floor());
+    let nice = [5.0, 2.0, 1.0].into_iter().map(|n| n * base).find(|&n| n <= most).unwrap_or(base);
+    let width = (nice / per_point) as f32;
+    let back = Rect::from_min_size(
+        rect.left_bottom() + vec2(8.0, -40.0),
+        vec2(width + 20.0, 32.0),
+    );
+    let painter = ui.painter();
+    let radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+    painter.rect_filled(back, radius, ui.visuals().panel_fill.to_opaque());
+    let ink = ui.visuals().strong_text_color();
+    let stroke = egui::Stroke::new(2.0, ink);
+    let (left, right, y) = (back.left() + 10.0, back.left() + 10.0 + width, back.bottom() - 8.0);
+    painter.hline(left..=right, y, stroke);
+    painter.vline(left, y - 5.0..=y, stroke);
+    painter.vline(right, y - 5.0..=y, stroke);
+    painter.text(
+        egui::pos2(back.center().x, back.top() + 10.0),
+        egui::Align2::CENTER_CENTER,
+        length(nice),
+        egui::FontId::proportional(12.0),
+        ink,
+    );
 }
 
 pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect) {
     use crate::app::workspace::WorkspaceTabKind as Kind;
-    if app.workspace.active_kind() == Kind::Masonry {
-        render_masonry_map(app, ctx, canvas);
-        return;
-    }
-    if !matches!(app.workspace.active_kind(), Kind::Viewer | Kind::Image) {
+    if !matches!(app.workspace.active_kind(), Kind::Viewer | Kind::Image)
+        || app.is_home_surface_active()
+    {
         return;
     }
     let Some(entry) = app.image_entries.get(app.current_index) else {
@@ -443,15 +703,24 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
         return;
     };
     let id = egui::Id::unique("photo_map");
-    let start = || View {
-        mode: Mode::Closed, zoom: 14, center: project(here), at: here,
-        query: String::new(), search: String::new(), shown: 14.0, goal: None, menu: false,
-    };
+    let start = || new_view(Mode::Closed, 14, here);
     let mut view = ctx.data_mut(|d| d.get_temp::<View>(id)).unwrap_or_else(start);
     if view.at != here {
         // Another photo: follow it.
         (view.at, view.center) = (here, project(here));
     }
+    let grow = id.with("grow");
+    let frame = ctx.cumulative_frame_nr();
+    let seen = ctx.data_mut(|d| d.remove_temp::<u64>(egui::Id::unique("map_tab_seen")));
+    if seen.is_some_and(|seen| frame.saturating_sub(seen) <= 1) {
+        // The Map tab was just left: shrink it back into the mini map.
+        if let Some(tab) = ctx.data_mut(|d| d.get_temp::<View>(map_view_id())) {
+            (view.center, view.shown, view.angle) = (tab.center, tab.shown, 0.0);
+        }
+        (view.mode, view.goal) = (Mode::Mini, Some(project(here)));
+        ctx.animate_bool_with_time(grow, true, 0.0);
+    }
+    let open = ctx.animate_bool_with_time(grow, view.mode == Mode::Full, 0.3);
     if view.mode == Mode::Closed && !app.overlay_visible {
         return;
     }
@@ -475,34 +744,17 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
             .is_some_and(|previous| previous != sizing_signature)
     });
     ctx.data_mut(|data| data.insert_temp(sizing_signature_id, sizing_signature));
-    let mut picked = None;
-    let full = ctx.animate_bool_with_time(id.with("full"), view.mode == Mode::Full, 0.3);
-    if full > 0.0 {
-        let open = 1.0 - (1.0 - full).powi(3);
-        let shown = ctx.cumulative_frame_nr();
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("full_map_frame"), shown));
-        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("full_map_id"), id));
-        // Morph between the mini map's picture and the whole canvas.
-        let from = ctx
-            .data_mut(|d| d.get_temp::<Rect>(egui::Id::unique("mini_rect")))
-            .unwrap_or(canvas);
-        let surface = Rect::from_min_max(
-            from.min + (canvas.min - from.min) * open,
-            from.max + (canvas.max - from.max) * open,
-        );
-        ctx.animate_bool_with_time(id.with("mini"), app.overlay_visible, 0.18);
-        area(id.with("surface"))
-            .order(egui::Order::Tooltip)
-            .constrain(false)
-            .fixed_pos(surface.min)
-            .show(ctx, |ui| {
-                let current = Some(app.current_index);
-                let size = surface.size();
-                picked = full_map(&app.image_entries, current, ui, size, &mut view, here, &dir, open);
-            });
-        if view.mode != Mode::Full {
-            picked = None;
-        }
+    if open > 0.0 {
+        let small = ctx
+            .data(|d| d.get_temp::<Rect>(egui::Id::unique("mini_rect")))
+            .unwrap_or_else(|| Rect::from_min_size(canvas.max - vec2(268.0, 228.0), vec2(260.0, 180.0)));
+        let surface = Rect::from_min_max(small.min.lerp(canvas.min, open), small.max.lerp(canvas.max, open));
+        let entries = app.image_entries.clone();
+        let current = Some(app.current_index);
+        area(id.with("grow_area")).fixed_pos(surface.min).show(ctx, |ui| {
+            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+            full_map(&entries, current, ui, surface.size(), &mut view, here, &dir, open.min(0.89));
+        });
     } else {
         // The button sits on top of the image counter.
         let frame = ctx.cumulative_frame_nr();
@@ -546,90 +798,25 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
                 .show(ctx, |ui| {
                     ui.multiply_opacity(alpha);
                     mini_map(ui, canvas, &mut view, here, &dir);
+                    let rect = ui.min_rect();
+                    ui.data_mut(|d| d.insert_temp(egui::Id::unique("mini_rect"), rect));
                 });
         }
     }
-    if let Some(index) = picked {
+    // "Open in Full Map" asks for the Map tab; the mini map stays as it was.
+    if view.mode == Mode::Full && open >= 1.0 {
+        ctx.data_mut(|d| d.insert_temp(id, view.clone()));
         view.mode = Mode::Mini;
-        if app.workspace.active_kind() == Kind::Viewer {
-            app.open_primary_viewer_at_index(ctx, index);
-        } else {
-            app.navigate_images(ctx, index as i32 - app.current_index as i32);
-        }
+        ctx.animate_bool_with_time(grow, false, 0.0);
+        let entries = app.image_entries.clone();
+        app.open_map_tab(ctx, entries, here);
     }
     ctx.data_mut(|d| d.insert_temp(id, view));
 }
 
 /// The red location pin, centred slightly above `tip`.
 pub(crate) fn paint_location_pin(painter: &egui::Painter, center: Pos2) {
-    paint_icon(painter, center, Icon::Pin, Color32::from_rgb(232, 62, 62));
-}
-
-fn masonry_map_id() -> egui::Id {
-    egui::Id::unique("masonry_map")
-}
-
-/// Which Masonry tab has its map open.
-fn masonry_map_tab() -> egui::Id {
-    egui::Id::unique("masonry_map_tab")
-}
-
-pub(crate) fn masonry_map_open(app: &ViewerApp, ctx: &egui::Context) -> bool {
-    let tab = app.workspace.active_tab().map(|tab| tab.id);
-    ctx.data_mut(|d| d.get_temp::<u64>(masonry_map_tab())).is_some_and(|open| Some(open) == tab)
-        && ctx
-            .data_mut(|d| d.get_temp::<View>(masonry_map_id()))
-            .is_some_and(|view| view.mode == Mode::Full)
-}
-
-/// Opens the full map over Masonry, centred on `here`.
-pub(crate) fn open_masonry_map(ctx: &egui::Context, tab_id: u64, here: Coords) {
-    let view = View {
-        mode: Mode::Full, zoom: 12, center: project(here), at: here,
-        query: String::new(), search: String::new(), shown: 12.0, goal: None, menu: false,
-    };
-    ctx.data_mut(|d| {
-        d.insert_temp(masonry_map_id(), view);
-        d.insert_temp(masonry_map_tab(), tab_id);
-    });
-    ctx.request_repaint();
-}
-
-fn render_masonry_map(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect) {
-    if !masonry_map_open(app, ctx) {
-        return;
-    }
-    let id = masonry_map_id();
-    let Some(mut view) = ctx.data_mut(|d| d.get_temp::<View>(id)) else {
-        return;
-    };
-    let Some(dir) = app.settings_manager.path().parent().map(|p| p.join("cache")) else {
-        return;
-    };
-    let tab_index = app.workspace.active_index;
-    // Photos hidden by the visibility settings stay off the map too.
-    let entries = app.masonry_mappable_entries(tab_index);
-    let here = view.at;
-    let shown = ctx.cumulative_frame_nr();
-    ctx.data_mut(|d| {
-        d.insert_temp(egui::Id::unique("full_map_frame"), shown);
-        d.insert_temp(egui::Id::unique("full_map_id"), id);
-    });
-    let mut picked = None;
-    egui::Area::new(id.with("surface"))
-        .order(egui::Order::Tooltip)
-        .movable(false)
-        .fade_in(false)
-        .constrain(false)
-        .fixed_pos(canvas.min)
-        .show(ctx, |ui| {
-            picked = full_map(&entries, None, ui, canvas.size(), &mut view, here, &dir, 1.0);
-        });
-    if let Some(entry) = picked.and_then(|index| entries.get(index)) {
-        view.mode = Mode::Closed;
-        app.open_masonry_entry_in_viewer(tab_index, entry, ctx);
-    }
-    ctx.data_mut(|d| d.insert_temp(id, view));
+    paint_icon(painter, center, Icon::Pin, PIN_RED);
 }
 
 fn zoom_by(view: &mut View, step: i8) {
@@ -642,7 +829,7 @@ fn mini_map(ui: &mut egui::Ui, canvas: Rect, view: &mut View, here: Coords, dir:
     frame.show(ui, |ui| {
         ui.set_width(width);
         let (header, _) = ui.allocate_exact_size(vec2(width, 22.0), egui::Sense::hover());
-        let red = Color32::from_rgb(232, 62, 62);
+        let red = PIN_RED;
         paint_icon(ui.painter(), header.left_center() + vec2(8.0, 0.0), Icon::Pin, red);
         let name = place_name(dir, here, ui.ctx());
         let (ns, ew) = (if here.0 < 0.0 { 'S' } else { 'N' }, if here.1 < 0.0 { 'W' } else { 'E' });
@@ -656,7 +843,6 @@ fn mini_map(ui: &mut egui::Ui, canvas: Rect, view: &mut View, here: Coords, dir:
             ui.visuals().text_color(),
         );
         let (rect, _) = ui.allocate_exact_size(vec2(width, 165.0), egui::Sense::hover());
-        ui.data_mut(|d| d.insert_temp(egui::Id::unique("mini_rect"), rect));
         let dark = dark_map(theme(ui.ctx(), dir), ui.visuals().dark_mode);
         for pin in draw_map(ui, rect, view, &[here], dir, dark, false) {
             let painter = ui.painter().with_clip_rect(rect);
@@ -699,7 +885,7 @@ fn full_map(
     let dark = dark_map(chosen, ui.visuals().dark_mode);
     let positions = draw_map(ui, rect, view, &pins, dir, dark, true);
     let painter = ui.painter().with_clip_rect(rect);
-    let orange = Color32::from_rgb(226, 150, 115);
+    let accent = crate::ui_theme::main_accent_color(ui.ctx());
     let mut tooltip = None;
     let mut picked = None;
     const SIDE: f32 = 54.0;
@@ -762,13 +948,13 @@ fn full_map(
         );
         let hover = ui.ctx().animate_bool_with_time(id.with("hover"), response.hovered(), 0.15);
         let card = Rect::from_center_size(center, egui::Vec2::splat(SIDE + 6.0 * hover));
-        let border = if current { orange } else { Color32::WHITE };
+        let border = if current { accent } else { Color32::WHITE };
         let radius: u8 = if current { 30 } else { 9 };
         let base = Pos2::new(center.x, card.bottom());
         painter.line_segment([pin, base], egui::Stroke::new(2.0, border));
         painter.circle_filled(pin, 4.0, border);
         if current {
-            painter.circle_filled(center, card.width() / 2.0 + 6.0, orange.gamma_multiply(0.45));
+            painter.circle_filled(center, card.width() / 2.0 + 6.0, accent.gamma_multiply(0.45));
         }
         painter.rect_filled(card, radius, border);
         let owned = photo.clone();
@@ -799,8 +985,8 @@ fn full_map(
                 continue;
             }
             let mut at = pin.clamp(inner.min, inner.max);
-            if at.x > rect.right() - 340.0 && at.y < rect.top() + 120.0 {
-                at.y = rect.top() + 120.0;
+            if at.x > rect.right() - 340.0 && at.y < rect.top() + 220.0 {
+                at.y = rect.top() + 220.0;
             }
             match edges.iter_mut().find(|edge| edge.0.distance(at) < 46.0) {
                 Some(edge) => edge.2.push(number),
@@ -815,8 +1001,8 @@ fn full_map(
             let side = vec2(-way.y, way.x) * 8.0;
             let tip = at + way * 26.0;
             let tail = vec![at + way * 14.0 + side, tip, at + way * 14.0 - side];
-            painter.add(egui::Shape::convex_polygon(tail, orange, egui::Stroke::NONE));
-            painter.circle_filled(at, if response.hovered() { 18.0 } else { 16.0 }, orange);
+            painter.add(egui::Shape::convex_polygon(tail, accent, egui::Stroke::NONE));
+            painter.circle_filled(at, if response.hovered() { 18.0 } else { 16.0 }, accent);
             let label = if members.len() == 1 {
                 (members[0] + 1).to_string()
             } else {
@@ -845,7 +1031,12 @@ fn full_map(
         if let Some(date) = date_taken(photo) {
             rows.push((SvgIcon::Interval, date));
         }
-        let ink = ui.visuals().text_color().gamma_multiply(fade);
+        let from = photos.iter().find(|p| Some(p.0) == current_index);
+        if let Some(from) = from.filter(|p| p.1.get_id() != photo.get_id()) {
+            let away = format!("{} from current photo", length(distance(from.2, at)));
+            rows.push((SvgIcon::ContextLocate, away));
+        }
+        let ink = ui.visuals().strong_text_color().gamma_multiply(fade);
         let galleys: Vec<_> = rows
             .into_iter()
             .map(|(icon, text)| {
@@ -859,8 +1050,10 @@ fn full_map(
         if min.x < rect.left() {
             min.x = card.right() + 8.0;
         }
-        let fill = ui.visuals().panel_fill.gamma_multiply(0.95 * fade);
-        painter.rect_filled(Rect::from_min_size(min, size), 6.0, fill);
+        let fill = ui.visuals().panel_fill.to_opaque().gamma_multiply(fade);
+        let edge = ui.visuals().widgets.noninteractive.bg_stroke;
+        let radius = crate::ui_theme::widget_corner_radius(ui.ctx());
+        painter.rect(Rect::from_min_size(min, size), radius, fill, edge, egui::StrokeKind::Outside);
         for (row, (icon, galley)) in galleys.into_iter().enumerate() {
             let at = min + vec2(9.0, 8.0 + row as f32 * 20.0);
             paint_svg_icon(ui, Rect::from_min_size(at, vec2(15.0, 15.0)), icon, ink);
@@ -884,6 +1077,25 @@ fn full_map(
     if button(ui, corner(-42.0, 52.0), Icon::Plus, "") {
         zoom_by(view, 1);
     }
+    if ui.put(corner(-42.0, 96.0), egui::Button::new("⟲")).on_hover_text("Rotate left ([)").clicked() {
+        view.angle -= std::f32::consts::FRAC_PI_8;
+    }
+    let north = corner(-42.0, 134.0);
+    if ui.put(north, egui::Button::new("")).on_hover_text("Reset north (N)").clicked() {
+        view.angle = 0.0;
+    }
+    let turn = egui::emath::Rot2::from_angle(view.angle);
+    let (up, side) = (turn * vec2(0.0, -12.0), turn * vec2(5.0, 0.0));
+    let c = north.center();
+    for (tip, color) in [(up, PIN_RED), (-up, ui.visuals().weak_text_color())] {
+        let needle = vec![c + side, c + tip, c - side];
+        ui.painter().add(egui::Shape::convex_polygon(needle, color, egui::Stroke::NONE));
+    }
+    if ui.put(corner(-42.0, 172.0), egui::Button::new("⟳")).on_hover_text("Rotate right (])").clicked() {
+        view.angle += std::f32::consts::FRAC_PI_8;
+    }
+    scale_bar(ui, rect, view);
+
     let entry = |row: f32| {
         Rect::from_min_size(rect.right_top() + vec2(-308.0, 52.0 + row * 36.0), vec2(206.0, 34.0))
     };

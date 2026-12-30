@@ -58,6 +58,10 @@ pub(crate) fn accent_override_from_name(name: &str, dark: bool) -> Option<egui::
         return Some(egui::Color32::from_rgb(r, g, b));
     }
 
+    if name == "desktop" {
+        return super::desktop_accent::desktop_accent(dark);
+    }
+
     let (light, dark_color) = match name {
         "blue" => (
             egui::Color32::from_rgb(53, 132, 228),

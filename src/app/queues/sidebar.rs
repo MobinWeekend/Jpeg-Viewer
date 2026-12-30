@@ -450,14 +450,18 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                     .iter()
                     .filter(|item| item.browse_index.is_none())
                     .count();
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(format!("{} images", browse_items.len()));
+                // Row 1: how many, and their order. Row 2: what to do with them.
+                ui.horizontal(|ui| {
+                    ui.strong(format!("{} images", browse_items.len()));
                     if extra_tabs > 0 {
-                        ui.label(
-                            egui::RichText::new(format!("+ {extra_tabs} outside Browse")).weak(),
-                        );
+                        ui.weak(format!("+{extra_tabs}"))
+                            .on_hover_text("Open in tabs, outside the Browse folder");
                     }
-                    render_browse_sort_control(app, ui);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        render_browse_sort_control(app, ui);
+                    });
+                });
+                ui.horizontal_wrapped(|ui| {
                     if !crate::app::ui::uses_desktop_menu_bar(ctx)
                         && crate::app::ui::masonry_button(
                             ui,
@@ -474,7 +478,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                 });
                 let mut entry_size = app.settings_manager.get().browse_entry_size;
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("Entry size");
+                    ui.weak("Size");
                     if ui
                         .add(crate::ui_theme::BorderedSlider::new(
                             egui::Slider::new(&mut entry_size, 64.0..=240.0)
@@ -510,7 +514,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                 if located > 0 {
                     let id = egui::Id::unique("browse_location_only");
                     let mut only = ctx.data_mut(|data| data.get_temp::<bool>(id).unwrap_or(false));
-                    let label = format!("      With location ({located})");
+                    let label = format!("      Located ({located})");
                     let response = ui
                         .add(egui::Button::new(label).selected(only))
                         .on_hover_text("Show only photos that have GPS data");

@@ -103,7 +103,18 @@ impl ViewerApp {
 
         let len = self.image_entries.len();
 
-        let new_index = if self.queue_mode && !self.queue_repeat {
+        let settings = self.settings_manager.get();
+        let repeats = if self.queue_mode {
+            self.queue_repeat
+        } else {
+            settings.browse_repeat
+        };
+        let target = self.current_index as i32 + direction;
+        if settings.list_end_sound && !(0..len as i32).contains(&target) {
+            crate::platform::notice_sound::play();
+        }
+
+        let new_index = if !repeats {
             let candidate = self.current_index as i32 + direction;
             if candidate < 0 || candidate >= len as i32 {
                 return;

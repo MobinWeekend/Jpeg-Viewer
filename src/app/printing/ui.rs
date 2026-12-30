@@ -59,7 +59,7 @@ impl ViewerApp {
                 return;
             }
             WorkspaceTabKind::Viewer | WorkspaceTabKind::Image => {}
-            WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome => {
+            WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome | WorkspaceTabKind::Map => {
                 self.queue_status = Some("The active workspace has no printable image.".to_owned());
                 return;
             }

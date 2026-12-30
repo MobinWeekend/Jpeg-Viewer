@@ -359,7 +359,7 @@ impl crate::app::types::ViewerApp {
                     .masonry_return_tab_id
                     .or(self.workspace.last_image_tab_id)
                     .unwrap_or(1),
-                WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome => {
+                WorkspaceTabKind::Compare | WorkspaceTabKind::Welcome | WorkspaceTabKind::Map => {
                     self.workspace.last_image_tab_id.unwrap_or(1)
                 }
             };

@@ -7,6 +7,8 @@ use eframe::egui;
 mod backdrop;
 mod colors;
 mod controls;
+mod desktop_accent;
+pub(crate) use desktop_accent::poll_desktop_accent;
 pub(crate) mod external;
 pub(crate) use external::{
     ThemeBorderStyle, ThemeCaptionButtonStyle, ThemeCornerRadiusOverrides, ThemeFitWindowPadding,

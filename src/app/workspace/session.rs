@@ -786,6 +786,7 @@ pub(super) fn tab_kind_code(kind: WorkspaceTabKind) -> &'static str {
         WorkspaceTabKind::Masonry => "M",
         WorkspaceTabKind::Compare => "C",
         WorkspaceTabKind::Welcome => "W",
+        WorkspaceTabKind::Map => "P",
     }
 }
 
@@ -795,6 +796,7 @@ pub(super) fn parse_tab_kind(code: &str) -> Option<WorkspaceTabKind> {
         "I" => Some(WorkspaceTabKind::Image),
         "M" => Some(WorkspaceTabKind::Masonry),
         "C" => Some(WorkspaceTabKind::Compare),
+        "P" => Some(WorkspaceTabKind::Map),
         "W" => Some(WorkspaceTabKind::Welcome),
         _ => None,
     }

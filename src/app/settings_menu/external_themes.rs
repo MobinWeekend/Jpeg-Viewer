@@ -622,6 +622,9 @@ fn open_user_theme_folder(app: &mut ViewerApp) {
 }
 
 pub(super) fn user_theme_directory() -> PathBuf {
+    if let Some(themes) = crate::settings::location::portable_themes() {
+        return themes;
+    }
     let root = dirs::data_local_dir()
         .or_else(dirs::config_dir)
         .or_else(dirs::home_dir)

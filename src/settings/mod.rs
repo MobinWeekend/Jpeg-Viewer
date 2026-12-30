@@ -34,6 +34,7 @@ pub(crate) fn normalize_transition_exclusions(value: &str) -> String {
     excluded.join(",")
 }
 
+pub mod location;
 mod load;
 mod save;
 
@@ -269,6 +270,10 @@ pub struct AppSettings {
     pub compact_mode: bool,
     /// Thumbnail entry size for the Browse, Queue, and Favorites lists.
     pub browse_entry_size: f32,
+    /// Whether navigating past either end of the Browse list wraps around.
+    pub browse_repeat: bool,
+    /// Play the desktop notice sound when navigating past an end of the list.
+    pub list_end_sound: bool,
     pub queue_entry_size: f32,
     pub favorites_entry_size: f32,
     /// Forward subsequent launches to the existing application process.
@@ -317,7 +322,7 @@ impl Default for AppSettings {
             zoom_step_mouse_right_button: 1.2,
             zoom_step_mouse_wheel: 1.2,
             zoom_step_keyboard: 1.2,
-            tall_image_ratio: 2.5,
+            tall_image_ratio: 4.0,
             long_scroll_fraction: 1.0 / 3.0,
             keep_viewer_look: true,
             show_side_navigation_buttons: true,
@@ -449,6 +454,8 @@ impl Default for AppSettings {
             settings_sidebar_width: 360.0,
             compact_mode: false,
             browse_entry_size: 176.0,
+            browse_repeat: true,
+            list_end_sound: false,
             queue_entry_size: 176.0,
             favorites_entry_size: 176.0,
             single_instance_enabled: false,
@@ -540,10 +547,7 @@ impl SettingsManager {
     /// Existing portable settings are migrated on first launch when possible.
     fn get_settings_path() -> PathBuf {
         let filename = "settings.ini";
-        let config_root = dirs::config_dir()
-            .or_else(dirs::home_dir)
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-        let app_dir = config_root.join("Jpeg Viewer");
+        let app_dir = location::data_dir();
         let target = app_dir.join(filename);
 
         if !target.exists()
@@ -571,6 +575,19 @@ impl SettingsManager {
     }
 
     /// Path to the persisted settings `.ini` file.
+    /// Saves pending changes, moves the data folder and keeps writing to the
+    /// new place for the rest of the session.
+    pub fn move_data(&mut self, portable: bool) -> Result<(), String> {
+        self.save_if_dirty()?;
+        let folder = if portable {
+            location::move_to_portable()?
+        } else {
+            location::move_to_user()?
+        };
+        self.path = folder.join("settings.ini");
+        Ok(())
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

@@ -988,11 +988,7 @@ fn render_new_tab_card(
     let card_corner_radius = crate::ui_theme::widget_corner_radius(ui.ctx());
     painter.rect_filled(rect, card_corner_radius, card_fill);
     let card_text_color = crate::ui_theme::contrast_foreground(card_fill);
-    let card_weak_text_color = if crate::ui_theme::contrast_prefers_light_text(card_fill) {
-        egui::Color32::from_rgb(220, 225, 232)
-    } else {
-        egui::Color32::from_rgb(78, 82, 88)
-    };
+    let card_weak_text_color = card_text_color.gamma_multiply(0.75);
 
     let preview_rect = egui::Rect::from_min_size(
         rect.min + egui::vec2(4.0, 4.0),
