@@ -93,7 +93,7 @@ impl PopoutWindow {
                 Some(window_rect),
             )?
         };
-        let monitor_bounds = monitor.bounds();
+        let monitor_bounds = monitor.bounds_in_window_points(self.pixels_per_point);
         let max_horizontal_inset = (monitor_bounds.width() - 1.0).max(0.0) * 0.5;
         let max_vertical_inset = (monitor_bounds.height() - 1.0).max(0.0) * 0.5;
         let left =
@@ -286,6 +286,10 @@ impl PopoutWindow {
 
     pub(super) fn update_dvd_position(&mut self, ctx: &egui::Context) {
         if !Self::automatic_window_movement_supported() {
+            self.last_dvd_tick = Instant::now();
+            return;
+        }
+        if self.maximized || (self.dvd_mode && self.resize_gesture.is_some()) {
             self.last_dvd_tick = Instant::now();
             return;
         }

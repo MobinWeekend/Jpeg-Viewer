@@ -119,7 +119,7 @@ struct PopoutWindow {
     /// Keep both the native child and the main viewport awake briefly after lifecycle changes.
     lifecycle_repaint_until: Option<Instant>,
     /// Last value applied to the native window's platform-specific chrome.
-    native_window_effects_applied: Option<bool>,
+    native_window_effects_applied: Option<(bool, bool)>,
     dvd_mode: bool,
     /// True while the user temporarily moves a DVD-mode pop-out with native
     /// window dragging. Physics pauses, but the mode resumes on release.
@@ -165,6 +165,10 @@ struct PopoutWindow {
     last_dvd_tick: Instant,
     last_bottom_enforcement: Instant,
     resize_gesture: Option<ResizeGesture>,
+    /// Maximized or fullscreen: the OS owns the geometry until restored.
+    maximized: bool,
+    /// Scale of the native window, refreshed on each of its frames.
+    pixels_per_point: f32,
     /// Set by the deferred child callback when the OS close button is used.
     /// The manager observes it on the next root pass and removes the tab link.
     close_requested: bool,
@@ -183,8 +187,7 @@ struct ResizeGesture {
     start_position: egui::Pos2,
     horizontal: f32,
     vertical: f32,
-    /// Last cumulative pointer delta. Usually supplied by egui directly; the
-    /// accumulated fallback keeps resizing stable if the pointer leaves a
-    /// viewport and the integration briefly cannot provide a total delta.
-    accumulated_delta: egui::Vec2,
+    /// Pointer position at the press, in desktop coordinates where available,
+    /// so moving the window during a resize cannot feed back into the drag.
+    start_pointer: egui::Pos2,
 }

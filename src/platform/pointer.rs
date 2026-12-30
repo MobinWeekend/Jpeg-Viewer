@@ -30,6 +30,24 @@ pub fn global_position(_ctx: &egui::Context) -> Option<egui::Pos2> {
     None
 }
 
+/// Desktop pointer in the points of the window being drawn by `ctx`.
+pub fn global_position_in_window_points(ctx: &egui::Context) -> Option<egui::Pos2> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+        let mut point = POINT::default();
+        unsafe { GetCursorPos(&mut point).ok()? };
+        let scale = ctx.pixels_per_point().max(0.5);
+        Some(egui::pos2(point.x as f32 / scale, point.y as f32 / scale))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        global_position(ctx)
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn windows_global_position(ctx: &egui::Context) -> Option<egui::Pos2> {
     use windows::Win32::Foundation::POINT;

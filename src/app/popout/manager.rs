@@ -55,6 +55,7 @@ impl PopoutManager {
             && let Ok(mut window) = state.lock()
         {
             apply_preset_to_window(&preset, &mut window, Some(ctx));
+            ctx.request_repaint_of(window.viewport_id);
         }
     }
 
@@ -96,7 +97,10 @@ impl PopoutManager {
         .or_else(|| monitors.iter().find(|monitor| monitor.is_primary))
         .or_else(|| monitors.first());
         let position = monitor
-            .map(|monitor| monitor.bounds().center() - base_size * 0.5)
+            .map(|monitor| {
+                let scale = ctx.pixels_per_point();
+                monitor.bounds_in_window_points(scale).center() - base_size * 0.5
+            })
             .unwrap_or(egui::pos2(120.0, 120.0));
         // Start on the monitor containing the main window, but leave the
         // preference unpinned so the pop-out follows whichever monitor it is
@@ -172,6 +176,8 @@ impl PopoutManager {
             last_dvd_tick: Instant::now(),
             last_bottom_enforcement: Instant::now(),
             resize_gesture: None,
+            maximized: false,
+            pixels_per_point: ctx.pixels_per_point(),
             close_requested: false,
             native_owner_detached: false,
             #[cfg(target_os = "windows")]

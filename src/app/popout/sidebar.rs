@@ -1,4 +1,47 @@
 use super::*;
+use crate::app::ui::{AppButton, SvgIcon};
+
+/// Collapsible group with one of the project's SVG icons in its header.
+fn panel_section(
+    ui: &mut egui::Ui,
+    id: (&str, u64),
+    icon: SvgIcon,
+    title: &str,
+    open: bool,
+    body: impl FnOnce(&mut egui::Ui),
+) {
+    let id = ui.make_persistent_id(id);
+    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open)
+        .show_header(ui, |header| {
+            let (rect, _) =
+                header.allocate_exact_size(egui::Vec2::splat(16.0), egui::Sense::hover());
+            let tint = header.visuals().text_color();
+            crate::app::ui::paint_svg_icon(header, rect, icon, tint);
+            header.label(egui::RichText::new(title).strong());
+        })
+        .body(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            // Leave room for the slider's value box.
+            ui.spacing_mut().slider_width = (ui.available_width() - 90.0).max(80.0);
+            body(ui);
+            ui.add_space(8.0);
+        });
+}
+
+/// Equal-width, single-choice buttons.
+fn segmented(ui: &mut egui::Ui, selected: &mut u8, options: &[&str]) {
+    ui.columns(options.len(), |columns| {
+        for (index, (column, label)) in columns.iter_mut().zip(options).enumerate() {
+            let width = column.available_width();
+            let button = AppButton::new(*label)
+                .selected(*selected == index as u8)
+                .min_size(egui::vec2(width, 28.0));
+            if column.add(button).clicked() {
+                *selected = index as u8;
+            }
+        }
+    });
+}
 
 impl PopoutManager {
     /// Render a settings-style right sidebar for the active Image tab. The
@@ -24,6 +67,7 @@ impl PopoutManager {
         let window_state = self.windows.get(&tab_id).cloned();
         let is_open = window_state.is_some();
         let mut window_guard = window_state.as_ref().and_then(|state| state.lock().ok());
+        let before = window_guard.as_deref().map(preset_from_window);
         let mut preset_snapshot = self.presets.get(&tab_id).cloned().unwrap_or_default();
         let status_message = self.status_message.clone();
 
@@ -32,7 +76,7 @@ impl PopoutManager {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if crate::app::ui::small_icon_button(
                     ui,
-                    crate::app::ui::SvgIcon::CaptionClose,
+                    SvgIcon::CaptionClose,
                     "Close Pop-out settings",
                 )
                 .on_hover_text("Close Pop-out settings")
@@ -42,75 +86,49 @@ impl PopoutManager {
                 }
             });
         });
-        ui.label(
-            egui::RichText::new("Floating window, display, movement and pointer behavior")
-                .small()
-                .weak(),
-        );
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         egui::Frame::group(ui.style()).show(ui, |card| {
-            let closed_color = card.visuals().weak_text_color();
-            card.horizontal(|card| {
-                card.vertical(|status| {
-                    status.label(
-                        egui::RichText::new(if is_open { "● RUNNING" } else { "○ CLOSED" })
-                            .strong()
-                            .color(if is_open {
-                                egui::Color32::from_rgb(52, 166, 112)
-                            } else {
-                                closed_color
-                            }),
-                    );
-                    status.label(
-                        egui::RichText::new(if is_open {
-                            "Separate image window"
-                        } else {
-                            "Open this image in its own window"
-                        })
-                        .small()
-                        .weak(),
-                    );
-                });
-                card.with_layout(egui::Layout::right_to_left(egui::Align::Center), |card| {
-                    if is_open {
-                        if crate::app::ui::button(card, "Close").clicked() {
-                            close_requested = true;
-                        }
-                    } else if card
-                        .add(
-                            crate::app::ui::AppButton::new("Open pop-out")
-                                .enabled(texture.is_some()),
-                        )
-                        .clicked()
-                    {
-                        open_requested = true;
-                    }
-                });
-            });
+            let (status, color) = if is_open {
+                ("● Pop-out is open", egui::Color32::from_rgb(52, 166, 112))
+            } else {
+                ("○ Pop-out is closed", card.visuals().weak_text_color())
+            };
+            card.label(egui::RichText::new(status).strong().color(color));
             card.add_space(4.0);
-            card.horizontal(|card| {
-                let button_width = ((card.available_width() - 4.0) * 0.5).max(72.0);
-                if card
-                    .add_sized(
-                        egui::vec2(button_width, 26.0),
-                        crate::app::ui::AppButton::new("Save preset"),
+            let width = card.available_width();
+            let (label, icon) = if is_open {
+                ("Close pop-out", SvgIcon::CaptionClose)
+            } else {
+                ("Open pop-out", SvgIcon::Image)
+            };
+            let primary = AppButton::new(label)
+                .icon(icon)
+                .enabled(is_open || texture.is_some())
+                .min_size(egui::vec2(width, 32.0));
+            if card.add(primary).clicked() {
+                close_requested = is_open;
+                open_requested = !is_open;
+            }
+            card.columns(2, |columns| {
+                let width = columns[0].available_width();
+                let size = egui::vec2(width, 26.0);
+                request_save = columns[0]
+                    .add(
+                        AppButton::new("Save preset")
+                            .icon(SvgIcon::SettingsFile)
+                            .min_size(size),
                     )
-                    .clicked()
-                {
-                    request_save = true;
-                }
-                if card
-                    .add_sized(
-                        egui::vec2(button_width, 26.0),
-                        crate::app::ui::AppButton::new("Load preset"),
+                    .clicked();
+                request_load = columns[1]
+                    .add(
+                        AppButton::new("Load preset")
+                            .icon(SvgIcon::OpenFile)
+                            .min_size(size),
                     )
-                    .clicked()
-                {
-                    request_load = true;
-                }
+                    .clicked();
             });
         });
-        ui.separator();
+        ui.add_space(4.0);
 
         const FOOTER_HEIGHT: f32 = 38.0;
         let scroll_height = (ui.available_height() - FOOTER_HEIGHT).max(0.0);
@@ -121,91 +139,29 @@ impl PopoutManager {
             .show(ui, |scroll_ui| {
                 scroll_ui.add_space(4.0);
                 if let Some(window) = window_guard.as_deref_mut() {
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new("▣  Window").strong(),
-                    )
-                    .id_salt(("popout_settings_window", tab_id))
-                    .default_open(true)
-                    .show(scroll_ui, |section| {
-                        section.add_space(4.0);
-                        crate::ui_theme::switch(
-                            section,
-                            &mut window.click_through,
-                            "Pass clicks through the pop-out (PASS)",
-                        );
-                        if window.click_through {
-                            section.label(
-                                egui::RichText::new(
-                                    "PASS disables pop-out input, including dragging and hover controls.",
-                                )
-                                .small()
-                                .weak(),
-                            );
-                        }
-                        crate::ui_theme::switch(
-                            section,
-                            &mut window.show_bounds,
-                            "Show window bounds",
-                        );
-                        if crate::ui_theme::switch(
-                            section,
-                            &mut window.remove_os_decorations,
-                            "Remove OS window decorations",
-                        ) {
-                            ctx.send_viewport_cmd_to(
-                                window.viewport_id,
-                                egui::ViewportCommand::Decorations(!window.remove_os_decorations),
-                            );
-                        }
-                        section.label(
-                            egui::RichText::new(
-                                "Hides the desktop title bar, borders and window buttons. Some compositors may enforce their own decoration policy.",
-                            )
-                            .small()
-                            .weak(),
-                        );
-                        if crate::ui_theme::switch(
-                            section,
-                            &mut window.remove_os_window_effects,
-                            "Remove OS rounded corners, shadows and borders",
-                        ) {
-                            window.native_window_effects_applied = None;
-                            ctx.request_repaint();
-                        }
-                        section.label(
-                            egui::RichText::new(
-                                "Requests square corners and no native shadow, border or system backdrop. Desktop environments may override these hints.",
-                            )
-                            .small()
-                            .weak(),
-                        );
-                        if crate::ui_theme::switch(
-                            section,
-                            &mut window.stay_on_top,
-                            "Stay on top",
-                        ) && window.stay_on_top
-                        {
-                            window.stay_on_bottom = false;
-                        }
-                        if crate::ui_theme::switch(
-                            section,
-                            &mut window.stay_on_bottom,
-                            "Stay on bottom",
-                        ) && window.stay_on_bottom
-                        {
-                            window.stay_on_top = false;
-                        }
+                    panel_section(scroll_ui, ("popout_settings_window", tab_id), SvgIcon::WindowFrame, "Window", true, |section| {
+                        section.label("Layer");
+                        let mut layer = if window.stay_on_top {
+                            1
+                        } else if window.stay_on_bottom {
+                            2
+                        } else {
+                            0
+                        };
+                        segmented(section, &mut layer, &["Normal", "On top", "On bottom"]);
+                        window.stay_on_top = layer == 1;
+                        window.stay_on_bottom = layer == 2;
 
                         let min_scale = window.minimum_size().x / window.base_size.x.max(1.0);
                         let max_scale = (window.maximum_size().x / window.base_size.x.max(1.0))
                             .max(min_scale + 0.01);
+                        section.label("Size");
                         let size_response = section.add(
                             crate::ui_theme::BorderedSlider::new(
                                 egui::Slider::new(
                                     &mut window.pending_size_scale,
                                     min_scale..=max_scale,
                                 )
-                                .text("Size")
                                 .suffix("×")
                                 .logarithmic(true),
                             ),
@@ -215,6 +171,13 @@ impl PopoutManager {
                         {
                             window.size_scale = window.pending_size_scale;
                             let requested_size = window.size_for_scale(window.size_scale);
+                            if window.maximized {
+                                ctx.send_viewport_cmd_to(
+                                    window.viewport_id,
+                                    egui::ViewportCommand::Maximized(false),
+                                );
+                                window.maximized = false;
+                            }
                             window.size = requested_size;
                             window.expected_native_size = Some((requested_size, Instant::now(), 0));
                             ctx.send_viewport_cmd_to(
@@ -223,24 +186,52 @@ impl PopoutManager {
                             );
                             ctx.request_repaint();
                         }
+                        section.label("Opacity");
                         section.add(
                             crate::ui_theme::BorderedSlider::new(
                                 egui::Slider::new(&mut window.opacity_percent, 0.0..=100.0)
-                                    .text("Opacity")
                                     .suffix("%"),
                             ),
                         );
+                        crate::ui_theme::switch(
+                            section,
+                            &mut window.click_through,
+                            "Click-through (PASS)",
+                        );
+                        if window.click_through {
+                            section.label(
+                                egui::RichText::new(
+                                    "The pop-out ignores the mouse. \
+                                     Turn this off here to drag or resize it.",
+                                )
+                                .small()
+                                .weak(),
+                            );
+                        }
+                        let mut title_bar = !window.remove_os_decorations;
+                        if crate::ui_theme::switch(section, &mut title_bar, "System title bar and borders") {
+                            window.remove_os_decorations = !title_bar;
+                            ctx.send_viewport_cmd_to(
+                                window.viewport_id,
+                                egui::ViewportCommand::Decorations(title_bar),
+                            );
+                        }
+                        let mut effects = !window.remove_os_window_effects;
+                        if crate::ui_theme::switch(section, &mut effects, "System rounded corners and shadow") {
+                            window.remove_os_window_effects = !effects;
+                            window.native_window_effects_applied = None;
+                            ctx.request_repaint();
+                        }
+                        crate::ui_theme::switch(section, &mut window.show_bounds, "Outline window bounds");
                         section.add_space(4.0);
                     });
 
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new("▧  Display").strong(),
-                    )
-                    .id_salt(("popout_settings_display", tab_id))
-                    .default_open(true)
-                    .show(scroll_ui, |section| {
+                    panel_section(scroll_ui, ("popout_settings_display", tab_id), SvgIcon::Viewing, "Display", true, |section| {
                         section.add_space(4.0);
-                        section.label(egui::RichText::new("Monitor").strong());
+                        section.label("Monitor").on_hover_text(
+                            "Active monitor follows the screen containing most of the pop-out. \
+                             Movement uses that screen's bounds.",
+                        );
                         let selected_monitor_label = match window.monitor_id.as_deref() {
                             None => "Active monitor".to_owned(),
                             Some(id) => monitors
@@ -279,7 +270,11 @@ impl PopoutManager {
                             {
                                 window.request_outer_position(
                                     ctx,
-                                    monitor.bounds().center() - window.size * 0.5,
+                                    {
+                                        let scale = window.pixels_per_point;
+                                        monitor.bounds_in_window_points(scale).center()
+                                            - window.size * 0.5
+                                    },
                                 );
                             }
                             window.last_dvd_tick = Instant::now();
@@ -300,29 +295,19 @@ impl PopoutManager {
                         };
                         if let Some(monitor) = effective_monitor {
                             section.label(
-                                egui::RichText::new(format!(
-                                    "Trick bounds: {}",
-                                    monitor.display_label()
-                                ))
-                                .small()
-                                .weak(),
+                                egui::RichText::new(format!("Moves within {}", monitor.display_label()))
+                                    .small()
+                                    .weak(),
                             );
                         }
-                        section.label(
-                            egui::RichText::new(
-                                "Active monitor follows the screen containing most of the pop-out. Drag it to another display and DVD/Ball movement will use that display's bounds.",
-                            )
-                            .small()
-                            .weak(),
-                        );
 
                         let mut angle_degrees = normalize_angle_degrees(
                             window.rotation_radians.to_degrees(),
                         );
+                        section.label("Rotation");
                         if section
                             .add(crate::ui_theme::BorderedSlider::new(
                                 egui::Slider::new(&mut angle_degrees, -180.0..=180.0)
-                                    .text("Rotation")
                                     .suffix("°"),
                             ))
                             .changed()
@@ -330,15 +315,18 @@ impl PopoutManager {
                             window.rotation_radians = angle_degrees.to_radians();
                             window.dvd_rotation_target = window.rotation_radians;
                         }
+                        if angle_degrees.abs() > 0.05
+                            && section
+                                .add(AppButton::new("Reset rotation").icon(SvgIcon::Reset).compact())
+                                .clicked()
+                        {
+                            window.rotation_radians = 0.0;
+                            window.dvd_rotation_target = 0.0;
+                        }
                         section.add_space(4.0);
                     });
 
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new("▶  Movement").strong(),
-                    )
-                    .id_salt(("popout_settings_movement", tab_id))
-                    .default_open(true)
-                    .show(scroll_ui, |section| {
+                    panel_section(scroll_ui, ("popout_settings_movement", tab_id), SvgIcon::Motion, "Movement", true, |section| {
                         section.add_space(4.0);
                         let movement_supported = PopoutWindow::automatic_window_movement_supported();
                         let mut selected_mode = if window.dvd_mode {
@@ -350,12 +338,8 @@ impl PopoutManager {
                         };
                         let was_dvd = window.dvd_mode;
                         let was_ball = window.ball_mode;
-                        section.horizontal_wrapped(|row| {
-                            row.selectable_value(&mut selected_mode, 0, "Off");
-                            row.add_enabled_ui(movement_supported, |row| {
-                                row.selectable_value(&mut selected_mode, 1, "DVD bounce");
-                                row.selectable_value(&mut selected_mode, 2, "Ball physics");
-                            });
+                        section.add_enabled_ui(movement_supported, |row| {
+                            segmented(row, &mut selected_mode, &["Off", "DVD bounce", "Ball physics"]);
                         });
                         if movement_supported
                             && selected_mode
@@ -396,20 +380,20 @@ impl PopoutManager {
                         }
 
                         if window.dvd_mode {
+                            section.label("DVD speed");
                             section.add(
                                 crate::ui_theme::BorderedSlider::new(
                                     egui::Slider::new(&mut window.dvd_speed, 0.1..=4.0)
-                                        .text("DVD speed")
                                         .suffix("×"),
                                 ),
                             );
+                            section.label("Rotation easing");
                             section.add(
                                 crate::ui_theme::BorderedSlider::new(
                                     egui::Slider::new(
                                         &mut window.dvd_rotation_ease,
                                         0.1..=4.0,
                                     )
-                                    .text("Rotation easing")
                                     .suffix(" s"),
                                 ),
                             );
@@ -423,35 +407,37 @@ impl PopoutManager {
                                 .into_iter()
                                 .enumerate()
                             {
+                                section.label(label);
                                 section.add(
                                     crate::ui_theme::BorderedSlider::new(
                                         egui::Slider::new(
                                             &mut window.dvd_edge_offsets[index],
                                             0.0..=1000.0,
                                         )
-                                        .text(label)
                                         .suffix(" pt"),
                                     ),
                                 );
                             }
                         } else if window.ball_mode {
+                            section.label("Gravity");
                             section.add(
                                 crate::ui_theme::BorderedSlider::new(
                                     egui::Slider::new(&mut window.ball_gravity, 0.0..=2400.0)
-                                        .text("Gravity")
                                         .suffix(" px/s²"),
                                 ),
                             );
+                            section.label("Bounciness");
                             section.add(
                                 crate::ui_theme::BorderedSlider::new(
                                     egui::Slider::new(&mut window.ball_bounciness, 0.0..=1.0)
-                                        .text("Bounciness"),
+                                        ,
                                 ),
                             );
+                            section.label("Surface friction");
                             section.add(
                                 crate::ui_theme::BorderedSlider::new(
                                     egui::Slider::new(&mut window.ball_friction, 0.0..=5.0)
-                                        .text("Surface friction"),
+                                        ,
                                 ),
                             );
                             let was_rotating = window.ball_rotate;
@@ -477,21 +463,12 @@ impl PopoutManager {
                                 .small()
                                 .weak(),
                             );
-                        } else {
-                            section.label(
-                                egui::RichText::new("Choose DVD bounce or Ball physics to enable automatic movement.")
-                                    .small()
-                                    .weak(),
-                            );
                         }
                         section.add_space(4.0);
                     });
 
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new("↗  Bounce behavior").strong(),
-                    )
-                    .id_salt(("popout_settings_bounce", tab_id))
-                    .show(scroll_ui, |section| {
+                    if window.dvd_mode || window.ball_mode {
+                    panel_section(scroll_ui, ("popout_settings_bounce", tab_id), SvgIcon::Transition, "Bounce behavior", false, |section| {
                         section.add_space(4.0);
                         crate::ui_theme::switch(
                             section,
@@ -503,70 +480,52 @@ impl PopoutManager {
                             &mut window.random_rotate_on_bounce,
                             "Randomize rotation after a bounce",
                         );
-                        let can_random_bounce = window.dvd_mode || window.ball_mode;
-                        let was_enabled = window.random_bounce_enabled;
-                        section.add_enabled_ui(can_random_bounce || was_enabled, |section| {
-                            if crate::ui_theme::switch(
-                                section,
-                                &mut window.random_bounce_enabled,
-                                "Add a timed random impulse",
-                            ) {
-                                window.next_random_bounce = Instant::now()
-                                    + Duration::from_secs_f32(
-                                        window.random_bounce_interval.clamp(0.5, 30.0),
-                                    );
-                            }
-                            section.add_enabled(
-                                window.random_bounce_enabled,
-                                crate::ui_theme::BorderedSlider::new(
-                                    egui::Slider::new(
-                                        &mut window.random_bounce_interval,
-                                        0.5..=30.0,
-                                    )
-                                    .text("Interval")
+                        if crate::ui_theme::switch(
+                            section,
+                            &mut window.random_bounce_enabled,
+                            "Add a timed random impulse",
+                        ) {
+                            window.next_random_bounce = Instant::now()
+                                + Duration::from_secs_f32(
+                                    window.random_bounce_interval.clamp(0.5, 30.0),
+                                );
+                        }
+                        if window.random_bounce_enabled {
+                            section.label("Interval");
+                            section.add(crate::ui_theme::BorderedSlider::new(
+                                egui::Slider::new(&mut window.random_bounce_interval, 0.5..=30.0)
                                     .suffix(" s"),
-                                ),
-                            );
-                        });
-                        if !can_random_bounce && !window.random_bounce_enabled {
-                            section.label(
-                                egui::RichText::new("Enable a movement mode to use timed impulses.")
-                                    .small()
-                                    .weak(),
-                            );
+                            ));
                         }
                         section.add_space(4.0);
                     });
+                    }
 
-                    egui::CollapsingHeader::new(
-                        egui::RichText::new("◉  Pointer effects").strong(),
-                    )
-                    .id_salt(("popout_settings_pointer", tab_id))
-                    .show(scroll_ui, |section| {
+                    panel_section(scroll_ui, ("popout_settings_pointer", tab_id), SvgIcon::Input, "Pointer effects", false, |section| {
                         section.add_space(4.0);
                         crate::ui_theme::switch(
                             section,
                             &mut window.pass_near_enabled,
-                            "Fade in when pointer is nearby",
+                            "Change opacity when pointer is near",
                         );
                         if window.pass_near_enabled {
+                            section.label("Detection distance");
                             section.add(
                                 crate::ui_theme::BorderedSlider::new(
                                     egui::Slider::new(
                                         &mut window.pass_near_distance,
                                         10.0..=500.0,
                                     )
-                                    .text("Detection distance")
                                     .suffix(" pt"),
                                 ),
                             );
+                            section.label("Nearby opacity");
                             section.add(
                                 crate::ui_theme::BorderedSlider::new(
                                     egui::Slider::new(
                                         &mut window.pass_near_opacity,
                                         0.0..=100.0,
                                     )
-                                    .text("Nearby opacity")
                                     .suffix("%"),
                                 ),
                             );
@@ -574,16 +533,16 @@ impl PopoutManager {
                         crate::ui_theme::switch(
                             section,
                             &mut window.pass_hover_enabled,
-                            "Fade in when pointer is over the image",
+                            "Change opacity on hover",
                         );
                         if window.pass_hover_enabled {
+                            section.label("Hover opacity");
                             section.add(
                                 crate::ui_theme::BorderedSlider::new(
                                     egui::Slider::new(
                                         &mut window.pass_hover_opacity,
                                         0.0..=100.0,
                                     )
-                                    .text("Hover opacity")
                                     .suffix("%"),
                                 ),
                             );
@@ -592,10 +551,11 @@ impl PopoutManager {
                             && (window.pass_near_enabled || window.pass_hover_enabled)
                         {
                             section.label(
-                                egui::RichText::new("Enable PASS above for pointer-triggered opacity effects.")
-                                    .small()
-                                    .weak(),
+                                egui::RichText::new("These effects need click-through.").small().weak(),
                             );
+                            if crate::app::ui::button(section, "Turn on click-through").clicked() {
+                                window.click_through = true;
+                            }
                         }
                         #[cfg(target_os = "linux")]
                         if !crate::platform::pointer::global_position_available()
@@ -643,6 +603,10 @@ impl PopoutManager {
 
         if let Some(window) = window_guard.as_deref() {
             preset_snapshot = preset_from_window(window);
+            // A pop-out only redraws when asked to.
+            if before.as_ref() != Some(&preset_snapshot) {
+                ctx.request_repaint_of(window.viewport_id);
+            }
         }
         drop(window_guard);
 

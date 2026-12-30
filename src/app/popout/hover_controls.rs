@@ -1,21 +1,34 @@
 use super::*;
+use crate::app::ui::SvgIcon;
+
+const BUTTON: f32 = 30.0;
+const BUTTON_GAP: f32 = 2.0;
 
 impl PopoutWindow {
     pub(super) fn control_bar_rect(viewport_rect: egui::Rect) -> egui::Rect {
         let corner = RESIZE_CORNER
             .min(viewport_rect.width() * 0.25)
             .min(viewport_rect.height() * 0.25);
-        // Keep the controls entirely inside the central area between the
-        // enlarged corner-resize hotspots, so toolbar clicks never overlap a
-        // move region on compact pop-out windows.
-        let width = (viewport_rect.width() - corner * 2.0 - 8.0).clamp(54.0, 119.0);
+        // Keep the controls between the corner-resize hotspots. Compact windows
+        // show fewer buttons rather than squeezing them.
+        let available = viewport_rect.width() - corner * 2.0;
+        let count = Self::control_count(available);
+        let width = count as f32 * (BUTTON + BUTTON_GAP) - BUTTON_GAP + 8.0;
         egui::Rect::from_center_size(
             egui::pos2(
                 viewport_rect.center().x,
                 viewport_rect.top() + corner + 16.0,
             ),
-            egui::vec2(width, 30.0),
+            egui::vec2(width, 36.0),
         )
+    }
+
+    fn control_count(available: f32) -> usize {
+        match available {
+            w if w >= 134.0 => 4,
+            w if w >= 70.0 => 2,
+            _ => 1,
+        }
     }
 
     pub(super) fn render_hover_controls(
@@ -28,58 +41,104 @@ impl PopoutWindow {
         let ctx = ui.ctx().clone();
         let painter = ui.painter().clone();
         if show_buttons && viewport_rect.height() >= 48.0 {
-            let gap = 4.0;
-            let bar_rect = Self::control_bar_rect(viewport_rect);
-            let bar_width = bar_rect.width();
-            let button_width = ((bar_width - 16.0 - gap * 2.0) / 3.0).max(10.0);
-            let button_size = egui::vec2(button_width, 24.0);
-            // This floating control group is intentionally pill-shaped; derive its
-            // radius from its actual height instead of a fixed oversized preset.
-            let bar_radius = egui::CornerRadius::same(
-                (bar_rect.height() * 0.5).round().clamp(0.0, u8::MAX as f32) as u8,
+            let bar = Self::control_bar_rect(viewport_rect);
+            let radius = egui::CornerRadius::same(10);
+            painter.rect_filled(bar, radius, egui::Color32::from_black_alpha(190));
+            painter.rect_stroke(
+                bar,
+                radius,
+                egui::Stroke::new(1.0_f32, egui::Color32::from_white_alpha(40)),
+                egui::StrokeKind::Inside,
             );
-            painter.rect_filled(bar_rect, bar_radius, egui::Color32::from_black_alpha(165));
-            let first = bar_rect.left() + (bar_width - (button_size.x * 3.0 + gap * 2.0)) * 0.5;
-            let top_rect =
-                egui::Rect::from_min_size(egui::pos2(first, bar_rect.top() + 3.0), button_size);
-            let bottom_rect = egui::Rect::from_min_size(
-                egui::pos2(first + button_size.x + gap, bar_rect.top() + 3.0),
-                button_size,
-            );
-            let close_rect = egui::Rect::from_min_size(
-                egui::pos2(first + (button_size.x + gap) * 2.0, bar_rect.top() + 3.0),
-                button_size,
-            );
-            if Self::hover_button(
-                ui,
-                tab_id,
-                top_rect,
-                if self.stay_on_top { "●" } else { "↑" },
-                "Stay on top",
-            ) {
+            let count = ((bar.width() - 8.0 + BUTTON_GAP) / (BUTTON + BUTTON_GAP)).round() as usize;
+            let slot = |index: usize| {
+                egui::Rect::from_min_size(
+                    bar.min + egui::vec2(4.0 + index as f32 * (BUTTON + BUTTON_GAP), 3.0),
+                    egui::vec2(BUTTON, BUTTON),
+                )
+            };
+            // Close is always last and always present; pin comes next.
+            if count >= 2
+                && Self::hover_button(
+                    ui,
+                    tab_id,
+                    slot(0),
+                    SvgIcon::Pin,
+                    if self.stay_on_top {
+                        "Stop keeping on top"
+                    } else {
+                        "Keep on top"
+                    },
+                    self.stay_on_top,
+                )
+            {
                 self.stay_on_top = !self.stay_on_top;
-                if self.stay_on_top {
-                    self.stay_on_bottom = false;
+                self.stay_on_bottom &= !self.stay_on_top;
+            }
+            if count >= 4 {
+                if Self::hover_button(
+                    ui,
+                    tab_id,
+                    slot(1),
+                    SvgIcon::ScrollDown,
+                    if self.stay_on_bottom {
+                        "Stop keeping on bottom"
+                    } else {
+                        "Keep on bottom"
+                    },
+                    self.stay_on_bottom,
+                ) {
+                    self.stay_on_bottom = !self.stay_on_bottom;
+                    self.stay_on_top &= !self.stay_on_bottom;
+                }
+                if Self::hover_button(ui, tab_id, slot(2), SvgIcon::OneToOne, "Reset size", false) {
+                    if self.maximized {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+                        self.maximized = false;
+                    }
+                    let size = self.size_for_scale(1.0);
+                    let position = self.position + (self.size - size) * 0.5;
+                    self.size_scale = 1.0;
+                    self.pending_size_scale = 1.0;
+                    self.request_geometry(&ctx, size, position);
                 }
             }
             if Self::hover_button(
                 ui,
                 tab_id,
-                bottom_rect,
-                if self.stay_on_bottom { "●" } else { "↓" },
-                "Stay on bottom",
+                slot(count.saturating_sub(1)),
+                SvgIcon::CaptionClose,
+                "Close pop-out",
+                false,
             ) {
-                self.stay_on_bottom = !self.stay_on_bottom;
-                if self.stay_on_bottom {
-                    self.stay_on_top = false;
-                }
-            }
-            if Self::hover_button(ui, tab_id, close_rect, "×", "Close pop-out") {
-                // Notify the root manager before requesting native closure. If
-                // this flag is not set, the child viewport disappears but the
-                // manager still considers the tab's pop-out open, preventing
-                // the user from opening it again.
+                // Tell the root manager first, or it keeps treating the
+                // pop-out as open and it cannot be reopened.
                 self.close_requested = true;
+            }
+        }
+
+        // Corner marks show that the window can be resized from its corners.
+        if show_buttons
+            && !self.maximized
+            && viewport_rect.width() >= 80.0
+            && viewport_rect.height() >= 80.0
+        {
+            let inner = viewport_rect.shrink(5.0);
+            for (point, x, y) in [
+                (inner.left_top(), 1.0, 1.0),
+                (inner.right_top(), -1.0, 1.0),
+                (inner.left_bottom(), 1.0, -1.0),
+                (inner.right_bottom(), -1.0, -1.0),
+            ] {
+                // Dark under light keeps the marks visible on any image.
+                for (width, color) in [
+                    (4.0_f32, egui::Color32::from_black_alpha(140)),
+                    (2.0, egui::Color32::WHITE),
+                ] {
+                    let stroke = egui::Stroke::new(width, color);
+                    painter.line_segment([point, point + egui::vec2(12.0 * x, 0.0)], stroke);
+                    painter.line_segment([point, point + egui::vec2(0.0, 12.0 * y)], stroke);
+                }
             }
         }
 
@@ -173,6 +232,9 @@ impl PopoutWindow {
                 egui::CursorIcon::ResizeSouthEast,
             ),
         ];
+        if self.maximized {
+            return;
+        }
         for (name, rect, horizontal, vertical, cursor) in zones {
             let response = ui.interact(
                 rect,
@@ -182,29 +244,27 @@ impl PopoutWindow {
             if response.hovered() {
                 ctx.set_cursor_icon(cursor);
             }
-            if response.drag_started_by(egui::PointerButton::Primary) {
+            // Local coordinates are the fallback where the desktop pointer is
+            // unavailable (Wayland), where windows cannot be repositioned.
+            let pointer = crate::platform::pointer::global_position_in_window_points(&ctx)
+                .or_else(|| ctx.input(|input| input.pointer.latest_pos()));
+            if response.drag_started_by(egui::PointerButton::Primary)
+                && let Some(pointer) = pointer
+            {
                 self.resize_gesture = Some(ResizeGesture {
                     start_size: self.size,
                     start_position: self.position,
                     horizontal,
                     vertical,
-                    accumulated_delta: egui::Vec2::ZERO,
+                    // Include the movement that happened before the drag was recognised.
+                    start_pointer: pointer - response.total_drag_delta().unwrap_or_default(),
                 });
-                self.dvd_mode = false;
             }
             if response.dragged_by(egui::PointerButton::Primary) {
-                if let Some(gesture) = self.resize_gesture {
-                    // Resize is based on total movement from the original press.
-                    // drag_delta() is only the movement since the previous frame;
-                    // adding it to start_size causes a reset/flicker every frame.
-                    let mut gesture = gesture;
-                    if let Some(total_delta) = response.total_drag_delta() {
-                        gesture.accumulated_delta = total_delta;
-                    } else {
-                        gesture.accumulated_delta += response.drag_delta();
-                    }
-                    self.resize_gesture = Some(gesture);
-                    let delta = gesture.accumulated_delta;
+                if let Some(gesture) = self.resize_gesture
+                    && let Some(pointer) = pointer
+                {
+                    let delta = pointer - gesture.start_pointer;
                     let horizontal_scale = if gesture.horizontal != 0.0 {
                         (gesture.start_size.x + delta.x * gesture.horizontal)
                             / gesture.start_size.x.max(1.0)
@@ -257,36 +317,36 @@ impl PopoutWindow {
         }
     }
 
-    pub(super) fn hover_button(
+    fn hover_button(
         ui: &mut egui::Ui,
         tab_id: u64,
         rect: egui::Rect,
-        label: &str,
-        tooltip: &str,
+        icon: SvgIcon,
+        name: &str,
+        active: bool,
     ) -> bool {
+        let is_close = matches!(icon, SvgIcon::CaptionClose);
         let response = ui.interact(
             rect,
-            egui::Id::unique(("jpeg_viewer_popout_button", tab_id, label)),
+            egui::Id::unique(("jpeg_viewer_popout_button", tab_id, icon as u32)),
             egui::Sense::click(),
         );
-        ui.painter().rect_filled(
-            rect,
-            crate::ui_theme::widget_corner_radius(ui.ctx()),
-            if response.hovered() && label == "×" {
-                egui::Color32::from_rgb(175, 55, 60)
-            } else if response.hovered() {
-                egui::Color32::from_black_alpha(220)
-            } else {
-                egui::Color32::from_black_alpha(155)
-            },
-        );
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            egui::FontId::proportional(13.0),
-            egui::Color32::WHITE,
-        );
-        response.on_hover_text(tooltip).clicked()
+        let fill = if response.hovered() && is_close {
+            egui::Color32::from_rgb(175, 55, 60)
+        } else if active {
+            crate::ui_theme::main_accent_color(ui.ctx())
+        } else if response.hovered() {
+            egui::Color32::from_white_alpha(45)
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(7), fill);
+        crate::app::ui::paint_svg_icon(ui, rect.shrink(7.0), icon, egui::Color32::WHITE);
+        response
+            .accessible_name(name)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(name)
+            .clicked()
     }
 }

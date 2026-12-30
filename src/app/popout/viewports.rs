@@ -91,11 +91,18 @@ impl PopoutManager {
         } else {
             root_pointer
         };
+        if wants_pointer_position {
+            // Click-through windows get no pointer events, so keep polling.
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
         for (tab_id, window_state) in states {
             let (viewport_id, builder) = match window_state.lock() {
                 Ok(mut window) => {
                     // Keep all pop-outs' Pass opacity triggers synchronized,
                     // even while their owning Image tab is not the active tab.
+                    if window.pointer_screen_pos != pointer_screen_pos && window.click_through {
+                        ctx.request_repaint_of(window.viewport_id);
+                    }
                     window.pointer_screen_pos = pointer_screen_pos;
                     (
                         window.viewport_id,
@@ -130,7 +137,8 @@ impl PopoutManager {
                     return;
                 };
                 if window.close_requested {
-                    viewport_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    // Already hidden; wake the root until it drops this viewport.
+                    parent_ctx.request_repaint_of(egui::ViewportId::ROOT);
                     return;
                 }
                 #[cfg(target_os = "windows")]
@@ -138,14 +146,19 @@ impl PopoutManager {
                     window.dwm_transparency_applied =
                         enable_popout_dwm_transparency(tab_id, window.viewport_generation);
                 }
-                if window.native_window_effects_applied != Some(window.remove_os_window_effects)
+                let chrome = (
+                    window.remove_os_window_effects,
+                    window.remove_os_decorations,
+                );
+                if window.native_window_effects_applied != Some(chrome)
                     && apply_popout_native_window_effects(
                         tab_id,
                         window.viewport_generation,
-                        window.remove_os_window_effects,
+                        chrome.0,
+                        chrome.1,
                     )
                 {
-                    window.native_window_effects_applied = Some(window.remove_os_window_effects);
+                    window.native_window_effects_applied = Some(chrome);
                 }
                 if !window.native_owner_detached {
                     window.native_owner_detached =
@@ -165,6 +178,7 @@ impl PopoutManager {
                 if !lifecycle_repaint {
                     window.lifecycle_repaint_until = None;
                 }
+                let before = preset_from_window(&window);
                 let should_close = egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show(viewport_ctx, |ui| window.render(ui, tab_id))
@@ -178,19 +192,29 @@ impl PopoutManager {
                     // Wake both independent UI contexts at frame cadence during
                     // the short open/close transition window.
                     viewport_ctx.request_repaint_after(Duration::from_millis(16));
-                    parent_ctx.request_repaint_after(Duration::from_millis(16));
+                    parent_ctx.request_repaint_after_for(
+                        Duration::from_millis(16),
+                        egui::ViewportId::ROOT,
+                    );
                 }
                 if animated {
                     // Movement modes must keep the child viewport repainting even
                     // when a physics update exits early (for example, unavailable
                     // monitor bounds or a temporary native drag).
                     viewport_ctx.request_repaint_after(Duration::from_millis(16));
-                    parent_ctx.request_repaint_after(Duration::from_millis(250));
+                    parent_ctx.request_repaint_after_for(
+                        Duration::from_millis(250),
+                        egui::ViewportId::ROOT,
+                    );
                 }
                 if should_close {
                     window.close_requested = true;
-                    viewport_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    parent_ctx.request_repaint();
+                    // Hide at once so no blank frame is shown while closing.
+                    viewport_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                    parent_ctx.request_repaint_of(egui::ViewportId::ROOT);
+                } else if !animated && preset_from_window(&window) != before {
+                    // Keep the side panel and window level in step.
+                    parent_ctx.request_repaint_of(egui::ViewportId::ROOT);
                 }
             });
         }

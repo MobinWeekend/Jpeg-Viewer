@@ -54,8 +54,6 @@ impl PopoutWindow {
                 self.viewport_generation
             ))
             .with_min_inner_size(self.minimum_size())
-            .with_max_inner_size(self.maximum_size())
-            .with_clamp_size_to_monitor_size(true)
             .with_transparent(true)
             .with_has_shadow(!self.remove_os_window_effects)
             .with_decorations(!self.remove_os_decorations)
@@ -89,8 +87,8 @@ impl PopoutWindow {
         self.pending_size_scale = self.size_scale;
         if size_changed {
             self.expected_native_size = Some((size, Instant::now(), 0));
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
-            ctx.request_repaint();
+            ctx.send_viewport_cmd_to(self.viewport_id, egui::ViewportCommand::InnerSize(size));
+            ctx.request_repaint_of(self.viewport_id);
         }
     }
 
@@ -110,13 +108,16 @@ impl PopoutWindow {
 
         if size_changed {
             self.expected_native_size = Some((size, Instant::now(), 0));
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
-            ctx.request_repaint();
+            ctx.send_viewport_cmd_to(self.viewport_id, egui::ViewportCommand::InnerSize(size));
+            ctx.request_repaint_of(self.viewport_id);
         }
         if position_changed {
             self.expected_native_position = Some((position, Instant::now()));
-            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
-            ctx.request_repaint();
+            ctx.send_viewport_cmd_to(
+                self.viewport_id,
+                egui::ViewportCommand::OuterPosition(position),
+            );
+            ctx.request_repaint_of(self.viewport_id);
         }
     }
 
@@ -126,12 +127,16 @@ impl PopoutWindow {
         }
         self.position = position;
         self.expected_native_position = Some((position, Instant::now()));
-        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
-        ctx.request_repaint();
+        ctx.send_viewport_cmd_to(
+            self.viewport_id,
+            egui::ViewportCommand::OuterPosition(position),
+        );
+        ctx.request_repaint_of(self.viewport_id);
     }
 
     pub(super) fn synchronize_native_position(&mut self, ctx: &egui::Context) {
-        if self.resize_gesture.is_some()
+        if self.maximized
+            || self.resize_gesture.is_some()
             || (self.dvd_mode && !self.dvd_dragging)
             || self.ball_dragging
         {
@@ -159,6 +164,11 @@ impl PopoutWindow {
     }
 
     pub(super) fn synchronize_native_size(&mut self, ctx: &egui::Context) {
+        if self.maximized {
+            // Forcing the aspect ratio here would fight the OS maximize.
+            self.expected_native_size = None;
+            return;
+        }
         if self.resize_gesture.is_some() {
             return;
         }
@@ -187,8 +197,11 @@ impl PopoutWindow {
                 // recreated or while a window manager is processing a move/resize.
                 // Retry the last requested size instead of reverting to stale data.
                 self.expected_native_size = Some((expected, Instant::now(), retry_count + 1));
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(expected));
-                ctx.request_repaint_after(Duration::from_millis(50));
+                ctx.send_viewport_cmd_to(
+                    self.viewport_id,
+                    egui::ViewportCommand::InnerSize(expected),
+                );
+                ctx.request_repaint_after_for(Duration::from_millis(50), self.viewport_id);
                 return;
             } else {
                 // After bounded retries, accept the native size. This also lets
@@ -217,8 +230,11 @@ impl PopoutWindow {
         self.pending_size_scale = self.size_scale;
         if (constrained - actual_size).length_sq() > 1.0 {
             self.expected_native_size = Some((constrained, Instant::now(), 0));
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(constrained));
-            ctx.request_repaint();
+            ctx.send_viewport_cmd_to(
+                self.viewport_id,
+                egui::ViewportCommand::InnerSize(constrained),
+            );
+            ctx.request_repaint_of(self.viewport_id);
         }
     }
 }

@@ -3,6 +3,14 @@ use super::*;
 impl PopoutWindow {
     pub(super) fn render(&mut self, ui: &mut egui::Ui, tab_id: u64) -> bool {
         let ctx = ui.ctx().clone();
+        self.pixels_per_point = ctx.pixels_per_point();
+        self.maximized = ctx.input(|input| {
+            let viewport = input.viewport();
+            viewport.maximized == Some(true) || viewport.fullscreen == Some(true)
+        });
+        if self.maximized {
+            self.resize_gesture = None;
+        }
         self.synchronize_native_size(&ctx);
         self.synchronize_native_position(&ctx);
         if self.click_through {
@@ -47,7 +55,19 @@ impl PopoutWindow {
         } else {
             egui::Color32::WHITE
         };
-        self.paint_image(ui, &texture, viewport_rect, fallback_tint);
+        let image_rect = if self.maximized {
+            // Letterbox rather than stretch when the OS picks the size.
+            let width = viewport_rect
+                .width()
+                .min(viewport_rect.height() * self.aspect_ratio);
+            egui::Rect::from_center_size(
+                viewport_rect.center(),
+                egui::vec2(width, width / self.aspect_ratio),
+            )
+        } else {
+            viewport_rect
+        };
+        self.paint_image(ui, &texture, image_rect, fallback_tint);
         if self.show_bounds {
             let color = egui::Color32::from_rgba_unmultiplied(255, 190, 70, 235);
             let rect = viewport_rect.shrink(1.0);

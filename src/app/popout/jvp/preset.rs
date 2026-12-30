@@ -13,6 +13,7 @@ pub(in crate::app::popout) enum SaveImageChoice {
 /// its pop-out window is opened.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(PartialEq)]
 pub(crate) struct PopoutPreset {
     pub size_scale: f32,
     pub opacity_percent: f32,

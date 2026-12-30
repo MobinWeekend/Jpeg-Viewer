@@ -39,6 +39,22 @@ impl MonitorInfo {
         )
     }
 
+    /// Bounds in the logical points of a window drawn at `pixels_per_point`.
+    /// Windows reports window positions using the window's own scale, which can
+    /// differ from this monitor's scale on mixed-DPI desktops.
+    pub fn bounds_in_window_points(&self, pixels_per_point: f32) -> eframe::egui::Rect {
+        if cfg!(target_os = "windows") && pixels_per_point > 0.0 {
+            let ratio = self.scale_factor / pixels_per_point;
+            let bounds = self.bounds();
+            eframe::egui::Rect::from_min_max(
+                (bounds.min.to_vec2() * ratio).to_pos2(),
+                (bounds.max.to_vec2() * ratio).to_pos2(),
+            )
+        } else {
+            self.bounds()
+        }
+    }
+
     /// Return the monitor's usable area after applying equal padding on every edge.
     /// Keep at least one logical point in each dimension, even for an excessive inset.
     pub fn inset_bounds(&self, padding: f32) -> eframe::egui::Rect {
