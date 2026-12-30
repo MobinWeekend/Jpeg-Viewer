@@ -501,7 +501,7 @@ impl crate::app::types::ViewerApp {
             let active_renderer_entry_was_removed = previous_renderer_entry_id
                 .as_ref()
                 .is_some_and(|id| removed_ids.contains(id));
-            let queue_does_not_repeat = self.queue_mode && !self.queue_repeat;
+            let queue_does_not_repeat = self.queue_mode && !self.settings_manager.get().browse_repeat;
             if !removed_ids.is_empty() {
                 for tab in &mut self.workspace.tabs {
                     if tab.kind == WorkspaceTabKind::Compare {

@@ -550,7 +550,6 @@ pub struct ViewerApp {
     /// Saved queue-root path and duplicate occurrence for each flattened entry.
     /// Used to recover the right queue position after visibility changes.
     pub(crate) queue_entry_roots: Vec<(PathBuf, usize)>,
-    pub queue_repeat: bool,
     pub queue_root: Option<PathBuf>,
     pub queue_status: Option<String>,
     pub queue_previous_entries: Option<Vec<ImageEntry>>,
@@ -986,7 +985,6 @@ impl ViewerApp {
             rename_dialog: None,
             queue_mode: false,
             queue_entry_roots: Vec::new(),
-            queue_repeat: true,
             queue_root: None,
             queue_status: None,
             queue_previous_entries: None,

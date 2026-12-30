@@ -34,8 +34,10 @@ pub(crate) fn normalize_transition_exclusions(value: &str) -> String {
     excluded.join(",")
 }
 
-pub mod location;
 mod load;
+pub mod backup;
+pub mod instances;
+pub mod location;
 mod save;
 
 #[cfg(test)]
@@ -575,19 +577,6 @@ impl SettingsManager {
     }
 
     /// Path to the persisted settings `.ini` file.
-    /// Saves pending changes, moves the data folder and keeps writing to the
-    /// new place for the rest of the session.
-    pub fn move_data(&mut self, portable: bool) -> Result<(), String> {
-        self.save_if_dirty()?;
-        let folder = if portable {
-            location::move_to_portable()?
-        } else {
-            location::move_to_user()?
-        };
-        self.path = folder.join("settings.ini");
-        Ok(())
-    }
-
     pub fn path(&self) -> &Path {
         &self.path
     }

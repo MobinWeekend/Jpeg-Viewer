@@ -61,16 +61,14 @@ pub(crate) fn apply_fit_window_padding(
     }
 }
 
-fn render_list_end(app: &mut ViewerApp, ui: &mut egui::Ui) {
+pub(crate) fn render_list_end(app: &mut ViewerApp, ui: &mut egui::Ui) {
     let settings = app.settings_manager.get();
     let (mut repeat, mut sound) = (settings.browse_repeat, settings.list_end_sound);
     let before = (repeat, sound);
-    ui.horizontal_wrapped(|ui| {
-        ui.label("At the end of the Browse list");
-        ui.selectable_value(&mut repeat, true, "Repeat the list");
-        ui.selectable_value(&mut repeat, false, "Do nothing");
-    });
-    ui.checkbox(&mut sound, "Play a notice sound when navigating past either end");
+    ui.label("At the end of the Browse list");
+    crate::ui_theme::switch(ui, &mut repeat, "Repeat the list");
+    ui.weak("Also applies to queues.");
+    crate::ui_theme::switch(ui, &mut sound, "Notice sound past either end");
     if (repeat, sound) != before {
         let _ = app.settings_manager.update(|settings| {
             settings.browse_repeat = repeat;

@@ -245,20 +245,6 @@ impl AppMenu {
         Self::item_enabled(ui, enabled, text)
     }
 
-    /// Checkbox/toggle menu entry. The mutable value and checkbox role are
-    /// retained instead of disguising a stateful option as a command button.
-    pub(crate) fn toggle(
-        ui: &mut egui::Ui,
-        checked: &mut bool,
-        label: impl Into<egui::WidgetText>,
-    ) -> egui::Response {
-        let min_height = menu_metrics(ui.ctx()).item_min_height;
-        ui.add_sized(
-            [ui.available_width(), min_height],
-            egui::Checkbox::new(checked, label),
-        )
-    }
-
     /// Cached-SVG icon and label menu entry. It uses a native Button instead of
     /// custom pointer painting, retaining keyboard focus and accessible text.
     pub(crate) fn icon_item(

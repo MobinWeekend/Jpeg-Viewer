@@ -67,13 +67,7 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     crate::app::ui::SvgIcon::Loop,
                     ui.visuals().text_color(),
                 );
-                let mut loop_enabled = app.slideshow_loop;
-                if crate::ui_theme::switch(ui, &mut loop_enabled, "Loop") {
-                    app.slideshow_loop = loop_enabled;
-                    let _ = app
-                        .settings_manager
-                        .update(|settings| settings.slideshow_loop = loop_enabled);
-                }
+                render_end_rule(app, ui);
             });
             ui.add_space(4.0);
             /*
@@ -202,4 +196,19 @@ pub fn render(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         });
         ui.add_space(4.0);
     });
+}
+
+/// The slideshow's own rule for the end of the list, apart from browsing.
+pub(crate) fn render_end_rule(app: &mut ViewerApp, ui: &mut egui::Ui) {
+    let mut repeat = app.slideshow_loop;
+    ui.vertical(|ui| {
+        ui.label("At the end of the list");
+        crate::ui_theme::switch(ui, &mut repeat, "Repeat the list");
+    });
+    if repeat != app.slideshow_loop {
+        app.slideshow_loop = repeat;
+        let _ = app
+            .settings_manager
+            .update(|settings| settings.slideshow_loop = repeat);
+    }
 }

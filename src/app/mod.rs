@@ -23,6 +23,7 @@ mod navigation;
 pub(crate) mod popout;
 mod preload;
 mod printing;
+pub(crate) mod data_ui;
 pub(crate) mod queues;
 pub(crate) mod settings_menu;
 mod sharing;

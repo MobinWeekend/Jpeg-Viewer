@@ -6,7 +6,7 @@ pub(crate) use location::{coordinates, generation as location_generation};
 pub(crate) use map::{paint_location_pin, render_map_tab, reset_map_view, map_command, map_input};
 mod actions;
 pub mod sidebar;
-mod storage;
+pub(crate) mod storage;
 pub(crate) use storage::paths_equal;
 mod thumbnails;
 mod ui;

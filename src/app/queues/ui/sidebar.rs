@@ -137,7 +137,6 @@ impl ViewerApp {
                     .update(|settings| settings.queue_entry_size = entry_size);
             }
         });
-        crate::ui_theme::switch(ui, &mut self.queue_repeat, "Repeat queue");
         ui.separator();
         entry_size
     }

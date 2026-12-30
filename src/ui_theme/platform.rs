@@ -312,11 +312,6 @@ pub(super) fn detect_gnome_accent() -> Option<&'static str> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(super) fn detect_gnome_accent() -> Option<&'static str> {
-    None
-}
-
 #[cfg(target_os = "linux")]
 pub(super) fn detect_cosmic_accent(dark: bool) -> Option<egui::Color32> {
     if detect_desktop_look() != "cosmic" {

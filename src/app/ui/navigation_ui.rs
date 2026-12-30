@@ -114,6 +114,25 @@ struct BalloonState {
 ///
 /// It is registered as an egui pop-up, so auto-hiding toolbars stay visible
 /// while it is open.
+/// One button per choice, three to a row, sharing the full width.
+fn choice_buttons<T: Clone + PartialEq>(ui: &mut egui::Ui, value: &mut T, choices: &[(T, &str)]) {
+    const COLUMNS: usize = 3;
+    let gaps = ui.spacing().item_spacing.x * (COLUMNS - 1) as f32;
+    let width = ((ui.available_width() - gaps) / COLUMNS as f32).floor();
+    for row in choices.chunks(COLUMNS) {
+        ui.horizontal(|ui| {
+            for (choice, label) in row {
+                let button = crate::app::ui::AppButton::new(*label)
+                    .selected(value == choice)
+                    .min_size(egui::vec2(width, 0.0));
+                if ui.add(button).clicked() {
+                    *value = choice.clone();
+                }
+            }
+        });
+    }
+}
+
 fn hover_balloon(button: &egui::Response, content: impl FnOnce(&mut egui::Ui)) {
     let ctx = button.ctx.clone();
     let popup = egui::Popup::menu(button);
@@ -349,7 +368,10 @@ impl ViewerApp {
     fn slideshow_options_ui(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         use crate::imaging::sort::SortMethod;
 
+        // Menu styling hides button frames; use the program's normal controls.
+        ui.set_style(ctx.global_style());
         ui.set_width(260.0);
+        ui.spacing_mut().slider_width = ui.available_width();
         ui.label(egui::RichText::new("Slideshow").strong());
         ui.label(egui::RichText::new("Click the button or press L to start / stop").weak());
 
@@ -372,29 +394,23 @@ impl ViewerApp {
             });
         }
 
-        let mut loop_enabled = self.slideshow_loop;
-        if crate::ui_theme::switch(ui, &mut loop_enabled, "Loop") {
-            self.slideshow_loop = loop_enabled;
-            let _ = self
-                .settings_manager
-                .update(|settings| settings.slideshow_loop = loop_enabled);
-        }
+        crate::app::settings_menu::slideshow::render_end_rule(self, ui);
 
         ui.separator();
         ui.label("Order");
         let mut selected_sort = self.sort_method;
-        ui.horizontal_wrapped(|ui| {
-            for (method, label) in [
+        choice_buttons(
+            ui,
+            &mut selected_sort,
+            &[
                 (SortMethod::Natural, "Name"),
                 (SortMethod::DateNewest, "Newest"),
                 (SortMethod::DateOldest, "Oldest"),
                 (SortMethod::SizeLargest, "Largest"),
                 (SortMethod::SizeSmallest, "Smallest"),
                 (SortMethod::Shuffle, "Shuffle"),
-            ] {
-                ui.selectable_value(&mut selected_sort, method, label);
-            }
-        });
+            ],
+        );
         if selected_sort != self.sort_method {
             self.sort_method = selected_sort;
             // The selected sort controls the actual collection order, including when
@@ -435,8 +451,10 @@ impl ViewerApp {
         ui.separator();
         ui.label("Motion");
         let mut motion = self.slideshow_motion.clone();
-        ui.horizontal_wrapped(|ui| {
-            for (value, label) in [
+        choice_buttons(
+            ui,
+            &mut motion,
+            &[
                 ("none", "Off"),
                 ("smart", "Smart"),
                 ("pan-horizontal", "Pan wide"),
@@ -444,10 +462,9 @@ impl ViewerApp {
                 ("zoom-in", "Zoom in"),
                 ("zoom-out", "Zoom out"),
                 ("random", "Random"),
-            ] {
-                ui.selectable_value(&mut motion, value.to_owned(), label);
-            }
-        });
+            ]
+            .map(|(value, label)| (value.to_owned(), label)),
+        );
         if motion != self.slideshow_motion {
             self.slideshow_motion = motion.clone();
             let _ = self

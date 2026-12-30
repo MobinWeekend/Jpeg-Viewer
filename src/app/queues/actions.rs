@@ -744,7 +744,7 @@ impl ViewerApp {
             current_root.as_ref(),
             &entries,
             &roots,
-            self.queue_repeat,
+            self.settings_manager.get().browse_repeat,
         ) else {
             if !previous.is_empty() {
                 self.slideshow_enabled = false;

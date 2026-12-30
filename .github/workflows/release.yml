@@ -374,6 +374,7 @@ jobs:
           Copy-Item 'README.md' (Join-Path $portable 'README.md')
           Copy-Item 'QUICK_START.md' (Join-Path $portable 'GETTING_STARTED.md')
           Copy-Item 'LICENSE' (Join-Path $portable 'LICENSE')
+          New-Item -ItemType File -Path (Join-Path $portable 'portable') | Out-Null
           python scripts/theme_package.py stage (Join-Path $portable 'themes')
           Set-Content -Encoding utf8 (Join-Path $portable 'VERSION.txt') "JPEG Viewer $version`r`nArchitecture: $arch"
 
@@ -608,6 +609,7 @@ jobs:
           install -Dm755 packaging/linux/uninstall-portable.sh "$STAGE/uninstall.sh"
           install -Dm644 packaging/linux/jpeg-viewer-queue.xml "$STAGE/jpeg-viewer-queue.xml"
           python3 scripts/theme_package.py stage "$STAGE/themes"
+          touch "$STAGE/portable"
           printf 'JPEG Viewer %s\nArchitecture: %s\n' "$JPEG_VIEWER_VERSION" "$ARCH" > "$STAGE/VERSION.txt"
           tar -C stage -czf "JPEG-Viewer-${JPEG_VIEWER_VERSION}-Linux-${ARCH}.tar.gz" JPEG-Viewer
           python3 scripts/theme_package.py verify-archive "JPEG-Viewer-${JPEG_VIEWER_VERSION}-Linux-${ARCH}.tar.gz" --themes-prefix JPEG-Viewer/themes

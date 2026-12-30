@@ -720,7 +720,7 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
         (view.mode, view.goal) = (Mode::Mini, Some(project(here)));
         ctx.animate_bool_with_time(grow, true, 0.0);
     }
-    let open = ctx.animate_bool_with_time(grow, view.mode == Mode::Full, 0.3);
+    let open = ctx.animate_bool_with_time(grow, view.mode == Mode::Full, 0.34);
     if view.mode == Mode::Closed && !app.overlay_visible {
         return;
     }
@@ -748,7 +748,7 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
         let small = ctx
             .data(|d| d.get_temp::<Rect>(egui::Id::unique("mini_rect")))
             .unwrap_or_else(|| Rect::from_min_size(canvas.max - vec2(268.0, 228.0), vec2(260.0, 180.0)));
-        let surface = Rect::from_min_max(small.min.lerp(canvas.min, open), small.max.lerp(canvas.max, open));
+        let surface = map_surface(small, canvas, open, view.mode == Mode::Full);
         let entries = app.image_entries.clone();
         let current = Some(app.current_index);
         area(id.with("grow_area")).fixed_pos(surface.min).show(ctx, |ui| {
@@ -815,6 +815,25 @@ pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect
 }
 
 /// The red location pin, centred slightly above `tip`.
+/// The growing map's rectangle at linear animation time `t`. Opening sweeps
+/// out sideways first and then unfolds vertically; closing dips slightly below
+/// the mini map's size and springs back into it.
+fn map_surface(small: Rect, full: Rect, t: f32, opening: bool) -> Rect {
+    let (x, y) = if opening {
+        (1.0 - (1.0 - t).powi(5), t * t * (3.0 - 2.0 * t))
+    } else {
+        const SPRING: f32 = 0.7;
+        // Dips below zero just before settling.
+        let shape = t * t * ((SPRING + 1.0) * t - SPRING);
+        (shape, shape)
+    };
+    let edge = |from: f32, to: f32, amount: f32| from + (to - from) * amount;
+    Rect::from_min_max(
+        Pos2::new(edge(small.left(), full.left(), x), edge(small.top(), full.top(), y)),
+        Pos2::new(edge(small.right(), full.right(), x), edge(small.bottom(), full.bottom(), y)),
+    )
+}
+
 pub(crate) fn paint_location_pin(painter: &egui::Painter, center: Pos2) {
     paint_icon(painter, center, Icon::Pin, PIN_RED);
 }
@@ -886,6 +905,7 @@ fn full_map(
     let positions = draw_map(ui, rect, view, &pins, dir, dark, true);
     let painter = ui.painter().with_clip_rect(rect);
     let accent = crate::ui_theme::main_accent_color(ui.ctx());
+    let on_accent = crate::ui_theme::contrast_foreground(accent);
     let mut tooltip = None;
     let mut picked = None;
     const SIDE: f32 = 54.0;
@@ -1009,7 +1029,7 @@ fn full_map(
                 format!("+{}", members.len())
             };
             let font = egui::FontId::proportional(13.0);
-            painter.text(at, egui::Align2::CENTER_CENTER, label, font, Color32::BLACK);
+            painter.text(at, egui::Align2::CENTER_CENTER, label, font, on_accent);
             if response.clicked() {
                 let count = members.len() as f64;
                 let sum = members.iter().fold((0.0, 0.0), |sum, &i| {

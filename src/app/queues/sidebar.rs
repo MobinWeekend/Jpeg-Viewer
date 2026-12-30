@@ -94,10 +94,79 @@ fn browse_sidebar_items(app: &ViewerApp) -> (Vec<BrowseSidebarItem>, usize) {
     (items, current_grid_index)
 }
 
-fn render_browse_sort_control(app: &mut ViewerApp, ui: &mut egui::Ui) {
+/// Gear button opening the list-end options in a balloon beside the sidebar.
+fn render_browse_options(app: &mut ViewerApp, ui: &mut egui::Ui, height: f32) {
+    let button = ui.add(
+        crate::app::ui::AppButton::icon_only(crate::app::ui::SvgIcon::Settings, "Browse options")
+            .height_multiplier(0.0)
+            .min_size(egui::vec2(height, height))
+            .tooltip("Browse options"),
+    );
+    // Anchor to the panel's edges so the balloon never covers the sidebar.
+    let panel = ui.clip_rect();
+    let anchor = egui::Rect::from_x_y_ranges(panel.x_range(), button.rect.y_range());
+    egui::Popup::from_toggle_button_response(&button)
+        .anchor(anchor)
+        .align(egui::RectAlign::RIGHT_START)
+        .gap(8.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_max_width(260.0);
+            crate::app::settings_menu::viewing::render_list_end(app, ui);
+        });
+}
+
+/// Image count, sort order and options. One row when they fit, otherwise the
+/// sort order moves to its own row so nothing overlaps in a slim sidebar.
+fn render_browse_header(app: &mut ViewerApp, ui: &mut egui::Ui, count: usize, extra_tabs: usize) {
+    const ONE_ROW_WIDTH: f32 = 260.0;
+    const SORT_LABEL_WIDTH: f32 = 130.0;
+
+    let width = ui.available_width();
+    // Every control gets this height, so their edges line up.
+    let height = ui.spacing().interact_size.y.max(26.0);
+    let row = |ui: &mut egui::Ui, content: &mut dyn FnMut(&mut egui::Ui)| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, height),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                ui.set_min_height(height);
+                ui.spacing_mut().interact_size.y = height;
+                ui.spacing_mut().button_padding.y = 2.0;
+                content(ui);
+            },
+        );
+    };
+    let counts = |ui: &mut egui::Ui| {
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add(egui::Label::new(egui::RichText::new(format!("{count} images")).strong()).truncate());
+            if extra_tabs > 0 {
+                ui.weak(format!("+{extra_tabs}"))
+                    .on_hover_text("Open in tabs, outside the Browse folder");
+            }
+        });
+    };
+    if width >= ONE_ROW_WIDTH {
+        row(ui, &mut |ui| {
+            render_browse_options(app, ui, height);
+            render_browse_sort_control(app, ui, true);
+            counts(ui);
+        });
+    } else {
+        row(ui, &mut |ui| {
+            render_browse_options(app, ui, height);
+            counts(ui);
+        });
+        row(ui, &mut |ui| {
+            render_browse_sort_control(app, ui, width >= SORT_LABEL_WIDTH);
+        });
+    }
+}
+
+fn render_browse_sort_control(app: &mut ViewerApp, ui: &mut egui::Ui, label: bool) {
     let old_method = app.sort_method;
-    ui.horizontal(|ui| {
-        ui.label("Sort:");
+    // The row runs right to left, so the label comes after its control.
+    {
         let selected_label = match app.sort_method {
             crate::imaging::sort::SortMethod::Natural => "Natural",
             crate::imaging::sort::SortMethod::DateNewest => "Newest",
@@ -107,6 +176,8 @@ fn render_browse_sort_control(app: &mut ViewerApp, ui: &mut egui::Ui) {
             crate::imaging::sort::SortMethod::Shuffle => "Shuffle",
         };
         egui::ComboBox::from_id_salt("sort_method_combobox")
+            .width(0.0)
+            .truncate()
             .selected_text(selected_label)
             .show_ui(ui, |ui| {
                 ui.selectable_value(
@@ -140,7 +211,10 @@ fn render_browse_sort_control(app: &mut ViewerApp, ui: &mut egui::Ui) {
                     "Shuffle",
                 );
             });
-    });
+        if label {
+            ui.label("Sort:");
+        }
+    }
     if old_method != app.sort_method {
         app.sort_primary_viewer_entries();
     }
@@ -451,16 +525,7 @@ pub fn render_left_sidebar(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
                     .filter(|item| item.browse_index.is_none())
                     .count();
                 // Row 1: how many, and their order. Row 2: what to do with them.
-                ui.horizontal(|ui| {
-                    ui.strong(format!("{} images", browse_items.len()));
-                    if extra_tabs > 0 {
-                        ui.weak(format!("+{extra_tabs}"))
-                            .on_hover_text("Open in tabs, outside the Browse folder");
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        render_browse_sort_control(app, ui);
-                    });
-                });
+                render_browse_header(app, ui, browse_items.len(), extra_tabs);
                 ui.horizontal_wrapped(|ui| {
                     if !crate::app::ui::uses_desktop_menu_bar(ctx)
                         && crate::app::ui::masonry_button(

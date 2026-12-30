@@ -256,6 +256,13 @@ fn app_creator(
 }
 
 fn main() -> eframe::Result<()> {
+    let result = run();
+    // The app and its settings are dropped, so the data is safe to move.
+    settings::location::finish_pending_job();
+    result
+}
+
+fn run() -> eframe::Result<()> {
     #[cfg(debug_assertions)]
     crate::app::ui::debug_window::initialize_startup_metrics();
 
@@ -302,6 +309,8 @@ fn main() -> eframe::Result<()> {
     } else {
         "Single-instance mode disabled"
     });
+
+    settings::instances::register();
 
     #[cfg(debug_assertions)]
     let icon_timer = crate::app::ui::debug_window::startup_timer("Load application window icon");

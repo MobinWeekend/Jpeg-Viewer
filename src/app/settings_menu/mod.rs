@@ -8,7 +8,7 @@ mod hidden_items;
 mod look;
 mod search;
 mod settings_file;
-mod slideshow;
+pub(crate) mod slideshow;
 mod theme_editor;
 mod transitions;
 pub(crate) mod updater;

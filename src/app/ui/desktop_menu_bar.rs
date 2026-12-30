@@ -1061,10 +1061,6 @@ fn render_menus(app: &mut ViewerApp, ctx: &egui::Context, ui: &mut egui::Ui, com
             ui.close();
         }
         crate::app::ui::AppMenu::separator(ui);
-        let mut repeat = app.queue_repeat;
-        if crate::app::ui::AppMenu::toggle(ui, &mut repeat, "Repeat Queue").changed() {
-            app.queue_repeat = repeat;
-        }
         if crate::app::ui::AppMenu::item_enabled(ui, !app.queue_paths.is_empty(), "Clear Queue")
             .clicked()
         {

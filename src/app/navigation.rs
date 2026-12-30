@@ -104,11 +104,7 @@ impl ViewerApp {
         let len = self.image_entries.len();
 
         let settings = self.settings_manager.get();
-        let repeats = if self.queue_mode {
-            self.queue_repeat
-        } else {
-            settings.browse_repeat
-        };
+        let repeats = settings.browse_repeat;
         let target = self.current_index as i32 + direction;
         if settings.list_end_sound && !(0..len as i32).contains(&target) {
             crate::platform::notice_sound::play();
@@ -308,11 +304,6 @@ impl ViewerApp {
             (self.current_index + 1) % len
         };
          */
-        if self.queue_mode && !self.queue_repeat && self.current_index + 1 >= len {
-            self.slideshow_enabled = false;
-            self.update_window_title(ctx);
-            return;
-        }
         let new_index = (self.current_index + 1) % len;
 
         // Keep the outgoing texture so the transition can blend/slide between

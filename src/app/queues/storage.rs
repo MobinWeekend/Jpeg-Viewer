@@ -41,7 +41,7 @@ fn decode_hex(text: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "queue path is not valid UTF-8".into())
 }
 
-pub(super) fn write_queue(
+pub(crate) fn write_queue(
     path: &Path,
     items: &[PathBuf],
     root: Option<&Path>,
