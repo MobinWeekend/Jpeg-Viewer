@@ -150,6 +150,21 @@ Masonry **Batch Convert…** converts the clicked image or current selection to 
 - [Getting Started](QUICK_START.md) — installation, controls, navigation, printing, batch conversion, editing, appearance, and troubleshooting.
 - **In-app Help:** Press **F1** and open **Printing & conversion** for the print and batch-conversion workflow, or use the Keyboard and Mouse tabs for controls.
 
+## Contributors
+
+<!-- contributors:start -->
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/MobinWeekend"><img src="https://avatars.githubusercontent.com/u/44635056?v=4" width="80" height="80" alt=""><br><sub><b>MobinWeekend</b></sub></a></td>
+    <td align="center"><a href="https://github.com/lyqu2026-cpu"><img src="https://avatars.githubusercontent.com/u/334332696?v=4" width="80" height="80" alt=""><br><sub><b>lyqu2026-cpu</b></sub></a></td>
+  </tr>
+</table>
+<!-- contributors:end -->
+
+## AI-assisted development
+
+This project is AI-assisted: AI tools have been used to help develop it.
+
 ## License
 
 Licensed under **GPL-3.0-only**. See [LICENSE](LICENSE).
