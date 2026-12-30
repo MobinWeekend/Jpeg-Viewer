@@ -367,24 +367,16 @@ pub(crate) fn render_theme(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::C
     let current_theme = app.settings_manager.get().theme_preference.clone();
     let mut theme = current_theme.clone();
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Appearance mode").strong());
+        ui.label(egui::RichText::new("Light or dark").strong());
         egui::ComboBox::from_id_salt("theme")
             .selected_text(theme_label_str(&theme))
             .width((ui.available_width() - 8.0).max(80.0))
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut theme, "system".to_string(), "Follow System");
+                ui.selectable_value(&mut theme, "system".to_string(), "Same as system");
                 ui.selectable_value(&mut theme, "light".to_string(), "Light");
                 ui.selectable_value(&mut theme, "dark".to_string(), "Dark");
             });
     });
-    ui.label(
-        egui::RichText::new(
-            "Choose whether JPEG Viewer uses the system, Light, or Dark appearance. The selected theme supplies both color variants.",
-        )
-        .small()
-        .weak(),
-    );
-
     if theme != current_theme {
         apply_appearance_mode(app, ctx, &theme);
     }
@@ -416,11 +408,7 @@ pub(crate) fn render_ui_scale_and_text(
     ctx: &egui::Context,
 ) {
     ui.separator();
-    crate::app::settings_menu::subsection_heading(
-        ui,
-        crate::app::ui::SvgIcon::Interface,
-        "UI appearance",
-    );
+    crate::app::settings_menu::subsection_heading(ui, crate::app::ui::SvgIcon::Interface, "Size");
     let current = app.settings_manager.get().clone();
 
     // Keep the UI-scale draft in egui temporary data while the slider is being dragged.
@@ -428,7 +416,7 @@ pub(crate) fn render_ui_scale_and_text(
     let mut scale = ctx
         .data(|d| d.get_temp::<f32>(scale_id))
         .unwrap_or(current.ui_scale);
-    let response = crate::ui_theme::labeled_slider(ui, "UI scale", |ui| {
+    let response = crate::ui_theme::labeled_slider(ui, "Interface size", |ui| {
         ui.add(crate::ui_theme::BorderedSlider::new(
             egui::Slider::new(&mut scale, 0.75..=1.50)
                 .step_by(0.05)
@@ -482,13 +470,13 @@ pub(crate) fn render_main_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &eg
     let current_accent = app.settings_manager.get().ui_accent_color.clone();
     let mut accent = current_accent.clone();
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Main color").strong());
+        ui.label(egui::RichText::new("Accent color").strong());
         egui::ComboBox::from_id_salt("ui_accent_color")
             .selected_text(if accent.starts_with("custom:#") {
                 "Custom"
             } else {
                 match accent.as_str() {
-                    "auto" => "Automatic (theme / desktop)",
+                    "auto" => "From theme or desktop",
                     "win98blue" => "Classic Windows 98 blue",
                     "blue" => "Blue",
                     "purple" => "Purple",
@@ -502,11 +490,7 @@ pub(crate) fn render_main_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &eg
             })
             .width((ui.available_width() - 8.0).max(80.0))
             .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut accent,
-                    "auto".to_string(),
-                    "Automatic (theme / desktop)",
-                );
+                ui.selectable_value(&mut accent, "auto".to_string(), "From theme or desktop");
                 ui.selectable_value(
                     &mut accent,
                     "win98blue".to_string(),
@@ -569,7 +553,7 @@ pub(super) fn parse_setting_color(value: &str) -> egui::Color32 {
 
 fn theme_label_str(theme: &str) -> &'static str {
     match theme {
-        "system" => "Follow System",
+        "system" => "Same as system",
         "light" => "Light",
         "dark" => "Dark",
         _ => "Unknown",

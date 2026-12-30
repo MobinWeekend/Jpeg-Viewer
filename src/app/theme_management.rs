@@ -367,8 +367,16 @@ impl ViewerApp {
         selection: &PreparedThemeSelection,
         definition: &ThemeDefinition,
     ) -> Result<(), String> {
-        let variant = &selection.active;
-        let preferences = definition.feature_preferences();
+        let mut preferences = definition.feature_preferences();
+        let mut variant = std::sync::Arc::clone(&selection.active);
+        if settings.keep_viewer_look
+            && let Some(viewer) = crate::ui_theme::external::viewer_layout_theme()
+            && let Ok(layout) = viewer.resolve_variant(variant.mode)
+        {
+            preferences = preferences.with_layout_of(viewer.feature_preferences());
+            variant = std::sync::Arc::new(variant.with_layout_of(&layout));
+        }
+        let variant = &variant;
         let previous_preferences = crate::ui_theme::active_theme_feature_preferences(ctx);
 
         crate::ui_theme::set_theme_feature_preferences(ctx, preferences);

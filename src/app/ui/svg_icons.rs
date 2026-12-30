@@ -60,8 +60,6 @@ macro_rules! svg_icons {
 
 svg_icons! {
     AppLogo              => "app-logo",
-    ScrollStart          => "scroll-start",
-    ScrollEnd            => "scroll-end",
     FillWidth            => "fill-width",
     ScrollUp             => "scroll-up",
     ScrollDown           => "scroll-down",
@@ -242,7 +240,7 @@ impl SvgIcon {
             Self::Image => Some("image"),
             Self::Startup => Some("startup"),
             Self::AppLogo | Self::ReturnToViewer => None,
-            Self::ScrollStart | Self::ScrollEnd | Self::FillWidth => None,
+            Self::FillWidth => None,
             Self::ScrollUp | Self::ScrollDown => None,
             Self::SelectOn | Self::SelectOff | Self::BatchConvert => None,
         }

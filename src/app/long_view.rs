@@ -8,8 +8,15 @@ use eframe::egui;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// Fraction of the viewport moved by a wheel notch or PageUp/PageDown.
+/// Fraction of the viewport moved by PageUp/PageDown and the page buttons.
+/// The wheel step is the `long_scroll_fraction` setting.
 const PAGE: f32 = 0.8;
+
+/// The scrollbar's grab width and its distance from the edge of the view.
+const BAR_WIDTH: f32 = 12.0;
+const BAR_GAP: f32 = 3.0;
+/// Room the previous/next buttons leave so the scrollbar sits outside them.
+pub(crate) const BAR_LANE: f32 = BAR_GAP + BAR_WIDTH;
 
 /// Where the top of the view was, as a fraction of the long side.
 struct Reading {
@@ -56,8 +63,11 @@ impl crate::app::types::ViewerApp {
         let limit = (length - view.size()[axis]) * 0.5;
         let scrollable = limit > 0.5;
 
-        let marker = (ctx.cumulative_pass_nr(), axis == 1);
-        ctx.data_mut(|d| d.insert_temp(edge_button::long_view_marker(), marker));
+        // Zoomed out until everything fits, there is nothing to make room for.
+        if scrollable {
+            let marker = (ctx.cumulative_pass_nr(), axis == 1);
+            ctx.data_mut(|d| d.insert_temp(edge_button::long_view_marker(), marker));
+        }
         let mut offset = self.pan[axis] * self.zoom; // +limit = start
         let mut moved = 0.0;
         let bar_id = egui::Id::unique("long_view_bar");
@@ -70,6 +80,7 @@ impl crate::app::types::ViewerApp {
             egui::Id::unique("long_view_forward"),
         ];
         let on_bar = show_bar
+            && scrollable
             && ctx.input(|i| i.pointer.hover_pos()).is_some_and(|pointer| {
                 ctx.memory(|m| {
                     [bar_id, step_ids[0], step_ids[1]]
@@ -126,6 +137,7 @@ impl crate::app::types::ViewerApp {
         }
         if scrollable {
             let page = view.size()[axis] * PAGE;
+            let notch = view.size()[axis] * self.settings_manager.get().long_scroll_fraction;
             if hovered || on_bar {
                 ctx.input(|input| {
                     for event in &input.events {
@@ -139,7 +151,7 @@ impl crate::app::types::ViewerApp {
                         {
                             let step = match unit {
                                 egui::MouseWheelUnit::Point => 2.5,
-                                egui::MouseWheelUnit::Line => page,
+                                egui::MouseWheelUnit::Line => notch,
                                 egui::MouseWheelUnit::Page => page,
                             };
                             moved += match unit {
@@ -168,102 +180,59 @@ impl crate::app::types::ViewerApp {
                 });
             }
         }
-        // Slim floating scrollbar on the edge parallel to the long axis.
+        // A slim scrollbar on the very edge, outside the previous/next buttons.
         let vertical = axis == 1;
         let safe = edge_button::safe_view(ctx, view);
-        let (anchor, shift) = if vertical {
-            (egui::Align2::RIGHT_CENTER, egui::vec2(-EDGE_GAP, 0.0))
-        } else {
-            (egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -EDGE_GAP))
-        };
-        let mut fit_width = false;
+        let outer = self.main_view_rect(ctx);
         let mut jump = None;
-        let bar_area = egui::Area::new(bar_id)
-            .pivot(anchor)
-            .fixed_pos(anchor.pos_in_rect(&safe) + shift);
-        if show_bar {
-            bar_area.show(ctx, |ui| {
-                edge_button::themed_frame(ctx)
-                    .inner_margin(4.0)
-                    .show(ui, |ui| {
-                        apply_toolbar_foreground(ui, ctx);
-                        let ink = ui.visuals().widgets.inactive.fg_stroke.color;
-                        let layout = if vertical {
-                            egui::Layout::top_down(egui::Align::Center)
-                        } else {
-                            egui::Layout::left_to_right(egui::Align::Center)
-                        };
-                        ui.with_layout(layout, |ui| {
-                            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                            // Icons are drawn for vertical scrolling and turned
-                            // a quarter for wide images.
-                            let button = |ui: &mut egui::Ui, icon: SvgIcon, hint: &str| {
-                                let (rect, response) = ui.allocate_exact_size(
-                                    egui::vec2(20.0, 20.0),
-                                    egui::Sense::click(),
-                                );
-                                let angle = if vertical {
-                                    0.0
-                                } else {
-                                    -std::f32::consts::FRAC_PI_2
-                                };
-                                edge_button::paint_icon(ui, &response, rect, icon, angle, 18.0);
-                                response
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text(hint)
-                                    .clicked()
-                            };
-                            if button(ui, SvgIcon::ScrollStart, "Start (Ctrl+Up)") {
-                                jump = Some((0.0, true));
-                            }
-                            if scrollable {
-                                let track = (view.size()[axis] * 0.6)
-                                    .min(safe.size()[axis] - 110.0)
-                                    .max(40.0);
-                                let size = if vertical {
-                                    egui::vec2(20.0, track)
-                                } else {
-                                    egui::vec2(track, 20.0)
-                                };
-                                let (rect, bar) =
-                                    ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-                                let shown = (view.size()[axis] / length).min(1.0);
-                                let thumb = (track * shown).max(36.0).min(track);
-                                let travel = (track - thumb).max(1.0);
-                                if let Some(pointer) = bar.interact_pointer_pos() {
-                                    let at = pointer[axis] - rect.min[axis] - thumb * 0.5;
-                                    jump = Some(((at / travel).clamp(0.0, 1.0), false));
-                                }
-                                let progress = ((limit - offset) / (2.0 * limit)).clamp(0.0, 1.0);
-                                let active = bar.hovered() || bar.dragged();
-                                let width = if active { 10.0 } else { 6.0 };
-                                let cross = 1 - axis;
-                                let mut line = rect;
-                                line.min[cross] = rect.center()[cross] - 2.0;
-                                line.max[cross] = rect.center()[cross] + 2.0;
-                                ui.painter()
-                                    .rect_filled(line, 2.0, ink.gamma_multiply(0.25));
-                                let mut handle = rect;
-                                handle.min[axis] += travel * progress;
-                                handle.max[axis] = handle.min[axis] + thumb;
-                                handle.min[cross] = rect.center()[cross] - width * 0.5;
-                                handle.max[cross] = rect.center()[cross] + width * 0.5;
-                                let strength = if active { 1.0 } else { 0.7 };
-                                ui.painter().rect_filled(
-                                    handle,
-                                    width * 0.5,
-                                    ink.gamma_multiply(strength),
-                                );
-                                bar.on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text(format!("{:.0}%", progress * 100.0));
-                            }
-                            if button(ui, SvgIcon::ScrollEnd, "End (Ctrl+Down)") {
-                                jump = Some((1.0, true));
-                            }
-                            fit_width = button(ui, SvgIcon::FillWidth, "Fill and read");
-                        });
-                    });
-            });
+        if show_bar && scrollable {
+            let track = (safe.size()[axis] - 24.0).max(40.0);
+            let (pivot, position, size) = if vertical {
+                (
+                    egui::Align2::RIGHT_CENTER,
+                    egui::pos2(outer.right() - BAR_GAP, safe.center().y),
+                    egui::vec2(BAR_WIDTH, track),
+                )
+            } else {
+                (
+                    egui::Align2::CENTER_BOTTOM,
+                    egui::pos2(safe.center().x, safe.bottom() - BAR_GAP),
+                    egui::vec2(track, BAR_WIDTH),
+                )
+            };
+            egui::Area::new(bar_id)
+                .order(egui::Order::Foreground)
+                .pivot(pivot)
+                .fixed_pos(position)
+                .show(ctx, |ui| {
+                    apply_toolbar_foreground(ui, ctx);
+                    let ink = ui.visuals().widgets.inactive.fg_stroke.color;
+                    let (rect, bar) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+                    let shown = (view.size()[axis] / length).min(1.0);
+                    let thumb = (track * shown).max(36.0).min(track);
+                    let travel = (track - thumb).max(1.0);
+                    if let Some(pointer) = bar.interact_pointer_pos() {
+                        let at = pointer[axis] - rect.min[axis] - thumb * 0.5;
+                        jump = Some((at / travel).clamp(0.0, 1.0));
+                    }
+                    let progress = ((limit - offset) / (2.0 * limit)).clamp(0.0, 1.0);
+                    let active = bar.hovered() || bar.dragged();
+                    let width = if active { 8.0 } else { 4.0 };
+                    let cross = 1 - axis;
+                    let mut line = rect;
+                    line.min[cross] = rect.center()[cross] - width * 0.5;
+                    line.max[cross] = rect.center()[cross] + width * 0.5;
+                    ui.painter()
+                        .rect_filled(line, width * 0.5, ink.gamma_multiply(0.2));
+                    let mut handle = line;
+                    handle.min[axis] += travel * progress;
+                    handle.max[axis] = handle.min[axis] + thumb;
+                    let strength = if active { 1.0 } else { 0.7 };
+                    ui.painter()
+                        .rect_filled(handle, width * 0.5, ink.gamma_multiply(strength));
+                    bar.on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(format!("{:.0}%", progress * 100.0));
+                });
         }
 
         // Page buttons at both ends of the view; each hides once it is useless.
@@ -312,17 +281,7 @@ impl crate::app::types::ViewerApp {
             }
         }
 
-        if fit_width {
-            let cross = 1 - axis;
-            let zoom = (view.size()[cross] / texture[cross].max(1.0)).min(1.0);
-            // Starts at the top unless there is a reading position to keep.
-            let mut pan = egui::Vec2::ZERO;
-            pan[axis] = ((texture[axis] - view.size()[axis] / zoom) * 0.5).max(0.0);
-            self.zoom_animation = None;
-            self.b_fit_to_window = false;
-            self.start_view_transform_animation(zoom, pan);
-            ctx.request_repaint();
-        } else if scrollable {
+        if scrollable {
             let zoom = self.zoom;
             let mut target = ctx
                 .data(|d| d.get_temp::<(f32, f32)>(target_id))
@@ -333,13 +292,8 @@ impl crate::app::types::ViewerApp {
                 target = Some((target.unwrap_or(offset) + moved).clamp(-limit, limit));
             }
             let mut direct = false;
-            if let Some((progress, glide)) = jump {
-                let to = limit - progress * 2.0 * limit;
-                if glide {
-                    target = Some(to);
-                } else {
-                    (offset, target, direct) = (to, None, true);
-                }
+            if let Some(progress) = jump {
+                (offset, target, direct) = (limit - progress * 2.0 * limit, None, true);
             }
             // A drag on the image itself takes over from an animation.
             if self.main_view_pan_drag_active && ctx.input(|i| i.pointer.primary_down()) {

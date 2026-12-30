@@ -120,6 +120,78 @@ impl ThemeDefinition {
     }
 }
 
+/// Tokens that decide sizes and positions, as opposed to colors, borders,
+/// corners, fonts and other styling.
+const LAYOUT_TOKENS: &[(&str, &[&str])] = &[
+    (
+        "geometry",
+        &["density", "image_viewport_padding", "fit_window_padding"],
+    ),
+    ("titlebar", &["navigation_slot_width"]),
+    (
+        "desktop_menu_bar",
+        &[
+            "horizontal_padding",
+            "item_spacing",
+            "compact_item_spacing",
+            "button_padding_x",
+            "compact_button_padding_x",
+        ],
+    ),
+    (
+        "toolbar",
+        &[
+            "padding_x",
+            "padding_y",
+            "compact_padding_x",
+            "compact_padding_y",
+            "content_margin_x",
+            "compact_content_margin_x",
+            "slideshow_options_position",
+        ],
+    ),
+    (
+        "menus",
+        &[
+            "item_min_height",
+            "horizontal_padding",
+            "item_spacing",
+            "popup_margin",
+            "submenu_gap",
+            "icon_size",
+            "icon_action_size",
+        ],
+    ),
+];
+
+impl ResolvedThemeVariant {
+    /// This theme's styling with the sizes and positions of `layout`.
+    pub fn with_layout_of(&self, layout: &Self) -> Self {
+        let mut merged = self.clone();
+        for (section, keys) in LAYOUT_TOKENS {
+            let source = layout.data.get(*section).and_then(Value::as_table);
+            let target = merged
+                .data
+                .entry((*section).to_owned())
+                .or_insert_with(|| Value::Table(Table::new()));
+            let Some(target) = target.as_table_mut() else {
+                continue;
+            };
+            for key in *keys {
+                match source.and_then(|table| table.get(*key)) {
+                    Some(value) => {
+                        target.insert((*key).to_owned(), value.clone());
+                    }
+                    None => {
+                        target.remove(*key);
+                    }
+                }
+            }
+        }
+        merged
+    }
+}
+
 /// Fully resolved, immutable data for one appearance mode.
 ///
 /// The application may keep this behind an `Arc` and swap it atomically when a

@@ -10,9 +10,9 @@ pub use adapter::{
     ThemeCaptionButtonStyle, ThemeContextMenuBorderStyle, ThemeContextMenuStyle, ThemeCornerRadii,
     ThemeCornerRadiusOverrides, ThemeDensity, ThemeFitWindowPadding, ThemeMenuBarStyle,
     ThemeMenuMetrics, ThemeSidebarBackground, ThemeSliderStyle, ThemeSwitchStyle, ThemeTabStyle,
-    ThemeTitlebarStyle, ThemeToolbarShadowStyle,  ThemeToolbarStyle,
-    active_resolved_theme, active_theme_paint_tokens, apply_resolved_theme,
-    ensure_theme_text_contrast, merge_theme_font_assets,
+    ThemeTitlebarStyle, ThemeToolbarShadowStyle, ThemeToolbarStyle, active_resolved_theme,
+    active_theme_paint_tokens, apply_resolved_theme, ensure_theme_text_contrast,
+    merge_theme_font_assets,
 };
 mod assets;
 pub use assets::ResolvedThemeAsset;
@@ -31,7 +31,9 @@ pub use error::ThemeError;
 pub use model::{
     ResolvedThemeVariant, ThemeCapabilities, ThemeDefinition, ThemeMetadata, ThemeMode, ThemeOrigin,
 };
-pub use preferences::{ThemeFeaturePreferences, builtin_theme_feature_preferences};
+pub use preferences::{
+    ThemeFeaturePreferences, builtin_theme_feature_preferences, viewer_layout_theme,
+};
 pub use renderer::{
     active_theme_icon_texture, active_theme_preview_texture, paint_theme_surface_texture,
 };

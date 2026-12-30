@@ -19,9 +19,14 @@ pub(super) struct SettingsSearchEntry {
 /// highlights it. This index stays separate from the INI storage schema.
 const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
     SettingsSearchEntry {
-        label: "Theme for both modes",
+        label: "Keep intended JPEG Viewer look",
         page: SettingsPage::Look,
-        keywords: "theme selection light dark appearance bundled imported user theme",
+        keywords: "theme layout placement original positions style only",
+    },
+    SettingsSearchEntry {
+        label: "Theme",
+        page: SettingsPage::Look,
+        keywords: "theme for both modes theme selection light dark appearance bundled imported user theme",
     },
     SettingsSearchEntry {
         label: "Custom user themes",
@@ -29,24 +34,24 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "import export edit reload delete theme file user theme folder",
     },
     SettingsSearchEntry {
-        label: "Appearance mode",
+        label: "Light or dark",
         page: SettingsPage::Look,
-        keywords: "colors brightness dark mode light mode system appearance",
+        keywords: "appearance mode colors brightness dark mode light mode system appearance",
     },
     SettingsSearchEntry {
-        label: "Main color",
+        label: "Accent color",
         page: SettingsPage::Look,
-        keywords: "accent highlight selection tint custom color",
+        keywords: "main color accent highlight selection tint custom color",
     },
     SettingsSearchEntry {
-        label: "UI scale",
+        label: "Interface size",
         page: SettingsPage::Look,
-        keywords: "interface size scaling density controls",
+        keywords: "ui scale interface size scaling density controls",
     },
     SettingsSearchEntry {
-        label: "Text scale",
+        label: "Text size",
         page: SettingsPage::Look,
-        keywords: "font size typography readability",
+        keywords: "text scale font size typography readability",
     },
     SettingsSearchEntry {
         label: "Favorites icon",
@@ -309,9 +314,9 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "light dark follow theme custom canvas behind image",
     },
     SettingsSearchEntry {
-        label: "Switch appearance",
+        label: "On/off switches",
         page: SettingsPage::Look,
-        keywords: "switch toggle control style round standard square blocky Japanese O X checkbox",
+        keywords: "switch appearance switch toggle control style round standard square blocky Japanese O X checkbox",
     },
     SettingsSearchEntry {
         label: "Transparency checkerboard",
@@ -329,9 +334,9 @@ const SETTINGS_SEARCH_ENTRIES: &[SettingsSearchEntry] = &[
         keywords: "slow download connection kbps strip reveal retro",
     },
     SettingsSearchEntry {
-        label: "Custom title bar color",
+        label: "Title bar color",
         page: SettingsPage::Look,
-        keywords: "caption system main color background",
+        keywords: "custom title bar color caption system main color background",
     },
     SettingsSearchEntry {
         label: "Window frame",
@@ -501,9 +506,9 @@ pub(super) fn settings_search_target(entry: &SettingsSearchEntry) -> &'static st
         "Manage hidden items" => "visibility_manage_hidden_items",
         "Metadata tag exclusion rules" => "visibility_tag_rules",
         // Look.
-        "Theme for both modes" | "Appearance mode" => "look_appearance",
+        "Theme" | "Light or dark" => "look_appearance",
         "Custom user themes" => "look_custom_user_themes",
-        "Custom title bar color" | "Window frame" => "look_appearance",
+        "Title bar color" | "Window frame" => "look_appearance",
         "Toolbar and navigation placement"
         | "Desktop menu bar"
         | "Navigation auto-hide"
@@ -1001,7 +1006,7 @@ mod tests {
     fn tolerates_typos_and_abbreviations() {
         assert!(labels("chekerboard").contains(&"Transparency checkerboard"));
         assert!(labels("slidshow").contains(&"Loop slideshow"));
-        assert!(labels("thme").contains(&"Theme for both modes"));
+        assert!(labels("thme").contains(&"Theme"));
         assert!(labels("slsh").contains(&"Enable slideshow"));
     }
 

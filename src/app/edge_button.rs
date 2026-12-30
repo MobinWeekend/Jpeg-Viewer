@@ -155,7 +155,13 @@ pub(crate) fn show_image_navigation(app: &mut ViewerApp, ctx: &egui::Context) {
         .filter(|(at, _)| at + 1 >= pass)
         .map(|(_, vertical)| vertical);
     let left = SIDE_GAP + if long == Some(false) { LANE } else { 0.0 };
-    let right = SIDE_GAP + if long.is_some() { LANE } else { 0.0 };
+    let right = SIDE_GAP
+        + match long {
+            // Outside the button: the tall image's slim scrollbar.
+            Some(true) => crate::app::long_view::BAR_LANE,
+            Some(false) => LANE,
+            None => 0.0,
+        };
 
     let previous = show(
         ctx,

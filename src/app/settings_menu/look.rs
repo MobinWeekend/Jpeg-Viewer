@@ -23,12 +23,15 @@ fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
         |ui| {
             ui.add_space(4.0);
 
-            // Keep title-bar color fourth and window-frame ownership fifth in Appearance.
-            // The order is: mode, shared theme, main accent, title-bar color, frame.
-            crate::app::settings_menu::general::render_theme(app, ui, ctx);
             super::external_themes::render_theme_selection(app, ui, ctx);
+            render_keep_viewer_look(app, ui, ctx);
+            crate::app::settings_menu::general::render_theme(app, ui, ctx);
+
+            appearance_group(ui, crate::app::ui::SvgIcon::Palette, "Colors");
             crate::app::settings_menu::general::render_main_color(app, ui, ctx);
             render_title_bar_color(app, ui, ctx);
+
+            appearance_group(ui, crate::app::ui::SvgIcon::WindowFrame, "Window frame");
             render_window_frame_mode(app, ui, ctx);
 
             crate::app::settings_menu::general::render_ui_scale_and_text(app, ui, ctx);
@@ -38,6 +41,33 @@ fn render_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context
     );
 }
 
+/// A separated heading for one group of related appearance settings.
+fn appearance_group(ui: &mut egui::Ui, icon: crate::app::ui::SvgIcon, title: &str) {
+    ui.add_space(8.0);
+    ui.separator();
+    crate::app::settings_menu::subsection_heading(ui, icon, title);
+}
+
+fn render_keep_viewer_look(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    let mut keep = app.settings_manager.get().keep_viewer_look;
+    if crate::ui_theme::switch(ui, &mut keep, "Keep intended JPEG Viewer look") {
+        let _ = app
+            .settings_manager
+            .update(|settings| settings.keep_viewer_look = keep);
+        let updated = app.settings_manager.get().clone();
+        app.apply_external_theme_from_settings(ctx, &updated);
+        ctx.request_repaint();
+    }
+    ui.label(
+        egui::RichText::new(
+            "On: a theme changes only colors, borders, corners, fonts and effects. Off: it may also move and resize controls.",
+        )
+        .small()
+        .weak(),
+    );
+    ui.add_space(4.0);
+}
+
 fn render_title_bar_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let settings = app.settings_manager.get().clone();
     let current_mode = crate::ui_theme::title_bar_color_mode(&settings, ctx);
@@ -45,24 +75,24 @@ fn render_title_bar_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Co
     let mut restore_theme_default = false;
 
     ui.horizontal_wrapped(|ui| {
-        ui.label("Title bar color");
+        ui.label("Title bar");
         egui::ComboBox::from_id_salt("title_bar_color_mode")
             .selected_text(match selected_mode.as_str() {
-                "main_view" => "Follow main view background",
-                "main_color" => "Main color",
-                _ => "System default",
+                "main_view" => "Match image background",
+                "main_color" => "Accent color",
+                _ => "Theme's own color",
             })
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut selected_mode, "system".to_owned(), "System default");
+                ui.selectable_value(&mut selected_mode, "system".to_owned(), "Theme's own color");
                 ui.selectable_value(
                     &mut selected_mode,
                     "main_view".to_owned(),
-                    "Follow main view background",
+                    "Match image background",
                 );
-                ui.selectable_value(&mut selected_mode, "main_color".to_owned(), "Main color");
+                ui.selectable_value(&mut selected_mode, "main_color".to_owned(), "Accent color");
             });
         if settings.title_bar_color_mode_preference_configured
-            && crate::app::ui::small_button(ui, "Use theme default").clicked()
+            && crate::app::ui::small_button(ui, "Reset").clicked()
         {
             let _ = app.settings_manager.update(|settings| {
                 settings.title_bar_color_mode_preference_configured = false;
@@ -92,11 +122,9 @@ fn render_title_bar_color(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Co
     }
 
     ui.label(
-        egui::RichText::new(
-            "Follow main view background keeps the existing main-view shade. System default uses the active theme's title-bar surface; Main color uses your selected accent. Native caption colors may be controlled by the operating system.",
-        )
-        .small()
-        .weak(),
+        egui::RichText::new("Your operating system may override the title bar color.")
+            .small()
+            .weak(),
     );
 }
 
@@ -104,20 +132,20 @@ fn render_window_frame_mode(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
     let current = app.settings_manager.get().window_frame_mode.clone();
     let mut selected = current.clone();
     ui.horizontal_wrapped(|ui| {
-        ui.label("Window frame");
+        ui.label("Drawn by");
         egui::ComboBox::from_id_salt("window_frame_ownership")
             .selected_text(match selected.as_str() {
-                "os_managed" => "OS/DE managed",
-                "application_managed" => "Application managed",
-                _ => "Default",
+                "os_managed" => "Operating system",
+                "application_managed" => "JPEG Viewer",
+                _ => "Automatic",
             })
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut selected, "default".to_owned(), "Default");
-                ui.selectable_value(&mut selected, "os_managed".to_owned(), "OS/DE managed");
+                ui.selectable_value(&mut selected, "default".to_owned(), "Automatic");
+                ui.selectable_value(&mut selected, "os_managed".to_owned(), "Operating system");
                 ui.selectable_value(
                     &mut selected,
                     "application_managed".to_owned(),
-                    "Application managed",
+                    "JPEG Viewer",
                 );
             });
     });
@@ -133,19 +161,15 @@ fn render_window_frame_mode(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
     let explanation = match selected.as_str() {
         "os_managed" => {
             if crate::ui_theme::platform_backdrop::supports_frame_only_window_decorations() {
-                "The application frame is disabled. X11 receives a native resize border without a native title bar; the application keeps its own title bar."
+                "The system draws the resize border; JPEG Viewer keeps its own title bar."
             } else if cfg!(target_os = "windows") {
-                "The application frame and application title bar are disabled. Windows does not provide a supported border-only decoration mode: OS/DE managed therefore uses the normal Windows-native frame and title bar. This avoids the legacy frame produced by a captionless WS_THICKFRAME window."
+                "Windows draws both the frame and the title bar."
             } else {
-                "This backend cannot request border-only decorations. It falls back to the operating system's full native window decoration. Standard Wayland exposes server-side or client-side decorations, not frame-only decoration."
+                "The system draws the whole frame and title bar."
             }
         }
-        "application_managed" => {
-            "Native decorations are disabled and the application draws its own frame and title bar. The frame is hidden while maximized or fullscreen. This overrides the desktop-specific defaults in window_frame.rs."
-        }
-        _ => {
-            "The application follows the existing native-title-bar setting and the desktop support switches in src/app/ui/window_frame.rs."
-        }
+        "application_managed" => "JPEG Viewer draws its own frame and title bar.",
+        _ => "Picks what suits your operating system and desktop.",
     };
     ui.label(egui::RichText::new(explanation).small().weak());
 }
@@ -156,14 +180,12 @@ fn render_corner_radius_overrides(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &
     crate::app::settings_menu::subsection_heading(
         ui,
         crate::app::ui::SvgIcon::Layout,
-        "Corner radius",
+        "Corner rounding",
     );
     ui.label(
-        egui::RichText::new(
-            "The active theme supplies all three semantic radii. Square is always 0; Subtle and Rounded can be overridden here. Use theme restores the active theme's value.",
-        )
-        .small()
-        .weak(),
+        egui::RichText::new("How round corners are, in pixels. Each theme has its own values.")
+            .small()
+            .weak(),
     );
 
     let settings = app.settings_manager.get().clone();
@@ -178,16 +200,11 @@ fn render_corner_radius_overrides(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &
     let mut rounded = settings.theme_corner_radius_rounded_override;
     let mut changed = false;
 
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Square").strong());
-        ui.label("0 · fixed square geometry");
-    });
-
     let effective_rounded = rounded.unwrap_or(theme_radii.rounded).clamp(0, 64);
     let effective_theme_subtle = theme_radii.subtle.min(effective_rounded);
     changed |= corner_radius_override_row(
         ui,
-        "Subtle",
+        "Small corners",
         effective_theme_subtle,
         0..=effective_rounded,
         &mut subtle,
@@ -197,7 +214,7 @@ fn render_corner_radius_overrides(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &
         .min(effective_rounded);
     changed |= corner_radius_override_row(
         ui,
-        "Rounded",
+        "Large corners",
         theme_radii.rounded,
         effective_subtle..=64,
         &mut rounded,
@@ -250,13 +267,13 @@ fn corner_radius_override_row(
             changed = true;
         }
         if override_value.is_some() {
-            if crate::app::ui::small_button(ui, "Use theme").clicked() {
+            if crate::app::ui::small_button(ui, "Reset").clicked() {
                 *override_value = None;
                 changed = true;
             }
         } else {
             ui.label(
-                egui::RichText::new(format!("Theme: {theme_value}"))
+                egui::RichText::new(format!("Theme: {theme_value} px"))
                     .small()
                     .weak(),
             );
@@ -414,34 +431,34 @@ fn render_switch_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
     crate::app::settings_menu::subsection_heading(
         ui,
         crate::app::ui::SvgIcon::Interface,
-        "Switch appearance",
+        "On/off switches",
     );
     let current_switch_style = app.settings_manager.get().switch_style_preference.clone();
     let theme_switch_style = crate::ui_theme::active_theme_paint_tokens(ctx)
         .map(|tokens| match tokens.switch_style {
-            crate::ui_theme::external::ThemeSwitchStyle::Standard => "Standard round",
-            crate::ui_theme::external::ThemeSwitchStyle::Square => "Blocky square",
-            crate::ui_theme::external::ThemeSwitchStyle::Japanese => "Japanese O / X",
-            crate::ui_theme::external::ThemeSwitchStyle::Checkbox => "Old checkbox",
+            crate::ui_theme::external::ThemeSwitchStyle::Standard => "Round switch",
+            crate::ui_theme::external::ThemeSwitchStyle::Square => "Square switch",
+            crate::ui_theme::external::ThemeSwitchStyle::Japanese => "O / X",
+            crate::ui_theme::external::ThemeSwitchStyle::Checkbox => "Checkbox",
         })
-        .unwrap_or("Standard round");
+        .unwrap_or("Round switch");
     let mut switch_style = current_switch_style.clone();
     ui.horizontal(|ui| {
-        ui.label("Style");
+        ui.label("Shape");
         egui::ComboBox::from_id_salt("switch_style_preference")
             .selected_text(match switch_style.as_str() {
-                "standard" => "Standard round",
-                "square" => "Blocky square",
-                "japanese" => "Japanese O / X",
-                "checkbox" => "Old checkbox",
-                _ => "Theme default",
+                "standard" => "Round switch",
+                "square" => "Square switch",
+                "japanese" => "O / X",
+                "checkbox" => "Checkbox",
+                _ => "From theme",
             })
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut switch_style, "auto".to_owned(), "Theme default");
-                ui.selectable_value(&mut switch_style, "standard".to_owned(), "Standard round");
-                ui.selectable_value(&mut switch_style, "square".to_owned(), "Blocky square");
-                ui.selectable_value(&mut switch_style, "japanese".to_owned(), "Japanese O / X");
-                ui.selectable_value(&mut switch_style, "checkbox".to_owned(), "Old checkbox");
+                ui.selectable_value(&mut switch_style, "auto".to_owned(), "From theme");
+                ui.selectable_value(&mut switch_style, "standard".to_owned(), "Round switch");
+                ui.selectable_value(&mut switch_style, "square".to_owned(), "Square switch");
+                ui.selectable_value(&mut switch_style, "japanese".to_owned(), "O / X");
+                ui.selectable_value(&mut switch_style, "checkbox".to_owned(), "Checkbox");
             });
     });
     if switch_style != current_switch_style {
@@ -452,11 +469,9 @@ fn render_switch_appearance(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
         ctx.request_repaint();
     }
     ui.label(
-        egui::RichText::new(format!(
-            "Theme default: {theme_switch_style}. The Japanese style uses green O / red X status colors; other styles use the theme accent where appropriate."
-        ))
-        .small()
-        .weak(),
+        egui::RichText::new(format!("This theme uses: {theme_switch_style}."))
+            .small()
+            .weak(),
     );
 }
 

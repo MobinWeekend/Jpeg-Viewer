@@ -501,6 +501,22 @@ fn render_image_navigation(app: &mut ViewerApp, ui: &mut egui::Ui) {
             .settings_manager
             .update(|settings| settings.tall_image_ratio = tall_ratio);
     }
+
+    let mut percent = (app.settings_manager.get().long_scroll_fraction * 100.0).round();
+    let before = percent;
+    let step_label = format!("Scroll step · {percent:.0}% of the window per wheel notch");
+    crate::ui_theme::labeled_slider(ui, step_label, |ui| {
+        ui.add(crate::ui_theme::BorderedSlider::new(
+            egui::Slider::new(&mut percent, 10.0..=100.0)
+                .step_by(1.0)
+                .show_value(false),
+        ))
+    });
+    if percent != before {
+        let _ = app
+            .settings_manager
+            .update(|settings| settings.long_scroll_fraction = percent / 100.0);
+    }
     ui.label(
         egui::RichText::new(
             "Tall images get scrolling controls and a top preview in Masonry. \

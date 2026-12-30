@@ -54,6 +54,10 @@ pub struct AppSettings {
     pub zoom_step_keyboard: f32,
     /// Long side / short side from which an image is treated as tall (or wide).
     pub tall_image_ratio: f32,
+    /// Part of the view one wheel notch scrolls a tall or wide image.
+    pub long_scroll_fraction: f32,
+    /// Themes change only the look; layout stays that of the JPEG Viewer theme.
+    pub keep_viewer_look: bool,
     /// Previous/next buttons at the left and right of the view.
     pub show_side_navigation_buttons: bool,
     pub show_side_navigation_buttons_preference_configured: bool,
@@ -314,6 +318,8 @@ impl Default for AppSettings {
             zoom_step_mouse_wheel: 1.2,
             zoom_step_keyboard: 1.2,
             tall_image_ratio: 2.5,
+            long_scroll_fraction: 1.0 / 3.0,
+            keep_viewer_look: true,
             show_side_navigation_buttons: true,
             show_side_navigation_buttons_preference_configured: false,
             show_slideshow_navigation_buttons: true,

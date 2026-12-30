@@ -15,26 +15,30 @@ impl ViewerApp {
     ) -> (f32, egui::Vec2, bool) {
         let width = texture_size.x.max(1.0);
         let height = texture_size.y.max(1.0);
-        let ratio = if width > height {
-            height / width
-        } else {
-            width / height
-        };
-        // Preserve the existing one-axis fit behavior for extreme aspect ratios.
-        let should_fit = ratio >= 0.1;
-        let zoom_x = available.x.max(1.0) / width;
-        let zoom_y = available.y.max(1.0) / height;
-        let allow_upscale = self.settings_manager.get().image_fit_mode == "all";
+        let available = egui::vec2(available.x.max(1.0), available.y.max(1.0));
+        let zoom_x = available.x / width;
+        let zoom_y = available.y / height;
 
-        if allow_upscale {
-            (zoom_x.min(zoom_y), egui::Vec2::ZERO, true)
-        } else if should_fit {
-            (zoom_x.min(zoom_y).min(1.0), egui::Vec2::ZERO, true)
-        } else {
-            let max_fit_zoom = zoom_x.max(zoom_y).min(1.0).max(0.001);
-            let snap_to_top = (height / 2.0) - (available.y.max(1.0) / 2.0) / max_fit_zoom;
-            (max_fit_zoom, egui::Vec2::new(0.0, snap_to_top), false)
+        // A long image (the same limit that enables scrolling) opens filling
+        // the short side, at its top (or left edge), ready to be read.
+        let tall_ratio = self.settings_manager.get().tall_image_ratio;
+        if width.max(height) >= width.min(height) * tall_ratio {
+            let axis = usize::from(height >= width);
+            let zoom = [zoom_x, zoom_y][1 - axis].min(1.0).max(0.000001);
+            let start = (texture_size[axis] - available[axis] / zoom) * 0.5;
+            // Only when there is something to scroll; a small one is shown whole.
+            if start * zoom > 0.5 {
+                let mut pan = egui::Vec2::ZERO;
+                pan[axis] = start;
+                return (zoom, pan, false);
+            }
         }
+
+        let mut zoom = zoom_x.min(zoom_y);
+        if self.settings_manager.get().image_fit_mode != "all" {
+            zoom = zoom.min(1.0);
+        }
+        (zoom, egui::Vec2::ZERO, true)
     }
 
     /// Calculate and immediately apply the fit zoom for automatic load/navigation.

@@ -198,6 +198,12 @@ impl SettingsManager {
                     {
                         settings.tall_image_ratio = ratio;
                     }
+                    if let Some(value) = section.get("long_scroll_fraction")
+                        && let Ok(fraction) = value.parse::<f32>()
+                        && (0.1..=1.0).contains(&fraction)
+                    {
+                        settings.long_scroll_fraction = fraction;
+                    }
                     if let Some(value) = section.get("zoom_step_keyboard")
                         && let Ok(step_keyboard) = value.parse::<f32>()
                         && step_keyboard.is_finite()
@@ -986,6 +992,9 @@ impl SettingsManager {
                                         || byte == b'_'
                                 }))
                     };
+                    if let Some(value) = section.get("keep_viewer_look") {
+                        settings.keep_viewer_look = Self::parse_bool(value);
+                    }
                     if let Some(value) = section.get("external_theme_id")
                         && valid_theme_id(value)
                     {

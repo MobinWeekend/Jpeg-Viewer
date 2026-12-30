@@ -127,6 +127,10 @@ impl SettingsManager {
             settings.tall_image_ratio.clamp(1.5, 10.0).to_string(),
         );
         section.set(
+            "long_scroll_fraction",
+            settings.long_scroll_fraction.clamp(0.1, 1.0).to_string(),
+        );
+        section.set(
             "zoom_step_keyboard",
             settings.zoom_step_keyboard.clamp(1.05, 2.0).to_string(),
         );
@@ -416,6 +420,7 @@ impl SettingsManager {
         );
         section.set("theme_preference", &settings.theme_preference);
         section.set("external_theme_id", &settings.external_theme_id);
+        section.set("keep_viewer_look", settings.keep_viewer_look.to_string());
         section.set("external_theme_light_id", &settings.external_theme_light_id);
         section.set("external_theme_dark_id", &settings.external_theme_dark_id);
         section.set(

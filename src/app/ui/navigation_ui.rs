@@ -489,11 +489,13 @@ impl ViewerApp {
             ui.allocate_exact_size(egui::vec2(BTN_GSIZE * 2.0, BTN_GSIZE), egui::Sense::click());
         let response = response.on_hover_text(tooltip);
         let font_id = egui::FontId::proportional(scaled_text_size(ui.ctx(), BTN_GSIZE * 0.64));
-        let text_color = if response.hovered() {
-            ui.visuals().widgets.hovered.fg_stroke.color
-        } else {
-            ui.visuals().text_color()
-        };
+        let text_color = ui.visuals().override_text_color.unwrap_or_else(|| {
+            if response.hovered() {
+                ui.visuals().widgets.hovered.fg_stroke.color
+            } else {
+                ui.visuals().text_color()
+            }
+        });
 
         ui.painter().text(
             zoom_rect.center(),

@@ -29,7 +29,7 @@ pub(crate) fn render_theme_selection(app: &mut ViewerApp, ui: &mut egui::Ui, ctx
     ui.add_enabled_ui(app.theme_registry.discovery_complete(), |ui| {
         render_theme_combo(
             ui,
-            "Theme for both modes",
+            "Theme",
             "external_theme_both_modes",
             &mut selected,
             None,

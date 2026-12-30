@@ -337,7 +337,12 @@ pub fn reserve_layout_space(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::
                             // essential navigation trio and drop zoom controls first.
                             if !ultra_compact {
                                 app.zoom_out_ui(ctx, ui);
+                                // The percentage sits directly on the title bar,
+                                // which may be much darker than a toolbar.
+                                let previous = ui.visuals().override_text_color;
+                                ui.visuals_mut().override_text_color = Some(foreground);
                                 app.zoom_text(ctx, ui);
+                                ui.visuals_mut().override_text_color = previous;
                                 app.zoom_in_ui(ctx, ui);
                                 app.fullscreen_button_ui(ctx, ui);
                             }
