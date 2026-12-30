@@ -38,26 +38,31 @@ fn project((lat, lon): Coords) -> (f64, f64) {
     ((lon + 180.0) / 360.0, y)
 }
 
-/// The saved theme choice, shared by the mini map and every full map.
-fn theme(ctx: &egui::Context, dir: &Path) -> u8 {
-    let id = egui::Id::unique("map_theme");
-    if let Some(theme) = ctx.data_mut(|d| d.get_temp::<u8>(id)) {
-        return theme;
-    }
-    // Kept beside the settings file, outside the prunable cache.
-    let saved = std::fs::read_to_string(dir.with_file_name("map-theme.txt"))
-        .ok()
-        .and_then(|text| text.trim().parse().ok())
-        .filter(|&theme: &u8| usize::from(theme) < THEMES.len())
-        .unwrap_or(0);
-    ctx.data_mut(|d| d.insert_temp(id, saved));
-    saved
+/// The theme choice, shared by the mini map and every full map.
+fn theme(ctx: &egui::Context) -> u8 {
+    ctx.data(|d| d.get_temp::<u8>(egui::Id::unique("map_theme")))
+        .filter(|&theme| usize::from(theme) < THEMES.len())
+        .unwrap_or(0)
 }
 
-fn set_theme(ctx: &egui::Context, dir: &Path, choice: u8) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("map_theme"), choice));
-    // A failed save only means the choice lasts for this session.
-    let _ = std::fs::write(dir.with_file_name("map-theme.txt"), choice.to_string());
+fn set_theme(ctx: &egui::Context, choice: u8) {
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::unique("map_theme"), choice);
+        d.insert_temp(egui::Id::unique("map_theme_chosen"), choice);
+    });
+    ctx.request_repaint();
+}
+
+/// Saves a choice made on the map, then hands the saved theme to the maps.
+fn sync_theme(app: &mut ViewerApp, ctx: &egui::Context) {
+    let chosen = ctx.data_mut(|d| d.remove_temp::<u8>(egui::Id::unique("map_theme_chosen")));
+    if let Some(choice) = chosen {
+        let _ = app
+            .settings_manager
+            .update(|settings| settings.map_theme = choice);
+    }
+    let saved = app.settings_manager.get().map_theme;
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("map_theme"), saved));
 }
 
 fn dark_map(theme: u8, program_is_dark: bool) -> bool {
@@ -604,6 +609,7 @@ pub(crate) fn map_input(app: &mut ViewerApp, ctx: &egui::Context) {
 }
 
 pub(crate) fn render_map_tab(app: &mut ViewerApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    sync_theme(app, ctx);
     let Some(dir) = app.settings_manager.path().parent().map(|p| p.join("cache")) else {
         return;
     };
@@ -687,6 +693,7 @@ fn scale_bar(ui: &egui::Ui, rect: Rect, view: &View) {
 }
 
 pub fn render_map_overlay(app: &mut ViewerApp, ctx: &egui::Context, canvas: Rect) {
+    sync_theme(app, ctx);
     use crate::app::workspace::WorkspaceTabKind as Kind;
     if !matches!(app.workspace.active_kind(), Kind::Viewer | Kind::Image)
         || app.is_home_surface_active()
@@ -862,7 +869,7 @@ fn mini_map(ui: &mut egui::Ui, canvas: Rect, view: &mut View, here: Coords, dir:
             ui.visuals().text_color(),
         );
         let (rect, _) = ui.allocate_exact_size(vec2(width, 165.0), egui::Sense::hover());
-        let dark = dark_map(theme(ui.ctx(), dir), ui.visuals().dark_mode);
+        let dark = dark_map(theme(ui.ctx()), ui.visuals().dark_mode);
         for pin in draw_map(ui, rect, view, &[here], dir, dark, false) {
             let painter = ui.painter().with_clip_rect(rect);
             paint_icon(&painter, pin - vec2(0.0, 9.0), Icon::Pin, red);
@@ -900,7 +907,7 @@ fn full_map(
         .collect();
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let pins: Vec<Coords> = photos.iter().map(|photo| photo.2).collect();
-    let chosen = theme(ui.ctx(), dir);
+    let chosen = theme(ui.ctx());
     let dark = dark_map(chosen, ui.visuals().dark_mode);
     let positions = draw_map(ui, rect, view, &pins, dir, dark, true);
     let painter = ui.painter().with_clip_rect(rect);
@@ -1136,7 +1143,7 @@ fn full_map(
             let text = format!("{mark}{name}");
             if button(ui, entry(f32::from(choice) + 1.0), Icon::Map, &text) {
                 view.menu = false;
-                set_theme(ui.ctx(), dir, choice);
+                set_theme(ui.ctx(), choice);
             }
         }
     }

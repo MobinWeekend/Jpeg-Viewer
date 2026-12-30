@@ -1106,3 +1106,24 @@ fn slideshow_navigation_visibility_preference_round_trips() {
     assert!(!loaded.show_slideshow_navigation_buttons);
     let _ = fs::remove_file(path);
 }
+
+#[test]
+fn old_map_theme_file_moves_into_settings() {
+    let dir = std::env::temp_dir().join(format!("jv-map-theme-{:x}", rand::random::<u64>()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("map-theme.txt"), "2").unwrap();
+    let mut manager = SettingsManager {
+        path: dir.join("settings.ini"),
+        settings: AppSettings::default(),
+        last_error: None,
+        dirty: false,
+        dirty_since: None,
+    };
+
+    manager.import_map_theme();
+
+    assert!(!dir.join("map-theme.txt").exists());
+    let saved = std::fs::read_to_string(dir.join("settings.ini")).unwrap();
+    assert!(saved.contains("map_theme=2"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

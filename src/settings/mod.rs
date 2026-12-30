@@ -276,6 +276,8 @@ pub struct AppSettings {
     pub browse_repeat: bool,
     /// Play the desktop notice sound when navigating past an end of the list.
     pub list_end_sound: bool,
+    /// Index of the chosen map theme.
+    pub map_theme: u8,
     pub queue_entry_size: f32,
     pub favorites_entry_size: f32,
     /// Forward subsequent launches to the existing application process.
@@ -458,6 +460,7 @@ impl Default for AppSettings {
             browse_entry_size: 176.0,
             browse_repeat: true,
             list_end_sound: false,
+            map_theme: 0,
             queue_entry_size: 176.0,
             favorites_entry_size: 176.0,
             single_instance_enabled: false,
@@ -536,13 +539,35 @@ impl SettingsManager {
             settings_write_timer.finish("Settings schema migration persistence completed");
         }
 
-        Self {
+        let mut manager = Self {
             path,
             settings,
             last_error: error,
             dirty: false,
             dirty_since: None,
+        };
+        // Not after a load error: saving would replace the file that failed.
+        if manager.last_error.is_none() {
+            manager.import_map_theme();
         }
+        manager
+    }
+
+    /// The map theme used to have its own file. Moves it into the settings and
+    /// removes the file once they are saved.
+    fn import_map_theme(&mut self) {
+        let old = self.path.with_file_name("map-theme.txt");
+        let Ok(text) = fs::read_to_string(&old) else {
+            return;
+        };
+        if let Ok(theme) = text.trim().parse() {
+            self.settings.map_theme = theme;
+            if let Err(error) = self.save() {
+                eprintln!("Could not move the map theme into settings.ini: {error}");
+                return;
+            }
+        }
+        let _ = fs::remove_file(old);
     }
 
     /// Get the per-user settings path, using the platform's standard config directory.

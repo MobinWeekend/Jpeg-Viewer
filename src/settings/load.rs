@@ -561,6 +561,11 @@ impl SettingsManager {
                     if let Some(value) = section.get("browse_repeat") {
                         settings.browse_repeat = Self::parse_bool(value);
                     }
+                    if let Some(value) = section.get("map_theme")
+                        && let Ok(theme) = value.parse()
+                    {
+                        settings.map_theme = theme;
+                    }
                     if let Some(value) = section.get("list_end_sound") {
                         settings.list_end_sound = Self::parse_bool(value);
                     }
