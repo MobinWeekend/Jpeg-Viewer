@@ -25,6 +25,21 @@ def fetch(repo):
         page += 1
 
 
+def add_author(people):
+    """Add the merged PR's author, whom GitHub's cached list may not include yet."""
+    path = os.environ.get("GITHUB_EVENT_PATH")
+    if not path:
+        return people
+    with open(path, encoding="utf-8") as file:
+        pull = json.load(file).get("pull_request") or {}
+    author = pull.get("user")
+    if not pull.get("merged") or not author or author["type"] != "User":
+        return people
+    if any(person["login"] == author["login"] for person in people):
+        return people
+    return people + [author]
+
+
 def table(people):
     lines = ["<table>"]
     for i in range(0, len(people), PER_ROW):
@@ -48,7 +63,7 @@ def update(readme, people):
 
 
 if __name__ == "__main__":
-    people = fetch(os.environ["GITHUB_REPOSITORY"])
+    people = add_author(fetch(os.environ["GITHUB_REPOSITORY"]))
     if not people:
         raise SystemExit("GitHub returned no contributors; README left unchanged")
     with open("README.md", encoding="utf-8") as file:
