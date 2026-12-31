@@ -1520,7 +1520,7 @@ jobs:
           | ![Linux](https://img.shields.io/badge/Linux-FCC624?style=flat-square&logo=linux&logoColor=black) | Flatpak bundle | [FLATPAK](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Linux-x64.flatpak) | [FLATPAK](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-Linux-ARM64.flatpak) |
           | ![Linux](https://img.shields.io/badge/Linux-FCC624?style=flat-square&logo=linux&logoColor=black) | AppImage | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-x86_64.AppImage) | [APPIMAGE](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-aarch64.AppImage) |
 
-          AppImages include update information for AppImageUpdate-compatible tools. The matching `.zsync` files are published beside each AppImage for delta updates.
+          AppImages include update information for AppImageUpdate-compatible tools. The matching \`.zsync\` files are published beside each AppImage for delta updates.
 
           ## Compatibility Builds
 
@@ -1533,13 +1533,11 @@ jobs:
 
           **Software bill of materials:** [SPDX JSON](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/JPEG-Viewer-${JPEG_VIEWER_VERSION}-All-Architectures-SBOM.spdx.json)
 
-          Release assets also receive GitHub build-provenance attestations. Verify them with GitHub CLI using `gh attestation verify`.
+          Release assets also receive GitHub build-provenance attestations. Verify them with GitHub CLI using \`gh attestation verify\`.
 
           **Windows:** The Setup installers install for the current user only and do not require administrator privileges. Portable ZIPs do not install anything. Windows binaries are currently unsigned, so SmartScreen may show a reputation warning.
 
           **macOS:** These packages are currently unsigned and not notarized. Gatekeeper may require users to approve the application manually.
-
-          ## What's Changed
 
           EOF
           printf '%s\n' "$GENERATED_NOTES" >> release-notes.md
